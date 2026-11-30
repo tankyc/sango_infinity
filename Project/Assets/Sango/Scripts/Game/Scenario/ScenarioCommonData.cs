@@ -31,7 +31,8 @@ namespace Sango.Core
 
         /// <summary>
         /// 建筑特色条目配置表（Data/Common/BuildingFeatures.json）。
-        /// 建筑通过 BuildingType.featureIds（int[]）直接引用，不再经过特色组。
+        /// 建筑通过 BuildingType.featureIds（int[]）引用；城 / 关 / 港通过 City.featureIds 引用。
+        /// 两者共用同一张表，收益归属由 BuildingFeature.cityTargetType 决定。
         /// </summary>
         [JsonConverter(typeof(SangoObjectSetConverter<BuildingFeature>))]
         [JsonProperty]

@@ -23,6 +23,7 @@ using Sango.Core; namespace Sango.UI
             SetCorps(c.BelongCorps);
             ResetPool();
             List<ObjectSortTitle> SortTitles = new List<ObjectSortTitle>(objectSortTitles);
+            CityMiniPanelFeatureInfo.Register();
             GameEvent.OnInitGateMiniPanel?.Invoke(c as Gate, SortTitles);
             for (int i = 0; i < SortTitles.Count; i++)
             {

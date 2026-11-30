@@ -190,6 +190,85 @@ namespace Sango.Core
         }
 
         /// <summary>
+        /// 建筑 / 城池特性的图标目录。
+        /// 与 <see cref="BuildingIconPath"/> 分开：建筑本体图标按建筑类型 Id 命名，
+        /// 特性图标按特性 Id 或数据里的 icon 字段命名（例如 <c>Assets/BuildingFeatureIcon/01.png</c>）。
+        /// </summary>
+        public static string BuildingFeatureIconPath = "Assets/BuildingFeatureIcon";
+
+        /// <summary>
+        /// 按特性 Id 加载建筑 / 城池特性图标纹理（配 <c>RawImage</c> 使用）。
+        /// Id 统一补成两位目录名（1 → "01"），与目前资源目录里的 <c>01.png ~ 14.png</c> 对齐。
+        /// 取不到时回落 <see cref="EmptyIconPath"/> 占位图，调用方无需判空。
+        /// </summary>
+        /// <param name="id">特性 Id</param>
+        /// <returns>图标纹理；取不到返回占位图</returns>
+        public static Texture LoadBuildingFeatureIcon(int id)
+        {
+            return LoadBuildingFeatureIcon(id.ToString("00"));
+        }
+
+        /// <summary>
+        /// 按资源名 / 路径加载建筑 / 城池特性图标纹理（配 <c>RawImage</c> 使用）。
+        ///
+        /// 口径与 <see cref="LoadItemIcon"/> / <see cref="LoadBuildingIcon"/> 一致：
+        ///   ① 模组私有资源引用走 <see cref="LoadModPrivateIcon"/>；
+        ///   ② 资源名拼到 <see cref="BuildingFeatureIconPath"/> 下，允许带子目录、不必写扩展名；
+        ///   ③ 完整 <c>Assets/</c> 路径直接使用；
+        ///   ④ 都取不到 → 占位图，不返回 null。
+        /// </summary>
+        /// <param name="icon">特性图标资源名或相对路径</param>
+        /// <returns>图标纹理；取不到返回占位图</returns>
+        public static Texture LoadBuildingFeatureIcon(string icon)
+        {
+            return LoadBuildingFeatureIcon(icon, true);
+        }
+
+        /// <summary>
+        /// 先按配置里的 icon 字段取图，取不到再按 Id 两位补零取图。
+        /// 兼容当前 <c>BuildingFeatures.json</c> 写符号名（如 icon_feature_gold）、
+        /// 但资源目录按 <c>01.png</c> 命名的情况。
+        /// </summary>
+        /// <param name="icon">配置里的 icon 字段，可为空</param>
+        /// <param name="id">特色 Id，用于文件名兜底</param>
+        /// <returns>图标纹理；两路都取不到返回占位图</returns>
+        public static Texture LoadBuildingFeatureIcon(string icon, int id)
+        {
+            Texture texture = LoadBuildingFeatureIcon(icon, false);
+            if (texture == null)
+                texture = LoadBuildingFeatureIcon(id.ToString("00"), false);
+
+            if (texture == null)
+                texture = ObjectLoader.LoadObject<Texture>(EmptyIconPath);
+
+            return texture;
+        }
+
+        /// <summary>内部加载实现：通过 useEmptyFallback 控制是否在这里补占位图。</summary>
+        static Texture LoadBuildingFeatureIcon(string icon, bool useEmptyFallback)
+        {
+            Texture texture = null;
+
+            // 模组私有资源引用：固定只读该模组的 Private 目录，不参与公共目录覆盖
+            if (ModAssetPath.IsModUri(icon))
+            {
+                texture = LoadModPrivateIcon(icon);
+            }
+            else if (!string.IsNullOrEmpty(icon))
+            {
+                string iconPath = icon.StartsWith("Assets/")
+                    ? icon
+                    : $"{BuildingFeatureIconPath}/{icon}";
+                texture = ObjectLoader.LoadObject<Texture>(iconPath, "Content");
+            }
+
+            if (texture == null && useEmptyFallback)
+                texture = ObjectLoader.LoadObject<Texture>(EmptyIconPath);
+
+            return texture;
+        }
+
+        /// <summary>
         /// 加载部队头顶的状态图标（图集相对路径，如 "4846-9/4846-9_20"，不带扩展名）。
         ///
         /// 取不到时回落 <see cref="EmptyIconPath"/> 占位图（与道具 / 建筑图标的 empty 保底同一口径）。

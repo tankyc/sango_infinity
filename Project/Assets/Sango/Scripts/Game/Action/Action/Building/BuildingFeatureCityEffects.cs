@@ -7,8 +7,8 @@ namespace Sango.Core.Action
     /// 建筑特色（作用于所属城池）基类。
     ///
     /// 与 <see cref="ForceBuildingActionBase"/> 的区别：
-    ///   · 宿主是**建筑**（BuildingFeature.InitActions 传入 building），不是势力；
-    ///   · 只对 <c>Building.BelongCity</c> 生效，且要求建筑已完工、存活；
+    ///   · 宿主是 <see cref="BuildingBase"/>：既可以是普通建筑，也可以是城 / 关 / 港；
+    ///   · 城 / 关 / 港宿主直接取自身；建筑宿主取 <c>Building.BelongCity</c>，且要求建筑已完工、存活；
     ///   · 参数统一读 <c>value</c>，具体含义由子类决定。
     /// </summary>
     public abstract class BuildingFeatureCityActionBase : BuildingActionBase
@@ -16,23 +16,36 @@ namespace Sango.Core.Action
         /// <summary>配置数值（含义由子类决定）</summary>
         protected int value;
 
-        /// <summary>宿主建筑（未装配在建筑上时为 null）</summary>
+        /// <summary>宿主建筑（宿主是城 / 关 / 港时为 null）</summary>
         protected Building HostBuilding => Building as Building;
 
-        /// <summary>宿主建筑是否已完工并存活</summary>
-        protected bool IsHostReady()
+        /// <summary>特色最终作用的城池：宿主自己是据点时用自己，否则用宿主建筑所属城</summary>
+        protected City HostCity => GetHostCity(Building);
+
+        /// <summary>取任意 BuildingBase 对应的城池；城 / 关 / 港直接返回自身</summary>
+        protected static City GetHostCity(BuildingBase building)
         {
-            Building host = HostBuilding;
-            return host != null && host.isComplate && host.IsAlive && host.BelongCity != null;
+            if (building == null)
+                return null;
+            return building as City ?? building.BelongCity;
         }
 
-        /// <summary>目标城池是否就是宿主建筑所在的城</summary>
+        /// <summary>宿主是否有效：据点宿主始终有效；建筑宿主要求已完工并存活</summary>
+        protected bool IsHostReady()
+        {
+            if (Building == null || !Building.IsAlive)
+                return false;
+            if (Building is City)
+                return true;
+
+            Building host = HostBuilding;
+            return host != null && host.isComplate && host.BelongCity != null;
+        }
+
+        /// <summary>目标城池是否就是特色最终作用的城</summary>
         protected bool IsHostCity(City city)
         {
-            if (city == null)
-                return false;
-            Building host = HostBuilding;
-            return host != null && host.isComplate && host.IsAlive && host.BelongCity == city;
+            return city != null && IsHostReady() && HostCity == city;
         }
 
         public override void Init(JObject p, params SangoObject[] sangoObjects)
@@ -413,12 +426,12 @@ namespace Sango.Core.Action
             if (storeKind > 0 && produceStoreKind != storeKind)
                 return;
 
-            if (scope == 0)
+            if (scope == 0 && !(Building is City))
             {
                 if (building != Building)
                     return;
             }
-            else if (building.BelongCity != HostBuilding.BelongCity)
+            else if (GetHostCity(building) != HostCity)
             {
                 return;
             }
@@ -454,12 +467,12 @@ namespace Sango.Core.Action
         {
             if (data == null || !IsHostReady() || building == null)
                 return;
-            if (scope == 0)
+            if (scope == 0 && !(Building is City))
             {
                 if (building != Building)
                     return;
             }
-            else if (building.BelongCity != HostBuilding.BelongCity)
+            else if (GetHostCity(building) != HostCity)
             {
                 return;
             }
@@ -495,12 +508,12 @@ namespace Sango.Core.Action
         {
             if (data == null || !IsHostReady() || building == null)
                 return;
-            if (scope == 0)
+            if (scope == 0 && !(Building is City))
             {
                 if (building != Building)
                     return;
             }
-            else if (building.BelongCity != HostBuilding.BelongCity)
+            else if (GetHostCity(building) != HostCity)
             {
                 return;
             }

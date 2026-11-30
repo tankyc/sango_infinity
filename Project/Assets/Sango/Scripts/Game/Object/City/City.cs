@@ -997,19 +997,19 @@ namespace Sango.Core
         public List<ActionBase> actionList = new List<ActionBase>();
 
         /// <summary>
-        /// 城池自身配置的特性 Id 列表（城 / 关 / 港均可配置）。
+        /// 城池自身配置的建筑特色 Id 列表（城 / 关 / 港均可配置）。
         /// 数据来源：剧本城市数据；运行期由 <see cref="RebuildFeatures"/> 解析成 <see cref="features"/>。
-        /// 每条特性的收益归属由 Feature.cityTargetType 决定（自己 / 所属城市）。
+        /// 每条特色的收益归属由 <see cref="BuildingFeature.cityTargetType"/> 决定（自己 / 所属城市）。
         /// </summary>
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public int[] featureIds;
 
         /// <summary>
-        /// 解析后的城池特性（剧本公共数据的引用，不复制）。
-        /// 只表示"本据点自己配置的特性"；收益归属可能转发给所属城市 / 势力首都，
+        /// 解析后的城池建筑特色（<see cref="ScenarioCommonData.BuildingFeatures"/> 的引用，不复制）。
+        /// 只表示"本据点自己配置的特色"；收益归属可能转发给所属城市 / 势力首都，
         /// 实际生效集合见 <see cref="CollectApplicableCityFeatures"/>。
         /// </summary>
-        [JsonIgnore] public SangoObjectList<Feature> features;
+        [JsonIgnore] public SangoObjectList<BuildingFeature> features;
 
         /// <summary>特性是否已按 featureIds 解析过（编辑器改完数据后可调用 RebuildFeatures 重解析）</summary>
         [JsonIgnore] bool featuresResolved;
@@ -1111,30 +1111,8 @@ namespace Sango.Core
                     break;
             }
 
-            // 【城池特性】城 / 关 / 港自身配置的特性同样参与状态标记（关港收益已转发到本城）。
-            tempCityFeature.Clear();
-            CollectApplicableCityFeatures(tempCityFeature);
-            for (int i = 0; i < tempCityFeature.Count; i++)
-            {
-                Feature feature = tempCityFeature[i];
-                if (feature == null)
-                    continue;
-
-                if (!hasRenZheng && Feature.ContainsId(feature, CityStateFeatureId.RenZheng, 0))
-                {
-                    next |= (int)CityStateFlag.RenZheng;
-                    hasRenZheng = true;
-                }
-
-                if (!hasFengShui && Feature.ContainsId(feature, CityStateFeatureId.FengShui, 0))
-                {
-                    next |= (int)CityStateFlag.FengShui;
-                    hasFengShui = true;
-                }
-
-                if (hasRenZheng && hasFengShui)
-                    break;
-            }
+            // 【城池特色】City.featureIds 现在引用 BuildingFeatures（建筑特色），不再是武将特技表；
+            // 仁政 / 风水这类状态标记只由武将生效特技决定，故不再扫描 City.features。
 
             if (next == old)
                 return;
@@ -2268,34 +2246,38 @@ namespace Sango.Core
         /// <summary>特技展开的复用缓冲（InitPersonAction 内使用，不重入）</summary>
         List<Feature> tempCollectFeature = new List<Feature>(8);
 
-        /// <summary>城池特性收集的复用缓冲（不重入）</summary>
-        List<Feature> tempCityFeature = new List<Feature>(4);
+        /// <summary>城池建筑特色收集的复用缓冲（不重入）</summary>
+        List<BuildingFeature> tempCityFeature = new List<BuildingFeature>(4);
+
+        /// <summary>城池特色 Action 装配时的 Id 去重缓冲（不重入）</summary>
+        List<int> tempCityFeatureIds = new List<int>(4);
 
         /// <summary>
-        /// 按 featureIds 解析城池特性。编辑器修改数据后可直接调用本方法重解析。
+        /// 按 featureIds 解析城池建筑特色。编辑器修改数据后可直接调用本方法重解析。
         /// </summary>
         /// <param name="scenario">剧本；为空时取 Scenario.Cur</param>
         public void RebuildFeatures(Scenario scenario = null)
         {
+            // 显式重建时先作废旧状态；只有剧本公共数据就绪后才置回 true。
+            featuresResolved = false;
             if (scenario == null)
                 scenario = ownerScenario != null ? ownerScenario : Scenario.Cur;
 
-            // 剧本还没准备好时不要标记为"已解析"，下次调用还会重试
-            if (scenario == null)
+            // 剧本 / 公共数据还没准备好时不要标记为"已解析"，下次调用还会重试
+            if (scenario == null || scenario.CommonData == null || scenario.CommonData.BuildingFeatures == null)
             {
                 features = null;
                 return;
             }
 
             featuresResolved = true;
-            if (scenario.CommonData == null || scenario.CommonData.Features == null
-                || featureIds == null || featureIds.Length == 0)
+            if (featureIds == null || featureIds.Length == 0)
             {
                 features = null;
                 return;
             }
 
-            features = scenario.Array2ObjectList(scenario.CommonData.Features, featureIds);
+            features = scenario.Array2ObjectList(scenario.CommonData.BuildingFeatures, featureIds);
             if (features != null && features.Count == 0)
                 features = null;
         }
@@ -2307,19 +2289,19 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 计算某条城池特性的收益应该落在哪座城。
+        /// 计算某条城池建筑特色的收益应该落在哪座城。
         ///
-        /// 归属方式由特性上的 <see cref="CityFeatureTargetType"/>（cityTargetType）决定：
+        /// 归属方式由特色上的 <see cref="CityFeatureTargetType"/>（cityTargetType）决定：
         ///   · Self       → 只加到自己；
         ///   · Auto / BelongCity：
         ///       - 没有所属城市（普通城）→ 自己；
         ///       - 关 / 港且与所属城市同势力 → 所属城市；
         ///       - 关 / 港与所属城市不同势力 → 本势力首都（找不到时退回所属城市）。
         /// </summary>
-        /// <param name="city">特性持有据点</param>
-        /// <param name="feature">特性；为空时按 Auto 处理</param>
+        /// <param name="city">特色持有据点</param>
+        /// <param name="feature">建筑特色；为空时按 Auto 处理</param>
         /// <returns>收益承接城池</returns>
-        public static City ResolveFeatureBenefitCity(City city, Feature feature)
+        public static City ResolveFeatureBenefitCity(City city, BuildingFeature feature)
         {
             if (city == null)
                 return null;
@@ -2341,11 +2323,11 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 收集所有"收益应落在本城"的特性：本城自身配置的，以及下属关港转发过来的。
-        /// 每条特性按自己的 <see cref="CityFeatureTargetType"/> 独立判定。
+        /// 收集所有"收益应落在本城"的建筑特色：本城自身配置的，以及下属关港转发过来的。
+        /// 每条特色按自己的 <see cref="CityFeatureTargetType"/> 独立判定。
         /// </summary>
         /// <param name="result">输出列表（调用方负责清空与复用）</param>
-        public void CollectApplicableCityFeatures(List<Feature> result)
+        public void CollectApplicableCityFeatures(List<BuildingFeature> result)
         {
             if (result == null)
                 return;
@@ -2355,7 +2337,7 @@ namespace Sango.Core
             {
                 for (int i = 0; i < features.Count; i++)
                 {
-                    Feature feature = features[i];
+                    BuildingFeature feature = features[i];
                     if (feature != null && ResolveFeatureBenefitCity(this, feature) == this)
                         result.Add(feature);
                 }
@@ -2379,7 +2361,7 @@ namespace Sango.Core
 
                 for (int j = 0; j < donor.features.Count; j++)
                 {
-                    Feature feature = donor.features[j];
+                    BuildingFeature feature = donor.features[j];
                     if (feature != null && ResolveFeatureBenefitCity(donor, feature) == this)
                         result.Add(feature);
                 }
@@ -2387,8 +2369,8 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 名字板展示用：本据点自身配置的特性数量（最多 <see cref="MaxDisplayFeatureCount"/> 个）。
-        /// 关 / 港也展示自己的特性，虽然收益已转发给所属城市。
+        /// 名字板展示用：本据点自身配置的建筑特色数量（最多 <see cref="MaxDisplayFeatureCount"/> 个）。
+        /// 关 / 港也展示自己的特色，虽然收益已转发给所属城市。
         /// </summary>
         public int DisplayFeatureCount
         {
@@ -2401,8 +2383,8 @@ namespace Sango.Core
             }
         }
 
-        /// <summary>名字板展示用：按序号取本据点自身的特性（0 ~ DisplayFeatureCount-1）</summary>
-        public Feature GetDisplayFeature(int index)
+        /// <summary>名字板展示用：按序号取本据点自身的建筑特色（0 ~ DisplayFeatureCount-1）</summary>
+        public BuildingFeature GetDisplayFeature(int index)
         {
             EnsureFeaturesResolved();
             if (features == null || index < 0 || index >= DisplayFeatureCount)
@@ -2446,32 +2428,19 @@ namespace Sango.Core
                 }
             }
 
-            // 【城池特性】本城配置的特性 + 下属关港转发过来的特性。
-            // 这些特性没有"持有人"，Action 只绑定城池；唯一特性仍按 Id 与武将特技去重。
+            // 【城池建筑特色】本城配置的特色 + 下属关港按 cityTargetType 转发过来的特色。
+            // 收益归属已在 CollectApplicableCityFeatures 里判定；同一特色被多个关港转发时只装配一次。
             tempCityFeature.Clear();
+            tempCityFeatureIds.Clear();
             CollectApplicableCityFeatures(tempCityFeature);
             for (int i = 0; i < tempCityFeature.Count; i++)
             {
-                Feature feature = tempCityFeature[i];
-                if (feature == null)
+                BuildingFeature feature = tempCityFeature[i];
+                if (feature == null || tempCityFeatureIds.Contains(feature.Id))
                     continue;
 
-                tempCollectFeature.Clear();
-                Feature.CollectEffective(feature, CityFeatureKindMask, tempCollectFeature);
-                for (int j = 0; j < tempCollectFeature.Count; j++)
-                {
-                    Feature effective = tempCollectFeature[j];
-                    if (effective == null)
-                        continue;
-
-                    if (effective.only)
-                    {
-                        if (Feature.ContainsById(temp_FeatureList, effective.Id))
-                            continue;
-                    }
-                    temp_FeatureList.Add(effective);
-                    effective.InitActions(actionList, this);
-                }
+                tempCityFeatureIds.Add(feature.Id);
+                feature.InitActions(actionList, this);
             }
         }
 

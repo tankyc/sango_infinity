@@ -99,8 +99,8 @@ namespace Sango.Core
         public int food;
 
         /// <summary>
-        /// 城池特性 Id 列表（见 CommonData.Features）。
-        /// 城/关/港均可配置；每条特性的收益归属由 Feature.cityTargetType 决定
+        /// 城池建筑特色 Id 列表（见 CommonData.BuildingFeatures）。
+        /// 城/关/港均可配置；每条特色的收益归属由 BuildingFeature.cityTargetType 决定
         /// （自己 / 所属城市，见 City.ResolveFeatureBenefitCity）。
         /// </summary>
         public int[] featureIds;

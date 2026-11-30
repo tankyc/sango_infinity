@@ -629,6 +629,10 @@ namespace Sango.Core
             {
                 return CommonData.BuildingTypes as Database<T>;
             }
+            else if (tType == typeof(BuildingFeature))
+            {
+                return CommonData.BuildingFeatures as Database<T>;
+            }
             else if (tType == typeof(Feature))
             {
                 return CommonData.Features as Database<T>;
@@ -785,6 +789,10 @@ namespace Sango.Core
             else if (tType == typeof(BuildingType))
             {
                 return CommonData.BuildingTypes.Get(id);
+            }
+            else if (tType == typeof(BuildingFeature))
+            {
+                return CommonData.BuildingFeatures.Get(id);
             }
             else if (tType == typeof(Feature))
             {

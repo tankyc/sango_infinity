@@ -2,7 +2,8 @@ using System.Text;
 using UnityEngine;
 using UnityEngine.UI;
 
-using Sango.Core; namespace Sango.UI
+using Sango.Core;
+namespace Sango.UI
 {
     public class UICityHeadbar : UIBuildingBaseHeadbar
     {
@@ -16,6 +17,14 @@ using Sango.Core; namespace Sango.UI
         public Text corpsText;
         public Image corpsImg;
         public Image boder;
+        public RawImage[] featrueImgs;
+
+        /// <summary>
+        /// 上一次写入的特性图标键。
+        /// headbar 由对象池复用且 <see cref="UpdateState"/> 调用频繁，按 Id 判重后再写 <c>RawImage.texture</c>。
+        /// </summary>
+        readonly string[] lastFeatureIconKeys = new string[City.MaxDisplayFeatureCount];
+        readonly int[] lastFeatureIconIds = new int[City.MaxDisplayFeatureCount];
 
         /// <summary>玩家自己边境城市的边框色 #FF5151（红）</summary>
         static readonly Color PlayerBorderColor = new Color32(0xFF, 0x51, 0x51, 0xFF);
@@ -59,6 +68,67 @@ using Sango.Core; namespace Sango.UI
                 corpsNode.SetActive(false);
             }
 
+            UpdateFeatureIcons(city);
+        }
+
+        /// <summary>
+        /// 刷新城市特性图标（<see cref="featrueImgs"/>）。
+        ///
+        /// 【显示口径】只展示城市自己配置的特性（<see cref="City.GetDisplayFeature"/>），
+        /// 关 / 港同样展示自身特性，即使收益已转发给所属城市。
+        /// 最多展示 <see cref="City.MaxDisplayFeatureCount"/> 个；数组里多余的图标位一律隐藏。
+        /// </summary>
+        /// <param name="city">当前头顶条对应的城 / 关 / 港</param>
+        void UpdateFeatureIcons(City city)
+        {
+            if (featrueImgs == null)
+                return;
+
+            int count = city != null ? city.DisplayFeatureCount : 0;
+            for (int i = 0; i < featrueImgs.Length; i++)
+            {
+                RawImage img = featrueImgs[i];
+                if (img == null)
+                    continue;
+
+                bool show = i < count && i < City.MaxDisplayFeatureCount;
+                UnityEngine.GameObject iconObject = img.gameObject;
+                if (iconObject.activeSelf != show)
+                    iconObject.SetActive(show);
+
+                if (i >= lastFeatureIconKeys.Length)
+                    continue;
+
+                if (!show)
+                {
+                    // 池化复用后必须清掉旧键，否则下一次显示同一特色时会跳过贴图写入
+                    lastFeatureIconKeys[i] = null;
+                    lastFeatureIconIds[i] = 0;
+                    continue;
+                }
+
+                BuildingFeature feature = city.GetDisplayFeature(i);
+                if (feature == null)
+                {
+                    // 配置里残留空项时也按“没有特色”处理，避免把上一次的图标留在屏幕上
+                    iconObject.SetActive(false);
+                    lastFeatureIconKeys[i] = null;
+                    lastFeatureIconIds[i] = 0;
+                    continue;
+                }
+
+                // 最终贴图由 (icon, Id) 共同决定（icon 取不到时回退 Id 文件名），判重必须两项都比。
+                // 先做无分配判重：稳态刷新不调用 ToString，避免高频 UpdateState 产生临时字符串。
+                bool useIdKey = string.IsNullOrEmpty(feature.icon);
+                if (lastFeatureIconIds[i] == feature.Id
+                    && (useIdKey ? lastFeatureIconKeys[i] != null : lastFeatureIconKeys[i] == feature.icon))
+                    continue;
+
+                string iconKey = useIdKey ? feature.Id.ToString("00") : feature.icon;
+                lastFeatureIconKeys[i] = iconKey;
+                lastFeatureIconIds[i] = feature.Id;
+                img.texture = GameRenderHelper.LoadBuildingFeatureIcon(iconKey, feature.Id);
+            }
         }
 
         /// <summary>

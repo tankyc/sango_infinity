@@ -10,7 +10,8 @@ namespace Sango.Core.Action
     ///   value        : 每次增加数量
     ///   intervalTurns: 间隔回合数（默认 1）
     ///
-    /// 道具直接进所属城市的 itemStore；不触发生产流程、不占工作位。
+    /// 道具直接进目标城池的 itemStore；城 / 关 / 港宿主走城池回合，普通建筑宿主走建筑回合。
+    /// 不触发生产流程、不占工作位。
     /// 【注意】itemStore 按 storeKind 存储，所以这里会先把 itemTypeId 解析成 storeKind
     /// （兵器 / 舰船的 Id 与 storeKind 不同，例如 木兽 Id=7 但 storeKind=6）。
     /// </summary>
@@ -51,11 +52,16 @@ namespace Sango.Core.Action
                     Sango.Log.Warning($"*[建筑特色] 道具类型不存在：{itemTypeId}，按 storeKind={itemTypeId} 处理");
             }
 
-            GameEvent.OnBuildingTurnStart += OnBuildingTurnStart;
+            // 城 / 关 / 港宿主走城池回合；普通建筑宿主仍走建筑回合。
+            if (Building is City)
+                GameEvent.OnCityTurnStart += OnCityTurnStart;
+            else
+                GameEvent.OnBuildingTurnStart += OnBuildingTurnStart;
         }
 
         public override void Clear()
         {
+            GameEvent.OnCityTurnStart -= OnCityTurnStart;
             GameEvent.OnBuildingTurnStart -= OnBuildingTurnStart;
         }
 
@@ -66,11 +72,33 @@ namespace Sango.Core.Action
 
         void OnBuildingTurnStart(Building building, Scenario scenario)
         {
-            if (Building == null || building != Building || itemTypeId <= 0 || value == 0)
+            if (building == Building)
+                ApplyIncome();
+        }
+
+        /// <summary>城 / 关 / 港宿主的回合回调：每座据点每回合只触发一次。</summary>
+        void OnCityTurnStart(City city, Scenario scenario)
+        {
+            if (city == Building)
+                ApplyIncome();
+        }
+
+        /// <summary>公共结算：按宿主类型取目标城池，再按间隔入库。</summary>
+        void ApplyIncome()
+        {
+            if (Building == null || itemTypeId <= 0 || value == 0 || !Building.IsAlive)
                 return;
-            // 未完工 / 已失效的建筑不结算；IsComplate 在 Building 子类上。
-            Building concrete = Building as Building;
-            if (concrete == null || !concrete.isComplate || !Building.IsAlive)
+
+            City city = Building as City;
+            if (city == null)
+            {
+                // 未完工 / 已失效的普通建筑不结算；IsComplate 在 Building 子类上。
+                Building concrete = Building as Building;
+                if (concrete == null || !concrete.isComplate)
+                    return;
+                city = Building.BelongCity;
+            }
+            if (city == null)
                 return;
 
             if (durationTurns > 0)
@@ -85,9 +113,6 @@ namespace Sango.Core.Action
                 return;
             turnCounter = 0;
 
-            City city = Building.BelongCity;
-            if (city == null)
-                return;
             city.AddItem(storeKind, value);
         }
     }

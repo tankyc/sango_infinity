@@ -51,6 +51,28 @@ namespace Sango.Core
     }
 
     /// <summary>
+    /// 城池特色的收益归属方式。
+    /// 只有把特色配置到城 / 关 / 港（<c>City.featureIds</c>）时才生效；
+    /// 配置给建筑时忽略本字段，收益始终落在宿主建筑所属城池。
+    /// 具体解析见 <see cref="City.ResolveFeatureBenefitCity"/>。
+    /// </summary>
+    public enum CityFeatureTargetType : int
+    {
+        /// <summary>
+        /// 自动（默认，兼容旧数据）：
+        /// 普通城加给自己；关 / 港加到所属城市；与所属城市不同势力时加到本势力首都。
+        /// </summary>
+        Auto = 0,
+        /// <summary>只加到自己所在据点，不向所属城市转发。</summary>
+        Self = 1,
+        /// <summary>
+        /// 加到所属城市（从属都市）；没有所属城市时加给自己；
+        /// 与所属城市不同势力时加到本势力首都。
+        /// </summary>
+        BelongCity = 2,
+    }
+
+    /// <summary>
     /// 建筑特色条目。
     ///
     /// 数据文件：Data/Common/BuildingFeatures.json
@@ -65,6 +87,14 @@ namespace Sango.Core
 
         /// <summary>图标资源名 / 路径（供界面显示，空则用默认图标）</summary>
         [JsonProperty] public string icon;
+
+        /// <summary>
+        /// 城池特色的收益归属（<see cref="CityFeatureTargetType"/>）。
+        /// 仅当本特色配置在 <c>City.featureIds</c> 上时生效；0 = 自动（按所属城市 / 势力判定）。
+        /// 配置在建筑上时忽略本字段（收益始终归宿主建筑所属城）。
+        /// </summary>
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public int cityTargetType;
 
         /// <summary>
         /// 特色 Action 列表；建筑初始化时按顺序追加到 Building.actionList。
@@ -96,11 +126,13 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 把本特色的 Action 实例化并追加到建筑动作列表。
+        /// 把本特色的 Action 实例化并追加到宿主动作列表。
+        /// 宿主既可以是普通 <see cref="Building"/>，也可以是城 / 关 / 港（<see cref="City"/>），
+        /// 两者都继承 <see cref="BuildingBase"/>。
         /// </summary>
-        /// <param name="list">建筑动作列表</param>
-        /// <param name="building">宿主建筑</param>
-        public void InitActions(List<ActionBase> list, Building building)
+        /// <param name="list">宿主动作列表</param>
+        /// <param name="building">宿主建筑 / 据点</param>
+        public void InitActions(List<ActionBase> list, BuildingBase building)
         {
             if (list == null || actionEntities == null)
                 return;

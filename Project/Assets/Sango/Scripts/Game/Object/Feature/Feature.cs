@@ -127,27 +127,6 @@ namespace Sango.Core
     }
 
     /// <summary>
-    /// 城池特性的收益归属方式。
-    /// 只有把特性配置到城池（City.featureIds）时才生效；配置给武将时忽略本字段。
-    /// 具体解析见 <see cref="City.ResolveFeatureBenefitCity"/>。
-    /// </summary>
-    public enum CityFeatureTargetType : int
-    {
-        /// <summary>
-        /// 自动（默认，兼容旧数据）：
-        /// 普通城加给自己；关/港加到所属城市；与所属城市不同势力时加到本势力首都。
-        /// </summary>
-        Auto = 0,
-        /// <summary>只加到自己所在据点，不向所属城市转发。</summary>
-        Self = 1,
-        /// <summary>
-        /// 加到所属城市（从属都市）；没有所属城市时加给自己；
-        /// 与所属城市不同势力时加到本势力首都。
-        /// </summary>
-        BelongCity = 2,
-    }
-
-    /// <summary>
     /// 特性
     /// </summary>
     [JsonObject(MemberSerialization.OptIn)]
@@ -193,13 +172,6 @@ namespace Sango.Core
         /// 是否唯一
         /// </summary>
         [JsonProperty] public bool only;
-
-        /// <summary>
-        /// 城池特性的收益归属（<see cref="CityFeatureTargetType"/>）。
-        /// 仅当本特性配置在城池上时生效；0 = 自动（按所属城市/势力判定）。
-        /// </summary>
-        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
-        public int cityTargetType;
 
         /// <summary>
         /// 子特技 Id 列表（仅 <see cref="FeatureKindType.Mixed"/> 混合组使用）。

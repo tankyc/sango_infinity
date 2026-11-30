@@ -10,8 +10,8 @@ namespace Sango.Core.Action
     ///   value        : 每次增加量
     ///   intervalTurns: 间隔回合数（默认 1 = 每回合）
     ///
-    /// 【为什么挂在 OnBuildingTurnStart】建筑回合开始由 Building.OnForceTurnStart 派发，
-    /// 每座建筑每回合只触发一次；资源直接进所属城市，不需要改 BuildingWorking 的收入公式。
+    /// 【为什么要区分宿主】普通建筑挂在 OnBuildingTurnStart（每座建筑每回合一次），
+    /// 城 / 关 / 港宿主挂在 OnCityTurnStart（每座据点每回合一次）；资源直接进目标城池。
     /// 【性能】未配置特色动作的建筑不会创建本 Action；每个 Action 只在自身建筑回合回调时
     /// 做一次引用比较，满间隔时才写资源，无列表分配、无字符串拼接。
     /// </summary>
@@ -39,11 +39,16 @@ namespace Sango.Core.Action
             remainingTurns = durationTurns;
             turnCounter = 0;
 
-            GameEvent.OnBuildingTurnStart += OnBuildingTurnStart;
+            // 城 / 关 / 港宿主走城池回合；普通建筑宿主仍走建筑回合。
+            if (Building is City)
+                GameEvent.OnCityTurnStart += OnCityTurnStart;
+            else
+                GameEvent.OnBuildingTurnStart += OnBuildingTurnStart;
         }
 
         public override void Clear()
         {
+            GameEvent.OnCityTurnStart -= OnCityTurnStart;
             GameEvent.OnBuildingTurnStart -= OnBuildingTurnStart;
         }
 
@@ -54,14 +59,36 @@ namespace Sango.Core.Action
 
         void OnBuildingTurnStart(Building building, Scenario scenario)
         {
-            if (Building == null || building != Building || value == 0)
-                return;
-            // 未完工 / 已失效的建筑不结算；IsComplate 在 Building 子类上。
-            Building concrete = Building as Building;
-            if (concrete == null || !concrete.isComplate || !Building.IsAlive)
+            if (building == Building)
+                ApplyIncome();
+        }
+
+        /// <summary>城 / 关 / 港宿主的回合回调：每座据点每回合只触发一次。</summary>
+        void OnCityTurnStart(City city, Scenario scenario)
+        {
+            if (city == Building)
+                ApplyIncome();
+        }
+
+        /// <summary>公共结算：按宿主类型取目标城池，再按间隔入账。</summary>
+        void ApplyIncome()
+        {
+            if (Building == null || value == 0 || !Building.IsAlive)
                 return;
 
-            // durationTurns > 0 表示限时特色：按建筑回合递减；0 = 永久。
+            City city = Building as City;
+            if (city == null)
+            {
+                // 未完工 / 已失效的普通建筑不结算；IsComplate 在 Building 子类上。
+                Building concrete = Building as Building;
+                if (concrete == null || !concrete.isComplate)
+                    return;
+                city = Building.BelongCity;
+            }
+            if (city == null)
+                return;
+
+            // durationTurns > 0 表示限时特色：按宿主回合递减；0 = 永久。
             if (durationTurns > 0)
             {
                 if (remainingTurns <= 0)
@@ -73,10 +100,6 @@ namespace Sango.Core.Action
             if (turnCounter < intervalTurns)
                 return;
             turnCounter = 0;
-
-            City city = Building.BelongCity;
-            if (city == null)
-                return;
 
             switch (resourceType)
             {
