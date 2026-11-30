@@ -186,7 +186,10 @@ namespace Sango.Loader
             if (obj == null)
             {
                 byte[] fileData = File.ReadAllBytes(filePath);
-                Texture2D texture = new Texture2D(2, 2); // 创建一个空的Texture2D对象，这里的2, 2只是为了初始化，实际尺寸应从图片获取
+                // 【必须显式传 mipChain】new Texture2D(w, h) 这个重载的 mipChain 默认为 true，
+                // 后续 LoadImage 会按该标志生成 mipmap；Apply(updateMipmaps:false) 只是"不更新"，
+                // 并不会移除已经存在的 mipmap 链，导致 needMipmap=false 实际不生效。
+                Texture2D texture = new Texture2D(2, 2, TextureFormat.RGBA32, needMipmap); // 2,2 只是占位，LoadImage 会按图片实际尺寸重建
                 texture.LoadImage(fileData); // 使用LoadImage加载图
                 if (textureNeedCompress)
                 {

@@ -969,6 +969,7 @@ MonoBehaviour:
   btnGroup_2: {fileID: 5494113805497148866}
   recruitBtn1: {fileID: 6879449609054777513}
   recruitBtn2: {fileID: 5696525611503623430}
+  detainBtn: {fileID: 0}
 --- !u!1 &9167501678661684136
 GameObject:
   m_ObjectHideFlags: 0
@@ -2479,6 +2480,10 @@ PrefabInstance:
       propertyPath: m_FontData.m_FontSize
       value: 20
       objectReference: {fileID: 0}
+    - target: {fileID: 3400332264787436986, guid: acab165875cf653498ebaa85da970db2, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 165.7
+      objectReference: {fileID: 0}
     - target: {fileID: 3579008368012202733, guid: acab165875cf653498ebaa85da970db2, type: 3}
       propertyPath: m_FontData.m_FontSize
       value: 20
@@ -2486,6 +2491,10 @@ PrefabInstance:
     - target: {fileID: 3607744383262271950, guid: acab165875cf653498ebaa85da970db2, type: 3}
       propertyPath: m_FontData.m_FontSize
       value: 20
+      objectReference: {fileID: 0}
+    - target: {fileID: 3878225659657544877, guid: acab165875cf653498ebaa85da970db2, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 165.6999
       objectReference: {fileID: 0}
     - target: {fileID: 3905388619333770847, guid: acab165875cf653498ebaa85da970db2, type: 3}
       propertyPath: m_FontData.m_FontSize
@@ -2515,6 +2524,10 @@ PrefabInstance:
       propertyPath: m_SizeDelta.y
       value: 37.5
       objectReference: {fileID: 0}
+    - target: {fileID: 5458361704746371152, guid: acab165875cf653498ebaa85da970db2, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 165.69821
+      objectReference: {fileID: 0}
     - target: {fileID: 5748554208306871824, guid: acab165875cf653498ebaa85da970db2, type: 3}
       propertyPath: m_FontData.m_FontSize
       value: 20
@@ -2535,9 +2548,17 @@ PrefabInstance:
       propertyPath: m_FontData.m_FontSize
       value: 20
       objectReference: {fileID: 0}
+    - target: {fileID: 6684824851021615872, guid: acab165875cf653498ebaa85da970db2, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 165.6999
+      objectReference: {fileID: 0}
     - target: {fileID: 6979553236303640193, guid: acab165875cf653498ebaa85da970db2, type: 3}
       propertyPath: m_FontData.m_FontSize
       value: 20
+      objectReference: {fileID: 0}
+    - target: {fileID: 7181907660010834567, guid: acab165875cf653498ebaa85da970db2, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 171.26982
       objectReference: {fileID: 0}
     - target: {fileID: 7446840577151639232, guid: acab165875cf653498ebaa85da970db2, type: 3}
       propertyPath: m_FontData.m_FontSize
@@ -2578,6 +2599,10 @@ PrefabInstance:
     - target: {fileID: 7899315522995248055, guid: acab165875cf653498ebaa85da970db2, type: 3}
       propertyPath: m_SizeDelta.y
       value: 37.5
+      objectReference: {fileID: 0}
+    - target: {fileID: 8288962873286704608, guid: acab165875cf653498ebaa85da970db2, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 47.19874
       objectReference: {fileID: 0}
     - target: {fileID: 8306278420542719845, guid: acab165875cf653498ebaa85da970db2, type: 3}
       propertyPath: m_SizeDelta.x

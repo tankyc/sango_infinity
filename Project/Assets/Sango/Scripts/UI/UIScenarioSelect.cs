@@ -73,6 +73,20 @@ namespace Sango.UI
 
         }
 
+        /// <summary>
+        /// UGUI 单个 Text 的顶点数超过 65000 会抛
+        /// "ArgumentException: Mesh can not have more than 65000 vertices"。
+        /// 剧本简介由玩家 / Mod 任意填写，是最容易超长的文本，展示前必须截断。
+        /// 6000 字符 ≈ 24000 顶点，仍有足够余量。
+        /// </summary>
+        static string LimitDescription(string text)
+        {
+            const int maxLength = 6000;
+            if (string.IsNullOrEmpty(text) || text.Length <= maxLength)
+                return text;
+            return text.Substring(0, maxLength) + "\n…（内容过长，已截断）";
+        }
+
         public void OnSelectScenario(int index)
         {
             if (curSelectIndex != index)
@@ -125,7 +139,7 @@ namespace Sango.UI
             mapBoundsImg.texture = Render.MapRender.LoadBoundTex(scenario.Map.WorkContent);
 
             scenarioInfoText.text = scenario.GetDateName();
-            scenarioDescText.text = scenarioInfo.description;
+            scenarioDescText.text = LimitDescription(scenarioInfo.description);
             //int i = 0;
             //foreach (ShortCity city in scenario.citySet)
             //{
@@ -415,6 +429,13 @@ namespace Sango.UI
                 if (Scenario.CurSelected == null)
                 {
                     scenario.LoadFullPersonContent();
+                    // 【防御】武将数据损坏时 LoadFullPersonContent 会置 loadFailed（异常已内部吞掉），
+                    // 这里必须中止进入剧本，否则后续会拿半成品 Scenario 继续跑。
+                    if (scenario.loadFailed)
+                    {
+                        Sango.Log.Error($"剧本[{scenario.FilePath}]武将数据损坏，已中止进入剧本", Sango.Log.LogType.World);
+                        return;
+                    }
                     Scenario.CurSelected = new Scenario(scenario.FilePath);
                 }
 

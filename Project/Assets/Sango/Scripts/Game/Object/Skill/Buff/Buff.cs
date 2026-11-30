@@ -13,6 +13,19 @@ namespace Sango.Core
         [JsonProperty] public int subKind;
         [JsonProperty] public int limit;
 
+        /// <summary>
+        /// 最大叠加层数（默认 1 = 不可叠加）。
+        ///
+        /// 【语义】同一部队身上同一个 Buff Id 只保留一个 <see cref="BuffInstance"/>：
+        /// 再次施加时层数 +1（不超过该值），并刷新持续回合；
+        /// 达到上限后继续施加只刷新持续回合，不再增加层数。
+        /// 层数由 <see cref="BuffInstance.stackCount"/> 记录并按存档持久化。
+        /// </summary>
+        [JsonProperty] public int maxStack = 1;
+
+        /// <summary>有效最大层数（数据缺省 / 配成 0 或负数时按 1 处理）</summary>
+        public int MaxStack => maxStack > 0 ? maxStack : 1;
+
         [JsonProperty] public string asset;
 
         [JsonConverter(typeof(Vector3Converter))]

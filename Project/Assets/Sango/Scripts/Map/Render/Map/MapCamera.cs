@@ -38,7 +38,7 @@ namespace Sango.Render
         public float cameraDistanceFactor = 1;
 
         public Vector3 look_position = new Vector3(1407, 0, 796);
-        public Vector2 limitDistance = new Vector2(200f, 630f);
+        public Vector2 limitDistance = new Vector2(200f, 1100f);
         public Vector2 limitAngle = new Vector2(22.5f, 70f);
         public float cur_distance = 300f;
         public Vector3 look_rotate = new Vector3(45f, -90f, 0f);
@@ -382,20 +382,18 @@ namespace Sango.Render
             if (map == null)
                 return;
 
-            float baseDistance = viewDistanceBase > 0.01f ? viewDistanceBase : 300f;
-            float factor = Mathf.Max(1f, distance / baseDistance);
-
             // 远裁剪面：数值口径完全不变（端点 400 / 1800 + 超限放大），这里只提前算出来给下面用
             float farClip = CalcFarClipPlane(distance);
 
             // 视野矩形半径：基准半径、平面交点半径、远裁剪面 + 20 三者取最小
             ApplyShowLimitLength(farClip);
 
-            // 雾效：按"基准值 × factor + 额外视距"放大，保证远景不再被 fogEnd 糊白
+            // 雾效：直接贴合远裁剪面 —— 结束距离 = 裁剪面 + 5（避免远处地形被裁掉），
+            // 开始距离 = 裁剪面 × 0.75，切换相机距离时同步调整
             if (map.mapFog != null)
             {
-                UnityEngine.RenderSettings.fogStartDistance = factor * map.mapFog.fogStart + 300 * (factor - 1);
-                UnityEngine.RenderSettings.fogEndDistance = factor * map.mapFog.fogEnd + 500 * (factor - 1);
+                UnityEngine.RenderSettings.fogStartDistance = farClip * 0.75f;
+                UnityEngine.RenderSettings.fogEndDistance = farClip + 5f;
             }
 
             // 【必须写 camera 字段，不能写 Camera.main】

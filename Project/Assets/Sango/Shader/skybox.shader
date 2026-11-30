@@ -49,7 +49,7 @@ Shader "Sango/skybox"
         }
         LOD 200
 
-        Cull Off
+        //Cull Off
         Lighting Off
         ZWrite Off
         ZTest Off

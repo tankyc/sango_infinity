@@ -934,46 +934,31 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 成功率判断
+        /// 计算技能的**实际成功率**（百分比，可能超过 100 或低于 0），不含随机判定。
+        ///
+        /// 【为什么单独抽出来】AI 评估计略时原先只调用 <see cref="skillSuccessMethod"/> 的裸公式，
+        /// 而真正释放走的是下面 <see cref="CheckSuccess"/> 的完整链路（特性「看破 / 洞察 / 虚实」、
+        /// 奇谋加倍、光环成功率 / 识破率）。两边口径不一致时，AI 会认为成功率 35% 并反复施放，
+        /// 实际却因目标「洞察」等原因恒为 0%，表现为"一直用某个计略、一直失败"。
+        /// AI 侧的 <c>TroopAIUtility.CalcOpen311SuccessChance</c> 必须复用本方法。
         /// </summary>
-        /// <param name="troop"></param>
-        /// <param name="spellCell"></param>
-        /// <returns></returns>
-        public bool CheckSuccess(Cell spellCell)
+        public int CalculateSuccessRate(Troop troop, Cell spellCell)
         {
-            tempSuccessFactor = 1;
+            if (troop == null) troop = master;
+            if (troop == null)
+                return 0;
 
-            // 普通攻击,必中
-            if (IsNormal()) return true;
-
-            // 除开计略,目标只有有控制状态,必中
-            if (spellCell.troop != null && !IsStrategy() && spellCell.troop.HasControlBuff())
-                return true;
-
-            Troop troop = master;
             int baseSuccessRate = 0;
             Tools.OverrideData<int> overrideData = Tools.OverrideData<int>.Create(baseSuccessRate);
             GameEvent.OnTroopBeforeCalculateSkillSuccess?.Invoke(troop, this, spellCell, overrideData);
             baseSuccessRate = overrideData.ValueAndRecycle;
 
-            if (baseSuccessRate >= 100)
-            {
-            Sango.Log.Info($"{troop.BelongForce.Name}的[{troop.Name} 部队 准备释放技能: {Name} =>({spellCell.x},{spellCell.y})] 成功率:{baseSuccessRate}");
-                return true;
-            }
-            else if (baseSuccessRate <= -100)
-            {
-            Sango.Log.Info($"{troop.BelongForce.Name}的[{troop.Name} 部队 准备释放技能: {Name} =>({spellCell.x},{spellCell.y})] 成功率:{baseSuccessRate}");
-                tempSuccessFactor = 0;
-                    return false;
-            }
+            // 必中 / 必定失败由特性直接给出，不再走公式
+            if (baseSuccessRate >= 100 || baseSuccessRate <= -100)
+                return baseSuccessRate;
 
             if (skillSuccessMethod == null)
-            {
-                Sango.Log.Info($"{troop.BelongForce.Name}的[{troop.Name} 部队 准备释放技能: {Name} =>({spellCell.x},{spellCell.y})] 成功率:{successMethod}");
-                tempSuccessFactor = 0;
-                return false;
-            }
+                return 0;
 
             baseSuccessRate = skillSuccessMethod.Calculate(this, troop, spellCell);
 
@@ -990,7 +975,41 @@ namespace Sango.Core
                     baseSuccessRate -= AuraManager.GetValue(auraTarget, AuraActionBase.AURA_SKILL_RESIST);
             }
 
+            return baseSuccessRate;
+        }
+
+        /// <summary>
+        /// 成功率判断（真正释放时调用）
+        /// </summary>
+        /// <param name="troop"></param>
+        /// <param name="spellCell"></param>
+        /// <returns></returns>
+        public bool CheckSuccess(Cell spellCell)
+        {
+            tempSuccessFactor = 1;
+
+            // 普通攻击,必中
+            if (IsNormal()) return true;
+
+            // 除开计略,目标只有有控制状态,必中
+            if (spellCell.troop != null && !IsStrategy() && spellCell.troop.HasControlBuff())
+                return true;
+
+            Troop troop = master;
+            int baseSuccessRate = CalculateSuccessRate(troop, spellCell);
+
             Sango.Log.Info($"{troop.BelongForce.Name}的[{troop.Name} 部队 准备释放技能: {Name} =>({spellCell.x},{spellCell.y})] 成功率:{baseSuccessRate}");
+
+            if (baseSuccessRate >= 100)
+            {
+                return true;
+            }
+            else if (baseSuccessRate <= -100)
+            {
+                tempSuccessFactor = 0;
+                return false;
+            }
+
             bool b_suc = GameRandom.Chance(baseSuccessRate);
             if(!b_suc)
             {
@@ -1719,7 +1738,10 @@ namespace Sango.Core
                                 for (int i = 0; i < checkList.Count; i++)
                                 {
                                     Cell c = checkList[i];
-                                    if (c.CanStay(troop))
+                                    // 【修复】这里必须用被位移方 targetTroop 判定能否停留：
+                                    // 误用施法方 troop 会让"施法方能走、被推方不能走"的格子被错误判为可停，
+                                    // 也可能反过来把本可推动的目标判成受阻（表现为位移不成功）。
+                                    if (c.CanStay(targetTroop))
                                         targetTroop.UpdateCell(c, targetTroop.cell, true);
                                     else
                                     {
@@ -1844,12 +1866,31 @@ namespace Sango.Core
                 }
             }
 
+            // 【幽灵格兜底】位移完成后校正"部队 ↔ 所在格"的占位互指。
+            // 位移途中部队可能因着火 / 地形伤害、或与其它移动流程交错而出现
+            // "cell 指向某一格、该格的 troop 却不是自己"的脏状态；此时格子在寻路里是空的，
+            // 敌军会直接走上来与它重叠。这里只补"格子为空"的情况，不抢占已被别人占的格。
+            EnsureCellRegistered(troop);
+            if (targetTroop != troop)
+                EnsureCellRegistered(targetTroop);
+
             // 目标真的被推走了才发信号（施法部队, 被位移部队, 位移格数）：
             // 被挡住 / 无处可去时格子没变，不算"让敌方部队移动区格"。
             if (targetTroop.IsAlive && targetCellBefore != null && targetTroop.cell != null && targetTroop.cell != targetCellBefore)
             {
                 GameEvent.OnTroopSkillOffset?.Invoke(troop, targetTroop, targetCellBefore.Distance(targetTroop.cell));
             }
+        }
+
+        /// <summary>
+        /// 校正部队与其所在格的占位：仅当"部队仍存活、格子存在、格子当前无部队"时补登记。
+        /// 已有别的部队占据时不抢占，避免把脏数据扩散给另一支部队。
+        /// </summary>
+        static void EnsureCellRegistered(Troop t)
+        {
+            if (t == null || !t.IsAlive || t.cell == null) return;
+            if (t.cell.troop == null)
+                t.cell.troop = t;
         }
 
         /// <summary>

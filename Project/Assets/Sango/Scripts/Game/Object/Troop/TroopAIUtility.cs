@@ -1891,8 +1891,16 @@ namespace Sango.Core
             Troop targetTroop = target != null ? target.troop : null;
             BuildingBase targetBuilding = target != null ? target.building : null;
 
-            // 原版 :1004-1095 / :1098-... 的通用门槛：成功率 0 或 >= 35 才评估
-            bool chancePass = chance == 0 || chance >= cfg.o311StrategyChanceThreshold;
+            // 【成功率门槛】低于门槛不评估。
+            //
+            // 原版写的是「chance == 0 或 chance >= 35」，其中 chance == 0 是为了让"对空地施放"的
+            // 火计 / 妖术等仍能进入评分（这些格子没有目标部队，成功率算法返回 0）。
+            // 但对**以部队为目标**的计略，chance == 0 意味着必定失败：
+            //   · 妖术对空格：SorcerySuccessMethod 明确注释"返回 0 由外层判定失败"；
+            //   · 伏兵 / 伪报 / 扰乱 / 内讧的公式在极端智力差下可以正好算出 0。
+            // 旧写法把 0 一起放行 → AI 选了一个成功率 0 的计略 → CheckSuccess 必然 false，
+            // 下一回合评分不变又继续选 → 玩家看到的就是"一直用、一直失败"。
+            bool chancePass = chance >= cfg.o311StrategyChanceThreshold;
 
             switch ((StrategyType)skill.strategyType)
             {
@@ -2076,8 +2084,17 @@ namespace Sango.Core
 
                 // ---------- 伏兵（:1155-1168） ----------
                 case StrategyType.Fukuhei:
+                    // 伏兵只对敌方部队有意义：目标格没有部队时 AmbushSuccessMethod 返回 0，
+                    // 若仍进入评分会被当成"可选动作"，释放时必然判定失败。
+                    if (targetTroop == null || !troop.IsEnemy(targetTroop)) return 0;
                     if (!chancePass) return 0;
-                    return baseScore + chance + cfg.o311StrategyFukuheiBonus;
+                    // 【可靠性折算】计略失败没有普攻兜底（见 TroopSpellSkillFailEvent），
+                    // 一次失败就是整整一回合白给。原版评分只看固定 +474，与成功率无关，
+                    // 于是 AI 会对 35% 左右的伏兵反复尝试、反复失败。
+                    // 这里把这份收益按成功率折算：成功率越低收益越小，低成功率时自然让位给必中的普攻；
+                    // 智力明显压制目标（成功率 80%+）时仍会正常使用。
+                    int bonusRate = chance > 100 ? 100 : chance;
+                    return baseScore + chance + cfg.o311StrategyFukuheiBonus * bonusRate / 100;
 
                 // ---------- 同讨（:1171-1187） ----------
                 case StrategyType.Doushiuchi:
@@ -3138,12 +3155,19 @@ namespace Sango.Core
         /// <summary>「难所行军」（Techniques.json Id 18）</summary>
         const int TechId_Nanshokougun = 18;
 
-        /// <summary>原版动作的"成功率"项：取技能自身的成功率算法（百分比）</summary>
+        /// <summary>
+        /// 原版动作的"成功率"项：取技能的实际成功率（百分比）。
+        ///
+        /// 【必须与释放口径一致】这里走 <see cref="SkillInstance.CalculateSuccessRate"/>，
+        /// 与 <see cref="SkillInstance.CheckSuccess"/> 共用同一条链路（特性必中 / 识破、奇谋、
+        /// 光环加成与识破）。若只取裸公式，AI 会在目标持有「洞察 / 看破」时仍按 35% 评估，
+        /// 实际成功率恒为 0，于是"一直用计略、一直失败"。
+        /// </summary>
         static int CalcOpen311SuccessChance(Troop troop, SkillInstance skill, Cell spellCell)
         {
-            if (skill.skillSuccessMethod == null)
+            if (skill == null || spellCell == null)
                 return 0;
-            return skill.skillSuccessMethod.Calculate(skill, troop, spellCell);
+            return skill.CalculateSuccessRate(troop, spellCell);
         }
 
         /// <summary>

@@ -130,6 +130,16 @@ namespace Sango.UI
         /// </summary>
         void RefreshUI()
         {
+            // 【防御】CloseAll / 返回主菜单时，子窗口（选择城池）的 OnCloseAction 会晚于
+            // 本窗口关闭触发；此时窗口已关闭、数据可能已被清理，不应再刷新。
+            if (!IsOpen)
+                return;
+            // 【防御】窗口关闭（CloseAll / 返回主菜单）时子窗口的 OnCloseAction 可能晚于
+            // 本窗口销毁，此时数据可能已被清理，或 Governor/CapitalCity 指向已不存在的对象
+            // （例如选择器返回了尚未写入 scenario 的追加武将）。任何一处直接索引都会 NRE。
+            if (scenario == null || newForceData == null)
+                return;
+
             bool isValid = newForceData.Governor > 0;
             createBtn.interactable = !isValid;
             // 都市按钮
@@ -143,27 +153,45 @@ namespace Sango.UI
 
             // 君主
             if (governorText != null)
-                governorText.text = newForceData.Governor > 0 ? scenario.personSet[newForceData.Governor].Name : "-";
+            {
+                ShortPerson governor = scenario.personSet != null
+                    ? scenario.personSet.Get(newForceData.Governor)
+                    : null;
+                governorText.text = governor != null ? governor.Name : "-";
+            }
 
             // 本城
             if (cityText != null)
-                cityText.text = newForceData.CapitalCity > 0 ? scenario.citySet[newForceData.CapitalCity].Name : "-";
+            {
+                ShortCity capital = scenario.citySet != null
+                    ? scenario.citySet.Get(newForceData.CapitalCity)
+                    : null;
+                cityText.text = capital != null ? capital.Name : "-";
+            }
 
             // 支配数（当前只有本城，所以为 1；后续可扩展）
             if (cityCountText != null)
             {
                 int count = 0;
-                scenario.citySet.ForEach(x =>
+                if (scenario.citySet != null)
                 {
-                    if (x.BelongForceId == newForceData.Id)
-                        count++;
-                });
+                    scenario.citySet.ForEach(x =>
+                    {
+                        if (x != null && x.BelongForceId == newForceData.Id)
+                            count++;
+                    });
+                }
                 cityCountText.text = count.ToString();
             }
 
             // 势力颜色
             if (flagColorImage != null)
-                flagColorImage.color = newForceData.Flag > 0 ? commonData.Flags[newForceData.Flag].color : Color.white;
+            {
+                Flag flag = (newForceData.Flag > 0 && commonData != null && commonData.Flags != null)
+                    ? commonData.Flags.Get(newForceData.Flag)
+                    : null;
+                flagColorImage.color = flag != null ? flag.color : Color.white;
+            }
 
             // 爵位：显示当前设定的爵位名（TitleId<=0 视为「无」）
             if (rankText != null)
@@ -208,15 +236,18 @@ namespace Sango.UI
         {
             if (avatarImage == null)
                 return;
-            if (newForceData.Governor > 0)
+            if (newForceData != null && newForceData.Governor > 0 && scenario != null && scenario.personSet != null)
             {
-
-                Texture tex = GameRenderHelper.LoadHeadIcon(scenario.personSet[newForceData.Governor].headIconID);
-                if (tex != null)
+                ShortPerson governor = scenario.personSet.Get(newForceData.Governor);
+                if (governor != null)
                 {
-                    avatarImage.texture = tex;
-                    avatarImage.enabled = true;
-                    return;
+                    Texture tex = GameRenderHelper.LoadHeadIcon(governor.headIconID);
+                    if (tex != null)
+                    {
+                        avatarImage.texture = tex;
+                        avatarImage.enabled = true;
+                        return;
+                    }
                 }
             }
             avatarImage.enabled = false;

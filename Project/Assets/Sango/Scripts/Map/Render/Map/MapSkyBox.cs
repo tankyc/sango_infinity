@@ -521,7 +521,7 @@ namespace Sango.Render
                 return;
 
             // 材质参数被重置（Inspector 换 shader）→ 补回；相机视距变了 → 深度融合区间跟随
-            EnsureMaterialParams();
+            //EnsureMaterialParams();
             SyncDepthFadeWithCamera();
 
             // 优先判断后面的区域

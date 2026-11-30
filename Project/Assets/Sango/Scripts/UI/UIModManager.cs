@@ -582,6 +582,20 @@ namespace Sango.UI
                 scrollbar.SetValueWithoutNotify((float)startIndex / (totalCount - itemCount));
         }
 
+        /// <summary>
+        /// UGUI 单个 Text 顶点数超过 65000 会抛
+        /// "ArgumentException: Mesh can not have more than 65000 vertices"。
+        /// Mod 描述由作者任意填写（常见把整篇 README 塞进来），展示前截断。
+        /// 6000 字符 ≈ 24000 顶点，仍有足够余量。
+        /// </summary>
+        static string LimitDescription(string text)
+        {
+            const int maxLength = 6000;
+            if (string.IsNullOrEmpty(text) || text.Length <= maxLength)
+                return text;
+            return text.Substring(0, maxLength) + "\n…（内容过长，已截断）";
+        }
+
         public void ShowModInfo(int index)
         {
             // 切换选中项即作废上一次的封面/二维码请求
@@ -608,7 +622,7 @@ namespace Sango.UI
             modInfoText.text = string.IsNullOrEmpty(mod.Id)
                 ? $"{mod.Name} v{modVersion}"
                 : $"{mod.Name} v{modVersion}   [{mod.Id}]";
-            modDescriptionText.text = mod.Description;
+            modDescriptionText.text = LimitDescription(mod.Description);
             authorText.text = $"作者: {mod.Author}";
             if (modPosterImg != null)
             {
@@ -754,19 +768,31 @@ namespace Sango.UI
 
         public void OnScrollBarValueChange(float value)
         {
-            startIndex = (int)UnityEngine.Mathf.Lerp(0, totalCount - itemCount, value);
+            // 【防御】totalCount < itemCount 时 Lerp 的上界为负，会算出负的 startIndex；
+            // 后续 allMods[负下标] 直接抛 ArgumentOutOfRange。这里先夹到合法滚动区间。
+            int maxStart = totalCount > itemCount ? totalCount - itemCount : 0;
+            startIndex = (int)UnityEngine.Mathf.Lerp(0, maxStart, value);
+            if (startIndex < 0) startIndex = 0;
+            else if (startIndex > maxStart) startIndex = maxStart;
             UpdateItemStartIndex(startIndex);
         }
 
         public void UpdateItemStartIndex(int startIndex)
         {
-            int enabledCount = enabledMods.Count;
-            for (int i = 0; i < itemCount; i++)
+            if (uIModItems == null)
+                return;
+            if (startIndex < 0)
+                startIndex = 0;
+
+            int modCount = allMods != null ? allMods.Count : 0;
+            for (int i = 0; i < itemCount && i < uIModItems.Length; i++)
             {
                 UIModItem listItem = uIModItems[i];
+                if (listItem == null) continue;
                 int destIndex = i + startIndex;
                 listItem.targetIndex = destIndex;
-                if (destIndex < totalCount)
+                // 用 allMods.Count 而不是 totalCount 做边界，totalCount 可能因异步删除而滞后
+                if (destIndex >= 0 && destIndex < modCount)
                 {
                     Mod.Mod mod = allMods[destIndex];
                     listItem.SetSelected(selectedIndex == destIndex).
@@ -786,19 +812,23 @@ namespace Sango.UI
 
         public void UpShow()
         {
+            int maxStart = totalCount > itemCount ? totalCount - itemCount : 0;
             if (startIndex > 0)
                 startIndex--;
+            if (startIndex > maxStart)
+                startIndex = maxStart;
             UpdateItemStartIndex(startIndex);
-            scrollbar.SetValueWithoutNotify((float)startIndex / (totalCount - itemCount));
+            // 【防御】totalCount <= itemCount 时分母为 0，会写入 NaN 滚动值
+            scrollbar.SetValueWithoutNotify(maxStart > 0 ? (float)startIndex / maxStart : 0f);
         }
 
         public void DownShow()
         {
-            if (startIndex < totalCount - itemCount)
+            int maxStart = totalCount > itemCount ? totalCount - itemCount : 0;
+            if (startIndex < maxStart)
                 startIndex++;
-
             UpdateItemStartIndex(startIndex);
-            scrollbar.SetValueWithoutNotify((float)startIndex / (totalCount - itemCount));
+            scrollbar.SetValueWithoutNotify(maxStart > 0 ? (float)startIndex / maxStart : 0f);
         }
 
         public void OnObjectListItemPressDown(UIModItem item)

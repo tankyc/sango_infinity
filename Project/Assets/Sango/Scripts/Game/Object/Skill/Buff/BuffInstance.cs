@@ -82,6 +82,20 @@ namespace Sango.Core
         [JsonProperty]
         public int leftCounter;
 
+        /// <summary>
+        /// 当前叠加层数（1 = 单层，默认）。
+        ///
+        /// 【旧存档兼容】该字段是后加的，老存档没有此键时保留字段初始化值 1，
+        /// 即按单层处理，不会出现 0 层。
+        /// 【生效范围】仅当 <see cref="Buff.maxStack"/> &gt; 1 时才会增长，
+        /// 由 <see cref="AddStack"/> 维护。
+        /// </summary>
+        [JsonProperty]
+        public int stackCount = 1;
+
+        /// <summary>可叠加的最大层数（Buff 数据缺失 / 未配置时按 1 处理）</summary>
+        public int MaxStack => Buff != null ? Buff.MaxStack : 1;
+
         List<BuffEffect> effects;
         public Troop Target => Manager.Master;
 
@@ -188,6 +202,22 @@ namespace Sango.Core
             effects = null;
         }
 
+        /// <summary>
+        /// 对已存在的同 Id Buff 叠加一层，并刷新持续回合。
+        ///
+        /// 【层数封顶】达到 <see cref="MaxStack"/> 后不再增加层数，但仍刷新回合
+        /// —— 重复施加的价值是延长持续时间，而不是无限叠层。
+        /// 【回合刷新】按本次施加的回合数**重新计时**（覆盖剩余回合，而不是累加）。
+        /// </summary>
+        /// <param name="turnCount">本次施加的持续回合</param>
+        public void AddStack(int turnCount)
+        {
+            if (stackCount < MaxStack)
+                stackCount++;
+
+            leftCounter = turnCount;
+        }
+
         public bool TurnUpdate()
         {
             leftCounter--;
@@ -196,6 +226,12 @@ namespace Sango.Core
                 Clear();
                 return true;
             }
+
+            // 【防御】Manager / Master 可能为空（实例尚未 Init、部队已收尾后又被回合结算扫到）。
+            // 此时只扣持续回合，不执行效果，避免整回合 Buff 结算在这里中断。
+            Troop target = Manager != null ? Manager.Master : null;
+            if (target == null)
+                return false;
 
             // 执行BUFF效果
             //
@@ -207,7 +243,10 @@ namespace Sango.Core
             // 用下标 + 每次检查列表是否已被清空，既避免枚举器失效，也不需要每回合复制列表。
             if (effects != null && effects.Count > 0)
             {
-                for (int i = 0; i < effects.Count; i++)
+                // 【关键】effects 可能在本轮 effect.Action 里被置 null，
+                // 因此判空必须写在 for 的**条件**里；只写在循环体开头时，
+                // 下一轮先求值 effects.Count 就会 NRE（BuffInstance.cs:210 的实际根因）。
+                for (int i = 0; effects != null && i < effects.Count; i++)
                 {
                     // Action 里可能已经 Clear 掉整个 effects（列表被置 null）
                     if (effects == null)
@@ -217,7 +256,7 @@ namespace Sango.Core
                     if (effect == null)
                         continue;
 
-                    effect.Action(this, Target, null, null);
+                    effect.Action(this, target, null, null);
                 }
             }
 

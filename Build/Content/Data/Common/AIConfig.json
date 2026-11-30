@@ -361,8 +361,8 @@
   "o311TacticActionBonus": 949,
   // 计略基础常量 —— 原版 add_strategy_action:894 的 base_score += ... + 500
   "o311StrategyBaseBonus": 500,
-  // 计略成功率门槛（%）：低于该值不评估目标相关加减（原版 `chance >= 35`）
-  "o311StrategyChanceThreshold": 35,
+  // 计略成功率门槛（%）：低于该值不评估目标相关加减（原版 `chance >= 65`）
+  "o311StrategyChanceThreshold": 65,
   // 消火：自己脚下（无「火神」）时的分值 —— 原版 :909-912
   "o311StrategyShoukaSelf": 20000,
   // 消火：友方据点 / 已行动部队 —— 原版 :927 / :950

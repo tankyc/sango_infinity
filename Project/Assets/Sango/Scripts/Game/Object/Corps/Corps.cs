@@ -10,6 +10,8 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
+using Sango.Core.Player;
+
 namespace Sango.Core
 {
     /// <summary>
@@ -115,7 +117,9 @@ namespace Sango.Core
         /// （s11_sys_scen_district.cpp:161-170），并没有"锁定玩家任命"的概念，
         /// 因此本字段属于**原版无对应实现**的自主设计：只用来让玩家势力的任命能持久，
         /// AI 势力从不写入（恒为 0），行为与原版一致。
-        /// 指定的武将一旦失效（阵亡 / 被俘 / 调离本军团），该标记会被自动清空并回落到自动推举。
+        /// 指定的武将一旦失效（阵亡 / 被俘 / 调离本军团），该标记会被自动清空；
+        /// 若随后的自动推举成功，则把推举出的新都督重新写入本字段，
+        /// 避免之后每次 needUpdateCommander 触发都重新择优（"一直重算都督"）。
         /// </summary>
         [JsonProperty]
         public int playerCommanderId;
@@ -1213,6 +1217,13 @@ namespace Sango.Core
             // 只要玩家指定的人仍然合法（活着 / 未成俘虏 / 仍在本军团），就直接沿用他。
             // 加 Scenario.Cur 判空：编辑器预览等没有剧本的场景下不要走这段，
             // 否则 Get 返回 null 会被误判成"指定的人已失效"，把标记白清掉。
+            bool playerCommanderInvalidated = false;
+            // 通知用：本次是否发生了"旧都督失效"，以及失效信息
+            bool commanderInvalidated = false;
+            Person previousCommander = mComander;
+            string oldCommanderName = null;
+            string invalidReason = null;
+            City notifyCity = null;
             if (playerCommanderId > 0 && Scenario.Cur != null)
             {
                 Person assigned = Scenario.Cur.personSet.Get(playerCommanderId);
@@ -1228,6 +1239,41 @@ namespace Sango.Core
 
                 Sango.Log.Info($"*[军团]{Name} 玩家指定的军团长已失效，改为自动推举");
                 playerCommanderId = 0;
+                playerCommanderInvalidated = true;
+                commanderInvalidated = true;
+
+                // 记录变更前的都督与失效原因，用于给玩家发都督变更消息
+                oldCommanderName = assigned != null
+                    ? assigned.Name
+                    : (mComander != null ? mComander.Name : "原都督");
+                notifyCity = assigned != null
+                    ? assigned.BelongCity
+                    : (mComander != null ? mComander.BelongCity : null);
+                if (assigned == null)
+                    invalidReason = "已不存在";
+                else if (!assigned.IsAlive)
+                    invalidReason = "已阵亡";
+                else if (assigned.IsPrisoner)
+                    invalidReason = "已被俘";
+                else
+                    invalidReason = "已调离本军团";
+            }
+            else if (previousCommander != null)
+            {
+                // 自动推举出来的都督同样可能阵亡 / 被俘 / 调离；玩家军团也要给提示
+                if (!previousCommander.IsAlive)
+                    invalidReason = "已阵亡";
+                else if (previousCommander.IsPrisoner)
+                    invalidReason = "已被俘";
+                else if (previousCommander.BelongCorps != this)
+                    invalidReason = "已调离本军团";
+
+                if (invalidReason != null)
+                {
+                    commanderInvalidated = true;
+                    oldCommanderName = previousCommander.Name;
+                    notifyCity = previousCommander.BelongCity;
+                }
             }
 
             Person dest = null;
@@ -1251,6 +1297,22 @@ namespace Sango.Core
             {
                 mComander.SetStateCommander();
 
+                // 【修复】玩家指定的都督失效后，自动推举成功要把结果写回 playerCommanderId。
+                // 否则标记一直是 0，下一次 needUpdateCommander 触发又会重新择优，
+                // 表现为"都督一直在重新计算 / 被换人"。
+                if (playerCommanderInvalidated)
+                    playerCommanderId = mComander.Id;
+
+                // 玩家的军团：把都督变更与原因写进玩家消息，避免界面无任何提示
+                if (commanderInvalidated && IsPlayer)
+                {
+                    PlayerMessage.AddTextMessage(
+                        $"【军团】{Name}：都督 {oldCommanderName} {invalidReason}，已任命 {mComander.Name} 为新都督。",
+                        BelongForce,
+                        notifyCity != null ? notifyCity.x : 0,
+                        notifyCity != null ? notifyCity.y : 0);
+                }
+
                 // 【原版对齐】s11_sys_scen_district.cpp:204-209：
                 //   都督身份一变，"谁能当太守"的最优解就变了（原版 building_appoint_taishu
                 //   会优先挑 mibun <= Mibun_Totoku 的人当太守），所以它对本军团**所有据点**
@@ -1268,6 +1330,17 @@ namespace Sango.Core
             if (!IsCaptainCorps)
             {
                 Sango.Log.Info($"*[军团]{BelongForce?.Name} 的第 {number} 军团无人可任都督，整军并入主军团");
+
+                // 玩家的军团：都督失效且无人可任，同样要给玩家消息提示
+                if (commanderInvalidated && IsPlayer)
+                {
+                    PlayerMessage.AddTextMessage(
+                        $"【军团】{Name}：都督 {oldCommanderName} {invalidReason}，军团内无合适人选，军团已解散并入主军团。",
+                        BelongForce,
+                        notifyCity != null ? notifyCity.x : 0,
+                        notifyCity != null ? notifyCity.y : 0);
+                }
+
                 BelongForce?.DeleteCorps(this);
             }
         }

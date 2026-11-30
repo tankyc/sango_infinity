@@ -141,6 +141,18 @@ namespace Sango.Core
             }
 
             Buff buff = Scenario.Cur.GetObject<Buff>(id);
+
+            // 【叠加】同一 Buff 在部队身上只保留一个实例：
+            // 已存在时不新建，而是层数 +1（上限 Buff.maxStack，默认 1 即不可叠加）
+            // 并刷新持续回合。这样重复施加不会因为多实例导致效果数值翻倍，
+            // 也不会让特效资源引用计数跟着实例数一起膨胀。
+            BuffInstance exist = FindBuff(id);
+            if (exist != null)
+            {
+                exist.AddStack(turnCount);
+                return;
+            }
+
             BuffInstance buffInstance = new BuffInstance()
             {
                 leftCounter = turnCount,
@@ -148,6 +160,18 @@ namespace Sango.Core
             buffInstance.Init(this, buff, srcTroop);
             _buffs.Add(buffInstance);
             RefreshMasterStateFlags();
+        }
+
+        /// <summary>按 Buff Id 查找身上的实例（不存在返回 null）</summary>
+        BuffInstance FindBuff(int id)
+        {
+            for (int i = 0; i < _buffs.Count; i++)
+            {
+                BuffInstance ins = _buffs[i];
+                if (ins != null && ins.Buff != null && ins.Buff.Id == id)
+                    return ins;
+            }
+            return null;
         }
 
         public void RemoveBuff(int id)
@@ -323,10 +347,13 @@ namespace Sango.Core
             for (int i = 0; i < _buffs.Count; i++)
             {
                 BuffInstance buff = _buffs[i];
+                // 【防御】读档 / 已清理的列表里可能有空元素，不能让单个 null 打断整回合结算
+                if (buff == null)
+                    continue;
                 buff.TurnUpdate();
             }
 
-            _buffs.RemoveAll(x => x.leftCounter < 0);
+            _buffs.RemoveAll(x => x == null || x.leftCounter < 0);
 
             // 到期移除走的是 RemoveAll，不经过 RemoveBuff —— 必须在这里补一次状态位重算，
             // 否则"混乱到期消失、ZOC 抑制却还在"。

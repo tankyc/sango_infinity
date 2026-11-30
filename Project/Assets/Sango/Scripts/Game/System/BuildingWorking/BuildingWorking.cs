@@ -799,6 +799,22 @@ namespace Sango.Core
             GameUtility.ClearJobFeature();
         }
 
+        /// <summary>
+        /// 生产物品入库前，按 OnBuildingProduceItem 修正数量（建筑特色：提升某类兵装产量）。
+        /// </summary>
+        /// <param name="building">生产建筑</param>
+        /// <param name="storeKind">物品存储类别</param>
+        /// <param name="count">原始产出数量</param>
+        /// <returns>修正后的数量</returns>
+        int ApplyProduceItemCount(Building building, int storeKind, int count)
+        {
+            if (GameEvent.OnBuildingProduceItem == null)
+                return count;
+            Tools.OverrideData<int> data = Tools.OverrideData<int>.Create(count);
+            GameEvent.OnBuildingProduceItem.Invoke(building, storeKind, data);
+            return data.ValueAndRecycle;
+        }
+
         void OnCityCalculateHarvest(City city)
         {
             if (city.BelongCorps == null)
@@ -1337,18 +1353,19 @@ namespace Sango.Core
                                 p = targetIndex + 2;
                             }
 
-                            city.AddItem(p, building.AccumulatedProduct);
+                            int produceNum = ApplyProduceItemCount(building, p, building.AccumulatedProduct);
+                            city.AddItem(p, produceNum);
                             city.Render?.UpdateRender();
                             switch (p)
                             {
                                 case 2:
-                                    building.Render?.ShowInfo(building.AccumulatedProduct, (int)InfoType.Spear);
+                                    building.Render?.ShowInfo(produceNum, (int)InfoType.Spear);
                                     break;
                                 case 3:
-                                    building.Render?.ShowInfo(building.AccumulatedProduct, (int)InfoType.Sword);
+                                    building.Render?.ShowInfo(produceNum, (int)InfoType.Sword);
                                     break;
                                 case 4:
-                                    building.Render?.ShowInfo(building.AccumulatedProduct, (int)InfoType.CrossBow);
+                                    building.Render?.ShowInfo(produceNum, (int)InfoType.CrossBow);
                                     break;
                             }
                             building.AccumulatedProduct = 0;
@@ -1361,9 +1378,10 @@ namespace Sango.Core
                             if (building.ProductItemId == 0)
                                 p = 5;
 
-                            city.AddItem(p, building.AccumulatedProduct);
+                            int produceNum = ApplyProduceItemCount(building, p, building.AccumulatedProduct);
+                            city.AddItem(p, produceNum);
                             city.Render?.UpdateRender();
-                            building.Render?.ShowInfo(building.AccumulatedProduct, (int)InfoType.Horse);
+                            building.Render?.ShowInfo(produceNum, (int)InfoType.Horse);
                             building.AccumulatedProduct = 0;
                         }
                         break;
@@ -1382,9 +1400,10 @@ namespace Sango.Core
                             }
 
                             ItemType itemType = scenario.GetObject<ItemType>(targetBoatId);
-                            city.AddItem(itemType.storeKind, building.AccumulatedProduct);
+                            int produceNum = ApplyProduceItemCount(building, itemType.storeKind, building.AccumulatedProduct);
+                            city.AddItem(itemType.storeKind, produceNum);
                             city.Render?.UpdateRender();
-                            building.Render?.ShowInfo(building.AccumulatedProduct, targetBoatId);
+                            building.Render?.ShowInfo(produceNum, targetBoatId);
                             building.AccumulatedProduct = 0;
                         }
                         break;
@@ -1422,9 +1441,10 @@ namespace Sango.Core
                             }
 
                             ItemType itemType = scenario.GetObject<ItemType>(p);
-                            city.AddItem(itemType.storeKind, building.AccumulatedProduct);
+                            int produceNum = ApplyProduceItemCount(building, itemType.storeKind, building.AccumulatedProduct);
+                            city.AddItem(itemType.storeKind, produceNum);
                             city.Render?.UpdateRender();
-                            building.Render?.ShowInfo(building.AccumulatedProduct, p - 1);
+                            building.Render?.ShowInfo(produceNum, p - 1);
                             building.AccumulatedProduct = 0;
                         }
                         break;

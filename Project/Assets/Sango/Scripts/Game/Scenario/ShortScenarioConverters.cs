@@ -211,6 +211,9 @@ namespace Sango.Core
                     case "food":
                         city.food = Convert.ToInt32(reader.Value, CultureInfo.InvariantCulture);
                         break;
+                    case "featureIds":
+                        city.featureIds = serializer.Deserialize<int[]>(reader);
+                        break;
                     default:
                         reader.Skip();
                         break;

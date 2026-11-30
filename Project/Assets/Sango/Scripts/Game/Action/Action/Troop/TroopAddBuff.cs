@@ -12,8 +12,8 @@ namespace Sango.Core.Action
     /// values / weight 一一对应的「持续回合数」池与权重（按权重随机取一个回合数，两者长度必须相等；
     ///   仅在未配置 counter 时使用）；targetType 0 行动方 / 1 目标方；condition 额外条件。
     ///
-    /// 【counter 缺省为什么回退 values】BuffInstance 只有 leftCounter（剩余回合），没有层数概念，
-    /// AddBuff 的第二个参数就是回合数。早期配置只写了 values / weight，代码把随机出的值直接
+    /// 【counter 缺省为什么回退 values】AddBuff 的第二个参数是**持续回合数**
+    /// （BuffInstance.leftCounter；叠加层数由 BuffInstance.stackCount 单独记录）。早期配置只写了 values / weight，代码把随机出的值直接
     /// 当作回合数传入（Skills.json 妖术、Features.json 三处混乱均如此）。若改成"只认 counter"，
     /// 这些既有配置会因为缺字段变成 0 回合、在该部队下个势力回合开始即到期消失。
     /// 因此：counter &gt; 0 时以 counter 为准；counter &lt;= 0 时按 values / weight 随机取回合数，

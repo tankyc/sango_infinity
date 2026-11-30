@@ -90,7 +90,7 @@ namespace Sango.UI
 
             for (int kk = 0; kk < scenario.citySet.Count; kk++)
             {
-                ShortCity city = scenario.citySet[kk];
+                ShortCity city = scenario.citySet.Get(kk);
                 if (city == null) continue;
                 if (city.BuildingType > 1) continue;
                 if (city.Id == 0) continue;
@@ -106,7 +106,11 @@ namespace Sango.UI
                     ShortForce shortForce = scenario.forceSet.Get(city.BelongForceId);
                     if (shortForce == null)
                         continue;
-                    Flag flag = scenario.CommonData != null && scenario.CommonData.Flags != null ? scenario.CommonData.Flags[shortForce.Flag] : null;
+                    // 【防御】shortForce.Flag 可能超出 Flags 数组长度（编辑器里删过旗帜 / 旧数据），
+                    // 直接索引会抛 IndexOutOfRangeException；Get 越界返回 null，走白色兜底。
+                    Flag flag = (scenario.CommonData != null && scenario.CommonData.Flags != null)
+                        ? scenario.CommonData.Flags.Get(shortForce.Flag)
+                        : null;
                     toggle.SetInavtive(true);
                     toggle.SetColor(flag != null ? flag.color : Color.white);
                 }
@@ -230,7 +234,7 @@ namespace Sango.UI
             createPool.Reset();
             for (int kk = 0; kk < scenario.citySet.Count; kk++)
             {
-                ShortCity city = scenario.citySet[kk];
+                ShortCity city = scenario.citySet.Get(kk);
                 if (city == null) continue;
                 if (city.BuildingType > 1) continue;
                 if (city.Id == 0) continue;
@@ -249,7 +253,7 @@ namespace Sango.UI
                     ShortForce shortForce = scenario.forceSet.Get(city.BelongForceId);
                     if (shortForce == null)
                         continue;
-                    Flag flag = scenario.CommonData != null && scenario.CommonData.Flags != null ? scenario.CommonData.Flags[shortForce.Flag] : null;
+                    Flag flag = scenario.CommonData != null && scenario.CommonData.Flags != null ? scenario.CommonData.Flags.Get(shortForce.Flag) : null;
                     toggle.SetColor(flag != null ? flag.color : Color.white);
                     bool contarins = selecte_list.Contains(city);
                     toggle.SetInavtive(!contarins);
@@ -287,7 +291,7 @@ namespace Sango.UI
             createPool.Reset();
             for (int kk = 0; kk < scenario.citySet.Count; kk++)
             {
-                ShortCity city = scenario.citySet[kk];
+                ShortCity city = scenario.citySet.Get(kk);
                 if (city == null) continue;
                 if (city.BuildingType > 1) continue;
                 if (city.Id == 0) continue;
@@ -306,7 +310,7 @@ namespace Sango.UI
                     ShortForce shortForce = scenario.forceSet.Get(city.BelongForceId);
                     if (shortForce == null)
                         continue;
-                    Flag flag = scenario.CommonData != null && scenario.CommonData.Flags != null ? scenario.CommonData.Flags[shortForce.Flag] : null;
+                    Flag flag = scenario.CommonData != null && scenario.CommonData.Flags != null ? scenario.CommonData.Flags.Get(shortForce.Flag) : null;
                     toggle.SetColor(flag != null ? flag.color : Color.white);
                     toggle.SetInavtive(false);
                     toggle.onSelectShortAction = OnSelectMapCity;

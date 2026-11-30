@@ -3511,8 +3511,16 @@ namespace Sango.Core
 
             if (isEndMove)
             {
+                // 【修复 · 原地移动导致站位被清空 / 与敌军重叠】
+                // 位移类战法可能出现"目的地就是当前格"的情况（位移被挡、零距离位移、
+                // 或在移动事件排队期间已被别的流程改变到该格）。此时若照旧执行
+                // `cell.troop = null`，因为 destCell 与 cell 是同一个对象，等于把自己
+                // 从当前格解绑：格子的占位被放开，但部队与模型仍留在原地，
+                // 下回合敌军寻路看到空格便直接走上来，形成重叠的幽灵部队。
+                if (destCell != cell)
+                    cell.troop = null;
+
                 destCell.troop = this;
-                cell.troop = null;
                 cell = destCell;
 
                 // 【新出兵】整段移动结束、且已站到野外格 = 真正走出城头了：

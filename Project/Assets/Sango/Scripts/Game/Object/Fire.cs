@@ -52,6 +52,30 @@ namespace Sango.Core
             set { mCell = value; cellPos = CellXY.From(value); }
         }
 
+        /// <summary>
+        /// 火焰的"来源格"：这团火是从哪一格烧过来的。
+        ///   · 火计直接点燃 → 施法部队所在格
+        ///   · 火势蔓延      → 父火焰所在格
+        /// 陷阱（火球 / 落石）被火焰点燃时需要靠它算出"触发方向"：
+        /// 有来源格才知道该往哪条直线上滚；否则只能点燃本格。
+        /// 存档形态沿用 [x, y]，旧存档缺省为无效坐标。
+        /// </summary>
+        [JsonProperty("srcCell")]
+        [JsonConverter(typeof(CellXYConverter))]
+        public CellXY srcCellPos = CellXY.Invalid;
+
+        Cell mSrcCell;
+        /// <summary>来源格；写入时自动同步坐标</summary>
+        public Cell srcCell
+        {
+            get
+            {
+                if (mSrcCell == null) mSrcCell = srcCellPos.ToCell();
+                return mSrcCell;
+            }
+            set { mSrcCell = value; srcCellPos = CellXY.From(value); }
+        }
+
         public FireRender Render { get; private set; }
 
         public override void Init(Scenario scenario)
@@ -274,6 +298,7 @@ namespace Sango.Core
                 damage = damage,
                 intelligence = intelligence,
                 cell = target,
+                srcCell = cell,                             // 来源格 = 父火焰所在格，供陷阱判定触发方向
                 generation = nextGeneration,                // 记录蔓延代数
                 counter = lifespan,                         // 独立随机寿命，不影响父火
             };

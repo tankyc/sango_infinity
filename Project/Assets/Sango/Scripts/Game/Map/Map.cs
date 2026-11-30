@@ -62,6 +62,7 @@ namespace Sango.Core
                 CellSet.Clear();
                 CellSet = null;
             }
+            cellFixApplied = false;
         }
 
         /// <summary>
@@ -138,6 +139,10 @@ namespace Sango.Core
                     }
                 }
             }
+
+            // 地图二进制读取完成后，套用 Data/MapFix/<地图名>.json 的地格覆盖。
+            // 放在这里可保证后续 Map.Init 的格位（含水陆高度）按覆盖后的地形重建。
+            ApplyCellFix(scenario);
         }
         /// <summary>
         /// 初始化地图
@@ -145,6 +150,9 @@ namespace Sango.Core
         /// <param name="scenario">场景对象</param>
         public void Init(Scenario scenario)
         {
+            // 兜底：读档等流程可能未走 Map.Load（CellSet 由存档恢复），
+            // 这里在格位计算前再尝试一次；同一地图已应用过则由 cellFixApplied 直接跳过。
+            ApplyCellFix(scenario);
             CellSet.Init(this);
         }
 
@@ -162,6 +170,8 @@ namespace Sango.Core
             CellSet.Init(w, h);
             GridSize = gridSize;
             HexWorld = new Hexagon.HexWorld(new Hexagon.Point(gridSize, gridSize), new Hexagon.Point(0, 0));
+            // 重建了全新的格子集合 → 之前应用的覆盖结果已失效，允许重新套用
+            cellFixApplied = false;
         }
         /// <summary>
         /// 根据坐标获取单元格

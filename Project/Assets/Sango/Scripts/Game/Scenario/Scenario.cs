@@ -1691,34 +1691,45 @@ namespace Sango.Core
                 }
             });
 
+            if (addData.citySet != null)
             addData.citySet.ForEach(city =>
             {
+                if (city == null) return;
                 if (city.BelongForceId > 0)
                 {
-                    ShortForce force = addData.forceSet[city.BelongForceId];
-                    if (force.IsAppend)
+                    // 【防御】自建数据里缺少对应势力 / 目标城里没有这座城时直接跳过，
+                    // 否则 force.IsAppend 或 c.BelongForceId 会空引用，整局读档失败。
+                    ShortForce force = addData.forceSet != null ? addData.forceSet.Get(city.BelongForceId) : null;
+                    if (force == null || !force.IsAppend) return;
+
+                    City c = scenario.citySet != null ? scenario.citySet.Get(city.Id) : null;
+                    if (c == null)
                     {
-                        city.BelongCorpsId = force.CapitalCorps;
-
-                        bool isCapitalCity = city.Id == force.CapitalCity;
-
-                        City c = scenario.citySet[city.Id];
-                        c.BelongForceId = force.Id;
-                        c.BelongCorpsId = force.CapitalCorps;
-
-                        // 准备兵装,钱粮和士兵
-                        c.food = 43000 - 3000 * scenario.Variables.difficulty;
-                        c.gold = 4300 - 300 * scenario.Variables.difficulty;
-                        c.troops = 11000 - 1000 * scenario.Variables.difficulty + (isCapitalCity ? 10000 : 0);
-                        c.security = 90 - 5 * scenario.Variables.difficulty;
-                        c.morale = 85 - 5 * scenario.Variables.difficulty;
-                        int k = 5500 - 500 * scenario.Variables.difficulty;
-                        c.itemStore.Add(2, k);
-                        c.itemStore.Add(3, k);
-                        c.itemStore.Add(4, k);
-                        k = 2500 - 500 * scenario.Variables.difficulty;
-                        c.itemStore.Add(5, k);
+                        Sango.Log.Warning($"*[剧本] 自建城池 Id={city.Id} 在目标剧本中不存在，已跳过归属设置");
+                        return;
                     }
+
+                    city.BelongCorpsId = force.CapitalCorps;
+
+                    bool isCapitalCity = city.Id == force.CapitalCity;
+
+                    c.BelongForceId = force.Id;
+                    c.BelongCorpsId = force.CapitalCorps;
+
+                    // 准备兵装,钱粮和士兵
+                    c.food = 43000 - 3000 * scenario.Variables.difficulty;
+                    c.gold = 4300 - 300 * scenario.Variables.difficulty;
+                    c.troops = 11000 - 1000 * scenario.Variables.difficulty + (isCapitalCity ? 10000 : 0);
+                    c.security = 90 - 5 * scenario.Variables.difficulty;
+                    c.morale = 85 - 5 * scenario.Variables.difficulty;
+                    // 自建城池配置的特性一并带到运行期城池（Init 时按 featureIds 解析）
+                    c.featureIds = city.featureIds != null ? (int[])city.featureIds.Clone() : null;
+                    int k = 5500 - 500 * scenario.Variables.difficulty;
+                    c.itemStore.Add(2, k);
+                    c.itemStore.Add(3, k);
+                    c.itemStore.Add(4, k);
+                    k = 2500 - 500 * scenario.Variables.difficulty;
+                    c.itemStore.Add(5, k);
                 }
             });
 
@@ -1745,9 +1756,18 @@ namespace Sango.Core
                     if (person.state == (int)PersonStateType.Normal || person.state == (int)PersonStateType.Governor)
                     {
                         person.loyalty = 100;
-                        City city = scenario.citySet[x.BelongCityId];
-                        ShortCity shortCity = addData.citySet[x.BelongCityId];
-                        person.BelongCorpsId = System.Math.Max(city.BelongCorpsId, shortCity.BelongCorpsId);
+                        // 【防御】归属城在目标剧本 / 自建数据里都可能缺失（删城后的旧自建数据），
+                        // 直接索引会 NRE / IndexOutOfRange，导致读档整体失败。
+                        City city = scenario.citySet != null ? scenario.citySet.Get(x.BelongCityId) : null;
+                        ShortCity shortCity = addData.citySet != null ? addData.citySet.Get(x.BelongCityId) : null;
+                        if (city != null && shortCity != null)
+                        {
+                            person.BelongCorpsId = System.Math.Max(city.BelongCorpsId, shortCity.BelongCorpsId);
+                        }
+                        else
+                        {
+                            Sango.Log.Warning($"*[剧本] 追加武将 Id={x.Id} 的归属城 Id={x.BelongCityId} 不存在，已跳过军团归属修正");
+                        }
                     }
                     else if(person.state == (int)PersonStateType.Unemployed)
                     {

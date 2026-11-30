@@ -311,6 +311,23 @@ namespace Sango.Core.Action
             // 建筑特色：每 N 回合额外资源 / 道具收入（Data/Common/BuildingFeatures.json）。
             Register("BuildingFeatureResourceIncome", CraeteHandle<BuildingFeatureResourceIncome>);
             Register("BuildingFeatureItemIncome", CraeteHandle<BuildingFeatureItemIncome>);
+            // 建筑特色（城池效果）：金/粮收入、粮食消耗、内政速度。
+            Register("BuildingFeatureCityGoldHarvest", CraeteHandle<BuildingFeatureCityGoldHarvest>);
+            Register("BuildingFeatureCityFoodHarvest", CraeteHandle<BuildingFeatureCityFoodHarvest>);
+            Register("BuildingFeatureCityFoodCost", CraeteHandle<BuildingFeatureCityFoodCost>);
+            Register("BuildingFeatureCityWorkSpeed", CraeteHandle<BuildingFeatureCityWorkSpeed>);
+            Register("BuildingFeatureCityResearchCost", CraeteHandle<BuildingFeatureCityResearchCost>);
+            Register("BuildingFeatureCitySearching", CraeteHandle<BuildingFeatureCitySearching>);
+            // 建筑特色（城防）：耐久上限 / 回复 / 减伤、驻军上限、治安。
+            Register("BuildingFeatureCityDurabilityLimit", CraeteHandle<BuildingFeatureCityDurabilityLimit>);
+            Register("BuildingFeatureCityDurabilityRecover", CraeteHandle<BuildingFeatureCityDurabilityRecover>);
+            Register("BuildingFeatureCityDurabilityReduce", CraeteHandle<BuildingFeatureCityDurabilityReduce>);
+            Register("BuildingFeatureCityTroopsLimit", CraeteHandle<BuildingFeatureCityTroopsLimit>);
+            Register("BuildingFeatureCitySecurity", CraeteHandle<BuildingFeatureCitySecurity>);
+            // 建筑特色（人口 / 产出）。
+            Register("BuildingFeatureCityPopulation", CraeteHandle<BuildingFeatureCityPopulation>);
+            Register("BuildingFeatureCityProduct", CraeteHandle<BuildingFeatureCityProduct>);
+            Register("BuildingFeatureProductBoost", CraeteHandle<BuildingFeatureProductBoost>);
             // 建筑触发器容器：triggerList 决定时机（回合开始/结束、建造完成），actionList 依次执行。
             Register("BuildingTriggerAction", CraeteHandle<BuildingTriggerAction>);
             // 城市触发器容器：triggerList 决定时机（回合开始/结束、月初、换季、陷落），actionList 依次执行。

@@ -624,6 +624,12 @@ namespace Sango.Core
         /// </summary>
         public static EventDelegate<BuildingBase, OverrideData<int>> OnBuildingCalculateProduct;
 
+        /// <summary>
+        /// 建筑生产出的物品真正入库前派发，可修改入库数量。
+        /// BuildingBase, storeKind, OverrideData(数量)
+        /// </summary>
+        public static EventDelegate<BuildingBase, int, OverrideData<int>> OnBuildingProduceItem;
+
 
         /// <summary>
         /// 可监听改计算建筑反击攻击力

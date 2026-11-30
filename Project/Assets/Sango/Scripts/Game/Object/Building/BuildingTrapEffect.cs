@@ -147,8 +147,8 @@ namespace Sango.Core
             // 命中目标数：原版 trap_anim 用 len(damage_list) 累计，既用于放大技巧点，也用于功绩日志。
             int hitCount = 0;
 
-            // 火球 / 落石需要"来源方向"：攻击者所在格 → 陷阱格
-            Cell srcCell = (attacker != null && attacker.cell != null) ? attacker.cell : null;
+            // 火球 / 落石需要"来源方向"：来源格 → 陷阱格
+            Cell srcCell = ResolveSourceCell(atk, firstCell);
 
             visited.Add(firstCell);
 
@@ -627,6 +627,36 @@ namespace Sango.Core
         #endregion
 
         #region 工具
+
+        /// <summary>
+        /// 解析陷阱"来源格"，用于火球 / 落石的滚动方向。
+        ///
+        /// 触发来源可能是：
+        ///   · 部队 / 战法 → 施法部队所在格（普攻、战法都走这里）；
+        ///   · 火焰       → 这团火的 <see cref="Fire.srcCell"/>。
+        ///     火计 / 蔓延时火本身就在陷阱格上，<c>AsTroop()</c> 为空，若只看部队会丢失方向，
+        ///     导致火球只点燃本格、不沿直线滚动（"火球炸了却什么都没发生"）。
+        ///   · 建筑反击   → 建筑中心格。
+        /// 来源格与陷阱格相同（原地起火）时没有方向，返回 null，交由调用方退化处理。
+        /// </summary>
+        static Cell ResolveSourceCell(SangoObject atk, Cell trapCell)
+        {
+            if (atk == null)
+                return null;
+
+            Troop troop = atk.AsTroop();
+            if (troop != null && troop.cell != null)
+                return troop.cell;
+
+            Cell src = null;
+            if (atk is Fire fire)
+                src = fire.srcCell;
+            else if (atk is BuildingBase building)
+                src = building.CenterCell;
+
+            // 与陷阱同格说明方向未知（火就烧在陷阱上），不能拿自己算方向
+            return src != trapCell ? src : null;
+        }
 
         /// <summary>
         /// 目标部队是否免疫火焰伤害。

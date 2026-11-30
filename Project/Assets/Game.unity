@@ -678,8 +678,8 @@ Camera:
   m_GameObject: {fileID: 852024175}
   m_Enabled: 1
   serializedVersion: 2
-  m_ClearFlags: 1
-  m_BackGroundColor: {r: 0.02, g: 0.03, b: 0.08, a: 1}
+  m_ClearFlags: 2
+  m_BackGroundColor: {r: 0.81960785, g: 0.8, b: 0.7529412, a: 1}
   m_projectionMatrixMode: 1
   m_GateFitMode: 2
   m_FOVAxisMode: 0

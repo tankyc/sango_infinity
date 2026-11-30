@@ -297,6 +297,11 @@ namespace Sango.Tools
 
         public override void Modify(Vector3 center, MapEditor editor)
         {
+            // 【防御】地图编辑器在剧本尚未加载 / 已卸载时仍可能收到笔刷事件，
+            // 此时 editor.scenario 为 null，建城末尾的 citySet.Add 会空引用。
+            if (editor == null || editor.scenario == null || editor.scenario.citySet == null)
+                return;
+
             switch (controlType)
             {
                 case CityEditorType.None:
@@ -314,6 +319,15 @@ namespace Sango.Tools
 
                         if (previewModel != null && selectedModelConfig != null)
                         {
+                            // 【防御】ScenarioCommonData 未加载时 BuildingTypes / CityLevelTypes 为 null，
+                            // 建城时会在这里空引用（地图编辑器先于剧本加载打开的情况）。
+                            var commonData = GameData.Instance.ScenarioCommonData;
+                            if (commonData == null || commonData.BuildingTypes == null || commonData.CityLevelTypes == null)
+                            {
+                                Sango.Log.Error("[CityBrush] ScenarioCommonData 未就绪，跳过建城");
+                                return;
+                            }
+
                             Sango.Hexagon.Hex hex = editor.map.mapGrid.hexWorld.PositionToHex(center);
                             Sango.Hexagon.Coord offset = Sango.Hexagon.Coord.OffsetFromCube(hex);
 
@@ -328,7 +342,9 @@ namespace Sango.Tools
                                     float minDis = 99999;
                                     editor.scenario.citySet.ForEach(x =>
                                     {
-                                        if (x.IsCity())
+                                        // Render 未加载（编辑器里部分城池只有数据没有渲染体）时跳过，
+                                        // 否则 x.Render.MapObject 会空引用
+                                        if (x.IsCity() && x.Render != null && x.Render.MapObject != null)
                                         {
                                             float len = (x.Render.MapObject.position - center).sqrMagnitude;
                                             if (len < minDis)
@@ -348,7 +364,9 @@ namespace Sango.Tools
                                     minDis = 99999;
                                     editor.scenario.citySet.ForEach(x =>
                                     {
-                                        if (x.IsCity())
+                                        // Render 未加载（编辑器里部分城池只有数据没有渲染体）时跳过，
+                                        // 否则 x.Render.MapObject 会空引用
+                                        if (x.IsCity() && x.Render != null && x.Render.MapObject != null)
                                         {
                                             float len = (x.Render.MapObject.position - center).sqrMagnitude;
                                             if (len < minDis)
@@ -371,6 +389,12 @@ namespace Sango.Tools
                                     break;
                             }
                             newCity.CityLevelType = GameData.Instance.ScenarioCommonData.CityLevelTypes.Get(1);
+                            // 【防御】建筑类型 / 城市等级类型缺失时后面的 Render 构建会空引用
+                            if (newCity.BuildingType == null || newCity.CityLevelType == null)
+                            {
+                                Sango.Log.Error("[CityBrush] 建筑类型或城市等级类型缺失，跳过建城");
+                                return;
+                            }
                             newCity.x = offset.col;
                             newCity.y = offset.row;
                             newCity.model = selectedModelConfig.model;

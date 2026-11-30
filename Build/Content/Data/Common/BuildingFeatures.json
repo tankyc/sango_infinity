@@ -79,6 +79,306 @@
           "intervalTurns": 5
         }
       ]
+    },
+    "7": {
+      "Id": 7,
+      "Name": "市场繁荣",
+      "type": 4,
+      "icon": "icon_feature_gold",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureCityGoldHarvest",
+          "value": 20
+        }
+      ]
+    },
+    "8": {
+      "Id": 8,
+      "Name": "农田水利",
+      "type": 4,
+      "icon": "icon_feature_food",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureCityFoodHarvest",
+          "value": 20
+        }
+      ]
+    },
+    "9": {
+      "Id": 9,
+      "Name": "坚城",
+      "type": 5,
+      "icon": "icon_feature_aura",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureCityDurabilityLimit",
+          "value": 1000
+        },
+        {
+          "class": "BuildingFeatureCityDurabilityReduce",
+          "value": 15
+        }
+      ]
+    },
+    "10": {
+      "Id": 10,
+      "Name": "兵营扩建",
+      "type": 5,
+      "icon": "icon_feature_aura",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureCityTroopsLimit",
+          "value": 2000
+        }
+      ]
+    },
+    "11": {
+      "Id": 11,
+      "Name": "治安所",
+      "type": 6,
+      "icon": "icon_feature_aura",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureCitySecurity",
+          "value": 5
+        }
+      ]
+    },
+    "12": {
+      "Id": 12,
+      "Name": "安居",
+      "type": 7,
+      "icon": "icon_feature_food",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureCityPopulation",
+          "value": 20,
+          "scope": 1
+        }
+      ]
+    },
+    "13": {
+      "Id": 13,
+      "Name": "精工",
+      "type": 7,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureCityProduct",
+          "value": 20,
+          "scope": 1
+        }
+      ]
+    },
+    "14": {
+      "Id": 14,
+      "Name": "枪备",
+      "type": 1,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureItemIncome",
+          "itemTypeId": 2,
+          "value": 200,
+          "intervalTurns": 1
+        }
+      ]
+    },
+    "15": {
+      "Id": 15,
+      "Name": "戟备",
+      "type": 1,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureItemIncome",
+          "itemTypeId": 3,
+          "value": 200,
+          "intervalTurns": 1
+        }
+      ]
+    },
+    "16": {
+      "Id": 16,
+      "Name": "弓备",
+      "type": 1,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureItemIncome",
+          "itemTypeId": 4,
+          "value": 200,
+          "intervalTurns": 1
+        }
+      ]
+    },
+    "17": {
+      "Id": 17,
+      "Name": "马场",
+      "type": 1,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureItemIncome",
+          "itemTypeId": 5,
+          "value": 100,
+          "intervalTurns": 1
+        }
+      ]
+    },
+    "18": {
+      "Id": 18,
+      "Name": "冲车木兽备",
+      "type": 1,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureItemIncome",
+          "itemTypeId": 6,
+          "value": 50,
+          "intervalTurns": 1
+        }
+      ]
+    },
+    "19": {
+      "Id": 19,
+      "Name": "井阑投石备",
+      "type": 1,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureItemIncome",
+          "itemTypeId": 8,
+          "value": 50,
+          "intervalTurns": 1
+        }
+      ]
+    },
+    "20": {
+      "Id": 20,
+      "Name": "楼船斗舰备",
+      "type": 1,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureItemIncome",
+          "itemTypeId": 11,
+          "value": 20,
+          "intervalTurns": 1
+        }
+      ]
+    },
+    "21": {
+      "Id": 21,
+      "Name": "技巧研究",
+      "type": 0,
+      "icon": "icon_feature_gold",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureResourceIncome",
+          "resourceType": 2,
+          "value": 50,
+          "intervalTurns": 1
+        }
+      ]
+    },
+    "22": {
+      "Id": 22,
+      "Name": "枪装量产",
+      "type": 9,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureProductBoost",
+          "itemTypeId": 2,
+          "value": 50,
+          "scope": 0
+        }
+      ]
+    },
+    "23": {
+      "Id": 23,
+      "Name": "戟装量产",
+      "type": 9,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureProductBoost",
+          "itemTypeId": 3,
+          "value": 50,
+          "scope": 0
+        }
+      ]
+    },
+    "24": {
+      "Id": 24,
+      "Name": "弓装量产",
+      "type": 9,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureProductBoost",
+          "itemTypeId": 4,
+          "value": 50,
+          "scope": 0
+        }
+      ]
+    },
+    "25": {
+      "Id": 25,
+      "Name": "军马改良",
+      "type": 9,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureProductBoost",
+          "itemTypeId": 5,
+          "value": 50,
+          "scope": 0
+        }
+      ]
+    },
+    "26": {
+      "Id": 26,
+      "Name": "兵器量产-冲车",
+      "type": 9,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureProductBoost",
+          "itemTypeId": 6,
+          "value": 50,
+          "scope": 0
+        }
+      ]
+    },
+    "27": {
+      "Id": 27,
+      "Name": "兵器量产-井阑",
+      "type": 9,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureProductBoost",
+          "itemTypeId": 8,
+          "value": 50,
+          "scope": 0
+        }
+      ]
+    },
+    "28": {
+      "Id": 28,
+      "Name": "造船量产",
+      "type": 9,
+      "icon": "icon_feature_item",
+      "actionEntities": [
+        {
+          "class": "BuildingFeatureProductBoost",
+          "itemTypeId": 11,
+          "value": 50,
+          "scope": 0
+        }
+      ]
     }
   }
 }

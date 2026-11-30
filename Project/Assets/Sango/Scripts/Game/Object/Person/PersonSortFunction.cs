@@ -1365,7 +1365,25 @@ namespace Sango.Core
 
         public static SortTitle GetSortByFeatrueId(int id)
         {
-            Feature feature = Scenario.Cur.GetObject<Feature>(id);
+            Feature feature = Scenario.Cur != null ? Scenario.Cur.GetObject<Feature>(id) : null;
+
+            // 【防御】特性数据缺失（Mod 删特性 / 老剧本没有该 Id）时 feature 为 null，
+            // 直接取 feature.Name 会让运输、招募、探索、内政等所有带"特性列"的界面在 OnEnter 崩掉。
+            // 这里退化成占位列：列仍然存在（避免各调用方判空），但统一显示"无"、排序为稳定顺序。
+            if (feature == null)
+            {
+                Sango.Log.Warning($"[Sort] 特性 Id={id} 在当前剧本数据中不存在，已使用占位排序项");
+                return new SortTitle()
+                {
+                    name = id.ToString(),
+                    width = 2.00f,
+                    valueStrGetCall = x => "✕",
+                    valueSortFunc = (a, b) => a.HasFeature(id).CompareTo(b.HasFeature(id)),
+                    valueObjGet = x => false,
+                    valueObjSet = null,
+                };
+            }
+
             return new SortTitle()
             {
                 name = feature.Name,

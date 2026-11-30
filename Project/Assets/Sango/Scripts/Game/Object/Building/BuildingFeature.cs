@@ -18,6 +18,36 @@ namespace Sango.Core
         UnlockBuilding = 2,
         /// <summary>光环效果（通常配置 BuildingImproveTroop* 类 Action）</summary>
         Aura = 3,
+        /// <summary>
+        /// 城池经济：金/粮收入百分比、粮食消耗、内政工作速度、研究费用、人才探索。
+        /// Action：BuildingFeatureCityGoldHarvest / FoodHarvest / FoodCost / WorkSpeed / ResearchCost / Searching。
+        /// </summary>
+        CityEconomy = 4,
+        /// <summary>
+        /// 城防：耐久上限 / 回复 / 减伤、驻军兵力上限。
+        /// Action：BuildingFeatureCityDurabilityLimit / DurabilityRecover / DurabilityReduce / TroopsLimit。
+        /// </summary>
+        CityDefense = 5,
+        /// <summary>
+        /// 治安：每月治安变化修正。
+        /// Action：BuildingFeatureCitySecurity。
+        /// </summary>
+        CitySecurity = 6,
+        /// <summary>
+        /// 人口与产出：人口增长、建筑产出百分比。
+        /// Action：BuildingFeatureCityPopulation / CityProduct。
+        /// </summary>
+        CityPopulation = 7,
+        /// <summary>
+        /// 驻军与部队：复用已有 BuildingImproveTroopAttack / Defence / FoodCost、
+        /// BuildingAddTroopMorale / BuildingAddBuff / BuildingAura，无需新增 Action。
+        /// </summary>
+        Garrison = 8,
+        /// <summary>
+        /// 生产：提升建筑生产某类兵装的产出数量。
+        /// Action：BuildingFeatureProductBoost（itemTypeId / storeKind + value%）。
+        /// </summary>
+        Production = 9,
     }
 
     /// <summary>

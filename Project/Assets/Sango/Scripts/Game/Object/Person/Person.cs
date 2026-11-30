@@ -2811,8 +2811,18 @@ namespace Sango.Core
             // 再由下面的返程任务把人走回来。
             if (BelongCity == null || BelongCity.BelongForce != BelongForce)
             {
-                Sango.Log.Error($"*[归属自愈]{Name} 户口挂在 {BelongCity?.Name ?? "无"}"
-                    + $"（{BelongCity?.BelongForce?.Name ?? "无主"}），不属于本势力 {BelongForce.Name}，已迁往 {dest.Name}");
+                string message = $"*[归属自愈]{Name} 户口挂在 {BelongCity?.Name ?? "无"}"
+                    + $"（{BelongCity?.BelongForce?.Name ?? "无主"}），不属于本势力 {BelongForce.Name}，已迁往 {dest.Name}";
+
+                // 【消除误报】在途武将（返程 / 出使 / 移动）的户口城被攻陷后，
+                // 户口与势力天然不一致，这是城陷后的正常改道，不是数据污染；
+                // 与 UpdateMission 的改道日志保持同一级别（Info），避免控制台标红。
+                // 只有"无任务却挂着敌城户口"才是真正需要排查的脏数据，继续用 Error。
+                if (missionType != 0)
+                    Sango.Log.Info(message + "（在途改道）");
+                else
+                    Sango.Log.Error(message);
+
                 ChangeBelongCity(dest);
             }
 
@@ -3076,6 +3086,13 @@ namespace Sango.Core
                     // 身份却仍显示"未登场"；又因为 state 一直是 Invalid，本段每回合都会对他
                     // 重复执行一次 Enter（条件 `x.state != Invalid` 永远拦不住）。
                     // 补上这一步后，首次成年的当回合即转正，历史脏档也会被本段自动修正一次。
+                    //
+                    // 【消除误报】未登场武将的 BelongCorps 通常还是空的，直接 SetState 会走
+                    // RebuildRoster -> City.AddPerson；AddPerson 把"军团尚未设置"当成
+                    // "军团不一致"刷错误日志（还带完整调用栈）。这只是尚未初始化，不是脏数据。
+                    // 先以户口城为准补齐势力/军团（户口为空时 RebuildRoster 不会登记，同样无需处理），
+                    // 再改身份就不会再触发这条误报。
+                    PersonStateSystem.SyncFromCity(x);
                     PersonStateSystem.SetState(x, PersonStateType.Normal, PersonChangeReason.Appeared);
                     PersonStateSystem.Enter(x, becameCity, PersonChangeReason.Appeared);
                     x.loyalty = 100;

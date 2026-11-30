@@ -795,7 +795,7 @@ namespace Sango.Core
         public int o311StrategyBaseBonus = 500;
 
         /// <summary>计略成功率门槛（%）：低于该值不评估目标相关加减（原版 `chance >= 35`）</summary>
-        public int o311StrategyChanceThreshold = 35;
+        public int o311StrategyChanceThreshold = 65;
         /// <summary>消火：自己脚下（无「火神」）时的分值 —— 原版 :909-912</summary>
         public int o311StrategyShoukaSelf = 20000;
         /// <summary>消火：友方据点 / 已行动部队 —— 原版 :927 / :950</summary>
@@ -804,7 +804,11 @@ namespace Sango.Core
         public int o311StrategyShoukaCamp = 250;
         /// <summary>消火：友方其它设施 —— 原版 :935</summary>
         public int o311StrategyShoukaOther = 125;
-        /// <summary>伏兵动作常量 —— 原版 :1165</summary>
+        /// <summary>
+        /// 伏兵动作常量 —— 原版 :1165。
+        /// 注意：TroopAIUtility 的伏兵分支会按成功率折算该加成（失败会白费一次行动），
+        /// 因此这里视为"成功率 100% 时的满额收益"。
+        /// </summary>
         public int o311StrategyFukuheiBonus = 474;
         /// <summary>同讨动作常量 —— 原版 :1181</summary>
         public int o311StrategyDoushiuchiBonus = 250;

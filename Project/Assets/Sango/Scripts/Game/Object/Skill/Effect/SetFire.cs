@@ -67,6 +67,8 @@ namespace Sango.Core
                     damage = Scenario.Cur.Variables.baseFireDamage,
                     intelligence = master.master.Intelligence,
                     cell = targetCell,
+                    // 来源格 = 施法部队所在格：火焰引燃火球 / 落石时用它算"触发方向"
+                    srcCell = master.master != null ? master.master.cell : null,
                     generation = 0,                     // 技能直接点燃，视为第 0 代（满额蔓延概率）
                     counter = finalCount
                 };

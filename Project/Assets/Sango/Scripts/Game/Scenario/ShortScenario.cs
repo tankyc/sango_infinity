@@ -98,6 +98,13 @@ namespace Sango.Core
         public int gold;
         public int food;
 
+        /// <summary>
+        /// 城池特性 Id 列表（见 CommonData.Features）。
+        /// 城/关/港均可配置；每条特性的收益归属由 Feature.cityTargetType 决定
+        /// （自己 / 所属城市，见 City.ResolveFeatureBenefitCity）。
+        /// </summary>
+        public int[] featureIds;
+
         public bool IsCity()
         {
             return BuildingType == 1 || BuildingType == 65;
@@ -129,6 +136,7 @@ namespace Sango.Core
                 troops = troops,
                 gold = gold,
                 food = food,
+                featureIds = featureIds != null ? (int[])featureIds.Clone() : null,
             };
         }
     }
@@ -821,44 +829,57 @@ namespace Sango.Core
             //    personSet 使用 ShortPersonSetConverter 仅解析这些主公/军师，
             //    其余 entry 通过 reader.Skip() 零开销跳过。
             // =====================================================================
-            JsonSerializer serializer = JsonSerializer.CreateDefault();
-            serializer.Converters.Add(new ShortPersonConverter());
-
-            // 主公/军师武将 ID 集合，forceSet 加载完后填充
-            HashSet<int> mainPersonIds = null;
-
-            using (StreamReader file = System.IO.File.OpenText(FilePath))
-            using (JsonTextReader reader = new JsonTextReader(file))
+            // 【防御】自建/Mod 剧本的 personSet 可能被手工改坏（典型：命令数组里写了全角逗号，
+            // JsonReaderException: Path 'personSet.170.command[3]'）。原实现会把异常直接抛到 UI，
+            // 整个"选择剧本"流程崩溃；这里标记 loadFailed 并保留 Info，让上层按"剧本损坏"处理。
+            try
             {
-                bool personSetLoaded = false;
-                while (!personSetLoaded && reader.Read()) // 流式推进，零反射定位目标属性
-                {
-                    // 只对顶级属性名感兴趣，其余 token（StartObject / EndObject / 标量等）一律跳过
-                    if (reader.TokenType != JsonToken.PropertyName)
-                        continue;
+                JsonSerializer serializer = JsonSerializer.CreateDefault();
+                serializer.Converters.Add(new ShortPersonConverter());
 
-                    string propName = (string)reader.Value;
-                    switch (propName)
+                // 主公/军师武将 ID 集合，forceSet 加载完后填充
+                HashSet<int> mainPersonIds = null;
+
+                using (StreamReader file = System.IO.File.OpenText(FilePath))
+                using (JsonTextReader reader = new JsonTextReader(file))
+                {
+                    bool personSetLoaded = false;
+                    while (!personSetLoaded && reader.Read()) // 流式推进，零反射定位目标属性
                     {
-                        case "personSet":
-                            if (reader.Read() && reader.TokenType == JsonToken.StartObject)
-                            {
-                                // 没有 forceSet 时退回全量加载
-                                ShortPersonSetConverter filter = new ShortPersonSetConverter(null);
-                                personSet = (SangoObjectSet<ShortPerson>)filter.ReadJson(
-                                    reader, typeof(SangoObjectSet<ShortPerson>), null, serializer);
-                            }
-                            // personSet 是最后一个真正需要的目标，加载完成即可跳出
-                            personSetLoaded = true;
-                            break;
-                        default:
-                            // 跳过其他字段（Info / Map / Variables / CommonData 等）
-                            reader.Skip();
-                            break;
+                        // 只对顶级属性名感兴趣，其余 token（StartObject / EndObject / 标量等）一律跳过
+                        if (reader.TokenType != JsonToken.PropertyName)
+                            continue;
+
+                        string propName = (string)reader.Value;
+                        switch (propName)
+                        {
+                            case "personSet":
+                                if (reader.Read() && reader.TokenType == JsonToken.StartObject)
+                                {
+                                    // 没有 forceSet 时退回全量加载
+                                    ShortPersonSetConverter filter = new ShortPersonSetConverter(null);
+                                    personSet = (SangoObjectSet<ShortPerson>)filter.ReadJson(
+                                        reader, typeof(SangoObjectSet<ShortPerson>), null, serializer);
+                                }
+                                // personSet 是最后一个真正需要的目标，加载完成即可跳出
+                                personSetLoaded = true;
+                                break;
+                            default:
+                                // 跳过其他字段（Info / Map / Variables / CommonData 等）
+                                reader.Skip();
+                                break;
+                        }
                     }
                 }
+                loadFullPersons = true;
             }
-            loadFullPersons = true;
+            catch (System.Exception e)
+            {
+                loadFailed = true;
+                loadOK = false;
+                Sango.Log.Error($"剧本武将数据解析失败(文件可能已损坏): {FilePath}\n{e.GetType().Name}: {e.Message}",
+                    Sango.Log.LogType.World);
+            }
         }
 
         public string GetIDName()

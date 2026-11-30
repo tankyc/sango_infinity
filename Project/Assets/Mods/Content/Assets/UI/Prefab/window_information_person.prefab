@@ -2329,6 +2329,22 @@ PrefabInstance:
   m_Modification:
     m_TransformParent: {fileID: 7397167122652858953}
     m_Modifications:
+    - target: {fileID: 480208585027683143, guid: 24732c9555fd1f24a99b1edcba1f1973, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 234.9716
+      objectReference: {fileID: 0}
+    - target: {fileID: 3368330592284410256, guid: 24732c9555fd1f24a99b1edcba1f1973, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 229.4
+      objectReference: {fileID: 0}
+    - target: {fileID: 4162466344054921920, guid: 24732c9555fd1f24a99b1edcba1f1973, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 229.40169
+      objectReference: {fileID: 0}
+    - target: {fileID: 4769333959017489919, guid: 24732c9555fd1f24a99b1edcba1f1973, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 287.50006
+      objectReference: {fileID: 0}
     - target: {fileID: 4864506103339301382, guid: 24732c9555fd1f24a99b1edcba1f1973, type: 3}
       propertyPath: m_Pivot.x
       value: 0.5
@@ -2413,9 +2429,33 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 5055471279574332681, guid: 24732c9555fd1f24a99b1edcba1f1973, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 287.50006
+      objectReference: {fileID: 0}
+    - target: {fileID: 5346091560440507514, guid: 24732c9555fd1f24a99b1edcba1f1973, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 229.40173
+      objectReference: {fileID: 0}
+    - target: {fileID: 5824122362051702125, guid: 24732c9555fd1f24a99b1edcba1f1973, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 229.40169
+      objectReference: {fileID: 0}
+    - target: {fileID: 6990414846961345911, guid: 24732c9555fd1f24a99b1edcba1f1973, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 287.50006
+      objectReference: {fileID: 0}
+    - target: {fileID: 7806409228590095144, guid: 24732c9555fd1f24a99b1edcba1f1973, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 287.5
+      objectReference: {fileID: 0}
     - target: {fileID: 8312741488120446539, guid: 24732c9555fd1f24a99b1edcba1f1973, type: 3}
       propertyPath: m_Name
       value: personStatus_big
+      objectReference: {fileID: 0}
+    - target: {fileID: 8978443555516695054, guid: 24732c9555fd1f24a99b1edcba1f1973, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 287.50006
       objectReference: {fileID: 0}
     m_RemovedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 24732c9555fd1f24a99b1edcba1f1973, type: 3}
