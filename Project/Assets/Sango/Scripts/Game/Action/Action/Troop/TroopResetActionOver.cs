@@ -4,18 +4,25 @@ using Newtonsoft.Json.Linq;
 namespace Sango.Core.Action
 {
     /// <summary>
-    /// 在触发瞬间给部队增加额外行动次数（容器触发）。
+    /// 在触发瞬间给部队增加额外行动机会（容器触发）。
     ///
     /// 必须放进「触发器 + 效果」容器的 actionList 内；自身不订阅事件。
-    /// 参数：value 增加的行动次数（默认 1）；kinds 兵种类型过滤；condition 额外条件。
-    /// 接入事件：无（容器触发）——由所在「触发器 + 效果」容器的触发器决定时机，单独挂载不生效
+    /// 参数：value 增加的次数（默认 1）；mode 0 再行动 / 1 再移动；
+    /// kinds 兵种类型过滤；condition 额外条件。
+    /// 接入事件：无（容器触发）——由所在「触发器 + 效果」容器的触发器决定时机，单独挂载不生效。
+    ///
+    /// <para>
+    /// 【两种时机语义】不再提供"两者同时"的复合模式：
+    /// · mode=0 再行动：行动结束后**可以再行动一次**（移动 + 攻击都开放，
+    ///   由玩家自行决定是走位还是出手），走 <c>Troop.ActionOverCount</c>；
+    /// · mode=1 再移动：行动结束后**仅可以再移动**（攻击 / 战法 / 计略等菜单被禁），
+    ///   走 <c>Troop.MoveRefundCount</c> + <c>Troop.moveOnly</c>。
+    /// </para>
     /// </summary>
     public class TroopResetActionOver : TroopTroopActionBase
     {
         /// <summary>
-        /// 生效方式：0 仅"再行动" / 1 仅"再移动" / 2 两者（默认）。
-        ///
-        /// <para>未配置时取 2：旧配置的语义就是"再动一次"，必须保持向后兼容。</para>
+        /// 生效方式：0 再行动（默认）/ 1 再移动。
         /// </summary>
         int mode;
 
@@ -24,9 +31,14 @@ namespace Sango.Core.Action
             value = 1;
             base.Init(p, sangoObjects);
 
-            // 缺省必须是 2：p.Value<int>("mode") 在键缺失时返回 0，会把旧配置误判成"仅再行动"
+            // 缺省取 0：p.Value<int>("mode") 在键缺失时返回 0，天然对应"再行动"。
             Newtonsoft.Json.Linq.JToken token = p["mode"];
-            mode = token != null ? token.ToObject<int>() : 2;
+            mode = token != null ? token.ToObject<int>() : 0;
+            if (mode != 0 && mode != 1)
+            {
+                Sango.Log.Warning($"[再行动] mode={mode} 非法（仅支持 0 再行动 / 1 再移动），已按 0 处理");
+                mode = 0;
+            }
         }
         public override void Clear()
         {
@@ -53,12 +65,12 @@ namespace Sango.Core.Action
             if (condition != null && !condition.Check(new TroopConditionDatabase(target)))
                 return;
 
-            // 两种退还方式独立计数：
-            //   再行动（ActionOverCount）→ isExtraAction = true，可以继续攻击；
-            //   再移动（MoveRefundCount）→ 只退还行动权并重建移动范围，不提供攻击机会。
-            if (mode != 1)
+            // 两种退还方式互斥，按 mode 只写一路：
+            //   mode=0 再行动 → ActionOverCount，消费后 isExtraAction=true，移动 + 攻击都开放；
+            //   mode=1 再移动 → MoveRefundCount，消费后 moveOnly=true，只保留移动。
+            if (mode == 0)
                 target.ActionOverCount += value;
-            if (mode != 0)
+            else
                 target.MoveRefundCount += value;
         }
     }

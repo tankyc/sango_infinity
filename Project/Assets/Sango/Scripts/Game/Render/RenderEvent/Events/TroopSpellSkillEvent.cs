@@ -10,6 +10,7 @@ namespace Sango.Render
         public BuildingBase targetBuilding;
         public SkillInstance skill;
         public Cell spellCell;
+        public int criticalFactor;
         /// <summary>
         /// 这场施法是不是"援助补刀", 由 Troop.DoAssistAttack 排入队列后标上。
         /// 援助是排队演出的, 轮到它时前面几发补刀可能已经把敌军打灭,
@@ -19,13 +20,14 @@ namespace Sango.Render
         private bool isAction = false;
         private float time = 0;
 
-        public void Init(SkillInstance skill, Cell spellCell)
+        public void Init(SkillInstance skill, Cell spellCell, int criticalFactor)
         {
             this.troop = skill.master;
             this.skill = skill;
             this.spellCell = spellCell;
             this.targetTroop = spellCell.troop;
             this.targetBuilding = spellCell.building;
+            this.criticalFactor = criticalFactor;
             this.isAction = false;
             this.isAssistAttack = false;
             this.time = 0;
@@ -120,7 +122,7 @@ namespace Sango.Render
         public void Action()
         {
             if (isAction) return;
-            skill.Action(spellCell, 100);
+            skill.Action(spellCell, criticalFactor);
             isAction = true;
         }
 

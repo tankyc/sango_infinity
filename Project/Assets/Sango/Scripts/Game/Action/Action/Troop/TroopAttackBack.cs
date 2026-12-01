@@ -38,11 +38,7 @@ namespace Sango.Core.Action
             SkillInstance skillInstance = SkillInstance.Create(targetTroop, Scenario.Cur.GetObject<Skill>(value));
             if (skillInstance != null)
             {
-                skillInstance.isAdd = true;
-                TroopSpellSkillEvent @event = RenderEvent.Instance.Create<TroopSpellSkillEvent>();
-                @event.Init(skillInstance, trigger.ActionTroop.cell);
-                skillInstance.master.skillRenderEvent = @event;
-                RenderEvent.Instance.Add(@event);
+                targetTroop.SpellSkill(skillInstance, trigger.ActionTroop.cell);
             }
         }
     }

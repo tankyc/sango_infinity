@@ -60,21 +60,7 @@ namespace Sango.Core.Action
                 return;
             }
             SkillInstance skillInstance = SkillInstance.Create(Troop, trigger.ActionSkill.skill);
-            int critical = skillInstance.CheckCritical(trigger.ActionCell);
-            if (critical > 100 && !skillInstance.IsNormal())
-            {
-                TroopSpellSkillCriticalEvent @event = RenderEvent.Instance.Create<TroopSpellSkillCriticalEvent>();
-                @event.Init(skillInstance, trigger.ActionCell, skillInstance.tempCriticalFactor);
-                skillInstance.master.skillRenderEvent = @event;
-                RenderEvent.Instance.Add(@event);
-            }
-            else
-            {
-                TroopSpellSkillEvent @event = RenderEvent.Instance.Create<TroopSpellSkillEvent>();
-                @event.Init(skillInstance, trigger.ActionCell);
-                skillInstance.master.skillRenderEvent = @event;
-                RenderEvent.Instance.Add(@event);
-            }
+            Troop.SpellSkill(skillInstance, trigger.ActionCell);
         }
     }
 }

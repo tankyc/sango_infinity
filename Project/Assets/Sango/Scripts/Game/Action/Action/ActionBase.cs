@@ -479,7 +479,7 @@ namespace Sango.Core.Action
             Register("CityPreventPersonLoyaltyLoss", CraeteHandle<CityPreventPersonLoyaltyLoss>);
             // 特技 #99 祈愿：春秋季初概率赋予城市丰收状态，并提高状态期间粮食产量至 150%。
             Register("CityBumperHarvest", CraeteHandle<CityBumperHarvest>);
-            // 让某兵种类型的二动
+            // 额外行动机会：mode 0 再行动（行动后移动+攻击都开放）/ 1 再移动（行动后仅可移动）。
             Register("TroopResetActionOver", CraeteHandle<TroopResetActionOver>);
 
             // ================================================================
@@ -534,6 +534,11 @@ namespace Sango.Core.Action
             Register("TroopDestroyedEffect", CraeteHandle<TroopDestroyedEffect>);
             // 造成位移触发：概率附加状态（混乱）、掠夺目标气力。
             Register("TroopOffsetEffect", CraeteHandle<TroopOffsetEffect>);
+            // 回合开始落雷：按原版落雷固定伤害口径，对范围内敌军逐格降下伤害。
+            // 原版落雷是主动计略，本项目按需求挂到回合开始钩子，属自行设计。
+            Register("TroopTurnThunderbolt", CraeteHandle<TroopTurnThunderbolt>);
+            // 魅惑：让目标敌军立刻攻击它自己身边的友军（原版无对应，按需求自行设计）。
+            Register("TroopCharmEffect", CraeteHandle<TroopCharmEffect>);
 
         }
 

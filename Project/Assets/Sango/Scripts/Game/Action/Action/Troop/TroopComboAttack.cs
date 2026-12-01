@@ -98,20 +98,7 @@ namespace Sango.Core.Action
                 // 【一次出手 = 一个序号】连击复用同一个技能实例，但它是独立的一发伤害，
                 // 必须换号，否则"一次出手只结算一次"的 Action 会把连击这一发当成同一发跳过。
                 skillInstance.BeginNewCast();
-                if (skillInstance.tempCriticalFactor >= 100 && !skillInstance.IsNormal())
-                {
-                    TroopSpellSkillCriticalEvent @event = RenderEvent.Instance.Create<TroopSpellSkillCriticalEvent>();
-                    @event.Init(skillInstance, trigger.TargetCell, skillInstance.tempCriticalFactor);
-                    skillInstance.master.skillRenderEvent = @event;
-                    RenderEvent.Instance.Add(@event);
-                }
-                else
-                {
-                    TroopSpellSkillEvent @event = RenderEvent.Instance.Create<TroopSpellSkillEvent>();
-                    @event.Init(skillInstance, trigger.TargetCell);
-                    skillInstance.master.skillRenderEvent = @event;
-                    RenderEvent.Instance.Add(@event);
-                }
+                skillInstance.master.SpellSkill(skillInstance, trigger.TargetCell);
             }
             else
             {

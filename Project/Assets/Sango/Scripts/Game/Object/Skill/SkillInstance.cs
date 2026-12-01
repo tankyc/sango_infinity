@@ -1567,9 +1567,9 @@ namespace Sango.Core
                 return;
             combo.isAdd = true;
             combo.isAuraCombo = true;
-
+            combo.CheckCritical(spellCell);
             TroopSpellSkillEvent evt = RenderEvent.Instance.Create<TroopSpellSkillEvent>();
-            evt.Init(combo, spellCell);
+            evt.Init(combo, spellCell, combo.tempCriticalFactor);
             troop.skillRenderEvent = evt;
             RenderEvent.Instance.Add(evt);
         }

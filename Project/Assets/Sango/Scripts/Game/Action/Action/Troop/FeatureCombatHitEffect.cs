@@ -11,7 +11,8 @@ namespace Sango.Core.Action
     /// </para>
     /// <para>
     /// 参数：skillType（0 普攻 / 1 战法 / 2 计策 / 3 任意）、targetType（0 目标 / 1 施术者 / 2 双方）、
-    /// morale、buffIds / buffProbability / buffTurns。
+    /// morale（气力增减）、troopsPercent（按目标当前兵力百分比扣兵，负数为扣）、
+    /// buffIds / buffProbability / buffTurns。
     /// </para>
     /// </summary>
     public class FeatureCombatHitEffect : TroopActionBase
@@ -22,6 +23,8 @@ namespace Sango.Core.Action
         int targetType;
         /// <summary>气力增减</summary>
         int morale;
+        /// <summary>按目标当前兵力百分比增减（负数为扣兵，如 -10 = 扣 10%）</summary>
+        int troopsPercent;
         /// <summary>BUFF 候选池</summary>
         int[] buffIds;
         /// <summary>BUFF 概率（万分比）</summary>
@@ -44,6 +47,7 @@ namespace Sango.Core.Action
             }
             targetType = p.Value<int>("targetType");
             morale = p.Value<int>("morale");
+            troopsPercent = p.Value<int>("troopsPercent");
             buffIds = p.Value<JArray>("buffIds")?.ToObject<int[]>();
             buffProbability = p.Value<int>("buffProbability");
             buffTurns = p.Value<int>("buffTurns");
@@ -100,6 +104,15 @@ namespace Sango.Core.Action
 
             if (morale != 0)
                 target.ChangeMorale(morale);
+
+            if (troopsPercent != 0)
+            {
+                int change = target.troops * troopsPercent / 100;
+                if (change < 0 && -change > target.troops)
+                    change = -target.troops;
+                if (change != 0)
+                    target.ChangeTroops(change, Troop, 0);
+            }
 
             if (buffIds != null && buffIds.Length > 0 && buffProbability > 0
                 && GameRandom.Chance(buffProbability, 10000))

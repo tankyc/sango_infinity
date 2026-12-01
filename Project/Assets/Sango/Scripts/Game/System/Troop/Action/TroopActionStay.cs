@@ -77,11 +77,13 @@ namespace Sango.Core.Player
 
         public void OnMoveDone()
         {
-            // 【可再移动】待命是强制收尾：先把两种额外行动计数清零。
+            // 【可再移动】待命是强制收尾：先把两种额外行动计数与状态位清零。
             // 否则 ActionOver 的 setter 会命中 MoveRefundCount / ActionOverCount 的退还分支，
             // 导致"点了待命却退还给行动权"——部队永远结束不了行动（表现为待命无效、死循环）。
             TargetTroop.ActionOverCount = 0;
             TargetTroop.MoveRefundCount = 0;
+            TargetTroop.moveOnly = false;
+            TargetTroop.isExtraAction = false;
             TargetTroop.ActionOver = true;
             TargetTroop.Render?.UpdateRender();
 

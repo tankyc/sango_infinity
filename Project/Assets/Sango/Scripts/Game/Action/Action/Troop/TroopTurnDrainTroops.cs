@@ -30,8 +30,14 @@ namespace Sango.Core.Action
         /// <summary>0 抽取敌军 / 1 恢复友军</summary>
         int mode;
 
-        /// <summary>按主将魅力的百分比折算基数</summary>
+        /// <summary>按基数的百分比折算抽取量（基数由 baseSource 决定）</summary>
         int percent;
+
+        /// <summary>
+        /// 抽取基数来源：0 = 主将魅力 × percent%（旧口径，兼容既有配置）；
+        /// 1 = 目标当前兵力 × percent%（"回合开始扣百分比敌军兵力，加给自己"）。
+        /// </summary>
+        int baseSource;
 
         /// <summary>单回合单个目标的兵力上限（0 表示不限制）</summary>
         int maxPerTurn;
@@ -41,6 +47,9 @@ namespace Sango.Core.Action
 
         /// <summary>目标复用表（避免每次回合都新分配 List）</summary>
         readonly List<Troop> targetBuffer = new List<Troop>(16);
+
+        /// <summary>目标收集扫描委托（Init 时创建一次，避免每回合分配闭包）</summary>
+        System.Action<Cell> collectScanAction;
 
         /// <summary>
         /// 初始化。
@@ -67,8 +76,11 @@ namespace Sango.Core.Action
 
             mode = p.Value<int>("mode");
             percent = p.Value<int?>("percent") ?? value;
+            baseSource = p.Value<int>("baseSource");
             maxPerTurn = p.Value<int>("maxPerTurn");
             divByTargetCount = p.Value<int?>("divByTargetCount") ?? 1;
+
+            collectScanAction = OnScanCellForCollect;
 
             GameEvent.OnTroopTurnStart += OnTroopTurnStart;
         }
@@ -77,6 +89,23 @@ namespace Sango.Core.Action
         public override void Clear()
         {
             GameEvent.OnTroopTurnStart -= OnTroopTurnStart;
+        }
+
+        /// <summary>
+        /// 目标收集扫描：按 mode 决定收友军还是敌军，排除自身。
+        /// </summary>
+        /// <param name="cell">被扫描的格子</param>
+        void OnScanCellForCollect(Cell cell)
+        {
+            Troop t = cell != null ? cell.troop : null;
+            if (t == null || t == Troop)
+                return;
+
+            bool same = t.IsSameForce(Troop);
+            if (mode == 0 ? same : !same)
+                return;
+
+            targetBuffer.Add(t);
         }
 
         /// <summary>
@@ -92,23 +121,14 @@ namespace Sango.Core.Action
             if (troop.cell == null)
                 return;
 
-            int baseAmount = troop.Glamour * percent / 100;
-            if (baseAmount <= 0)
+            // 旧口径（baseSource=0）直接以主将魅力为基数；新口径（baseSource=1）
+            // 的基数取每个目标自身的当前兵力，不能在收集目标前用主将属性预判。
+            int baseAmount = baseSource == 0 ? troop.Glamour * percent / 100 : 0;
+            if (baseSource == 0 && baseAmount <= 0)
                 return;
 
             targetBuffer.Clear();
-            Troop owner = troop;
-            int modeLocal = mode;
-            troop.cell.Spiral(bound, c =>
-            {
-                Troop t = c.troop;
-                if (t == null || t == owner)
-                    return;
-                bool same = t.IsSameForce(owner);
-                if (modeLocal == 0 ? same : !same)
-                    return;
-                targetBuffer.Add(t);
-            });
+            troop.cell.Spiral(bound, collectScanAction);
 
             if (targetBuffer.Count == 0)
                 return;
@@ -128,15 +148,29 @@ namespace Sango.Core.Action
                     if (t == null || !t.IsAlive)
                         continue;
 
+                    // 新口径：每个目标按自身当前兵力折算，再夹到"最多抽光"，
+                    // 防止 ChangeTroops 把目标扣成负数兵力。
+                    int change = amount;
+                    if (baseSource == 1)
+                    {
+                        change = t.troops * percent / 100;
+                        if (mode == 0 && change > t.troops)
+                            change = t.troops;
+                        if (change < 1)
+                            continue;
+                        if (maxPerTurn > 0 && change > maxPerTurn)
+                            change = maxPerTurn;
+                    }
+
                     if (mode == 0)
                     {
                         // 抽取：敌军减、自己加，形成"吸血"而非凭空增兵
-                        t.ChangeTroops(-amount, troop, 0);
-                        troop.ChangeTroops(amount, troop, 0);
+                        t.ChangeTroops(-change, troop, 0);
+                        troop.ChangeTroops(change, troop, 0);
                     }
                     else
                     {
-                        t.ChangeTroops(amount, troop, 0);
+                        t.ChangeTroops(change, troop, 0);
                     }
                 }
             }

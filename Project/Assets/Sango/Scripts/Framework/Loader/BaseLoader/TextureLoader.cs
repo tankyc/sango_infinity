@@ -112,33 +112,18 @@ namespace Sango.Loader
                 Texture2D t = downloadTexture.texture;
                 if (t != null)
                 {
-                    //if (loadData.textureNeedMipmap)
-                    //{
-                    //    Texture2D texture2 = new Texture2D(t.width, t.height, TextureFormat.ARGB32, true);
-                    //    texture2.SetPixels(t.GetPixels());
-                    //    texture2.Apply(true, true);
-                    //    //GameObject.DestroyImmediate(t);
-                    //    t = texture2;
-                    //}
                     if (loadData.textureNeedCompress)
                     {
+                        // 压缩失败通常是因为贴图宽高不满足压缩要求(宽高需能被4整除)
+                        // 这里将宽高缩放为距离最近且能被4整除的尺寸后重新压缩
+                        t = ResizeToSizeDivisibleByFour(t, loadData.textureNeedMipmap);
                         try
                         {
                             t.Compress(true);
                         }
-                        catch (Exception e)
+                        catch (Exception ex)
                         {
-                            // 压缩失败通常是因为贴图宽高不满足压缩要求(宽高需能被4整除)
-                            // 这里将宽高缩放为距离最近且能被4整除的尺寸后重新压缩
-                            t = ResizeToSizeDivisibleByFour(t, loadData.textureNeedMipmap);
-                            try
-                            {
-                                t.Compress(true);
-                            }
-                            catch (Exception ex)
-                            {
-                                Sango.Log.Warning(ex);
-                            }
+                            Sango.Log.Warning(ex);
                         }
                     }
                     t.Apply(loadData.textureNeedMipmap, true);
@@ -193,23 +178,16 @@ namespace Sango.Loader
                 texture.LoadImage(fileData); // 使用LoadImage加载图
                 if (textureNeedCompress)
                 {
+                    // 压缩失败通常是因为贴图宽高不满足压缩要求(宽高需能被4整除)
+                    // 这里将宽高缩放为距离最近且能被4整除的尺寸后重新压缩
+                    texture = ResizeToSizeDivisibleByFour(texture, needMipmap);
                     try
                     {
                         texture.Compress(true);
                     }
-                    catch (Exception e)
+                    catch (Exception ex)
                     {
-                        // 压缩失败通常是因为贴图宽高不满足压缩要求(宽高需能被4整除)
-                        // 这里将宽高缩放为距离最近且能被4整除的尺寸后重新压缩
-                        texture = ResizeToSizeDivisibleByFour(texture, needMipmap);
-                        try
-                        {
-                            texture.Compress(true);
-                        }
-                        catch (Exception ex)
-                        {
-                            Sango.Log.Warning(ex);
-                        }
+                        Sango.Log.Warning(ex);
                     }
                 }
                 texture.Apply(needMipmap, true);

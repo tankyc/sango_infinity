@@ -39,6 +39,12 @@ namespace Sango.Core.Action
         int allyMorale;
         /// <summary>范围内友军恢复行动的概率（万分比）</summary>
         int extraActionProbability;
+        /// <summary>
+        /// 击破者**自身**恢复行动的概率（万分比）。
+        /// 与 extraActionProbability 分开：原实现的范围扫描排除了 owner 自己，
+        /// 导致"击破敌军后可再行动"这类需求配了也永远不触发。
+        /// </summary>
+        int selfExtraActionProbability;
         /// <summary>范围内敌军兵力百分比增减</summary>
         int enemyTroopsPercent;
         /// <summary>范围内敌军气力百分比增减</summary>
@@ -107,6 +113,7 @@ namespace Sango.Core.Action
             bound = p.Value<int>("bound");
             allyMorale = p.Value<int>("allyMorale");
             extraActionProbability = p.Value<int>("extraActionProbability");
+            selfExtraActionProbability = p.Value<int>("selfExtraActionProbability");
             enemyTroopsPercent = p.Value<int>("enemyTroopsPercent");
             enemyMoralePercent = p.Value<int>("enemyMoralePercent");
             learnFeatureProbability = p.Value<int>("learnFeatureProbability");
@@ -243,6 +250,16 @@ namespace Sango.Core.Action
             // ② 自身气力（蛟龙入水）
             if (selfMorale != 0)
                 owner.ChangeMorale(selfMorale);
+
+            // ②-b 自身再行动（击破敌军后可再行动）：
+            // 不能放进 ApplyRangeEffects —— CollectRangeTroops 会排除 owner，
+            // 旧实现只写范围友军，导致这一需求配了也永远不触发。
+            if (selfExtraActionProbability > 0
+                && GameRandom.Chance(selfExtraActionProbability, 10000)
+                && !owner.isExtraAction)
+            {
+                owner.ActionOverCount++;
+            }
 
             // ③ 范围效果：友军加气力 / 概率恢复行动；敌军扣兵扣气
             //    圆心默认是持技部队，rangeFromDestroyed = true 时改用败军位置

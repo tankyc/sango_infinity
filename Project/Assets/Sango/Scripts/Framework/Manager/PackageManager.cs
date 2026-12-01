@@ -1,6 +1,7 @@
 ﻿
 using System;
 using System.Collections.Generic;
+using UnityEngine;
 
 namespace Sango
 {
@@ -99,12 +100,6 @@ namespace Sango
             string finalePath = Path.FindFile(packagePath);
             if (finalePath == null)
                 return false;
-
-#if UNITY_EDITOR
-            // 编辑器下资源由 AssetDatabase 直接读取（见 LoadAssets 的编辑器分支），
-            // 这里不登记运行时包路径，避免编辑器里误加载到旧的 .pkg
-            return true;
-#else
             // 同一个包被重复登记（模组重复加载）时只保留一份
             if (packageInfo.paths.Contains(finalePath))
                 return true;
@@ -117,7 +112,6 @@ namespace Sango
             // 新包插到队首会改变优先级，之前的查找结果不再可信
             packageInfo.InvalidateLookup();
             return true;
-#endif
         }
 
         /// <summary>
@@ -173,7 +167,13 @@ namespace Sango
             if (packageInfo.assetIndex.TryGetValue(assetName, out cachedIndex))
             {
                 if (AssetBundleManager.ContainsAsset(cachedIndex, assetName))
-                    return AssetBundleManager.LoadAsset(cachedIndex, assetName, assetType);
+                {
+                    UnityEngine.Object @object = AssetBundleManager.LoadAsset(cachedIndex, assetName, assetType);
+#if UNITY_EDITOR
+                    ReimportShader(@object);
+#endif
+                    return @object;
+                }
 
                 // 包被释放或资源被移除：缓存失效，清掉后重新查找
                 packageInfo.assetIndex.Remove(assetName);
@@ -196,7 +196,12 @@ namespace Sango
                 if (AssetBundleManager.ContainsAsset(idx, assetName))
                 {
                     packageInfo.assetIndex[assetName] = idx;
-                    return AssetBundleManager.LoadAsset(idx, assetName, assetType);
+                    UnityEngine.Object @object = AssetBundleManager.LoadAsset(idx, assetName, assetType);
+#if UNITY_EDITOR
+                    ReimportShader(@object);
+#endif
+                    return @object;
+
                 }
             }
 
@@ -253,5 +258,22 @@ namespace Sango
             packageInfo.loadedPathIndex[path] = idx;
             return idx;
         }
+#if UNITY_EDITOR
+        void ReimportShader(UnityEngine.Object @object)
+        {
+            GameObject gameObject = @object as GameObject;
+            if (gameObject != null)
+            {
+                Renderer[] renderer = gameObject.GetComponentsInChildren<Renderer>(true);
+                foreach(Renderer renderer2 in renderer)
+                {
+                    foreach (Material renderer3 in renderer2.sharedMaterials)
+                    {
+                        renderer3.shader = Shader.Find(renderer3.shader.name);
+                    }
+                }
+            }
+        }
+#endif
     }
 }

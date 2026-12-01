@@ -456,6 +456,7 @@ namespace Sango.Core
                         {
                             ActionOverCount--;
                             isExtraAction = true;
+                            moveOnly = false;
                             return;
                         }
 
@@ -467,11 +468,16 @@ namespace Sango.Core
                         {
                             MoveRefundCount--;
                             isExtraAction = false;
+                            // 【门禁修复】这里消费后 MoveRefundCount 已归零；
+                            // 旧门禁读 MoveRefundCount > 0 会立刻失效，玩家仍能攻击，
+                            // "仅再移动"退化成"再行动"。改用独立状态位维持到本次行动真正结束。
+                            moveOnly = true;
                             MoveRange.Clear();
                             return;
                         }
                     }
                     isExtraAction = false;
+                    moveOnly = false;
                     actionOver = value;
                     ActionOverCount = 0;
                     MoveRefundCount = 0;
@@ -485,17 +491,28 @@ namespace Sango.Core
         // 额外行动的次数
         public int ActionOverCount = 0;
         /// <summary>
-        /// 额外移动的次数（"可再移动"）。
+        /// 额外移动的次数（"可再移动"，对应 TroopResetActionOver.mode=1）。
         ///
         /// <para>
-        /// 与 <see cref="ActionOverCount"/> 分开计数：再行动会置 <c>isExtraAction = true</c>（可继续攻击），
-        /// 再移动只退还行动权并清空 <see cref="MoveRange"/>（重新计算可走格），不提供攻击机会。
+        /// 与 <see cref="ActionOverCount"/> 互斥：再行动走 ActionOverCount，
+        /// 置 <c>isExtraAction = true</c>（移动 + 攻击都开放）；
+        /// 再移动走本计数，消费后清空 <see cref="MoveRange"/> 并置 <see cref="moveOnly"/>，只保留移动。
         /// </para>
         /// <para>
-        /// 由 <c>TroopResetActionOver</c> 的 <c>mode</c> 参数写入；不存档，回合开始随行动权一起清空。
+        /// 不存档，回合开始随行动权一起清空。
         /// </para>
         /// </summary>
         public int MoveRefundCount = 0;
+
+        /// <summary>
+        /// 当前是否处于"仅可再移动"状态（命令菜单门禁读此位，而非 MoveRefundCount）。
+        /// <para>
+        /// 【为什么必须独立于计数】MoveRefundCount 在 ActionOver setter 里被消费后立刻归零，
+        /// 若门禁继续读它，则攻击/战法/计略等菜单会立刻恢复，"仅再移动"形同虚设。
+        /// 本位在消费 MoveRefundCount 时置 true，在本回合真正结束或回合开始时清零。
+        /// </para>
+        /// </summary>
+        public bool moveOnly;
 
         public bool IsPlayer => BelongForce?.IsPlayer ?? false;
         /// <summary>
@@ -1834,6 +1851,12 @@ namespace Sango.Core
             // 置位与清位都发生在持有者那里（效果生效时置、失效时清）。
             // 这里若统一清零，会在"先算移动范围、后生效效果"的顺序下把刚置的位抹掉。
             ActionOver = false;
+            // 【回合切换】额外计数与仅可移动状态不存档，回合开始统一清零，
+            // 避免上一回合未消费完的"再行动 / 再移动"泄漏到下一回合。
+            ActionOverCount = 0;
+            MoveRefundCount = 0;
+            moveOnly = false;
+            isExtraAction = false;
             AIFinished = false;
             AIPrepared = false;
             isMoving = false;
@@ -3214,7 +3237,7 @@ namespace Sango.Core
                 else
                 {
                     TroopSpellSkillEvent @event = RenderEvent.Instance.Create<TroopSpellSkillEvent>();
-                    @event.Init(skill, spellCell);
+                    @event.Init(skill, spellCell, criticalFactor);
                     skillRenderEvent = @event;
                     RenderEvent.Instance.Add(@event);
                 }
