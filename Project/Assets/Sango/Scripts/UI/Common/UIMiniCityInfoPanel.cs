@@ -104,10 +104,11 @@ using Sango.Core; namespace Sango.UI
         /// <summary>
         /// 把据点自己的特性名合并成一段文本（最多 <see cref="City.MaxDisplayFeatureCount"/> 个）。
         /// 没有任何有效特性时显示“无”；缺失数据不会让面板抛异常。
+        /// 城池信息面板（<see cref="UICityInfoPanel"/>）复用同一口径。
         /// </summary>
         /// <param name="city">当前展示的城 / 关 / 港</param>
         /// <returns>合并后的特性文本</returns>
-        static string GetFeatureText(City city)
+        public static string GetFeatureText(City city)
         {
             if (city == null)
                 return "无";

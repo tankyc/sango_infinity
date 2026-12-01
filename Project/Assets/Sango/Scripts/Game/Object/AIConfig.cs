@@ -288,7 +288,7 @@ namespace Sango.Core
         /// 用于排查"某座城为什么不出兵"。仅在临时排查时打开。
         /// </summary>
         [JsonIgnore]
-        public bool logAttackAI = true;
+        public bool logAttackAI = false;
 
         #endregion
 
@@ -1145,6 +1145,191 @@ namespace Sango.Core
         /// 动态决定下一个建什么，使各类建筑的产出比例随势力需求 / 城池条件漂移。
         /// </summary>
         public BuildingPlanWeights buildingPlan = new BuildingPlanWeights();
+
+        #endregion
+
+        #region AI 性能与分层改造开关（方案 Phase 0-7）
+
+        /// <summary>配置契约版本。用于后续迁移；当前为 2。</summary>
+        public int aiVersion = 2;
+
+        /// <summary>
+        /// 是否启用 AI 分层诊断（默认关闭）。开启后按 Phase 累计耗时并在
+        /// <see cref="aiDiagLogIntervalTurns"/> 回合输出一次摘要，用于对照方案 2.2 的性能指标。
+        /// 关闭时热路径只多一次静态属性读取，不取时间戳、不分配。
+        /// </summary>
+        public bool aiDiagnostics = false;
+
+        /// <summary>诊断摘要输出间隔（回合）。&lt;= 0 表示只累计不主动输出。</summary>
+        public int aiDiagLogIntervalTurns = 10;
+
+        /// <summary>是否记录部队决策追踪（候选数 / 权重 / 是否命中组合技与预约）。默认关闭。</summary>
+        public bool aiTraceEnabled = false;
+
+        /// <summary>
+        /// AI 单帧时间预算（毫秒）。重决策循环（如逐支部队行动）在本帧耗时超过该值后
+        /// 安全返回 false，把剩余工作推到下一帧。&lt;= 0 表示不限制。
+        /// </summary>
+        public int aiFrameBudgetMs = 2;
+
+        /// <summary>是否启用帧预算调度（关闭则 AI 恢复"一帧算完"的旧行为）。</summary>
+        public bool useFrameBudget = true;
+
+        /// <summary>是否启用世界快照索引（关闭则热点查询回退到全表扫描）。</summary>
+        public bool useWorldSnapshot = true;
+
+        /// <summary>是否启用战役层战线规划（FrontPlanner）。</summary>
+        public bool useFrontPlanner = true;
+
+        /// <summary>是否让据点进攻目标选择消费战役订单偏置。</summary>
+        public bool useFrontOrderBias = true;
+
+        /// <summary>主攻方向的目标评分倍率。</summary>
+        public float frontPrimaryTargetBias = 1.6f;
+
+        /// <summary>城市价值权重：经济产出（金+粮）。</summary>
+        public float frontValueEconomy = 100f;
+        /// <summary>城市价值权重：交通枢纽度（邻接数）。</summary>
+        public float frontValueChoke = 60f;
+        /// <summary>城市价值权重：州统一贡献。</summary>
+        public float frontValueProvince = 150f;
+        /// <summary>城市价值权重：敌方核心加成。</summary>
+        public float frontValueEnemy = 120f;
+        /// <summary>城市价值权重：城防 / 守军。</summary>
+        public float frontValueDefense = 90f;
+        /// <summary>城市价值权重：投送距离。</summary>
+        public float frontValueDistance = 40f;
+
+        /// <summary>次攻方向的目标评分倍率。</summary>
+        public float frontSecondaryTargetBias = 1.2f;
+
+        /// <summary>非战线方向的目标评分倍率。</summary>
+        public float frontOffTargetBias = 0.85f;
+
+        /// <summary>
+        /// 目标切换迟滞的持续时间（回合）：最近多少回合内进攻过的目标获得迟滞加权。
+        /// </summary>
+        public int frontHysteresisTurns = 4;
+
+        /// <summary>迟滞加权倍率（&gt; 1 表示更倾向延续最近的目标）。</summary>
+        public float frontHysteresisBias = 1.15f;
+
+        /// <summary>是否启用人才调度规划器。</summary>
+        public bool usePersonnelPlanner = true;
+
+        /// <summary>都市理想人数（用于判断富余 / 缺口）。</summary>
+        public int personnelIdealPersonsCity = 6;
+
+        /// <summary>关隘 / 港口的理想人数。</summary>
+        public int personnelIdealPersonsSubCity = 2;
+
+        /// <summary>后方城保留的空闲人数（不宜全部调走）。</summary>
+        public int personnelKeepRear = 2;
+
+        /// <summary>前线城保留的空闲人数。</summary>
+        public int personnelKeepFront = 1;
+
+        /// <summary>同一武将两次调动之间的冷却回合数。</summary>
+        public int personnelMoveCooldownTurns = 8;
+
+        /// <summary>每势力每回合最多执行的人员调动次数。</summary>
+        public int personnelMaxMovesPerTurn = 4;
+
+        /// <summary>是否启用出征编队兵种克制。</summary>
+        public bool useTroopComposer = true;
+
+        /// <summary>兵种克制在编队评分中的权重。</summary>
+        public float troopComposerCounterWeight = 0.8f;
+
+        /// <summary>对手画像统计附近援军的半径（格）。</summary>
+        public int enemyProfileReinforceRange = 6;
+
+        /// <summary>是否启用物资调度需求板。</summary>
+        public bool useLogisticsPlanner = true;
+
+        /// <summary>粮草低于该"可支撑回合数"视为缺口。</summary>
+        public int logisticsFoodLowTurns = 6;
+
+        /// <summary>资金低于该"可支撑回合数"视为缺口。</summary>
+        public int logisticsGoldLowTurns = 4;
+
+        /// <summary>需求分在运输目标选择中的叠加权重。</summary>
+        public float logisticsDemandBias = 2f;
+
+        /// <summary>是否启用组合技编排（火球 + 点火等）。</summary>
+        public bool useComboPlanner = true;
+
+        /// <summary>每势力每回合最多生成的组合技计划数。</summary>
+        public int comboPlanMaxTargets = 8;
+
+        /// <summary>与组合技锚点相关的候选动作加权倍率。</summary>
+        public float comboActionBoost = 1.25f;
+
+        /// <summary>火计技能落在火系陷阱爆炸范围内时的额外加权倍率（点火第二拍）。</summary>
+        public float comboFireSkillBoost = 1.5f;
+
+        /// <summary>
+        /// 是否启用协作层（CooperationPlanner）。
+        /// 作用域：电脑势力 = 整个势力；玩家 = 每个委任军团（不跨军团调度）。
+        /// </summary>
+        public bool useCooperationPlanner = true;
+
+        /// <summary>每个协作个体每回合最多生成 / 保留的协作计划数。</summary>
+        public int cooperationMaxPlansPerActor = 4;
+
+        /// <summary>单个协作计划最多参与部队数（含主攻 / 收尾 / 包抄）。</summary>
+        public int cooperationMaxParticipants = 4;
+
+        /// <summary>协作计划的存活回合数（超时自动中止并释放角色）。</summary>
+        public int cooperationHorizonTurns = 3;
+
+        /// <summary>协作规划的扫描半径（格）：只在该半径内找目标与伙伴。</summary>
+        public int cooperationScanRadius = 8;
+
+        /// <summary>阻援（围点打援）的敌军搜索半径（格）。</summary>
+        public int cooperationInterceptRadius = 6;
+
+        /// <summary>集火伤害预算系数：预算 = 目标剩余兵力 × 该系数。</summary>
+        public float cooperationDamageSafety = 1.2f;
+
+        /// <summary>计划目标的剩余兵力低于该值时不再新建集火计划。</summary>
+        public int cooperationMinTargetTroops = 1500;
+
+        /// <summary>集结点就位判定的容差回合（超过后强制进入进攻阶段）。</summary>
+        public int cooperationSyncToleranceTurns = 1;
+
+        /// <summary>包抄（多来向）相对集火的额外加权倍率。</summary>
+        public float cooperationPincerBonus = 1.15f;
+
+        /// <summary>计划参与者攻击计划目标时的候选加权倍率。</summary>
+        public float cooperationRoleBias = 1.35f;
+
+        /// <summary>计划参与者向集结点靠拢时的候选加权倍率。</summary>
+        public float cooperationStagingBias = 1.2f;
+
+        /// <summary>计划目标已够伤害（收尾阶段）时，非收尾部队继续打该目标的降权倍率。</summary>
+        public float cooperationReleasePenalty = 0.7f;
+
+        /// <summary>是否启用部队目标预约（抑制溢出伤害）。</summary>
+        public bool useTargetReservation = true;
+
+        /// <summary>同一目标已被预约时的候选权重倍率（&lt; 1 表示降权）。</summary>
+        public float tacticalRepeatTargetPenalty = 0.7f;
+
+        /// <summary>是否启用威胁图（格级区域控制）。</summary>
+        public bool useThreatMap = true;
+
+        /// <summary>威胁图扩散半径（格）。</summary>
+        public int threatRadius = 2;
+
+        /// <summary>纯移动候选落入高威胁格时的降权倍率。</summary>
+        public float tacticalThreatPenalty = 0.85f;
+
+        /// <summary>触发走位威胁降权的相对威胁阈值（0~1）。</summary>
+        public float threatAvoidThreshold = 0.7f;
+
+        /// <summary>目标城周边威胁对攻坚成本的折算权重。</summary>
+        public float frontThreatDefenseWeight = 0.002f;
 
         #endregion
 

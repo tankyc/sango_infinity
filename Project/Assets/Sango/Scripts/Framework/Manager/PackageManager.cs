@@ -180,7 +180,10 @@ namespace Sango
             }
 
             // 2. 负缓存：已经确认所有包都不含该资源，直接返回，避免反复遍历与 IO
-            if (packageInfo.missingAssets.Contains(assetName))
+            //    注意按资源类型区分：同一个资源可能以 Texture 存在、但以 Sprite 取不到，
+            //    SpriteLoader 还需要再用 Texture 类型尝试一次。
+            string missingKey = GetMissingKey(assetName, assetType);
+            if (packageInfo.missingAssets.Contains(missingKey))
                 return null;
 
             // 3. 按优先级逐个加载包并查找：命中即常驻，未命中的包不重复加载
@@ -198,8 +201,18 @@ namespace Sango
             }
 
             // 全部包都不含该资源：记入负缓存，下次同查询直接返回 null
-            packageInfo.missingAssets.Add(assetName);
+            packageInfo.missingAssets.Add(missingKey);
             return null;
+        }
+
+        /// <summary>
+        /// 负缓存键：资源名 + 资源类型。
+        /// 同一资源可能以不同 Unity 类型加载（例如 Texture 能取到、Sprite 取不到），
+        /// 不能只用资源名做键，否则会误伤后续其他类型的加载。
+        /// </summary>
+        static string GetMissingKey(string assetName, Type assetType)
+        {
+            return assetType == null ? assetName : assetName + "|" + assetType.FullName;
         }
 
         /// <summary>

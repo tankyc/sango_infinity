@@ -4913,6 +4913,8 @@ namespace Sango.Core
 
         public override bool DoAI(Scenario scenario)
         {
+            using (AIDiagnostics.Measure(AIDiagPhase.TroopAI))
+            {
             // 【兜底防护】兵力已经归零、但还存活的"幽灵部队"。
             // 成因：SupplyTroop 一类直接改 troops 的路径没有走 ChangeTroops，
             // 不会把 IsAlive 置为 false，于是它仍能通过 CorpsAI.AITroops 的存活过滤继续行动；
@@ -5106,6 +5108,7 @@ namespace Sango.Core
 
             ActionOver = true;
             return true;
+            }
         }
 
         /// <summary>

@@ -244,6 +244,19 @@ namespace Sango.Core
             return texture;
         }
 
+        /// <summary>
+        /// 按特性 icon / Id 加载 UI Image 用 Sprite。
+        /// 贴图加载仍复用 <see cref="LoadBuildingFeatureIcon"/> 的查找口径，
+        /// Sprite 创建与缓存统一交给 <see cref="SpriteLoader"/>。
+        /// </summary>
+        public static UnityEngine.Sprite LoadBuildingFeatureSprite(string icon, int id)
+        {
+            UnityEngine.Texture texture = LoadBuildingFeatureIcon(icon, id);
+            string key = "building_feature:" +
+                (string.IsNullOrEmpty(icon) ? id.ToString() : icon + "#" + id);
+            return SpriteLoader.CreateSprite(texture, key);
+        }
+
         /// <summary>内部加载实现：通过 useEmptyFallback 控制是否在这里补占位图。</summary>
         static Texture LoadBuildingFeatureIcon(string icon, bool useEmptyFallback)
         {

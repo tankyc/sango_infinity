@@ -86,7 +86,11 @@ namespace Sango.Core
             }
             else if (objType == SpriteType)
             {
-                return SpriteLoader.LoadSprite(objName);
+                UnityEngine.Object sprite = SpriteLoader.LoadSprite(objName);
+                if (sprite == null && !string.IsNullOrEmpty(packageName)
+                    && !packageName.Equals("Resources"))
+                    sprite = SpriteLoader.LoadSpriteFromPackage(objName, packageName);
+                return sprite;
             }
 
             return null;

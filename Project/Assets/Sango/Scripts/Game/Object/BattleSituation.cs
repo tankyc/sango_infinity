@@ -588,6 +588,10 @@ namespace Sango.Core
         ///   ④ 援军（requestForceId &gt;= 0）→ 跳过
         ///   ⑤ 建造力 &lt; 200（calc_build_power）→ 跳过
         ///
+        /// 本项目的附加闸门：
+        ///   ⑤' 建造力必须能在**开工当回合**直接把该陷阱建完（1 + 建造力 &gt;= 耐久上限）；
+        ///       建不完就不开工，避免半成品被敌方一回合拆掉（"建一半就被拆"的根因）。
+        ///
         /// 协作 + 评分（:1248, :1253-1267）：
         ///   ⑥ 半径 3 内可火计联动友军 &lt;= 1 跳过（assistable_unit_count &lt;= 1）
         ///   ⑦ 遍历可建陷阱类型，用 get_trap_build_pos_score 评分，取最高分（&gt; 0 才造）
@@ -621,6 +625,12 @@ namespace Sango.Core
                 return null;                              // :1245-1247 建造力 < 200
             }
 
+            // 【一回合建完】新建时建筑先置 durability=1，再结算一次建造力；
+            // 因此只有当 `1 + 建造力 >= 耐久上限` 时，陷阱才会在开工当回合直接完工。
+            // 不满足就干脆不开工 —— 半成品陷阱归属建造方，敌方一回合就能拆掉，
+            // 既浪费资金，也让"建好再点火"的协作彻底失败。
+            int buildAbility = GameUtility.Method_TroopBuildAbility(builder) + 1;
+
             // ⑥ 协作：半径 3 内可火计联动的友军数（对齐 :1248 get_kakei_assistable_unit_count(self,3,node->pos)）
             int assistableCount = TroopAIUtility.GetKakeiAssistableUnitCount(builder, 3, cell);
             if (assistableCount <= 1)
@@ -635,6 +645,10 @@ namespace Sango.Core
             foreach (BuildingType t in force.canBuildMilitaryBuildingType)
             {
                 if (t == null || !t.IsExplosive)
+                    continue;
+                // 【一回合建完闸门】建不完的陷阱类型直接跳过，
+                // 若还有别的可一回合建完的陷阱类型，仍然可以选它。
+                if (t.durabilityLimit > buildAbility)
                     continue;
                 int score = TroopAIUtility.GetTrapBuildPosScore(
                     (BuildingKindType)t.kind, builder, builder.cell, cell);
@@ -653,7 +667,8 @@ namespace Sango.Core
                 return best;
             }
 
-            Sango.Log.Info($"*[陷阱选型]{bf.Name}的[{builder.Name}]无可建陷阱（最高分 {bestScore}，需 > 0；可联动友军 {assistableCount} 支）");
+            Sango.Log.Info($"*[陷阱选型]{bf.Name}的[{builder.Name}]无可建陷阱"
+                + $"（需评分 >0 且一回合建完；建造力 {buildAbility}，最高分 {bestScore}，可联动友军 {assistableCount} 支）");
             return null;
         }
 

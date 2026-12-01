@@ -89,6 +89,8 @@ namespace Sango.Core
         /// <returns></returns>
         public static PriorityActionData PriorityAction(Troop troop, Cell targetCell, Scenario scenario, SkillAttackPriorityCalculateMethod prioritySkillAtkMethod = null, SkillDefencePriorityCalculateMethod prioritySkillDefMethod = null)
         {
+            using (AIDiagnostics.Measure(AIDiagPhase.PriorityAction))
+            {
             // 【分级策略】态势档位 × 部队角色 × 领队性格 → 评分倍率与行动择优池
             AIPolicy policy = troop != null
                 ? AIPolicy.Combine(troop.GetTierWeights(scenario), troop.GetRoleWeights(), troop.LeaderPersonality)
@@ -99,15 +101,47 @@ namespace Sango.Core
             if (wightList.Count == 0)
                 return null;
 
+            // 【协同偏置】组合技锚点相关动作加权、重复目标降权（开关控制，关闭时无副作用）
+            if (troop != null)
+            {
+                ComboPlanner.ApplyActionBias(troop, wightList);
+                TacticalCoordinator.ScaleCandidateWeights(troop, wightList);
+                // 协作层最后执行并统一排序：计划角色的目标 / 集结点偏置。
+                CooperationPlanner.ApplyActionBias(troop, wightList);
+            }
+
             // 【严格对齐原版】原版 action_list_remove_by_chance（s11_sys_unit_action.cpp:1355-1386）
             // 只从**第 2 名**开始按动作类型概率移除，第一名永远保留 —— 等价于"总是取评分最高的动作"。
             // 择优池大小由 AIConfig.o311BestN 控制：1 = 取最优（默认），N = 前 N 名加权随机。
+            PriorityActionData result;
             if (AIConfig.Instance.useOpen311ScoreFormula)
-                return wightList.RandomGetTop(AIConfig.Instance.o311BestN);
+                result = wightList.RandomGetTop(AIConfig.Instance.o311BestN);
+            else
+                // 【按档位动态择优】态势越明确，候选池越小（趋近直接取最优）；
+                // 均势 / 胶着时保留更大候选池，避免 AI 行为僵化。
+                result = wightList.RandomGetTop(policy.bestN);
 
-            // 【按档位动态择优】态势越明确，候选池越小（趋近直接取最优）；
-            // 均势 / 胶着时保留更大候选池，避免 AI 行为僵化。
-            return wightList.RandomGetTop(policy.bestN);
+            // 记录本回合的目标预约，供同势力后续部队避免重复投入
+            TacticalCoordinator.RecordChoice(troop, result);
+            // 回写协作计划：累计承诺伤害、推进集结点位与阶段
+            CooperationPlanner.RecordAction(troop, result);
+
+            // 可解释追踪（关闭时零成本）
+            if (AIDecisionTrace.Enabled)
+            {
+                int flags = 0;
+                if (AIConfig.Instance.useComboPlanner)
+                {
+                    var plans = ComboPlanner.GetPlans(troop);
+                    if (plans != null && plans.Count > 0)
+                        flags |= 1;
+                }
+                if (AIConfig.Instance.useTargetReservation)
+                    flags |= 2;
+                AIDecisionTrace.Record(troop, result, wightList, flags);
+            }
+            return result;
+            }
         }
 
         /// <summary>
@@ -2701,6 +2735,12 @@ namespace Sango.Core
             return true;
         }
 
+        /// <summary>判断某技能实例是否为火计（用于组合技"点火"协同加权）。</summary>
+        public static bool IsFireSkillInstance(SkillInstance skill)
+        {
+            return skill != null && skill.Id == SKILL_ID_FIRE;
+        }
+
         /// <summary>
         /// 火计消耗气力（对齐原版 get_strategy_energy_cost(StrategyId_Fire)）。
         /// 从 CommonData.Skills 的火计(Id 22)配置读取，缺省给 10。
@@ -2733,6 +2773,39 @@ namespace Sango.Core
                 n = 405 + GameRandom.Range(0, 10);
             if (n <= 1) n = 1;
             return n;
+        }
+
+        /// <summary>
+        /// 该部队能否在**一次建造动作内**把指定建筑直接建完。
+        ///
+        /// 口径必须与 <c>City.BuildBuilding</c> 一致：新建时先置 <c>durability = 1</c>，
+        /// 再结算一次 <see cref="GameUtility.Method_TroopBuildAbility"/>；
+        /// 所以条件为 <c>1 + 建造力 &gt;= durabilityLimit</c>。
+        /// </summary>
+        public static bool CanCompleteBuildingInOneTurn(Troop troop, BuildingType type)
+        {
+            if (troop == null || type == null)
+                return false;
+            return GameUtility.Method_TroopBuildAbility(troop) + 1 >= type.durabilityLimit;
+        }
+
+        /// <summary>
+        /// 该部队能否"一回合建完"至少一种本势力可建的陷阱。
+        /// 协作修陷阱只用它做闸门：建不完就不开工，避免留下半成品被敌方顺手拆掉。
+        /// </summary>
+        public static bool CanBuildTrapInOneTurn(Troop troop, Force force)
+        {
+            if (troop == null || force == null || force.canBuildMilitaryBuildingType == null)
+                return false;
+
+            List<BuildingType> types = force.canBuildMilitaryBuildingType;
+            for (int i = 0; i < types.Count; i++)
+            {
+                BuildingType type = types[i];
+                if (type != null && type.IsExplosive && CanCompleteBuildingInOneTurn(troop, type))
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>

@@ -74,24 +74,57 @@ namespace Sango.Core
 
             // ---- 步骤 1：统计每个据点的人数与可下令人数 ----
             // 原版 s11_game_ai_force.cpp:163-176：遍历武将池，跳过俘虏，按 service_id 归到据点。
-            for (int i = 0; i < scenario.personSet.Count; i++)
+            // 【性能】优先用世界快照的"本势力武将"切片（本势力行动前已 RefreshForce），
+            // 把"每势力扫全量 personSet"降为"只扫本势力武将"；快照不可用时回退全表。
+            List<Person> ownPersons = null;
+            if (AIConfig.Instance.useWorldSnapshot)
             {
-                Person person = scenario.personSet[i];
-                if (person == null || !person.IsAlive)
-                    continue;
-                if (person.BelongForce != force)
-                    continue;
-                // 俘虏不计入据点人数（原版 person->is_horyo() 跳过）
-                if (person.state == (int)PersonStateType.Prisoner)
-                    continue;
-                City service = person.BelongCity ?? person.CurrentCity;
-                if (service == null)
-                    continue;
-                OutpostInfo info = OutpostRuntime.Get(service.Id);
-                info.personCount++;
-                // 可下令 = 本回合没有任何任务在身（原版 game_->can_receive_order）
-                if (person.IsFree)
-                    info.idlePersonCount++;
+                AIWorldSnapshot snap = AIWorldSnapshot.Current;
+                if (snap != null && snap.Scenario == scenario)
+                    ownPersons = snap.PersonsOfForce(forceId);
+            }
+            if (ownPersons != null)
+            {
+                for (int i = 0; i < ownPersons.Count; i++)
+                {
+                    Person person = ownPersons[i];
+                    if (person == null || !person.IsAlive)
+                        continue;
+                    // 防御性复检：快照切片可能落后于实时归属（回合内改仕 / 灭势力等）
+                    if (person.BelongForce != force)
+                        continue;
+                    if (person.state == (int)PersonStateType.Prisoner)
+                        continue;
+                    City service = person.BelongCity ?? person.CurrentCity;
+                    if (service == null)
+                        continue;
+                    OutpostInfo info = OutpostRuntime.Get(service.Id);
+                    info.personCount++;
+                    if (person.IsFree)
+                        info.idlePersonCount++;
+                }
+            }
+            else
+            {
+                for (int i = 0; i < scenario.personSet.Count; i++)
+                {
+                    Person person = scenario.personSet[i];
+                    if (person == null || !person.IsAlive)
+                        continue;
+                    if (person.BelongForce != force)
+                        continue;
+                    // 俘虏不计入据点人数（原版 person->is_horyo() 跳过）
+                    if (person.state == (int)PersonStateType.Prisoner)
+                        continue;
+                    City service = person.BelongCity ?? person.CurrentCity;
+                    if (service == null)
+                        continue;
+                    OutpostInfo info = OutpostRuntime.Get(service.Id);
+                    info.personCount++;
+                    // 可下令 = 本回合没有任何任务在身（原版 game_->can_receive_order）
+                    if (person.IsFree)
+                        info.idlePersonCount++;
+                }
             }
 
             // ---- 步骤 2：统计每个据点的敌我部队数量 ----

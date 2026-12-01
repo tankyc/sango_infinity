@@ -6,12 +6,14 @@
  */
 
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Sango.Core.Action;
 using Sango.Render;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using UnityEngine;
 using Task = System.Threading.Tasks.Task;
@@ -74,6 +76,64 @@ namespace Sango.Core
         /// 剧本变量配置
         /// </summary>
         [JsonProperty(Order = -95)] public ScenarioVariables Variables { internal set; get; }
+
+        /// <summary>
+        /// 剧本文件里 <c>Variables</c> 段显式写出的字段及其取值。
+        ///
+        /// 【用途】这些参数由剧本作者固化（例如剧本写了 <c>"moveAbilityFactor": 120</c>），
+        /// 玩家在"剧本参数"界面里只能看到、不能改；参数预设也不得覆盖它们。
+        ///
+        /// 【来源】<see cref="LoadVariables"/> 解析剧本 JSON 时记录的原始属性名与值；
+        /// 读档（Info.isSave）不记录，存档仍按档内参数走。
+        /// </summary>
+        [JsonIgnore]
+        readonly Dictionary<string, JToken> lockedVariables = new Dictionary<string, JToken>();
+
+        /// <summary>本剧本是否有锁定的自带参数</summary>
+        public bool HasLockedVariables => lockedVariables.Count > 0;
+
+        /// <summary>锁定的自带参数数量</summary>
+        public int LockedVariableCount => lockedVariables.Count;
+
+        /// <summary>指定参数是否由剧本锁定（参数名 = ScenarioVariables 的字段名）</summary>
+        public bool IsVariableLocked(string fieldName)
+        {
+            return !string.IsNullOrEmpty(fieldName) && lockedVariables.ContainsKey(fieldName);
+        }
+
+        /// <summary>
+        /// 把被锁定的参数恢复成剧本自带值（预设覆盖、界面误改都走这里兜底）。
+        /// </summary>
+        /// <returns>确实有字段被改写并恢复时返回 true</returns>
+        public bool RestoreLockedVariables()
+        {
+            if (Variables == null || lockedVariables.Count == 0)
+                return false;
+
+            bool changed = false;
+            Type type = typeof(ScenarioVariables);
+            foreach (KeyValuePair<string, JToken> pair in lockedVariables)
+            {
+                FieldInfo field = type.GetField(pair.Key, BindingFlags.Public | BindingFlags.Instance);
+                if (field == null)
+                    continue;
+
+                object expected = pair.Value.ToObject(field.FieldType);
+                object current = field.GetValue(Variables);
+                if (!Equals(expected, current))
+                {
+                    field.SetValue(Variables, expected);
+                    changed = true;
+                }
+            }
+            return changed;
+        }
+
+        /// <summary>清空锁定表（换剧本 / 重新解析 Variables 前调用）</summary>
+        void ClearLockedVariables()
+        {
+            lockedVariables.Clear();
+        }
 
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public int? hantuPopulationSeason;
@@ -927,6 +987,7 @@ namespace Sango.Core
         {
             selectedHantuPopulationMode = null;
             selectedHantuPopulationGrowthPreset = null;
+            ClearLockedVariables();
             // 【性能】Info（Order -97）与 Variables（Order -95）在文件里相邻且都在最前面，
             // 因此一趟流式扫描就能同时取回两者 —— 不再"先 LoadInfo 再 LoadVariables"各开一次文件、各扫一遍。
             // 两个目标都拿到（或扫到文件末尾）即结束。
@@ -951,7 +1012,17 @@ namespace Sango.Core
                     }
                     else if (!gotVariables && reader.Path == "Variables")
                     {
-                        Variables = JsonSerializer.CreateDefault().Deserialize<ScenarioVariables>(reader); // Deserialize the object.
+                        // 【锁定自带参数】先把 Variables 读成 JObject，记录剧本显式写了哪些字段，
+                        // 再转成 ScenarioVariables —— 字段名与 [JsonProperty] 的默认命名一致。
+                        // 读档（Info.isSave）不锁定：存档参数允许继续调整。
+                        JObject variablesObject = JObject.Load(reader);
+                        Variables = variablesObject.ToObject<ScenarioVariables>();
+                        ClearLockedVariables();
+                        if (Info == null || !Info.isSave)
+                        {
+                            foreach (JProperty property in variablesObject.Properties())
+                                lockedVariables[property.Name] = property.Value;
+                        }
                         gotVariables = true;
                     }
 
@@ -1084,6 +1155,10 @@ namespace Sango.Core
         {
             hantuPopulationSeason = null;
             hantuPopulationHistory = null;
+            // 【参数界面结果】参数界面已经以剧本文件为底套用过预设并做过玩家修改；
+            // 下面 Populate 会用文件里的 Variables 段（通常只含剧本显式字段）重建整个变量对象，
+            // 把玩家改过的其余参数清回默认值。这里先留住界面结果，Populate 后再放回去。
+            ScenarioVariables configuredVariables = Variables;
             try
             {
                 // 【性能】用流式 JsonTextReader 就地填充，避免把整份存档读成一个 string 常驻内存
@@ -1092,6 +1167,12 @@ namespace Sango.Core
                 using (JsonTextReader jr = new JsonTextReader(sr))
                 {
                     JsonSerializer.CreateDefault().Populate(jr, this);
+                }
+                if (Info?.isSave == false && configuredVariables != null)
+                {
+                    // 恢复参数界面的结果；剧本显式写死的字段再兜一次底，保证"固化"不被预设/文件覆盖。
+                    Variables = configuredVariables;
+                    RestoreLockedVariables();
                 }
                 if (Info?.isSave == false && Variables != null)
                 {
@@ -2341,6 +2422,22 @@ namespace Sango.Core
 
             allianceSet.RemoveAll(a => !a.IsAlive);
 
+            // ---------- AI 性能与分层改造（方案 Phase 0 / 1） ----------
+            // 每回合只构建一次世界快照，供各层决策做只读索引查询；
+            // 各规划器 / 协同黑板按回合复位，避免跨回合残留。
+            if (AIConfig.Instance.useWorldSnapshot)
+            {
+                AIWorldSnapshot.Build(this);
+                if (AIConfig.Instance.useFrontPlanner)
+                    FrontGraph.Build(this, AIWorldSnapshot.Current);
+            }
+            FrontPlanner.Clear();
+            ComboPlanner.Clear();
+            LogisticsPlanner.Clear();
+            TacticalCoordinator.BeginTurn(Info.turnCount);
+            AIThreatMap.BeginTurn(Info.turnCount);
+            AIDiagnostics.BeginTurn(this);
+
             HasTurnStarted = true;
             return true;
         }
@@ -2509,44 +2606,61 @@ namespace Sango.Core
 
         public void Run()
         {
+            // 本帧是否完整推进完一个回合；摘要输出要等帧采样登记之后再执行。
+            bool turnCompleted = false;
 
+            using (AIDiagnostics.Measure(AIDiagPhase.ScenarioRun))
+            {
+                // 事件处理
+                if (!RenderEvent.Instance.Update(this, Time.deltaTime))
+                    return;
 
-            // 事件处理
-            if (!RenderEvent.Instance.Update(this, Time.deltaTime))
-                return;
+                // 剧本事件演出中：与上面的 RenderEvent 一样挡住整条回合推进。
+                // 不挡的后果：事件停在"等玩家点对话框"时，本方法会继续往下跑完
+                // TurnStart / RunForces / TurnEnd / IncreaseDate —— AI 势力在后台把整个回合推进完，
+                // 玩家点完对话框回来时世界已经变了。
+                if (Sango.Core.Event.ScenarioEventManager.IsPlayingNow)
+                    return;
 
-            // 剧本事件演出中：与上面的 RenderEvent 一样挡住整条回合推进。
-            // 不挡的后果：事件停在"等玩家点对话框"时，本方法会继续往下跑完
-            // TurnStart / RunForces / TurnEnd / IncreaseDate —— AI 势力在后台把整个回合推进完，
-            // 玩家点完对话框回来时世界已经变了。
-            if (Sango.Core.Event.ScenarioEventManager.IsPlayingNow)
-                return;
+                if (!IsAlive)
+                    return;
+                //#if SANGO_DEBUG
+                if (PauseTrunCount == Info.turnCount)
+                    return;
+                //#endif
+                if (!TurnStart())
+                    return;
 
-            if (!IsAlive)
-                return;
-            //#if SANGO_DEBUG
-            if (PauseTrunCount == Info.turnCount)
-                return;
-            //#endif
-            if (!TurnStart())
-                return;
+                // 帧预算起点：放在 TurnStart 之后、RunForces 之前。
+                // 之前放在 Run 首行会把 RenderEvent.Update / 事件演出 / 回合准备都算进 AI 预算，
+                // 重帧时预算一上来就超，导致 AI 每帧只推进 1 支部队。
+                AIDecisionScheduler.BeginFrame();
 
-            if (!RunForces())
-                return;
+                if (!RunForces())
+                    return;
 
-            if (!TurnEnd())
-                return;
+                if (!TurnEnd())
+                    return;
 
-            if (!IncreaseDate())
-                return;
+                if (!IncreaseDate())
+                    return;
 
-            Sango.Log.Warning($"{GetDateStr()}  第{Info.turnCount}回");
-            MakeForceQuene();
+                Sango.Log.Warning($"{GetDateStr()}  第{Info.turnCount}回");
+                MakeForceQuene();
 
-            HasTurnEnded = false;
-            HasTurnStarted = false;
+                HasTurnEnded = false;
+                HasTurnStarted = false;
 
-            waitTime = 1;
+                waitTime = 1;
+
+                // 整回合完成：等本帧的计时作用域结束后，再汇总本回合 AI 各层耗时并输出摘要。
+                turnCompleted = true;
+            }
+
+            // 帧采样在 Scenario.Run 的计时作用域结束时才登记（含 mid-turn 让出帧），
+            // 因此把摘要输出放在这里，保证完成回合的这一帧也被计入。
+            if (turnCompleted)
+                AIDiagnostics.EndTurn(this);
         }
 
 

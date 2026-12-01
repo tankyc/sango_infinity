@@ -122,6 +122,21 @@ namespace Sango.Core
                         n++;
                 }
                 totalIdle += info.idlePersonCount;
+                // 【战役订单】主攻出发城 / 侧翼支援城获得更高据点优先级，
+                // 让行动力优先供到战线重心，避免"该集中的没集中"。
+                if (AIConfig.Instance.useFrontPlanner)
+                {
+                    FrontOrder order = FrontPlanner.GetOrder(corps.BelongForce);
+                    if (order != null)
+                    {
+                        switch (order.RoleOf(city.Id))
+                        {
+                            case FrontCityRole.Assault: n += 2; break;
+                            case FrontCityRole.Support: n += 1; break;
+                            case FrontCityRole.Rear: n -= 1; break;
+                        }
+                    }
+                }
                 info.priority = System.Math.Clamp(n, 0, 16);
                 all.Add(city);
             }
@@ -197,6 +212,8 @@ namespace Sango.Core
         /// <returns>是否处理完成</returns>
         public static bool AIDistrictCommand(Corps corps, Scenario scenario)
         {
+            using (AIDiagnostics.Measure(AIDiagPhase.CorpsDistrict))
+            {
             if (corps == null || scenario == null || corps.BelongForce == null)
                 return true;
 
@@ -215,7 +232,17 @@ namespace Sango.Core
             // 兜底采集：玩家势力的 Force.DoAI 不会执行（Force.Run 里 `if (!IsPlayer)`），
             // 但玩家的下属军团仍要走原版调度，因此这里补一次据点态势采集。
             if (OutpostRuntime.force != corps.BelongForce)
+            {
+                // 玩家势力没有经过 Force.AIPrepare 的 RefreshForce，快照里的本势力切片可能已陈旧；
+                // 先局部刷新再采集，避免用旧归属统计人数 / 部队。
+                if (AIConfig.Instance.useWorldSnapshot)
+                {
+                    AIWorldSnapshot snap = AIWorldSnapshot.Current;
+                    if (snap != null && snap.Scenario == scenario)
+                        snap.RefreshForce(corps.BelongForce);
+                }
                 ForceAI.AIPrepareForceData(corps.BelongForce, scenario);
+            }
 
             List<City> outpostList = tempOutpostList;
             UpdateDistrictData(corps, scenario, outpostList);
@@ -299,6 +326,7 @@ namespace Sango.Core
             // 本轮跑完，清掉临时列表，避免残留引用
             outpostList.Clear();
             return true;
+            }
         }
 
         /// <summary>

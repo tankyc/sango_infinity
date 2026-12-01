@@ -856,6 +856,11 @@ namespace Sango.Core
                     int score = GetGuardStatScore(p, 100);
                     if (feat > 0 && p.HasFeature(feat))
                         score += GuardFeatureBonus;
+                    // 【人—岗契合】在原有守将评分上叠加岗位契合加成：
+                    // 前线城偏向统率/武力，后方城偏向政治/智力。
+                    // 只是加分项，不改变原评分量级；关闭人才规划后完全回到旧行为。
+                    if (AIConfig.Instance.usePersonnelPlanner)
+                        score += PersonnelPlanner.GetGuardPostBonus(p, city);
                     if (score > bestScore)
                     {
                         bestScore = score;

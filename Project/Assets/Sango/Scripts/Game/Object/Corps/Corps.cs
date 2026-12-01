@@ -1077,6 +1077,15 @@ namespace Sango.Core
             // 【方案 B】人才部署由 DeploymentShadow 负责，入口在 Force 层，这里不再触发（避免重复调度）：
             //   · AI 势力：Force.AIPrepare → DeploymentShadow.Run（势力级，势力范围 == 其唯一军团）；
             //   · 玩家势力：Force.Run → DeploymentShadow.RunPlayerCorps（军团级，逐军团调度）。
+            // 【协作层·玩家侧】玩家势力以**委任军团**为个体：每军团每回合只规划一次。
+            // 放在命令队列之前，且**不依赖** useOutpostStateOrder ——
+            // 旧路径（AICities）同样需要协作计划与组合技计划。
+            if (BelongForce != null && BelongForce.IsPlayer && !IsPlayerControl)
+            {
+                CooperationPlanner.Plan(BelongForce, this, scenario, null);
+                ComboPlanner.Plan(BelongForce, this, scenario, null);
+            }
+
             if (AIConfig.Instance.useOutpostStateOrder)
             {
                 // 【行动力预算】对齐 Open311 load_district_data（s11_game_ai_district.cpp:43-64）：

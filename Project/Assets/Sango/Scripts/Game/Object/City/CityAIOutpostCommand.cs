@@ -52,10 +52,60 @@ namespace Sango.Core
             if (OutpostRuntime.actionPoint < cost)
                 return true;
 
-            City target;
-            List<Person> actors;
-            if (!FindMoveDest(city, scenario, out target, out actors))
+            City target = null;
+            List<Person> actors = null;
+            // 【人才调度】先问本回合的全局规划器：有"富余城 → 缺口城"的建议就直接采用；
+            // 没有建议（或开关关闭 / 玩家势力未规划）时完全回落到原版 FindMoveDest。
+            bool planned = false;
+            if (AIConfig.Instance.usePersonnelPlanner)
+                planned = PersonnelPlanner.TrySuggestMove(city, out target, out actors);
+            if (!planned && !FindMoveDest(city, scenario, out target, out actors))
                 return true;
+
+            // 【执行阶段复核】规划器给出的是"建议时刻"的数据，真正下达命令前必须按当前
+            // OutpostRuntime 再过滤一遍，补齐规划分支绕过 FindMoveDest 的几条约束：
+            // 战斗中不调动 / 不抽本城守将 / 留住最低编制 / 内政设施未达标的都市不外调。
+            // 只作用于 planned 建议；非 planned 路径由 FindMoveDest 自己判断，行为保持不变。
+            if (planned)
+            {
+                OutpostInfo srcInfo = OutpostRuntime.Get(city.Id);
+                // 战斗中不调动 —— s11_game_ai_kyoten_cmd_personnel.cpp:52-53
+                if (srcInfo.state == OutpostState.Battle)
+                    return true;
+                // 内政设施未达最低配置 → 不从本城调人 —— :126-128
+                if (city.IsCity() && !CityFacilityRequirement.MeetsMinGovFacilityCount(city))
+                    return true;
+
+                // 本城守将（Force.guardPersonIds：城 Id → 守将武将 Id）不参与调动
+                int guardId = 0;
+                if (city.BelongForce != null && city.BelongForce.guardPersonIds != null)
+                    city.BelongForce.guardPersonIds.TryGetValue(city.Id, out guardId);
+
+                // 可调人数上限 = 现有人数 - 最低编制
+                int maxActorCount = srcInfo.personCount - srcInfo.minPersonCount;
+                if (maxActorCount <= 0)
+                    return true;
+
+                // 原地过滤人选（actors 是规划器的复用缓冲，可直接改写）
+                int write = 0;
+                for (int i = 0; i < actors.Count && write < maxActorCount; i++)
+                {
+                    Person person = actors[i];
+                    if (person == null || !person.IsAlive || !person.IsFree)
+                        continue;
+                    if (person.Id == guardId)
+                        continue;
+                    // 人选必须仍属于本城（与快照索引口径一致：BelongCity ?? CurrentCity）
+                    if ((person.BelongCity ?? person.CurrentCity) != city)
+                        continue;
+                    actors[write++] = person;
+                }
+                if (write <= 0)
+                    return true;
+                if (write < actors.Count)
+                    actors.RemoveRange(write, actors.Count - write);
+            }
+
             // 无人可调 / 无目标据点 —— s11_game_ai_kyoten_cmd_personnel.cpp:17-22
             if (actors.Count == 0 || target == null)
                 return true;
@@ -63,7 +113,10 @@ namespace Sango.Core
             // 行程天数 = 两城距离，对齐 exec_move_command 的
             // time_cost = get_city_distance(building, dest)（s11_sys_person_order_personnel.cpp:80）。
             int days = city.Distance(target);
-            if (days <= 0)
+            // 负数 = 不可达，放弃本次调动；只有同城（0）才按 1 回合兜底
+            if (days < 0)
+                return true;
+            if (days == 0)
                 days = 1;
 
             int moved = 0;
@@ -76,6 +129,10 @@ namespace Sango.Core
                 // 归零后由 Person.UpdateMission 的 PersonTransform 分支落位
                 // （对应原版 person_set_order_timer + on_move_timer_finished）。
                 person.SetMission(MissionType.PersonTransform, target, days);
+                // 【建议型调动】真正下达后才登记冷却并消费计划：
+                // 上面的执行阶段复核可能把建议整条否决，提前登记会让武将白吃冷却。
+                if (planned)
+                    PersonnelPlanner.CommitMove(city, person.Id, scenario.TurnCount);
                 OutpostRuntime.idlePersonList.Remove(person);
                 moved++;
             }
@@ -905,7 +962,7 @@ namespace Sango.Core
                 return null;
 
             City best = null;
-            int bestEnemyNear = -1;
+            float bestScore = -1;
             bool isPlayer = city.BelongForce != null && city.BelongForce.IsPlayer;
 
             for (int i = 0; i < destList.Count; i++)
@@ -930,10 +987,12 @@ namespace Sango.Core
                 if (IsTransporting(dest))
                     continue;
 
-                if (best == null || destInfo.neighborEnemyOutpostCount > bestEnemyNear)
+                // 【物资需求板】在原"邻接敌据点最多"的评分上叠加真实缺口（缺粮 / 缺金 / 缺兵 / 前线）。
+                float score = destInfo.neighborEnemyOutpostCount + LogisticsPlanner.GetTransportBias(dest);
+                if (best == null || score > bestScore)
                 {
                     best = dest;
-                    bestEnemyNear = destInfo.neighborEnemyOutpostCount;
+                    bestScore = score;
                 }
             }
             return best;
@@ -1152,6 +1211,17 @@ namespace Sango.Core
             Scenario scenario = Scenario.Cur;
             if (scenario == null || city == null)
                 return false;
+
+            // 【性能】优先查世界快照的在途索引，避免每个据点都把 troopsSet 全表扫一遍。
+            // 快照按回合构建并在势力行动前局部刷新，同回合新建的运输 / 支援队会通过
+            // AIWorldSnapshot.NoteTransportDeployed 写入实时覆盖层，因此负结果可以直接采信。
+            if (AIConfig.Instance.useWorldSnapshot)
+            {
+                AIWorldSnapshot snapshot = AIWorldSnapshot.Current;
+                if (snapshot != null && snapshot.Scenario == scenario && snapshot.Turn == scenario.TurnCount)
+                    return snapshot.IsTransportingTo(city, city.BelongForce);
+            }
+
             for (int i = 0; i < scenario.troopsSet.Count; i++)
             {
                 Troop troop = scenario.troopsSet[i];
@@ -1727,6 +1797,11 @@ namespace Sango.Core
                     CityTroopFactory.RevokeEmit(city, troop);
                     break;
                 }
+
+                // 登记到快照的在途索引：同回合后续运输命令据此互斥。
+                // 必须放在出城成功之后 —— 出城失败时部队已被撤销，若提前登记会留下
+                // "永远在途"的假标记，导致该目标城本回合再也不能接收运输 / 支援。
+                AIWorldSnapshot.NoteTransportDeployed(target.Id);
 
                 // 每支单独扣据点行动力（自扣型命令，告诉调度器不要再补扣一次）
                 OutpostRuntime.actionPoint -= cost;

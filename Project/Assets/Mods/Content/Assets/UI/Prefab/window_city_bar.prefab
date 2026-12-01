@@ -586,7 +586,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1886108869075856432}
   - component: {fileID: 6083447458355760843}
-  - component: {fileID: 2390566466280492272}
+  - component: {fileID: 5641747918403900745}
   m_Layer: 0
   m_Name: featrue2
   m_TagString: Untagged
@@ -622,7 +622,7 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 7073258249637522159}
   m_CullTransparentMesh: 1
---- !u!114 &2390566466280492272
+--- !u!114 &5641747918403900745
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -631,7 +631,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 7073258249637522159}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 1344c3c82d62a2a41a3576d8abb8e3ea, type: 3}
+  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_Material: {fileID: 0}
@@ -642,13 +642,16 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Texture: {fileID: 0}
-  m_UVRect:
-    serializedVersion: 2
-    x: 0
-    y: 0
-    width: 1
-    height: 1
+  m_Sprite: {fileID: 0}
+  m_Type: 0
+  m_PreserveAspect: 0
+  m_FillCenter: 1
+  m_FillMethod: 4
+  m_FillAmount: 1
+  m_FillClockwise: 1
+  m_FillOrigin: 0
+  m_UseSpriteMesh: 0
+  m_PixelsPerUnitMultiplier: 1
 --- !u!1 &7428000128452212097
 GameObject:
   m_ObjectHideFlags: 0
@@ -659,7 +662,7 @@ GameObject:
   m_Component:
   - component: {fileID: 5271749258804839979}
   - component: {fileID: 5824623301139648686}
-  - component: {fileID: 4570153458288899843}
+  - component: {fileID: 4010342595503205415}
   m_Layer: 0
   m_Name: featrue3
   m_TagString: Untagged
@@ -695,7 +698,7 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 7428000128452212097}
   m_CullTransparentMesh: 1
---- !u!114 &4570153458288899843
+--- !u!114 &4010342595503205415
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -704,7 +707,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 7428000128452212097}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 1344c3c82d62a2a41a3576d8abb8e3ea, type: 3}
+  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_Material: {fileID: 0}
@@ -715,13 +718,16 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Texture: {fileID: 0}
-  m_UVRect:
-    serializedVersion: 2
-    x: 0
-    y: 0
-    width: 1
-    height: 1
+  m_Sprite: {fileID: 0}
+  m_Type: 0
+  m_PreserveAspect: 0
+  m_FillCenter: 1
+  m_FillMethod: 4
+  m_FillAmount: 1
+  m_FillClockwise: 1
+  m_FillOrigin: 0
+  m_UseSpriteMesh: 0
+  m_PixelsPerUnitMultiplier: 1
 --- !u!1 &7442519210902172153
 GameObject:
   m_ObjectHideFlags: 0
@@ -897,7 +903,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3790664925124782872}
   - component: {fileID: 705225537284146336}
-  - component: {fileID: 5646904561997730221}
+  - component: {fileID: 7876151035251532017}
   m_Layer: 0
   m_Name: featrue1
   m_TagString: Untagged
@@ -933,7 +939,7 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 8760211308520508614}
   m_CullTransparentMesh: 1
---- !u!114 &5646904561997730221
+--- !u!114 &7876151035251532017
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -942,7 +948,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 8760211308520508614}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 1344c3c82d62a2a41a3576d8abb8e3ea, type: 3}
+  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_Material: {fileID: 0}
@@ -953,13 +959,16 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Texture: {fileID: 0}
-  m_UVRect:
-    serializedVersion: 2
-    x: 0
-    y: 0
-    width: 1
-    height: 1
+  m_Sprite: {fileID: 0}
+  m_Type: 0
+  m_PreserveAspect: 0
+  m_FillCenter: 1
+  m_FillMethod: 4
+  m_FillAmount: 1
+  m_FillClockwise: 1
+  m_FillOrigin: 0
+  m_UseSpriteMesh: 0
+  m_PixelsPerUnitMultiplier: 1
 --- !u!1 &9039031632039893254
 GameObject:
   m_ObjectHideFlags: 0
@@ -1063,9 +1072,9 @@ MonoBehaviour:
   corpsImg: {fileID: 1951035948327403519}
   boder: {fileID: 9058464617266164187}
   featrueImgs:
-  - {fileID: 5646904561997730221}
-  - {fileID: 2390566466280492272}
-  - {fileID: 4570153458288899843}
+  - {fileID: 7876151035251532017}
+  - {fileID: 5641747918403900745}
+  - {fileID: 4010342595503205415}
 --- !u!1001 &1569246493242447674
 PrefabInstance:
   m_ObjectHideFlags: 0

@@ -110,6 +110,9 @@ namespace Sango.Core
             bool wasPopulationEnabled = scenario.Variables?.hantuPopulationEnabled == true;
             scenario.Variables = JsonConvert.DeserializeObject<ScenarioVariables>(
                 JsonConvert.SerializeObject(preset.Variables));
+            // 【锁定自带参数】预设不得覆盖剧本显式写死的参数（如剧本自带 moveAbilityFactor=120），
+            // 恢复必须在 OnHantuPopulationModeChanged 之前，避免人口开关读到被覆盖的值。
+            scenario.RestoreLockedVariables();
             scenario.OnHantuPopulationModeChanged(wasPopulationEnabled);
             Sango.Log.Info($"已套用剧本参数预设「{preset.Name}」（来源：{preset.Source}）");
             return true;

@@ -1,4 +1,4 @@
-﻿using Sango.Core;
+﻿﻿using Sango.Core;
 using System;
 using System.Collections.Generic;
 
@@ -205,6 +205,82 @@ namespace Sango.Tools
             {
                 return predicate(t.value);
             }).value;
+        }
+
+        /// <summary>
+        /// 按匹配条件对候选权重应用倍率，并（可选）重新按权重降序排列。
+        ///
+        /// 用途：AI 协同/组合技的候选偏置（例如对重复目标降权）。
+        /// 连续多次调用时，前几次可传 <paramref name="sort"/>=false 跳过中间排序，
+        /// 由最后一次统一排序，避免热路径上重复 O(n log n)。
+        /// </summary>
+        /// <param name="match">需要调整权重的候选判定</param>
+        /// <param name="factor">权重倍率（&lt; 1 降权，&gt; 1 加权）</param>
+        /// <param name="sort">是否在本次调整后重新排序；只有后续还会继续调整时才可传 false</param>
+        public void ScaleWeights(Predicate<T> match, float factor, bool sort = true)
+        {
+            if (nodes.Count == 0 || match == null || factor == 1f)
+                return;
+
+            int total = 0;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                Node node = nodes[i];
+                int w = node.wight;
+                if (match(node.value))
+                {
+                    w = (int)(w * factor);
+                    if (w < 1)
+                        w = 1;
+                }
+                node.wight = w;
+                nodes[i] = node;
+                total += w;
+            }
+            TotaleWeight = total;
+            if (sort)
+                nodes.Sort(DescendingByWeight);
+        }
+
+        /// <summary>
+        /// 按当前权重降序重排。
+        /// 供"连续多次 <see cref="ScaleWeights"/> 都传 sort=false"后统一排序，
+        /// 避免每一步都做一次 O(n log n)。
+        /// </summary>
+        public void Sort()
+        {
+            if (nodes.Count > 1)
+                nodes.Sort(DescendingByWeight);
+        }
+
+        /// <summary>权重降序比较器（缓存委托，避免每次重排都分配一个 lambda）。</summary>
+        static readonly Comparison<Node> DescendingByWeight = (a, b) => b.wight.CompareTo(a.wight);
+
+        /// <summary>当前最高权重（空表返回 0）。供决策追踪使用。</summary>
+        public int MaxWeight()
+        {
+            int max = 0;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                if (nodes[i].wight > max)
+                    max = nodes[i].wight;
+            }
+            return max;
+        }
+
+        /// <summary>查某候选的权重；找不到返回 false。供决策追踪使用。</summary>
+        public bool TryGetWeight(T value, out int weight)
+        {
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                if (EqualityComparer<T>.Default.Equals(nodes[i].value, value))
+                {
+                    weight = nodes[i].wight;
+                    return true;
+                }
+            }
+            weight = 0;
+            return false;
         }
     }
 }

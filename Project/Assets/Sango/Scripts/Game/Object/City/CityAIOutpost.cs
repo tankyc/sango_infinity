@@ -29,6 +29,8 @@ namespace Sango.Core
         /// <returns>是否处理完成</returns>
         public static bool DoOutpostAI(City city, Scenario scenario)
         {
+            using (AIDiagnostics.Measure(AIDiagPhase.OutpostAI))
+            {
             if (city == null || scenario == null || city.BelongForce == null)
                 return true;
 
@@ -90,6 +92,7 @@ namespace Sango.Core
             }
 
             return done;
+            }
         }
 
         /// <summary>

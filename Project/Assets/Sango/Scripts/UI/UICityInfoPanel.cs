@@ -1,4 +1,4 @@
-﻿using Sango.Core.Player;
+﻿﻿using Sango.Core.Player;
 using Sango.Loader;
 using Sango.Render;
 using System;
@@ -58,6 +58,14 @@ using Sango.Core; namespace Sango.UI
                 CitySortFunction.SortByAllPersonCountInfo.Copy().SetAlignment((int)TextAnchor.MiddleRight),
                 CitySortFunction.SortByCaptiveCount.Copy().SetAlignment((int)TextAnchor.MiddleRight),
                 CitySortFunction.SortByWildCount.Copy().SetAlignment((int)TextAnchor.MiddleRight),
+
+                // 【特性】与 mini 面板共用同一套展示口径：城 / 关 / 港自身的特性，多个合并一行。
+                new CitySortFunction.SortTitle
+                {
+                    name = "特性",
+                    alignment = (int)TextAnchor.MiddleLeft,
+                    valueStrGetCall = CityMiniPanelFeatureInfo.GetFeatureText,
+                },
             };
 
             if (HantuPopulation.Enabled)

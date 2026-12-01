@@ -17,7 +17,7 @@ namespace Sango.UI
         public Text corpsText;
         public Image corpsImg;
         public Image boder;
-        public RawImage[] featrueImgs;
+        public Image[] featrueImgs;
 
         /// <summary>
         /// 上一次写入的特性图标键。
@@ -87,7 +87,7 @@ namespace Sango.UI
             int count = city != null ? city.DisplayFeatureCount : 0;
             for (int i = 0; i < featrueImgs.Length; i++)
             {
-                RawImage img = featrueImgs[i];
+                Image img = featrueImgs[i];
                 if (img == null)
                     continue;
 
@@ -127,7 +127,7 @@ namespace Sango.UI
                 string iconKey = useIdKey ? feature.Id.ToString("00") : feature.icon;
                 lastFeatureIconKeys[i] = iconKey;
                 lastFeatureIconIds[i] = feature.Id;
-                img.texture = GameRenderHelper.LoadBuildingFeatureIcon(iconKey, feature.Id);
+                img.sprite = GameRenderHelper.LoadBuildingFeatureSprite(iconKey, feature.Id);
             }
         }
 

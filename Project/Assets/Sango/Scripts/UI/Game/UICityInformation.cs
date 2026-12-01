@@ -1,5 +1,6 @@
 using Sango.Core.Player;
 using System.Collections.Generic;
+using UnityEngine;
 using UnityEngine.UI;
 
 using Sango.Core;
@@ -26,6 +27,9 @@ namespace Sango.UI
         public UITextField captiveCountLabel;
         public UITextField wildCountLabel;
         public UITextField emperorLabel;
+        // feature
+        public UITextField cityFeatureLabel;
+        CreatePool<UITextField> cityFeatureObjectPool;
 
         public UIScenarioCityMap scenarioCityMap;
         public UITextField goldLabel;
@@ -62,6 +66,8 @@ namespace Sango.UI
         bool state_inited = false;
         bool items_inited = false;
         bool buildings_inited = false;
+        bool feature_inited = false;
+
         public int showTab = 0;
 
         public Button port_gate_btn;
@@ -75,6 +81,7 @@ namespace Sango.UI
         {
             buildingPool = new CreatePool<UIBuildingTypeItem>(buildingItemObject);
             itemPool = new CreatePool<UIBuildingTypeItem>(itemObject);
+            cityFeatureObjectPool = new CreatePool<UITextField>(cityFeatureLabel);
         }
 
         public override void OnOpen(params object[] objects)
@@ -111,6 +118,7 @@ namespace Sango.UI
             state_inited = false;
             items_inited = false;
             buildings_inited = false;
+            feature_inited = false;
 
             cityNameLabel.text = city.Name;
             cityLeaderPersonItems.SetPerson(city.Leader);
@@ -148,6 +156,9 @@ namespace Sango.UI
                     break;
                 case 2:
                     UpdateBuildingsContent();
+                    break;
+                case 3:
+                    UpdateFeatureContent();
                     break;
             }
         }
@@ -240,6 +251,73 @@ namespace Sango.UI
 
         }
 
+        void UpdateFeatureContent()
+        {
+            if (feature_inited) return;
+            feature_inited = true;
+
+            cityFeatureObjectPool.Reset();
+
+            City city = Target;
+            if (city == null)
+                return;
+
+            SangoObjectList<BuildingFeature> features = city.GetFeatures();
+            if (features == null || features.Count == 0)
+            {
+                AddEmptyFeatureItem();
+                return;
+            }
+
+            for (int i = 0; i < features.Count; i++)
+            {
+                BuildingFeature feature = features[i];
+                if (feature == null)
+                    continue;
+
+                AddFeatureItem(feature);
+            }
+        }
+
+        /// <summary>没有特性时补一行“无”。</summary>
+        void AddEmptyFeatureItem()
+        {
+            UITextField item = cityFeatureObjectPool.Create();
+            if (item == null)
+                return;
+
+            item.text = "无";
+            item.SetTitle(string.Empty);
+            if (item.image != null)
+                item.image.enabled = false;
+            item.transform.SetAsLastSibling();
+        }
+
+        /// <summary>向特性页追加一行：图标 + 效果说明，副标题显示特性名。</summary>
+        void AddFeatureItem(BuildingFeature feature)
+        {
+            UITextField item = cityFeatureObjectPool.Create();
+            if (item == null)
+                return;
+
+            string name = string.IsNullOrEmpty(feature.Name) ? $"特性{feature.Id}" : feature.Name;
+            bool hasDescription = !string.IsNullOrEmpty(feature.description);
+
+            // 主文本显示效果说明；没有说明时回退显示特性名，避免空白行。
+            item.text = name;
+            item.SetTitle(hasDescription ? feature.description : name);
+
+            // image 展示特性图标；资源缺失时隐藏，避免留下模板占位图。
+            UnityEngine.Sprite icon = GameRenderHelper.LoadBuildingFeatureSprite(feature.icon, feature.Id);
+            if (item.image != null)
+            {
+                item.image.sprite = icon;
+                item.image.enabled = icon != null;
+                item.image.preserveAspect = true;
+            }
+            item.transform.SetAsLastSibling();
+        }
+
         public void OnCancel()
         {
             currentSystem.Back();
@@ -269,6 +347,15 @@ namespace Sango.UI
             {
                 showTab = 2;
                 UpdateBuildingsContent();
+            }
+        }
+
+        public void OnCityFeatureTab(bool b)
+        {
+            if (b)
+            {
+                showTab = 3;
+                UpdateFeatureContent();
             }
         }
 

@@ -114,6 +114,15 @@ namespace Sango.Loader
                 }
             }
 
+            // 资源包 / Resources 都没有命中时，Sprite 再走一次 SpriteLoader：
+            // 支持裸文件、外部图集以及已导入为 Sprite 的散图。
+            if (obj == null && objType == SpriteType)
+            {
+                obj = SpriteLoader.LoadSprite(assetName);
+                if (obj == null && !isResources && !string.IsNullOrEmpty(packageName))
+                    obj = SpriteLoader.LoadSpriteFromPackage(assetName, packageName);
+            }
+
             if (obj)
             {
                 if (obj is GameObject)
@@ -267,6 +276,11 @@ namespace Sango.Loader
                     else if (objType == SpriteType)
                     {
                         obj = SpriteLoader.LoadSprite(objName);
+                        // 资源包里可能只存了 Texture（没有导入为 Sprite），
+                        // 这时由 SpriteLoader 取 Texture 后现场创建 Sprite。
+                        if (obj == null && !string.IsNullOrEmpty(packageName)
+                            && !packageName.Equals("Resources"))
+                            obj = SpriteLoader.LoadSpriteFromPackage(objName, packageName);
                     }
                     else if (objType == AudioClipType)
                     {

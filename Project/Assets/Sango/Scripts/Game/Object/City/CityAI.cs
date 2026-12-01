@@ -146,7 +146,23 @@ namespace Sango.Core
             {
                 // 该门槛原版就有（s11_game_ai_kyoten_cmd_mil_attack.cpp:77-79），
                 // 但原版和本项目都无日志 —— 这里补一条，避免"某城怎么都不出兵"无从排查。
-                LogAttack(city, "内政设施未达最低配置（市场/农场/兵舍/锻冶缺项），不出兵");
+                // 日志里带上"现有/需求"逐项数量与内政地总数：
+                //   · 数量长期为 0 → 说明 AI 根本没建（先看 Develop 命令是否被执行）；
+                //   · 数量增长但永远达不到 → 说明需求超出内政地容量（判定本身不可能满足）。
+                if (AIConfig.Instance.logAttackAI)
+                {
+                    int[] facCount = new int[CityFacilityRequirement.KindArraySize];
+                    int[] facMin = new int[CityFacilityRequirement.KindArraySize];
+                    CityFacilityRequirement.CountGovFacility(city, facCount);
+                    CityFacilityRequirement.GetMinGovFacilityCount(city, facMin);
+                    LogAttack(city,
+                        $"内政设施未达最低配置（市场 {facCount[(int)InteriorFacilityKind.Market]}/{facMin[(int)InteriorFacilityKind.Market]}"
+                        + $" 农场 {facCount[(int)InteriorFacilityKind.Farm]}/{facMin[(int)InteriorFacilityKind.Farm]}"
+                        + $" 兵舍 {facCount[(int)InteriorFacilityKind.Barracks]}/{facMin[(int)InteriorFacilityKind.Barracks]}"
+                        + $" 锻冶 {facCount[(int)InteriorFacilityKind.Smith]}/{facMin[(int)InteriorFacilityKind.Smith]}"
+                        + $" 工房 {facCount[(int)InteriorFacilityKind.Workshop]}/{facMin[(int)InteriorFacilityKind.Workshop]}"
+                        + $" 内政地 {city.interiorCellList.Count}），不出兵");
+                }
                 return true;
             }
 
@@ -1007,7 +1023,22 @@ namespace Sango.Core
             //   · 白城（BelongForce == null）仍是合法目标 —— 它在下面有权重 99999；
             //   · 有主城必须是敌对方。
             City lastTargetCity = null;
-            Troop activedTroop = scenario.troopsSet.Find(x => x.IsAlive && x.BelongCity == city);
+            Troop activedTroop = null;
+            bool snapshotUsed = false;
+            // 【性能】用世界快照的"本城部队"切片替代 troopsSet 全表 Find。
+            // 延续目标针对的是上一回合已派出的部队，快照必然覆盖；
+            // 快照不可用时才回退到全表扫描。
+            if (AIConfig.Instance.useWorldSnapshot)
+            {
+                AIWorldSnapshot snap = AIWorldSnapshot.Current;
+                if (snap != null && snap.Scenario == scenario && snap.Turn == scenario.TurnCount)
+                {
+                    activedTroop = snap.FindActiveOccupyTroop(city);
+                    snapshotUsed = true;
+                }
+            }
+            if (!snapshotUsed)
+                activedTroop = scenario.troopsSet.Find(x => x.IsAlive && x.BelongCity == city);
             if (activedTroop != null && activedTroop.missionType == (int)MissionType.TroopOccupyCity)
             {
                 City candidate = scenario.citySet.Get(activedTroop.missionTarget);
@@ -1098,6 +1129,18 @@ namespace Sango.Core
                     }
                 }
 
+                // 【战役层偏置】主攻 / 次攻方向加权，非战线方向降权。
+                // 只在开关开启时生效，关闭后与原评分完全一致。
+                if (AIConfig.Instance.useFrontOrderBias)
+                {
+                    weight = UnityEngine.Mathf.FloorToInt(
+                        weight * FrontPlanner.GetTargetBias(city.BelongForce, x)
+                               * FrontPlanner.GetHysteresisBias(city.BelongForce != null ? city.BelongForce.Id : 0, city.Id, x.Id)
+                               * FrontPlanner.GetSourceBias(city));
+                    if (weight < 1)
+                        weight = 1;
+                }
+
                 priorityQueue.Push(x, weight);
             });
 
@@ -1142,6 +1185,7 @@ namespace Sango.Core
 
                 city.TroopMissionType = MissionType.TroopOccupyCity;
                 city.TroopMissionTargetId = fallback.Id;
+                FrontPlanner.RememberTarget(city.BelongForce != null ? city.BelongForce.Id : 0, city.Id, fallback.Id, scenario.TurnCount);
                 LogAttack(city, $"决定进攻 {fallback.Name}(权重{fallbackPriority}，总权重<=0走退化路径)");
                 return false;
             }
@@ -1166,6 +1210,7 @@ namespace Sango.Core
                 {
                     city.TroopMissionType = MissionType.TroopOccupyCity;
                     city.TroopMissionTargetId = targetCity.Id;
+                    FrontPlanner.RememberTarget(city.BelongForce != null ? city.BelongForce.Id : 0, city.Id, targetCity.Id, scenario.TurnCount);
                     LogAttack(city, $"决定进攻 {targetCity.Name}(权重{priority}/总{total})");
                     return false;
                 }
@@ -3100,6 +3145,12 @@ namespace Sango.Core
         }
 
         /// <summary>
+        /// 征兵所需的最低兵装量（可装备人数）。
+        /// 兵装不足以组建该规模的部队时，AI 本回合不征兵，优先生产兵装。
+        /// </summary>
+        const int RecruitMinEquipTroops = 4000;
+
+        /// <summary>
         /// AI招募士兵逻辑
         /// </summary>
         /// <param name="city">城市对象</param>
@@ -3144,6 +3195,17 @@ namespace Sango.Core
                 return false;
 
             if (city.troops >= city.TroopsLimit)
+                return false;
+
+            // 【兵装门槛】以下两种情况本回合不征兵，把行动力 / 人手让给兵装生产：
+            //   ① 士兵已经多于现有兵装（1 件兵装装备 1 名士兵，与 ItemStore.CheckCostMin 同口径），
+            //      再征只会让多出来的士兵出城时拉剑兵、或干脆编不成队；
+            //   ② 兵装不足以组建一支 4000 人的部队 —— 先让 AICreateItems 把兵装补起来。
+            // 返回 false 表示"没做事"，据点调度不会扣行动力，后续命令可以继续执行。
+            int armsCapacity = GetAffordableTroops(city, false);
+            if (city.troops > armsCapacity)
+                return false;
+            if (armsCapacity < RecruitMinEquipTroops)
                 return false;
 
             // 可征额耗尽就不能再征兵（旧"兵役人口 ≤ 500"的口径随旧人口系统删除）
@@ -3493,7 +3555,7 @@ namespace Sango.Core
         /// </summary>
         /// <param name="city">城市对象</param>
         /// <param name="reason">日志内容</param>
-        [Conditional("SANGO_DEBUG")]
+        [Conditional("UNITY_EDITOR"), Conditional("SANGO_DEBUG"), Conditional("SANGO_LOG")]
         static void LogAttack(City city, string reason)
         {
             if (AIConfig.Instance.logAttackAI)
@@ -4072,6 +4134,16 @@ namespace Sango.Core
                 }
                 if (spType == null)
                     spType = costEnoughTroopTypes[0];
+            }
+
+            // 【编队克制】普通兵种在出征时按目标城守军构成择优（枪/戟/骑/弩克制）。
+            // 特殊兵（兵符 / 城市特色）优先，不会被顶掉；关闭开关后完全回到原有适性排序。
+            if (isAttack && spType != null && AIConfig.Instance.useTroopComposer
+                && !IsSpecialTroopType(spType, featurePermissions))
+            {
+                TroopType counterType = TroopComposer.ChooseCounterType(city, costEnoughTroopTypes);
+                if (counterType != null)
+                    spType = counterType;
             }
 
             // 【推荐队伍优先】本城能凑齐某支推荐队伍（且队伍兵种在当前允许组建的范围内）
@@ -4905,6 +4977,8 @@ namespace Sango.Core
 
             Sango.Log.Info($"*[运输AI]{scenario.GetDateStr()}{city.BelongForce?.Name}在{city.Name}组建运输队「{emitted.Name}」" +
                            $"（{leader.Name} 押运，兵{troops} 粮{food} 金{gold}）→ {target.Name}");
+            // 登记到快照的在途索引：同一回合内后续据点查询"该目标是否已在运输中"时立即生效。
+            AIWorldSnapshot.NoteTransportDeployed(target.Id);
             return emitted;
         }
 

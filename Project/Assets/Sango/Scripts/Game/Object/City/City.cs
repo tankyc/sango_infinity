@@ -2383,6 +2383,13 @@ namespace Sango.Core
             }
         }
 
+        /// <summary>UI 用：确保解析后返回本据点全部建筑特色（可能为 null）。</summary>
+        public SangoObjectList<BuildingFeature> GetFeatures()
+        {
+            EnsureFeaturesResolved();
+            return features;
+        }
+
         /// <summary>名字板展示用：按序号取本据点自身的建筑特色（0 ~ DisplayFeatureCount-1）</summary>
         public BuildingFeature GetDisplayFeature(int index)
         {

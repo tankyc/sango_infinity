@@ -85,6 +85,9 @@ namespace Sango.Core
         /// <summary>特色类型（<see cref="BuildingFeatureType"/>）</summary>
         [JsonProperty] public int type;
 
+        /// <summary>效果说明（UI 展示；为空时界面回退显示 Name）</summary>
+        [JsonProperty] public string description;
+
         /// <summary>图标资源名 / 路径（供界面显示，空则用默认图标）</summary>
         [JsonProperty] public string icon;
 

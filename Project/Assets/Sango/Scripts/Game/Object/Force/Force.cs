@@ -2106,33 +2106,36 @@ namespace Sango.Core
         /// <returns>是否成功执行</returns>
         public override bool DoAI(Scenario scenario)
         {
-            if (AIFinished)
+            using (AIDiagnostics.Measure(AIDiagPhase.ForceAI))
+            {
+                if (AIFinished)
+                    return true;
+
+                if (!AIPrepared)
+                {
+                    AIPrepare(scenario);
+                    GameEvent.OnForceAIStart?.Invoke(this, scenario);
+                    AIPrepared = true;
+                }
+
+                // 用游标顺序推进命令队列，避免 RemoveAt(0) 的 O(n) 搬移（整队跑完由 O(n²) 降为 O(n)）。
+                while (aiCommandIndex < AICommandList.Count)
+                {
+                    System.Func<Force, Scenario, bool> CurrentCommand = AICommandList[aiCommandIndex];
+                    if (!CurrentCommand.Invoke(this, scenario))
+                        return false;
+
+                    aiCommandIndex++;
+                }
+
+                // 整队跑完：清空队列并复位游标，供下一回合 AIPrepare 重新装填
+                AICommandList.Clear();
+                aiCommandIndex = 0;
+
+                GameEvent.OnForceAIEnd?.Invoke(this, scenario);
+                AIFinished = true;
                 return true;
-
-            if (!AIPrepared)
-            {
-                AIPrepare(scenario);
-                GameEvent.OnForceAIStart?.Invoke(this, scenario);
-                AIPrepared = true;
             }
-
-            // 用游标顺序推进命令队列，避免 RemoveAt(0) 的 O(n) 搬移（整队跑完由 O(n²) 降为 O(n)）。
-            while (aiCommandIndex < AICommandList.Count)
-            {
-                System.Func<Force, Scenario, bool> CurrentCommand = AICommandList[aiCommandIndex];
-                if (!CurrentCommand.Invoke(this, scenario))
-                    return false;
-
-                aiCommandIndex++;
-            }
-
-            // 整队跑完：清空队列并复位游标，供下一回合 AIPrepare 重新装填
-            AICommandList.Clear();
-            aiCommandIndex = 0;
-
-            GameEvent.OnForceAIEnd?.Invoke(this, scenario);
-            AIFinished = true;
-            return true;
         }
 
 
@@ -2163,6 +2166,30 @@ namespace Sango.Core
         /// </summary>
         private void AIPrepare(Scenario scenario)
         {
+            // ---------- AI 分层规划（方案 Phase 2 / 2.5 / 3 / 5） ----------
+            // 在本势力任何据点 / 部队行动之前，先生成本回合的战役订单、组合技计划、
+            // 人才调动建议与资源需求板。它们都只产出"建议"，由后续原有命令消费。
+            //
+            // 【注意】useWorldSnapshot 只是"热点查询回退全表扫描"的性能开关，
+            // 不是规划器的功能开关。规划器各自有 useXxxPlanner 开关，且都能在
+            // snapshot == null 时自行构建快照/回退，因此这里必须无条件调用，
+            // 否则关掉 useWorldSnapshot 会让四个独立规划器静默失效。
+            AIWorldSnapshot snap = null;
+            if (AIConfig.Instance.useWorldSnapshot)
+            {
+                snap = AIWorldSnapshot.EnsureCurrent(scenario);
+                if (snap != null)
+                    snap.RefreshForce(this);
+            }
+
+            if (AIConfig.Instance.useFrontPlanner)
+                FrontPlanner.Plan(this, scenario, snap);
+            ComboPlanner.Plan(this, scenario, snap);
+            // 电脑势力以**势力**为协作个体：可协调全势力部队（含各军团）。
+            CooperationPlanner.Plan(this, null, scenario, snap);
+            LogisticsPlanner.Plan(this, scenario, snap);
+            PersonnelPlanner.Plan(this, scenario, snap);
+
             // 【据点态势采集】对齐 Open311 normal_force_ai 的第一步 load_force_data
             // （s11_game_ai_force.cpp:145-155）：在势力做任何决策前，先把全势力据点的
             // 状态（前/中/后/战斗）、收支、距国境距离、守将算出来。
