@@ -323,7 +323,8 @@
       "icon": "9",
       "model": "Assets/Model/Prefab/tulei_p.prefab",
       "modelCreate": "Assets/Model/Prefab/tulei_building.prefab",
-      "modelBroken": "Assets/Model/Prefab/tulei_building.prefab"
+      "modelBroken": "Assets/Model/Prefab/tulei_building.prefab",
+	  "modelLink": "Assets/Model/Prefab/tulei_n.prefab",
     },
     "10": {
       "Id": 10,
@@ -352,7 +353,8 @@
       "icon": "10",
       "model": "Assets/Model/Prefab/wall.prefab",
       "modelCreate": "Assets/Model/Prefab/wall_building.prefab",
-      "modelBroken": "Assets/Model/Prefab/wall_building.prefab"
+      "modelBroken": "Assets/Model/Prefab/wall_building.prefab",
+	  "modelLink": "Assets/Model/Prefab/wall_n.prefab",
     },
     "11": {
       "Id": 11,
