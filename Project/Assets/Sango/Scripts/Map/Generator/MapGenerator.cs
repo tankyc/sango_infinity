@@ -227,6 +227,16 @@ namespace Sango.MapGen
         /// </summary>
         private static MapGenResult Finish(Render.MapRender map, MapGenContext ctx, MapGenResult result, long startTicks)
         {
+            // 地图可能在生成期间被关闭或重建：mapData 会比 map 更早失效，
+            // 这里统一兜底，避免 ApplyCellTerrain / ApplyVertexData 写回时空引用中断整个流程。
+            if (map == null || map.mapData == null)
+            {
+                result.success = false;
+                result.message = "生成失败：地图数据已释放，请重新加载地图后再试";
+                Sango.Log.Error(result.message);
+                return result;
+            }
+
             ctx.RebuildTerrainCounts();
             ctx.ApplyCellTerrain();
             ctx.ApplyVertexData();

@@ -96,7 +96,7 @@ namespace Sango.UI
                 if (city.Id == 0) continue;
                 UIMapCitySelectItem toggle = createPool.Create();
                 toggle.shortCity = city;
-                if (city.BelongForceId == 0)
+                if (city.BelongForceId <= 0)
                 {
                     toggle.SetInavtive(true);
                     toggle.SetColor(Color.white);
@@ -240,7 +240,7 @@ namespace Sango.UI
                 if (city.Id == 0) continue;
                 UIMapCitySelectItem toggle = createPool.Create();
                 toggle.shortCity = city;
-                if (city.BelongForceId == 0)
+                if (city.BelongForceId <= 0)
                 {
                     toggle.ShowName(city.Name);
                     toggle.SetColor(Color.white);
@@ -298,7 +298,7 @@ namespace Sango.UI
                 UIMapCitySelectItem toggle = createPool.Create();
                 toggle.shortCity = city;
                 toggle.ShowName(city.Name);
-                if (city.BelongForceId == 0)
+                if (city.BelongForceId <= 0)
                 {
                     toggle.SetColor(Color.white);
                     toggle.SetInavtive(false);

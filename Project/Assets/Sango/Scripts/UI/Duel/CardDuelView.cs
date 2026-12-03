@@ -523,6 +523,18 @@ namespace Sango.Core.Duel
         /// <summary>动画计时器，> 0 表示正在"播放"</summary>
         protected float m_AnimTimer;
 
+        /// <summary>
+        /// 动画节拍的**截止时刻**（Time.unscaledTime，秒）。与 m_AnimTimer 同时设置，但不需要 Update 递减。
+        /// <para>
+        /// 为什么需要它：m_AnimTimer 只在 Update 里递减，而 Unity 只在窗口 GameObject 处于激活状态时
+        /// 才调用组件的 Update。窗口一旦被别的界面盖住 / 停用（或 timeScale 异常），计时器就永远 > 0，
+        /// 逻辑层会被无限期挡在"等演出播完"这一步 —— 现象就是放完必杀后双方都不动了，只能强退。
+        /// 用与帧率、与 Update 是否在跑都无关的截止时刻兜底：过了它就当作演出结束（见 DuelIsAnimating）。
+        /// 正常情况下 Update 先把它递减到 0，这个兜底永远用不到。
+        /// </para>
+        /// </summary>
+        protected float m_AnimDeadline;
+
         /// <summary>是否处于"等待玩家下达指示"的阶段（由逻辑层的 DuelStop / DuelPlay 切换）</summary>
         protected bool m_Paused;
 
@@ -840,6 +852,7 @@ namespace Sango.Core.Duel
         {
             m_Duel = duel;
             m_AnimTimer = 0f;
+            m_AnimDeadline = 0f;
             m_Paused = false;
             m_PlayPushed = false;
             m_LogLines.Clear();
@@ -1533,8 +1546,16 @@ namespace Sango.Core.Duel
 
         protected void SetAnimTimer(float duration)
         {
+            if (duration <= 0f)
+                return;
+
             if (duration > m_AnimTimer)
                 m_AnimTimer = duration;
+
+            // 同时记一个与 Update 无关的截止时刻，供 DuelIsAnimating 兜底（见字段注释）
+            float deadline = Time.unscaledTime + duration;
+            if (deadline > m_AnimDeadline)
+                m_AnimDeadline = deadline;
         }
 
         protected void AppendLog(string text)
@@ -2635,12 +2656,41 @@ namespace Sango.Core.Duel
         {
             if (duel == null) return false;
             if (duel != m_Duel) Bind(duel);
+
+            // 【卡死兜底】IsIdle() 每帧都会问到这里，是表现层唯一必定被执行的心跳。
+            // 如果窗口被别的界面盖住 / 被停用（或 timeScale 异常）导致 Update 不再跑，
+            // m_AnimTimer 就永远不会递减，逻辑层会一直卡在"等大招演出播完"，表现为双方都不动。
+            // 过了按 unscaledTime 记录的截止时刻就强制放行；正常情况 Update 早已把它减到 0。
+            if (m_AnimTimer > 0f && Time.unscaledTime >= m_AnimDeadline)
+            {
+                Sango.Log.Info($"*[单挑]演出计时兜底放行（timer={m_AnimTimer:F2}）");
+                m_AnimTimer = 0f;
+            }
             return m_AnimTimer > 0f;
         }
 
         public virtual bool DuelIsMessageBoxVisible(Duel duel)
         {
+            // 【卡死兜底】台词计数只会在对话框关闭回调里递减。若对话框走的是"外部关闭 / 窗口丢弃"
+            // 路径（回调被跳过），计数就会永远 > 0，逻辑层会一直等一个已经不存在的对话框。
+            // 这里检查对话框系统是否真的还有待处理项：一个都没有却还有计数，说明回调丢了，直接清零。
+            if (m_LineCount > 0 && !HasPendingDialog())
+            {
+                Sango.Log.Info($"*[单挑]台词计数兜底清零（stale={m_LineCount}）");
+                m_LineCount = 0;
+                CheckIntroFinished();
+                CheckResultFinished();
+            }
             return m_LineCount > 0;
+        }
+
+        /// <summary>对话框系统里是否还有正在显示或排队等待显示的窗口</summary>
+        static bool HasPendingDialog()
+        {
+            GameDialog dialog = GameDialog.Instance;
+            if (dialog == null)
+                return false;
+            return dialog.HasCurrent || dialog.dialogDatas.Count > 0;
         }
 
         /// <summary>
@@ -2692,6 +2742,7 @@ namespace Sango.Core.Duel
         public virtual void DuelResetAnim(Duel duel)
         {
             m_AnimTimer = 0f;
+            m_AnimDeadline = 0f;
         }
 
         public virtual void DuelUpdateBlowCounter(Duel duel)

@@ -175,17 +175,19 @@ namespace Sango.Core
 
         public PersonLib FindPersonLib(int id)
         {
+            // 三张库的初始化有先后顺序(遍历 Mod 库时 SelfScenarioAddon 尚未创建)，
+            // 任一张未就绪时返回 null，由调用方按“查无此人”处理，避免空引用中断初始化。
             if (id <= 10000)
             {
-                return CoreScenarioAddon.PersonLibrary.Get(id);
+                return CoreScenarioAddon?.PersonLibrary.Get(id);
             }
             else if (id <= 20000)
             {
-                return ModScenarioAddon.PersonLibrary.Get(id);
+                return ModScenarioAddon?.PersonLibrary.Get(id);
             }
             else
             {
-                return SelfScenarioAddon.PersonLibrary.Get(id);
+                return SelfScenarioAddon?.PersonLibrary.Get(id);
             }
         }
 

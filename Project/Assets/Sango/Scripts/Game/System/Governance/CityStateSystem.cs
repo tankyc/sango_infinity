@@ -643,7 +643,9 @@ namespace Sango.Core
                 Alliance alliance = newForce.CheckAlliance(oldForce, AllianceType.Alliance);
                 if (alliance == null)
                     alliance = oldForce.CheckAlliance(newForce, AllianceType.Alliance);
-                if (alliance != null)
+                // 反玩家合纵不因势力独立而整体解除：新势力不在协议内，双方本就敌对，
+                // 拆掉协议反而会误伤其它参与方。
+                if (alliance != null && !alliance.isCoalition)
                 {
                     alliance.IsAlive = false;
                     if (alliance.ForceList != null)

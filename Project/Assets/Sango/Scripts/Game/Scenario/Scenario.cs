@@ -6,14 +6,13 @@
  */
 
 using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Sango.Core.Action;
 using Sango.Render;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Threading;
 using UnityEngine;
 using Task = System.Threading.Tasks.Task;
@@ -76,64 +75,6 @@ namespace Sango.Core
         /// 剧本变量配置
         /// </summary>
         [JsonProperty(Order = -95)] public ScenarioVariables Variables { internal set; get; }
-
-        /// <summary>
-        /// 剧本文件里 <c>Variables</c> 段显式写出的字段及其取值。
-        ///
-        /// 【用途】这些参数由剧本作者固化（例如剧本写了 <c>"moveAbilityFactor": 120</c>），
-        /// 玩家在"剧本参数"界面里只能看到、不能改；参数预设也不得覆盖它们。
-        ///
-        /// 【来源】<see cref="LoadVariables"/> 解析剧本 JSON 时记录的原始属性名与值；
-        /// 读档（Info.isSave）不记录，存档仍按档内参数走。
-        /// </summary>
-        [JsonIgnore]
-        readonly Dictionary<string, JToken> lockedVariables = new Dictionary<string, JToken>();
-
-        /// <summary>本剧本是否有锁定的自带参数</summary>
-        public bool HasLockedVariables => lockedVariables.Count > 0;
-
-        /// <summary>锁定的自带参数数量</summary>
-        public int LockedVariableCount => lockedVariables.Count;
-
-        /// <summary>指定参数是否由剧本锁定（参数名 = ScenarioVariables 的字段名）</summary>
-        public bool IsVariableLocked(string fieldName)
-        {
-            return !string.IsNullOrEmpty(fieldName) && lockedVariables.ContainsKey(fieldName);
-        }
-
-        /// <summary>
-        /// 把被锁定的参数恢复成剧本自带值（预设覆盖、界面误改都走这里兜底）。
-        /// </summary>
-        /// <returns>确实有字段被改写并恢复时返回 true</returns>
-        public bool RestoreLockedVariables()
-        {
-            if (Variables == null || lockedVariables.Count == 0)
-                return false;
-
-            bool changed = false;
-            Type type = typeof(ScenarioVariables);
-            foreach (KeyValuePair<string, JToken> pair in lockedVariables)
-            {
-                FieldInfo field = type.GetField(pair.Key, BindingFlags.Public | BindingFlags.Instance);
-                if (field == null)
-                    continue;
-
-                object expected = pair.Value.ToObject(field.FieldType);
-                object current = field.GetValue(Variables);
-                if (!Equals(expected, current))
-                {
-                    field.SetValue(Variables, expected);
-                    changed = true;
-                }
-            }
-            return changed;
-        }
-
-        /// <summary>清空锁定表（换剧本 / 重新解析 Variables 前调用）</summary>
-        void ClearLockedVariables()
-        {
-            lockedVariables.Clear();
-        }
 
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public int? hantuPopulationSeason;
@@ -987,7 +928,6 @@ namespace Sango.Core
         {
             selectedHantuPopulationMode = null;
             selectedHantuPopulationGrowthPreset = null;
-            ClearLockedVariables();
             // 【性能】Info（Order -97）与 Variables（Order -95）在文件里相邻且都在最前面，
             // 因此一趟流式扫描就能同时取回两者 —— 不再"先 LoadInfo 再 LoadVariables"各开一次文件、各扫一遍。
             // 两个目标都拿到（或扫到文件末尾）即结束。
@@ -1012,17 +952,8 @@ namespace Sango.Core
                     }
                     else if (!gotVariables && reader.Path == "Variables")
                     {
-                        // 【锁定自带参数】先把 Variables 读成 JObject，记录剧本显式写了哪些字段，
-                        // 再转成 ScenarioVariables —— 字段名与 [JsonProperty] 的默认命名一致。
-                        // 读档（Info.isSave）不锁定：存档参数允许继续调整。
-                        JObject variablesObject = JObject.Load(reader);
-                        Variables = variablesObject.ToObject<ScenarioVariables>();
-                        ClearLockedVariables();
-                        if (Info == null || !Info.isSave)
-                        {
-                            foreach (JProperty property in variablesObject.Properties())
-                                lockedVariables[property.Name] = property.Value;
-                        }
+                        // 剧本里的 Variables 只作为开局默认值；玩家之后仍可在参数界面修改。
+                        Variables = JsonSerializer.CreateDefault().Deserialize<ScenarioVariables>(reader);
                         gotVariables = true;
                     }
 
@@ -1170,9 +1101,8 @@ namespace Sango.Core
                 }
                 if (Info?.isSave == false && configuredVariables != null)
                 {
-                    // 恢复参数界面的结果；剧本显式写死的字段再兜一次底，保证"固化"不被预设/文件覆盖。
+                    // 恢复参数界面的结果（剧本 Variables 只是默认值，玩家的修改以界面结果为准）。
                     Variables = configuredVariables;
-                    RestoreLockedVariables();
                 }
                 if (Info?.isSave == false && Variables != null)
                 {
@@ -3259,7 +3189,37 @@ namespace Sango.Core
             return new Troop();
         }
 
-        public void Save(string path)
+        // ==================== 存档：内存快照 + 异步落盘 ====================
+        //
+        // 【为什么拆成两步】存档耗时主要有两块：把整局数据序列化成 JSON（CPU），
+        // 以及把 JSON 写进磁盘（IO）。序列化必须留在主线程：
+        //   · 对象图正被回合流程持续修改，后台线程边序列化边改会写出"半新半旧"的脏档；
+        //   · 部分 getter 会访问 CommonData / Unity API，不能在其他线程执行。
+        // 所以先在主线程把整局数据序列化成一个不可变的字节数组（内存快照），
+        // 之后只剩"把字节写进文件"，交给后台线程完成，游戏可以立即继续。
+        //
+        // 多个存档请求串成一条链：同一路径共用 .saving 临时文件，并发写会互相覆盖；
+        // 串行化既避免临时文件冲突，也保证"后发起的存档一定是最终落盘的那一份"。
+        static readonly object saveWriteLock = new object();
+        static System.Threading.Tasks.Task<bool> saveWriteChain = System.Threading.Tasks.Task.FromResult(true);
+        // 路径 -> 尚未完成的写盘任务：让 UI 能判断"这个存档文件现在还不能读"
+        static readonly Dictionary<string, System.Threading.Tasks.Task<bool>> pendingSaveWrites =
+            new Dictionary<string, System.Threading.Tasks.Task<bool>>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// 当前等待落盘的存档任务（没有时为已完成的占位任务）。
+        /// 读档前必须等它完成，否则新档还没写出来时可能读到旧文件或直接读不到文件。
+        /// </summary>
+        public static System.Threading.Tasks.Task PendingSave
+        {
+            get { lock (saveWriteLock) return saveWriteChain; }
+        }
+
+        /// <summary>
+        /// 生成一份存档内存快照（必须在主线程调用）。
+        /// 返回的字节数组与运行时对象完全解耦，后续可在任意线程安全地写盘。
+        /// </summary>
+        public byte[] CreateSaveSnapshot()
         {
             // 【归属巡检】存档前再对齐一次归属链，避免把脏数据固化进存档。
             // 存档是"脏数据扩散"的关键节点：一旦写进文件，读档后的重建逻辑
@@ -3283,47 +3243,63 @@ namespace Sango.Core
             // 记录存档时启用的模组列表:读档时据此与当前模组对比,
             // 不一致的存档只允许展示基础信息,并且需要玩家确认后才尝试加载
             Info.mods = Sango.Mod.ModManager.Instance.GetEnabledModIds();
-            Sango.Directory.Create(path, false);
-            // 【性能】存档不再缩进输出：缩进会让文件体积与写出耗时扩大 2~3 倍。
+
+            // 【性能】不缩进输出：缩进会让文件体积与序列化耗时扩大 2~3 倍。
             // 读取端全部基于 JsonTextReader 流式解析、对空白不敏感，因此新旧格式与新旧存档都可互相读入。
             JsonSerializerSettings jsonSerializerSettings = new JsonSerializerSettings();
-            jsonSerializerSettings.Formatting = Formatting.Indented;
+            jsonSerializerSettings.Formatting = Formatting.None;
             jsonSerializerSettings.NullValueHandling = NullValueHandling.Ignore;
             jsonSerializerSettings.ReferenceLoopHandling = ReferenceLoopHandling.Ignore; // 忽略循环引用
             JsonSerializer serializer = JsonSerializer.CreateDefault(jsonSerializerSettings);
 
-            // 【原子写 + 异常安全】原来的写法有两个致命点：
-            //   1) 直接 new StreamWriter(path, false) 覆盖目标存档：序列化中途抛异常
-            //      （实测：某个建筑 BuildingType 解析不到 → Building.get_Name 抛 NRE
-            //        → 被 Newtonsoft 包成 JsonSerializationException），
-            //      目标档就被写成半截，下次读档报 Unexpected end
-            //      （实测 Path 'buildingSet.93.Id'），存档彻底报废。
-            //   2) CommonData 在序列化前被置 null、正常结束后才还原；一旦抛出就永远回不来，
-            //      之后所有 IdRef 解析（建筑类型 / 城市规模 / 官职 / 工作 …）全部空引用，
-            //      整局游戏连同存档功能一起失效。
-            // 现在：先写 <存档>.saving，成功后再替换；CommonData 的还原放进 finally。
-            string tempPath = path + ".saving";
+            // CommonData 不写进存档（读档时由 Data/Common 重新解析，见 LoadCommonData）。
+            // 序列化期间临时置空，无论成功失败都必须在 finally 里还原：
+            // 否则之后所有 IdRef 解析（建筑类型 / 城市规模 / 官职 / 工作 …）全部空引用，
+            // 整局游戏连同存档功能一起失效。
             try
             {
-                // CommonData 不写进存档（读档时由 Data/Common 重新解析，见 LoadCommonData）
                 CommonData = null;
-                // 用带大缓冲的流式写出，避免逐字符落盘
-                using (StreamWriter writer = new StreamWriter(tempPath, false, Utf8NoBom, 1 << 16))
+                Stopwatch snapshotWatch = Stopwatch.StartNew();
+                using (MemoryStream ms = new MemoryStream(1 << 16))
                 {
-                    serializer.Serialize(writer, this);
+                    using (StreamWriter writer = new StreamWriter(ms, Utf8NoBom, 1 << 16, true))
+                    {
+                        serializer.Serialize(writer, this);
+                    }
+                    byte[] data = ms.ToArray();
+                    snapshotWatch.Stop();
+                    // 仅在编辑器 / SANGO_DEBUG / SANGO_LOG 下输出（Log.Info 带 Conditional），发布包零开销
+                    Sango.Log.Info($"存档内存快照：{data.Length / 1024} KB，耗时 {snapshotWatch.ElapsedMilliseconds} ms",
+                        Sango.Log.LogType.Game);
+                    return data;
                 }
-            }
-            catch (System.Exception e)
-            {
-                Sango.Log.Error($"存档写出失败，原存档保持不变：{path}\n{e.GetType().Name}: {e.Message}");
-                // 清掉半截临时文件，避免占用空间与误导排查
-                TryDeleteFile(tempPath);
-                throw;
             }
             finally
             {
-                // 无论成功还是抛异常都必须还原：CommonData 为 null 会让整局游戏的所有查表失效
                 CommonData = saveData;
+            }
+        }
+
+        /// <summary>
+        /// 把内存快照写入磁盘。
+        /// 只用 System.IO，不访问任何 Unity API，可以安全地在后台线程运行。
+        /// 先写 &lt;存档&gt;.saving，成功后再原子替换目标档：
+        /// 中途失败 / 进程被关闭时目标存档保持原样，不会留下半截 JSON。
+        /// </summary>
+        public static void WriteSaveSnapshot(byte[] snapshot, string path)
+        {
+            Stopwatch writeWatch = Stopwatch.StartNew();
+            Sango.Directory.Create(path, false);
+            string tempPath = path + ".saving";
+            try
+            {
+                System.IO.File.WriteAllBytes(tempPath, snapshot);
+            }
+            catch (System.Exception)
+            {
+                // 清掉半截临时文件，避免占用空间与误导排查
+                TryDeleteFile(tempPath);
+                throw;
             }
 
             // 替换目标档：同目录 File.Replace 在 NTFS 上是原子操作，失败再退化为 删除 + 改名
@@ -3340,7 +3316,81 @@ namespace Sango.Core
                 System.IO.File.Move(tempPath, path);
             }
 
-            Sango.Log.Info($"存档已写出：{path}", Sango.Log.LogType.Game);
+            writeWatch.Stop();
+            Sango.Log.Info($"存档已写出：{path}（{snapshot.Length / 1024} KB，耗时 {writeWatch.ElapsedMilliseconds} ms）",
+                Sango.Log.LogType.Game);
+        }
+
+        /// <summary>
+        /// 异步落盘：快照生成后调用，返回的任务在写入成功/失败后完成。
+        /// 所有写入串行执行，避免同一路径的 .saving 临时文件冲突。
+        /// </summary>
+        public static System.Threading.Tasks.Task<bool> WriteSaveSnapshotAsync(byte[] snapshot, string path)
+        {
+            lock (saveWriteLock)
+            {
+                System.Threading.Tasks.Task<bool> next = saveWriteChain.ContinueWith(
+                    _ =>
+                    {
+                        try
+                        {
+                            WriteSaveSnapshot(snapshot, path);
+                            return true;
+                        }
+                        catch (System.Exception e)
+                        {
+                            Sango.Log.Error($"存档写出失败，原存档保持不变：{path}\n{e.GetType().Name}: {e.Message}");
+                            return false;
+                        }
+                    },
+                    System.Threading.CancellationToken.None,
+                    System.Threading.Tasks.TaskContinuationOptions.None,
+                    System.Threading.Tasks.TaskScheduler.Default);
+                saveWriteChain = next;
+                pendingSaveWrites[path] = next;
+                return next;
+            }
+        }
+
+        /// <summary>
+        /// 指定存档是否仍在后台写盘。
+        /// 首次保存时文件还不存在、覆盖保存时文件仍是旧内容，此时任何读取都应推迟到写入完成之后。
+        /// </summary>
+        public static bool IsSavePending(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            lock (saveWriteLock)
+            {
+                System.Threading.Tasks.Task<bool> task;
+                if (!pendingSaveWrites.TryGetValue(path, out task)) return false;
+                if (task.IsCompleted)
+                {
+                    pendingSaveWrites.Remove(path);
+                    return false;
+                }
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// 等待所有排队中的存档写完（退出游戏时调用，避免后台写入被进程退出截断）。
+        /// </summary>
+        public static void FlushPendingSaves(int timeoutMilliseconds = 10000)
+        {
+            System.Threading.Tasks.Task<bool> pending;
+            lock (saveWriteLock) pending = saveWriteChain;
+            if (pending == null || pending.IsCompleted) return;
+            try { pending.Wait(timeoutMilliseconds); }
+            catch (System.Exception) { }
+        }
+
+        /// <summary>
+        /// 同步存档（内部先做内存快照再写盘）。
+        /// 需要保存后立刻读文件的旧调用方走这里；游戏内存档请用 <see cref="WriteSaveSnapshotAsync"/>。
+        /// </summary>
+        public void Save(string path)
+        {
+            WriteSaveSnapshot(CreateSaveSnapshot(), path);
         }
 
         /// <summary>

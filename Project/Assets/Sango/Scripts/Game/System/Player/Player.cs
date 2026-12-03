@@ -1,5 +1,7 @@
-﻿using System.Collections;
+﻿using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Sango.Core.Player
@@ -203,15 +205,66 @@ namespace Sango.Core.Player
                 }
             }
         }
-        public void Save(int index)
+        /// <summary>
+        /// 存档：主线程生成内存快照，磁盘写入放到后台线程。
+        ///
+        /// 快照生成（序列化）结束后调用方可以立即继续游戏；只有落盘是异步的。
+        /// 存档列表项在快照生成后立即更新（它只依赖 Info，不依赖磁盘），
+        /// 真正需要文件内容的地方（读档 / 存档详情）会等待后台写入完成。
+        /// </summary>
+        /// <param name="index">存档槽位下标</param>
+        /// <param name="onComplete">落盘完成回调（主线程执行）；true 表示成功。可为 null</param>
+        public void Save(int index, System.Action<bool> onComplete = null)
         {
             string fileName = GetSaveFileName(index + 1);
-            GameEvent.OnGameSave?.Invoke(Scenario.Cur, index, false);
-            Scenario.Cur.Save(fileName);
-            // 刚写出的存档，其 Info 就是内存里这一份：直接用副本构造，省掉"再打开文件读一遍 Info"的冗余 IO。
+
+            byte[] snapshot;
+            try
+            {
+                GameEvent.OnGameSave?.Invoke(Scenario.Cur, index, false);
+                // 主线程生成内存快照（这里包含耗时的序列化，但不做磁盘 IO）
+                snapshot = Scenario.Cur.CreateSaveSnapshot();
+            }
+            catch (Exception e)
+            {
+                Sango.Log.Error($"存档生成快照失败：{fileName}\n{e.GetType().Name}: {e.Message}");
+                onComplete?.Invoke(false);
+                return;
+            }
+
+            // 刚生成的快照，其 Info 就是内存里这一份：直接用副本构造，省掉"再打开文件读一遍 Info"的冗余 IO。
             // 正文（势力 / 武将 / 城池）仍由 LoadContent 在需要时惰性读取。
+            ShortScenario previous = all_saved_scenario_list[index];
             ShortScenario scenario = ShortScenario.FromInfo(Scenario.Cur.Info.Clone(), fileName);
             all_saved_scenario_list[index] = scenario;
+
+            Task<bool> writeTask = Scenario.WriteSaveSnapshotAsync(snapshot, fileName);
+            NotifySaveCompleted(writeTask, ok =>
+            {
+                // 写盘失败时撤回内存里的槽位，避免界面上出现一个实际不存在的存档
+                if (!ok && ReferenceEquals(all_saved_scenario_list[index], scenario))
+                    all_saved_scenario_list[index] = previous;
+                onComplete?.Invoke(ok);
+            });
+        }
+
+        /// <summary>
+        /// 把后台落盘结果转回主线程回调（Unity API 只能在主线程访问）。
+        /// </summary>
+        static void NotifySaveCompleted(Task<bool> task, System.Action<bool> onComplete)
+        {
+            if (App.Instance == null)
+                return;
+            App.Instance.StartCoroutine(WaitSaveCompleted(task, onComplete));
+        }
+
+        static IEnumerator WaitSaveCompleted(Task<bool> task, System.Action<bool> onComplete)
+        {
+            while (!task.IsCompleted)
+                yield return null;
+
+            bool ok = task.Status == TaskStatus.RanToCompletion && task.Result;
+            onComplete?.Invoke(ok);
         }
 
         public void Load(int index)
@@ -227,6 +280,17 @@ namespace Sango.Core.Player
         /// <param name="fileName">存档文件完整路径</param>
         void LoadFromFile(string fileName)
         {
+            // 存档改成后台落盘后，刚保存就立刻读档时文件可能还没写完：
+            // 先等排队中的写入结束，再走原有读档流程（协程等待，不阻塞主线程）。
+            App.Instance.StartCoroutine(LoadFromFileRoutine(fileName));
+        }
+
+        IEnumerator LoadFromFileRoutine(string fileName)
+        {
+            Task pending = Scenario.PendingSave;
+            if (pending != null && !pending.IsCompleted)
+                yield return new WaitUntil(() => pending.IsCompleted);
+
             try
             {
                 Window.Instance.CloseAll();
@@ -302,11 +366,32 @@ namespace Sango.Core.Player
         public void AutoSave()
         {
             string fileName = GetAutoSaveFileName(autoSaveIndex + 1);
-            GameEvent.OnGameSave?.Invoke(Scenario.Cur, autoSaveIndex, true);
-            Scenario.Cur.Save(fileName);
+
+            byte[] snapshot;
+            try
+            {
+                GameEvent.OnGameSave?.Invoke(Scenario.Cur, autoSaveIndex, true);
+                // 与手动存档一致：主线程出快照，后台写盘，不阻塞回合流程
+                snapshot = Scenario.Cur.CreateSaveSnapshot();
+            }
+            catch (Exception e)
+            {
+                Sango.Log.Error($"自动存档生成快照失败：{fileName}\n{e.GetType().Name}: {e.Message}");
+                return;
+            }
+
             // 同上：用内存 Info 的副本构造存档列表项，避免存完盘又立刻读一遍文件头。
             ShortScenario scenario = ShortScenario.FromInfo(Scenario.Cur.Info.Clone(), fileName);
-            all_auto_saved_scenario_list[autoSaveIndex] = scenario;
+            int slot = autoSaveIndex;
+
+            Task<bool> writeTask = Scenario.WriteSaveSnapshotAsync(snapshot, fileName);
+            NotifySaveCompleted(writeTask, ok =>
+            {
+                // 只有真正落盘成功才占用槽位，失败不留下"幽灵存档"
+                if (ok)
+                    all_auto_saved_scenario_list[slot] = scenario;
+            });
+
             autoSaveIndex++;
             if (autoSaveIndex >= all_auto_saved_scenario_list.Length)
                 autoSaveIndex = 0;

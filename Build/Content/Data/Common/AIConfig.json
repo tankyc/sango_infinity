@@ -33,6 +33,9 @@
   "cityDefenseScanRange": 6,
   // 判定"是否需要召回前线部队回援本城"的扫描范围（格）。 与 cityDefenseAlertRange / cityDefenseScanRange 区分：
   "cityRecallScanRange": 4,
+  // 守城部队"回城"的城内兵力门槛：城内兵力低于此值时在外守军回城驻守。
+  // 出城防守会保证城内留守不低于此值，避免"出门-回城-再出门"的来回震荡。
+  "defenseReturnGarrisonTroops": 2000,
 
   // ------------------------- 城市支援 -------------------------
   // 派兵支援所需的本城最低兵力

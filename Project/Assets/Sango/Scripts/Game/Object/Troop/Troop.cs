@@ -1487,7 +1487,12 @@ namespace Sango.Core
             }
         }
 
-        public bool IsJustCreated => x == BelongCity.x && y == BelongCity.y;
+        /// <summary>
+        /// 是否仍停留在归属城所在格。
+        /// BelongCity 派生自主将，主将未入城(移动中/被俘/读档过渡)时为 null，
+        /// 此时一律按“非刚创建”处理，避免调用点(如部队右键菜单)空引用。
+        /// </summary>
+        public bool IsJustCreated => BelongCity != null && x == BelongCity.x && y == BelongCity.y;
 
         public override ObjectRender GetRender() { return Render; }
         public TroopRender Render { get; private set; }
@@ -5237,8 +5242,30 @@ namespace Sango.Core
                     || requestForceObj == null
                     || IsEnemy(BelongForce, requestForceObj)                       // 与求援方反目
                     || requestCity == null
-                    || !requestCity.IsAlive
-                    || (requestCity.BelongForce != null && !IsEnemy(BelongForce, requestCity.BelongForce));
+                    || !requestCity.IsAlive;
+
+                // 【口径统一 · 支援目标按出征意图判定】
+                // 旧判据一律要求"目标城仍敌对"（`!IsEnemy` 即视为失效），只适用于
+                // "帮盟友打敌城"的援军（ReinforcementDispatcher 派的是 TroopOccupyCity）；
+                // 但 AIReinforce / 跨军团驻防派出的援军，目标是**己方或盟友的城**，
+                // 按旧判据下一个回合就会被判成"目标不再敌对"→ RetreatAIOrder：
+                // 守军刚出城就掉头回城，城市下一回合又派一队，形成反复出城/回城。
+                // 这里按出征意图区分：
+                //   · Defense（守城 / 驻防）：目标城必须仍非敌对，变成敌方才撤回；
+                //   · 其它（进攻支援）      ：目标城必须仍是敌对目标。
+                if (!requestInvalid)
+                {
+                    bool defenseIntent =
+                        (TroopDeployType)deployType == TroopDeployType.Defense
+                        || (MissionType)missionType == MissionType.TroopProtectCity;
+
+                    if (requestCity.BelongForce == null)
+                        requestInvalid = defenseIntent;     // 无主城：没得守；进攻支援仍可占领
+                    else if (defenseIntent)
+                        requestInvalid = IsEnemy(BelongForce, requestCity.BelongForce);
+                    else
+                        requestInvalid = !IsEnemy(BelongForce, requestCity.BelongForce);
+                }
 
                 if (requestInvalid)
                 {
@@ -5709,9 +5736,31 @@ namespace Sango.Core
             if (tt != null && tt.siegeRole == (int)SiegeRoleType.Ram)
                 return false;
 
-            // ② 据点处于战斗状态 —— 原版定义就是"据点区域内存在敌军"（s11_enum_scen.h:63），
-            //    统计口径见 City.CountEnemyUnitsInTerritory（领地 = OccupyCellList）。
-            int enemyCount = service.CountEnemyUnitsInTerritory();
+            // ② 据点处于战斗状态 —— 原版定义是"据点区域内存在敌军"（s11_enum_scen.h:63）。
+            //
+            // 【口径统一 · 必须与出兵 / 回城同一水平范围】
+            // 原实现用 <see cref="City.CountEnemyUnitsInTerritory"/>：统计的是**整个领地**
+            // （areaCellList，最远 40 格）。本项目的领地远大于原版据点区域，于是"一支偏师
+            // 在十几格外拆内政地"就会让本城恒为 Battle，刚出城的进攻部队下一回合
+            // 全部判"守不住、回援"，城市再派 —— 玩家看到的就是反复出城/回城。
+            // 这里改为与 CityAI.AICanDefense / TroopProtectCity 相同的半径：
+            // 只有敌人真正逼到城下（max(alert, scan) 格内）才触发回援。
+            int siegeRange = System.Math.Max(AIConfig.Instance.cityDefenseAlertRange,
+                                             AIConfig.Instance.cityDefenseScanRange);
+            int enemyCount = 0;
+            if (service.CenterCell != null && scenario != null && scenario.Map != null)
+            {
+                City selfCity = service;    // out 参数不能直接进 lambda
+                scenario.Map.SpiralAction(service.CenterCell, siegeRange, (cell) =>
+                {
+                    Troop enemy = cell.troop;
+                    if (enemy == null || !enemy.IsAlive)
+                        return;
+                    if (!enemy.IsEnemy(selfCity))
+                        return;
+                    enemyCount++;
+                });
+            }
             if (enemyCount <= 0)
                 return false;
 

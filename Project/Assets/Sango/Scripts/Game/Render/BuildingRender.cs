@@ -16,14 +16,19 @@ namespace Sango.Render
         bool isComplate = false;
         bool isUpgrading = false;
 
-        protected struct LinkData
+        /// <summary>
+        /// 两个相邻同类建筑之间的链接模型。
+        /// 同一实例会同时保存在**双方**的 <see cref="linkDatas"/> 中，任意一方被摧毁时
+        /// 都能把链接模型与对方的引用一并清掉。
+        /// </summary>
+        protected class LinkData
         {
             public Building start;
             public Building end;
-            public GameObject model;
+            public MapObject model;
         }
 
-        protected List<LinkData> linkDatas;
+        protected List<LinkData> linkDatas = new List<LinkData>();
 
         public BuildingRender()
         {
@@ -57,6 +62,8 @@ namespace Sango.Render
             MapObject.onModelVisibleChange = OnModelVisibleChange;
             MapRender.Instance.AddStatic(MapObject);
             UpdateInfo();
+            // 读档时建筑已经是完成态，构造渲染器时直接补建与邻接建筑的链接模型
+            TryCreateLinks();
         }
 
         public void Init()
@@ -204,6 +211,7 @@ namespace Sango.Render
             {
                 isComplate = Building.isComplate;
                 MapObject.ChangeModel(Building.BuildingType.model);
+                TryCreateLinks();
             }
 
             if (isUpgrading != Building.isUpgrading)
@@ -231,8 +239,143 @@ namespace Sango.Render
             UpdateInfo();
         }
 
+        /// <summary>
+        /// 建筑修建完成后，扫描周围一圈是否有同类型建筑，为相邻且配置了同一链接模型
+        /// （<see cref="BuildingType.modelLink"/>）的建筑创建链接模型，
+        /// 用于土垒 / 石墙等墙体的连贯显示。
+        ///
+        /// 【创建位置】链接模型的中心点位于模型左端，因此直接放在**发起链接的建筑**中心，
+        /// 把朝向对准目标建筑后，再在原有旋转基础上加 90 度，模型即可延伸到相邻建筑。
+        /// 【双方都保存】链接实例会同时登记到链接双方的 <see cref="linkDatas"/>。
+        /// 【不重复创建】需要对方的渲染器已就绪才创建：读档时建筑按序初始化，
+        /// 先初始化的一方先跳过，由后初始化的一方完成这次链接，最终每对相邻建筑只有一条。
+        /// </summary>
+        void TryCreateLinks()
+        {
+            if (Building == null || !Building.isComplate || Building.CenterCell == null)
+                return;
+
+            BuildingType type = Building.BuildingType;
+            if (type == null || string.IsNullOrEmpty(type.modelLink))
+                return;
+
+            Scenario scenario = Scenario.Cur;
+            if (scenario == null || scenario.Map == null)
+                return;
+
+            // 周围一圈：建筑自身占用半径 + 1 的环，即与该建筑相邻的地格
+            List<Cell> cells = new List<Cell>();
+            scenario.Map.GetSpiralRing(Building.CenterCell, type.radius + 1, type.radius + 1, cells);
+
+            for (int i = 0; i < cells.Count; i++)
+            {
+                Cell cell = cells[i];
+                if (cell == null)
+                    continue;
+
+                Building other = cell.building as Building;
+                if (other == null || other == Building || !other.isComplate)
+                    continue;
+
+                BuildingType otherType = other.BuildingType;
+                if (otherType == null || otherType.Id != type.Id || otherType.modelLink != type.modelLink)
+                    continue;
+
+                // 对方渲染器未就绪时先跳过，由对方在自己渲染器创建时补建
+                if (!(other.Render is BuildingRender otherRender))
+                    continue;
+
+                if (HasLinkTo(other))
+                    continue;
+
+                CreateLink(other, otherRender);
+            }
+        }
+
+        /// <summary>当前建筑是否已经与指定建筑建立过链接</summary>
+        bool HasLinkTo(Building other)
+        {
+            if (linkDatas == null)
+                return false;
+
+            for (int i = 0; i < linkDatas.Count; i++)
+            {
+                LinkData link = linkDatas[i];
+                if (link != null && (link.start == other || link.end == other))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>在发起链接的建筑处创建链接模型，并登记到双方</summary>
+        void CreateLink(Building other, BuildingRender otherRender)
+        {
+            Vector3 startPos = Building.CenterCell.Position;
+            Vector3 endPos = other.CenterCell.Position;
+            Vector3 dir = endPos - startPos;
+            dir.y = 0;
+
+            MapObject linkObject = MapObject.Create($"{Building.Name}-{other.Name}-Link");
+            linkObject.modelAsset = Building.BuildingType.modelLink;
+            // 模型中心在左端：放在发起链接的建筑中心，让模型向右延伸到目标建筑
+            linkObject.transform.position = startPos;
+            // 朝向目标建筑，并在原朝向基础上再绕 Y 轴旋转 90 度
+            if (dir.sqrMagnitude > 0.0001f)
+                linkObject.transform.rotation = Quaternion.LookRotation(dir) * Quaternion.Euler(0, 90f, 0);
+            linkObject.transform.localScale = Vector3.one;
+            linkObject.bounds = new Sango.Tools.Rect(0, 0, 32, 32);
+            MapRender.Instance.AddStatic(linkObject);
+
+            LinkData link = new LinkData
+            {
+                start = Building,
+                end = other,
+                model = linkObject
+            };
+
+            // 链接双方都保存该链接模型
+            linkDatas.Add(link);
+            otherRender.linkDatas.Add(link);
+        }
+
+        /// <summary>
+        /// 删除本建筑参与的所有链接模型（自身被摧毁时调用）。
+        /// 链接实例由双方共享，因此同时从对方列表中移除，避免留下悬空引用。
+        /// </summary>
+        void ClearLinks()
+        {
+            if (linkDatas == null || linkDatas.Count == 0)
+                return;
+
+            for (int i = 0; i < linkDatas.Count; i++)
+            {
+                LinkData link = linkDatas[i];
+                if (link == null)
+                    continue;
+
+                Building other = link.start == Building ? link.end : link.start;
+                if (other != null && other.Render is BuildingRender otherRender)
+                    otherRender.RemoveLink(link);
+
+                if (link.model != null)
+                {
+                    link.model.Destroy();
+                    link.model = null;
+                }
+            }
+            linkDatas.Clear();
+        }
+
+        /// <summary>从本建筑的链接列表中移除指定链接（由链接的另一方销毁时调用）</summary>
+        void RemoveLink(LinkData link)
+        {
+            linkDatas?.Remove(link);
+        }
+
         public override void Clear()
         {
+            // 建筑被摧毁时，先删除自己与其他建筑之间的链接模型（对方列表中的同一实例一并移除）
+            ClearLinks();
             BuildingModel = null;
             if (HeadBar != null)
             {

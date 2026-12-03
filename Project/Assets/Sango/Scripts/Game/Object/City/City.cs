@@ -6653,9 +6653,15 @@ namespace Sango.Core
             for (int i = 0; i < enemies.Count; i++)
             {
                 EnemyInfo enemyInfo = enemies[i];
+                if (enemyInfo.troop == null || !enemyInfo.troop.IsAlive)
+                    continue;
                 int distance = Scenario.Cur.Map.Distance(enemyInfo.troop.cell, checkCell);
                 if (distance < dis)
                 {
+                    // 【修复】原先漏写 dis 更新，循环里永远按 999999 比较，
+                    // 实际返回的是列表中最后一项（按距离升序排序后 = 最远的一支）。
+                    // 守城部队会因此绕开眼前的敌人、跑去追领地另一头的偏师。
+                    dis = distance;
                     target = enemyInfo.troop;
                 }
             }

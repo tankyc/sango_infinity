@@ -77,6 +77,9 @@
       "learnAptitudeKind": 4,
       "learnAptitudeAtLeastB": true,
       "Name": "长驱",
+      "matchTroopKinds": [
+        5
+      ],
       "desc": "增加骑兵部队的移动力",
       "only": true,
       "level": 2,
@@ -549,6 +552,9 @@
       "learnScoreKind": 7,
       "learnAptitudeKind": 5,
       "Name": "射程",
+      "matchTroopKinds": [
+        9
+      ],
       "desc": "使井阑、投石的射程增加１区格",
       "only": true,
       "level": 2,
@@ -770,6 +776,9 @@
     "35": {
       "Id": 35,
       "Name": "枪将",
+      "matchTroopKinds": [
+        2
+      ],
       "desc": "对武力比自己低的敌方部队施展枪兵战法成功时会心一击",
       "only": true,
       "level": 2,
@@ -805,6 +814,9 @@
     "36": {
       "Id": 36,
       "Name": "戟将",
+      "matchTroopKinds": [
+        3
+      ],
       "desc": "对武力比自己低的敌方部队施展戟兵战法成功时会心一击",
       "only": true,
       "level": 2,
@@ -840,6 +852,9 @@
     "37": {
       "Id": 37,
       "Name": "弓将",
+      "matchTroopKinds": [
+        4
+      ],
       "desc": "对武力比自己低的敌方部队施展弩兵战法成功时会心一击",
       "only": true,
       "level": 2,
@@ -875,6 +890,9 @@
     "38": {
       "Id": 38,
       "Name": "骑将",
+      "matchTroopKinds": [
+        5
+      ],
       "desc": "对武力比自己低的敌方部队施展骑兵战法成功时会心一击",
       "only": true,
       "level": 2,
@@ -910,6 +928,9 @@
     "39": {
       "Id": 39,
       "Name": "水将",
+      "matchTroopKinds": [
+        6
+      ],
       "desc": "对武力比自己低的敌方部队施展水军战法成功时会心一击",
       "only": true,
       "level": 2,
@@ -1015,6 +1036,10 @@
       "learnAptitudeKind": 7,
       "learnAptitudeAtLeastB": true,
       "Name": "斗神",
+      "matchTroopKinds": [
+        2,
+        3
+      ],
       "desc": "枪兵战法与戟兵战法施展成功时会心一击",
       "only": true,
       "level": 3,
@@ -1049,6 +1074,9 @@
       "learnAptitudeKind": 1,
       "learnAptitudeAtLeastB": true,
       "Name": "枪神",
+      "matchTroopKinds": [
+        2
+      ],
       "desc": "枪兵战法成功时施展会心一击",
       "only": true,
       "level": 3,
@@ -1082,6 +1110,9 @@
       "learnAptitudeKind": 2,
       "learnAptitudeAtLeastB": true,
       "Name": "戟神",
+      "matchTroopKinds": [
+        3
+      ],
       "desc": "戟兵战法成功时施展会心一击",
       "only": true,
       "level": 3,
@@ -1115,6 +1146,9 @@
       "learnAptitudeKind": 3,
       "learnAptitudeAtLeastB": true,
       "Name": "弓神",
+      "matchTroopKinds": [
+        4
+      ],
       "desc": "弩兵战法成功时施展会心一击",
       "only": true,
       "level": 3,
@@ -1148,6 +1182,9 @@
       "learnAptitudeKind": 4,
       "learnAptitudeAtLeastB": true,
       "Name": "骑神",
+      "matchTroopKinds": [
+        5
+      ],
       "desc": "骑兵战法成功时施展会心一击",
       "only": true,
       "level": 3,
@@ -1180,6 +1217,10 @@
       "learnScoreKind": 7,
       "learnAptitudeKind": 5,
       "Name": "工神",
+      "matchTroopKinds": [
+        8,
+        9
+      ],
       "desc": "兵器战法成功时施展会心一击",
       "only": true,
       "level": 3,
@@ -1214,6 +1255,9 @@
       "learnAptitudeKind": 6,
       "learnAptitudeAtLeastB": true,
       "Name": "水神",
+      "matchTroopKinds": [
+        6
+      ],
       "desc": "水军战法成功时施展会心一击",
       "only": true,
       "level": 3,
@@ -1275,6 +1319,9 @@
       "learnAptitudeKind": 4,
       "learnAptitudeAtLeastB": true,
       "Name": "疾驰",
+      "matchTroopKinds": [
+        5
+      ],
       "desc": "对攻击力比自部队低的敌方部队施展骑兵战法成功时，必使其陷入混乱",
       "only": true,
       "level": 3,
@@ -1369,6 +1416,9 @@
     "51": {
       "Id": 51,
       "Name": "射手",
+      "matchTroopKinds": [
+        4
+      ],
       "desc": "于森林使用弩兵战法时伤害增加",
       "only": true,
       "level": 2,

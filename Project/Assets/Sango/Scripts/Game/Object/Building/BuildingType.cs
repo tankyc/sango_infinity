@@ -44,6 +44,12 @@ namespace Sango.Core
         [JsonProperty] public string model;
         [JsonProperty] public string modelBroken;
         [JsonProperty] public string modelCreate;
+
+        /// <summary>
+        /// 链接模型（土垒 / 石墙等墙体的连接段）。非空时，建筑修建完成后会扫描周围一圈，
+        /// 与相邻的**同类型且 modelLink 相同**的建筑在两者中间生成该模型，用于墙体的连贯显示。
+        /// </summary>
+        [JsonProperty] public string modelLink;
         [JsonProperty] public bool canFire;
         [JsonProperty] public short techGain;
         [JsonProperty] public int needTech;

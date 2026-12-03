@@ -115,13 +115,13 @@ namespace Sango.UI
             emptyCities.Clear();
             availableFlags.Clear();
 
-            // 收集空白城市（BelongForceId == 0）
+            // 收集空白城市（BelongForceId <= 0）
             if (scenario.citySet != null)
             {
                 foreach (ShortCity city in scenario.citySet)
                 {
                     if (city == null) continue;
-                    if (city.Id != 0 && city.IsCity() && city.BelongForceId == 0)
+                    if (city.Id != 0 && city.IsCity() && city.BelongForceId <= 0)
                     {
                         emptyCities.Add(city);
                     }

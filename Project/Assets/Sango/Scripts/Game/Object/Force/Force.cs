@@ -337,6 +337,103 @@ namespace Sango.Core
         public List<Person> BeCaptiveList = new List<Person>();
 
         /// <summary>
+        /// 正在执行任务的武将队列（**仅运行期，不入档**）。
+        ///
+        /// 【用途】登庸界面的"已派遣"列、一键登庸的重复派发检查等，都需要按势力快速回答
+        /// "有没有武将正在执行任务 / 有没有武将正被派去登庸某个人"。
+        /// 旧做法是每次查询都遍历全势力所有城的 allPersons（O(城×人)），
+        /// 在目标列表逐行渲染时会被放大成明显卡顿；这里收敛成势力级队列。
+        ///
+        /// 【维护】<see cref="Person.NotifyMissionChanged"/> 在任务挂上 / 清空时登记与移除；
+        /// 读档不会触发该回调，因此首次访问时按 allPersons 懒重建一次。
+        /// </summary>
+        List<Person> mMissionPersons;
+
+        /// <summary>正在执行任务的武将队列（首次访问时懒重建，见 <see cref="mMissionPersons"/>）。</summary>
+        public List<Person> MissionPersons
+        {
+            get
+            {
+                if (mMissionPersons == null)
+                    RebuildMissionPersons();
+                return mMissionPersons;
+            }
+        }
+
+        /// <summary>按本势力各城的在籍名册重建任务队列（读档 / 首次访问时调用）。</summary>
+        void RebuildMissionPersons()
+        {
+            mMissionPersons = new List<Person>();
+            Scenario scenario = Scenario.Cur;
+            if (scenario == null || scenario.citySet == null)
+                return;
+
+            City[] cities = scenario.citySet.objects;
+            for (int i = 1; i < cities.Length; i++)
+            {
+                City city = cities[i];
+                if (city == null || !city.IsAlive || city.BelongForce != this)
+                    continue;
+                for (int j = 0; j < city.allPersons.Count; j++)
+                {
+                    Person person = city.allPersons[j];
+                    if (person != null && person.missionType != 0 && !mMissionPersons.Contains(person))
+                        mMissionPersons.Add(person);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 作废任务队列缓存，下次访问 <see cref="MissionPersons"/> 时按名册重建。
+        /// 供"绕过 <see cref="Person.NotifyMissionChanged"/> 直接改任务字段"的调试工具调用。
+        /// </summary>
+        public void InvalidateMissionPersons()
+        {
+            mMissionPersons = null;
+        }
+
+        /// <summary>任务挂上时登记到势力队列（由 <see cref="Person.NotifyMissionChanged"/> 调用）。</summary>
+        public void RegisterMissionPerson(Person person)
+        {
+            if (person == null)
+                return;
+            if (mMissionPersons == null)
+                RebuildMissionPersons();
+            if (!mMissionPersons.Contains(person))
+                mMissionPersons.Add(person);
+        }
+
+        /// <summary>任务结束时从势力队列移除（由 <see cref="Person.NotifyMissionChanged"/> 调用）。</summary>
+        public void UnregisterMissionPerson(Person person)
+        {
+            if (person == null || mMissionPersons == null)
+                return;
+            mMissionPersons.Remove(person);
+        }
+
+        /// <summary>
+        /// 本势力是否已经派出武将去登庸该目标。
+        /// 口径：队列里存在 <see cref="MissionType.PersonRecruitPerson"/> 且任务目标为该武将的任务。
+        /// </summary>
+        public bool IsRecruitingTarget(Person target)
+        {
+            if (target == null)
+                return false;
+
+            List<Person> persons = MissionPersons;
+            for (int i = 0; i < persons.Count; i++)
+            {
+                Person person = persons[i];
+                if (person == null || !person.IsAlive || person.BelongForce != this)
+                    continue;
+                if (person.missionType == (int)MissionType.PersonRecruitPerson
+                    && person.missionTarget == target.Id)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// 技巧点数
         /// </summary>
         [JsonProperty] public int TechniquePoint { get; private set; }
@@ -1174,6 +1271,9 @@ namespace Sango.Core
         /// <param name="scenario">当前场景</param>
         public override void Init(Scenario scenario)
         {
+            // 读档 / 重开时任务队列可能来自上一局的内存残留，先置空，首次访问再按名册重建
+            mMissionPersons = null;
+
             if (mGovernor == null)
             {
                 IsAlive = false;
@@ -1199,6 +1299,7 @@ namespace Sango.Core
         public override void Clear()
         {
             base.Clear();
+            mMissionPersons = null;
 
             if (actionList != null)
             {

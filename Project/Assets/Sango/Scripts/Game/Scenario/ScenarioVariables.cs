@@ -706,47 +706,6 @@ namespace Sango.Core
         /// </summary>
         [JsonProperty] public int defeatTroopCanGainFoodFactor = 30;
 
-        // ────────────────────────────────────────────────────────────────
-        // 【空置】cityFallCanKeep* 这一组"城市沦陷保留比例"已不再生效。
-        //
-        // 城陷掠夺已改为照搬原版公式（s11_sys_event_kanraku.cpp:264-277）：
-        //   rate = 5；攻方主将存活时 rate = max(rate, 主将魅力 / 10)；
-        //   金 / 粮 / 兵力 / 兵装 全部 × rate / 100；农业与商业开发值不参与。
-        // 这组数组当初是"按城市等级掷骰保留 10%~N%"的旧设计，没有原版出处。
-        //
-        // 字段保留只为兼容旧剧本 / 旧存档里已经写入的键（删字段会让反序列化报警），
-        // 逻辑侧已无任何读取点，界面上对应的调节项也一直是注释状态。
-        // ────────────────────────────────────────────────────────────────
-
-        /// <summary>[空置] 城市沦陷可以保留金钱比例(百分比)，见上方说明</summary>
-        [JsonProperty] public int[] cityFallCanKeepGoldFactor = new int[4] { 1, 2, 4, 1 };
-
-        /// <summary>
-        /// 城市沦陷可以保留粮食比例(百分比)
-        /// </summary>
-        [JsonProperty] public int[] cityFallCanKeepFoodFactor = new int[4] { 1, 2, 4, 1 };
-
-        /// <summary>
-        /// 城市沦陷可以保留士兵比例(百分比)
-        /// </summary>
-        [JsonProperty] public int[] cityFallCanKeepTroopsFactor = new int[4] { 1, 2, 4, 1 };
-
-        /// <summary>
-        /// 城市沦陷可以保留库存比例(百分比)
-        /// </summary>
-        [JsonProperty] public int[] cityFallCanKeepItemFactor = new int[4] { 1, 2, 4, 1 };
-
-        /// <summary>
-        /// 城市沦陷可以保留农业比例(百分比)
-        /// </summary>
-        [JsonProperty] public int[] cityFallCanKeepAgriculture = new int[4] { 1, 2, 4, 1 };
-
-        /// <summary>
-        /// 城市沦陷可以保留开发比例(百分比)
-        /// </summary>
-        [JsonProperty] public int[] cityFallCanKeepCommerce = new int[4] { 1, 2, 4, 1 };
-
-
         /// <summary>
         /// 每级兵种适应力对技能释放成功率的加成(百分比) 需要>=A级适应力(2)
         /// </summary>
@@ -988,6 +947,27 @@ namespace Sango.Core
         /// 调试面板的"强制触发"**不受本开关影响**（那是显式意图，不是自动触发）。
         /// </summary>
         [JsonProperty] public bool eventSystemEnabled = false;
+
+        #region 反玩家联盟（合纵）参数
+
+        /// <summary>
+        /// 玩家城池数达到该值后，每个季度都可能触发"合纵"：所有电脑势力结成同盟共抗玩家。
+        /// 0 表示关闭该机制；默认 10 座城。判定与事件条件 ForceCityCount 同口径
+        /// （只统计 City / LittleCity，港口与关隘不计）。
+        /// </summary>
+        [JsonProperty] public int coalitionMinPlayerCityCount = 10;
+
+        /// <summary>
+        /// 合纵的季度触发概率（百分比）。一年 4 个季度，每个季度独立掷一次。
+        /// </summary>
+        [JsonProperty] public int coalitionSeasonChance = 20;
+
+        /// <summary>
+        /// 合纵同盟持续回合数。1 回合 = 1 旬，1 年 36 回合，默认 72 = 2 年。
+        /// </summary>
+        [JsonProperty] public int coalitionDurationTurns = 72;
+
+        #endregion 反玩家联盟（合纵）参数
 
         #region 外交系统参数
 

@@ -50,6 +50,13 @@ namespace Sango.Core
         [JsonProperty] public int leftCount;
         [JsonProperty] public AllianceType allianceType;
 
+        /// <summary>
+        /// 是否为"反玩家合纵"同盟（由 <see cref="PlayerCoalitionSystem"/> 创建）。
+        /// 这类同盟承担剧本机制，AI 不会按友好度自行背弃；到期由 <see cref="OnTurnStart"/> 统一摘除。
+        /// 旧存档没有该字段，反序列化后保持 false。
+        /// </summary>
+        [JsonProperty] public bool isCoalition;
+
         public bool Contains(Force force)
         {
             return ForceList.Contains(force);

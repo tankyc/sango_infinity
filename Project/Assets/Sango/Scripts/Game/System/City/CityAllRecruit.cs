@@ -23,7 +23,7 @@ namespace Sango.Core.Player
         public string customTargetTitleName;
         public List<ObjectSortTitle> customTargetTitleList;
 
-        /// <summary>候选目标武将（与 CityRecruit 相同口径：敌方在野/除君主俘虏外的武将/本城在野与俘虏）</summary>
+        /// <summary>候选目标武将（全地图在野武将 + 本城在野/俘虏；敌方在职武将不再纳入）</summary>
         public List<Person> targetList = new List<Person>();
 
         /// <summary>玩家选中的目标武将（索引与 personList 一一对应）</summary>
@@ -89,6 +89,8 @@ namespace Sango.Core.Player
             customTargetTitleList = new List<ObjectSortTitle>()
             {
                 PersonSortFunction.SortByName,
+                // 名字后紧跟一列：本势力是否已派出武将前去登庸该目标（○ / ✕）
+                PersonSortFunction.GetSortByRecruitDispatched(TargetCity.BelongForce),
                 PersonSortFunction.SortByBelongForce,
                 PersonSortFunction.SortByState,
                 PersonSortFunction.SortByLoyalty,
@@ -104,7 +106,7 @@ namespace Sango.Core.Player
 
             targetList.Clear();
 
-            // 【按人去重】候选来自 allPersons + wildPersons 两份名册，二者历史上可能重叠
+            // 【按人去重】候选来自 wildPersons + 本城 captiveList 两份名册，二者历史上可能重叠
             // （同一人因迁城 / 下野 / 读档重登记同时挂在两处或两座城），
             // 会让登庸目标列表里同一个人出现两行。名册写入侧已在 City.AddWildPerson 收口，
             // 这里按 Person 再去一次，保证界面一行一个目标。
@@ -120,26 +122,9 @@ namespace Sango.Core.Player
                     continue;
                 if (!x.IsSameForce(TargetCity))
                 {
-                    for (int yi = 0; yi < x.allPersons.Count; yi++)
-                    {
-                        Person y = x.allPersons[yi];
-                        if (y == null)
-                            continue;
-                        // 【禁止仕官】半年内被本势力拒绝过的人不进候选（对应 Open311 banned_kunshu）
-                        if (y.state == (int)PersonStateType.Governor
-                            || y.state == (int)PersonStateType.Prisoner)
-                            continue;
-                        // 【与 CityRecruit.CollectTargets 同口径】排除事件 / NPC / 异族，
-                        // 以及已在部队中的敌将：后者的 CurrentCity 可能为空，
-                        // 派出去会落到 City.JobRecruitPerson 的"目标没有所在城"分支，
-                        // 白扣行动力还让执行武将白跑一趟。
-                        if (y.IsBannedFrom(TargetCity.BelongForce) || y.IsSpecialPerson)
-                            continue;
-                        if (y.mBelongTroop != null)
-                            continue;
-                        if (seen.Add(y))
-                            targetList.Add(y);
-                    }
+                    // 【只收在野】一键登庸不再把全地图在职敌将纳入候选：
+                    // 敌方在职武将只能回到普通单体登庸（有军师门槛与距离限制），
+                    // 避免一次点击就对全地图敌将批量挖角。本分支只保留敌方城中的在野武将。
                     for (int yi = 0; yi < x.wildPersons.Count; yi++)
                     {
                         Person y = x.wildPersons[yi];
@@ -439,19 +424,14 @@ namespace Sango.Core.Player
             List<Person> result = new List<Person>();
             if (TargetCity == null || TargetCity.BelongForce == null)
                 return result;
-            // 【性能】原 citySet × allPersons 双层 ForEach(lambda)，改为按下标遍历。
-            City[] missionCityArray = Scenario.Cur.citySet.objects;
-            for (int ci = 1; ci < missionCityArray.Length; ci++)
+            // 直接读势力级任务队列（O(在任务人数)），不再遍历全势力名册
+            List<Person> missionPersons = TargetCity.BelongForce.MissionPersons;
+            for (int i = 0; i < missionPersons.Count; i++)
             {
-                City x = missionCityArray[ci];
-                if (x == null || !x.IsAlive || x.BelongForce != TargetCity.BelongForce)
-                    continue;
-                for (int pi = 0; pi < x.allPersons.Count; pi++)
-                {
-                    Person p = x.allPersons[pi];
-                    if (p != null && p.missionType == (int)MissionType.PersonRecruitPerson)
-                        result.Add(p);
-                }
+                Person p = missionPersons[i];
+                if (p != null && p.IsAlive
+                    && p.missionType == (int)MissionType.PersonRecruitPerson)
+                    result.Add(p);
             }
             return result;
         }
@@ -464,27 +444,8 @@ namespace Sango.Core.Player
         {
             if (dest == null || TargetCity == null || TargetCity.BelongForce == null)
                 return false;
-            bool found = false;
-            // 【性能】同上：双层 ForEach(lambda) 改为按下标遍历。
-            City[] destCityArray = Scenario.Cur.citySet.objects;
-            for (int ci = 1; ci < destCityArray.Length; ci++)
-            {
-                City x = destCityArray[ci];
-                if (x == null || !x.IsAlive || x.BelongForce != TargetCity.BelongForce)
-                    continue;
-                for (int pi = 0; pi < x.allPersons.Count; pi++)
-                {
-                    Person p = x.allPersons[pi];
-                    if (!found && p != null && p.missionType == (int)MissionType.PersonRecruitPerson
-                        && p.missionTarget == dest.Id)
-                    {
-                        found = true;
-                        break;
-                    }
-                }
-                if (found) break;
-            }
-            return found;
+            // 势力级任务队列：O(在任务人数)，不是 O(城×人)
+            return TargetCity.BelongForce.IsRecruitingTarget(dest);
         }
 
         /// <summary>

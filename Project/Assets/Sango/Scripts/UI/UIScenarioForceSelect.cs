@@ -49,7 +49,39 @@ namespace Sango.UI
         List<UIMapCitySelectItem> cityToggleList = new List<UIMapCitySelectItem>();
         List<ShortForce> playerList = new List<ShortForce>();
 
+        /// <summary>
+        /// 列表展示shortForce
+        /// </summary>
+        public UIObjectDisplayPlane uIObjectDisplay;
 
+        /// <summary>
+        /// 地图展示对象
+        /// </summary>
+        public GameObject mapObject;
+
+        /// <summary>当前是否以列表形式展示（false = 地图展示）</summary>
+        bool showList;
+
+        /// <summary>列表是否已完成初始化（列表隐藏时 rect 尺寸不可靠，延迟到真正显示时再初始化）</summary>
+        bool listInited;
+
+        /// <summary>程序化回写列表选中态时置位，避免 SetMultiSelect 的回调再次进入 OnForceMultiSelectCall</summary>
+        bool syncingList;
+
+        /// <summary>列表数据源（与 uIObjectDisplay.Objects 是同一个引用，排序后索引不会错位）</summary>
+        readonly List<SangoObject> forceObjects = new List<SangoObject>();
+
+        /// <summary>列表列定义（势力名 / 武将 / 都市 / 资金 / 粮食 / 士兵）</summary>
+        List<ObjectSortTitle> SortList;
+
+        /// <summary>回写列表选中态时复用的索引缓存，避免每次点击都新建 List</summary>
+        readonly List<int> listSelectIndexes = new List<int>();
+
+        /// <summary>可选势力数量上限：优先按顶部已选势力名牌个数决定</summary>
+        int MaxSelectCount =>
+            selectedForceNameLabel != null && selectedForceNameLabel.Length > 0
+                ? selectedForceNameLabel.Length
+                : MaxSelect;
 
         protected override void Awake()
         {
@@ -76,6 +108,8 @@ namespace Sango.UI
         public void Clear()
         {
             playerList.Clear();
+            forceObjects.Clear();
+            listInited = false;
         }
 
         /// <summary>
@@ -140,7 +174,7 @@ namespace Sango.UI
                 return;
             }
             mapBounds_img.texture = MapRender.LoadBoundTex(scenario.Map.WorkContent);
-            selectedForceCountLabel.text = $"{playerList.Count}/{selectedForceNameLabel.Length}";
+            selectedForceCountLabel.text = $"{playerList.Count}/{MaxSelectCount}";
             scenarioNameLabel.text = scenario.GetDateName();
             if (playerList.Count > 0)
                 ShowForce(playerList[playerList.Count - 1]);
@@ -151,6 +185,174 @@ namespace Sango.UI
             mapScaleSlider.SetValueWithoutNotify(0);
             UpdateMap(scenario, 0);
 
+            // 列表展示：只列出至少拥有一座都市的势力（与 UpdateMap 只显示都市点位的口径一致）
+            BuildForceObjects();
+            BuildSortList();
+            // 列表默认隐藏时 rect 尺寸不可靠，延迟到真正显示时再初始化；可见时立即初始化
+            if (uIObjectDisplay != null && uIObjectDisplay.gameObject.activeInHierarchy)
+                EnsureListInited();
+        }
+
+        /// <summary>
+        /// 构建可选势力列表：至少拥有一座都市的势力才可在地图/列表中选中。
+        /// 顺序沿用剧本 forceSet（Id 升序），保证列表初始顺序稳定。
+        /// </summary>
+        void BuildForceObjects()
+        {
+            forceObjects.Clear();
+            if (targetScenario == null || targetScenario.forceSet == null)
+                return;
+
+            HashSet<int> ownedForceIds = new HashSet<int>();
+            if (targetScenario.citySet != null)
+            {
+                targetScenario.citySet.ForEach(c =>
+                {
+                    if (c != null && c.IsCity() && c.BelongForceId > 0)
+                        ownedForceIds.Add(c.BelongForceId);
+                });
+            }
+
+            foreach (ShortForce force in targetScenario.forceSet)
+            {
+                if (force != null && ownedForceIds.Contains(force.Id))
+                    forceObjects.Add(force);
+            }
+        }
+
+        /// <summary>构建列表列定义（势力名 / 武将 / 都市 / 资金 / 粮食 / 士兵）</summary>
+        void BuildSortList()
+        {
+            if (targetScenario == null)
+            {
+                SortList = null;
+                return;
+            }
+
+            SortList = new List<ObjectSortTitle>
+            {
+                ShortForceSortFunction.SortByName(targetScenario),
+                ShortForceSortFunction.SortByPersonCount(targetScenario),
+                ShortForceSortFunction.SortByCityCount(targetScenario),
+                ShortForceSortFunction.SortByTotalGold(targetScenario),
+                ShortForceSortFunction.SortByTotalFood(targetScenario),
+                ShortForceSortFunction.SortByTotalTroops(targetScenario),
+            };
+        }
+
+        /// <summary>
+        /// 首次显示列表时初始化 <see cref="UIObjectDisplayPlane"/>。
+        /// 多选模式下点击行 = 选中/取消该势力，因此只挂 <see cref="UIObjectDisplayPlane.OnMultiSelectCall"/>。
+        /// </summary>
+        void EnsureListInited()
+        {
+            if (uIObjectDisplay == null || listInited)
+                return;
+
+            if (SortList == null)
+                BuildSortList();
+            if (forceObjects.Count == 0)
+                BuildForceObjects();
+            if (SortList == null)
+                return;
+
+            uIObjectDisplay.OnSelectCall = null;
+            uIObjectDisplay.OnMultiSelectCall = OnForceMultiSelectCall;
+            uIObjectDisplay.Init(forceObjects, SortList);
+            listInited = true;
+            // Init 会清空列表内部的多选状态，按当前已选势力恢复高亮
+            SyncListSelection();
+        }
+
+        /// <summary>
+        /// 列表多选回调：列表给的是"全量选中结果"（含取消），据此重建 playerList。
+        /// 超出可选上限时截断，并由 <see cref="SyncListSelection"/> 回写高亮。
+        /// </summary>
+        void OnForceMultiSelectCall(List<int> indexes)
+        {
+            if (syncingList)
+                return;
+
+            playerList.Clear();
+            int max = MaxSelectCount;
+            if (indexes != null)
+            {
+                for (int i = 0; i < indexes.Count; i++)
+                {
+                    int index = indexes[i];
+                    if (index < 0 || index >= forceObjects.Count)
+                        continue;
+                    ShortForce force = forceObjects[index] as ShortForce;
+                    if (force == null || playerList.Contains(force))
+                        continue;
+                    if (playerList.Count >= max)
+                        break;
+                    playerList.Add(force);
+                }
+            }
+
+            RefreshAllSelectionViews();
+        }
+
+        /// <summary>
+        /// 统一刷新"已选势力"相关显示：计数、顶部名牌、地图点位高亮、列表选中态、详情面板。
+        /// 地图点击与列表点击都走这里，保证两边状态一致。
+        /// </summary>
+        void RefreshAllSelectionViews()
+        {
+            if (selectedForceCountLabel != null)
+                selectedForceCountLabel.text = $"{playerList.Count}/{MaxSelectCount}";
+
+            if (unSelectBtn != null)
+                unSelectBtn.interactable = playerList.Count > 0;
+
+            SetSelectedForceName();
+            SyncMapSelection();
+            SyncListSelection();
+
+            if (playerList.Count > 0)
+                ShowForce(playerList[playerList.Count - 1]);
+            else
+                ShowForce((ShortForce)null);
+        }
+
+        /// <summary>把已选势力同步到地图点位的高亮状态</summary>
+        void SyncMapSelection()
+        {
+            if (targetScenario == null || targetScenario.forceSet == null)
+                return;
+
+            for (int i = 0; i < cityToggleList.Count; i++)
+            {
+                UIMapCitySelectItem toggle = cityToggleList[i];
+                if (toggle == null || toggle.shortCity == null)
+                    continue;
+
+                ShortForce force = GetSafe(targetScenario.forceSet, toggle.shortCity.BelongForceId);
+                if (force == null)
+                    continue;
+
+                toggle.SetSelected(playerList.Contains(force));
+            }
+        }
+
+        /// <summary>把已选势力同步到列表的选中高亮（SetMultiSelect 会回调，用 syncingList 防重入）</summary>
+        void SyncListSelection()
+        {
+            if (uIObjectDisplay == null || !listInited)
+                return;
+
+            listSelectIndexes.Clear();
+            for (int i = 0; i < forceObjects.Count; i++)
+            {
+                ShortForce force = forceObjects[i] as ShortForce;
+                if (force != null && playerList.Contains(force))
+                    listSelectIndexes.Add(i);
+            }
+
+            syncingList = true;
+            uIObjectDisplay.SetMultiSelect(listSelectIndexes);
+            syncingList = false;
         }
 
         public void OnMapScale(float scale)
@@ -165,6 +367,8 @@ namespace Sango.UI
                 Sango.Log.Error("剧本数据缺失(地图 Map 为空)，跳过城池点位刷新");
                 return;
             }
+            // 点位对象按索引复用，toggle 列表每次重建：否则拖拽缩放（每帧调用）会让同一 toggle 被重复登记
+            cityToggleList.Clear();
             int mapW = scenario.Map.Width;
             int mapH = scenario.Map.Height;
 
@@ -223,7 +427,7 @@ namespace Sango.UI
                 if (toggle != null)
                 {
                     toggle.shortCity = city;
-                    // 用 GetSafe：无主城池（BelongForceId == 0）与"势力数据缺失"统一按不可选处理，
+                    // 用 GetSafe：无主城池（BelongForceId <= 0）与"势力数据缺失"统一按不可选处理，
                     // 避免 forceSet[Id] 越界或拿到 null 后再解引用
                     ShortForce shortForce = GetSafe(scenario.forceSet, city.BelongForceId);
                     if (shortForce == null)
@@ -351,64 +555,35 @@ namespace Sango.UI
 
         public void SetPlayer(UIMapCitySelectItem item, ShortCity city, bool b)
         {
-            if (city.BelongForceId == 0)
-            {
+            if (city == null || city.BelongForceId <= 0)
                 return;
-            }
 
-            ShortScenario scenario = targetScenario;
-            ShortForce force = GetSafe(scenario.forceSet, city.BelongForceId);
-
-            if (force == null) return;
+            ShortForce force = GetSafe(targetScenario.forceSet, city.BelongForceId);
+            if (force == null)
+                return;
 
             if (b)
             {
-                if (playerList.Count < selectedForceNameLabel.Length)
-                    playerList.Add(force);
-                else
+                // 重复点击同一势力（同势力多城）只算一次
+                if (playerList.Contains(force))
+                    return;
+
+                if (playerList.Count >= MaxSelectCount)
                 {
-                    item.SetSelected(false);
+                    // 已选满：撤销本次点击在地图上点亮的高亮
+                    item?.SetSelected(false);
                     return;
                 }
+                playerList.Add(force);
             }
             else
             {
-                playerList.Remove(force);
-            }
-
-            for (int i = 0; i < cityToggleList.Count; i++)
-            {
-                UIMapCitySelectItem toggle = cityToggleList[i];
-                if (toggle.shortCity.BelongForceId == city.BelongForceId)
-                {
-                    toggle.SetSelected(b);
-                }
-            }
-
-            selectedForceCountLabel.text = $"{playerList.Count}/{selectedForceNameLabel.Length}";
-
-            //nextBtn.interactable = playerList.Count > 0;
-
-            SetSelectedForceName();
-            unSelectBtn.interactable = playerList.Count > 0;
-
-            if (!b)
-            {
-                if (playerList.Count == 0)
-                {
-                    ShowForce((ShortForce)null);
+                if (!playerList.Remove(force))
                     return;
-                }
-                else
-                {
-                    force = playerList[playerList.Count - 1];
-                    ShowForce(force);
-                }
             }
-            else
-            {
-                ShowForce(force);
-            }
+
+            // 计数 / 名牌 / 地图高亮 / 列表高亮 / 详情统一刷新
+            RefreshAllSelectionViews();
         }
 
 
@@ -443,7 +618,11 @@ namespace Sango.UI
                 }
             }
 
-            ShowForce((ShortForce)null);
+            // 移出后回到"最后选中的势力"，没有选中则清空详情
+            if (playerList.Count > 0)
+                ShowForce(playerList[playerList.Count - 1]);
+            else
+                ShowForce((ShortForce)null);
         }
 
         public override void OnClose()
@@ -638,19 +817,30 @@ namespace Sango.UI
         public void UnSelectAllPlayer()
         {
             playerList.Clear();
-            for (int i = 0; i < cityToggleList.Count; i++)
-            {
-                UIMapCitySelectItem toggle = cityToggleList[i];
-                toggle.SetSelected(false);
-            }
-            SetSelectedForceName();
-            ShowForce((ShortForce)null);
-            unSelectBtn.interactable = false;
+            if (uIObjectDisplay != null && uIObjectDisplay.OnMultiSelectCall != null)
+                uIObjectDisplay.UnSelectAll();      // 内部会回调 OnForceMultiSelectCall 统一刷新
+            else
+                RefreshAllSelectionViews();
         }
 
+        /// <summary>
+        /// 切换"地图选择 / 列表选择"两种展示形式。
+        /// 列表初次显示时才初始化（隐藏状态下 RectTransform 尺寸不可靠）。
+        /// </summary>
         public void SwitchSelectShow()
         {
+            showList = !showList;
 
+            if (mapObject != null)
+                mapObject.SetActive(!showList);
+
+            if (uIObjectDisplay != null)
+            {
+                // 先激活再初始化，保证 Init 里读到的 mask 尺寸是有效值
+                uIObjectDisplay.gameObject.SetActive(showList);
+                if (showList)
+                    EnsureListInited();
+            }
         }
     }
 }

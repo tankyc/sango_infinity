@@ -1,44 +1,35 @@
 using Sango.Core;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace Sango.Render
 {
+    /// <summary>
+    /// 建筑回气演出：只负责特效，数值由 BuildingAddTroopMorale 在回合结束触发时立即结算。
+    ///
+    /// 【为什么不再由演出改气力】旧实现在 Update 里等 1.2 秒（或建筑不可见 / 点击）才调用
+    /// ChangeMorale。一旦演出队列被别的演出挡住、特效路径加载失败抛异常，或者快速 AI 跳帧，
+    /// 数值就永远不会落地，表现为"军乐台每回合回气没效果"。
+    /// </summary>
     public class BuildingAddTroopMoraleEvent : RenderEventBase
     {
         public Building building;
-        public List<Troop> target_list;
-        private bool isAction = false;
         private float time = 0;
-        private int value = 0;
         private GameObject effect;
 
-        public void Init(Building building, List<Troop> target_list, int value)
+        public void Init(Building building)
         {
             this.building = building;
-            this.target_list = new List<Troop>(target_list);
-            this.isAction = false;
             this.time = 0;
-            this.value = value;
             IsDone = false;
         }
+
         public override void Enter(Scenario scenario)
         {
-            isAction = false;
             time = 0;
-            if (IsVisible())
-            {
-                //troop.Render.SetSmokeShow(true);
-            }
         }
 
         public override void Exit(Scenario scenario)
         {
-            if (IsVisible())
-            {
-                //troop.Render.SetSmokeShow(false);
-            }
-
             if (effect != null)
             {
                 PoolManager.Recycle(effect);
@@ -48,14 +39,13 @@ namespace Sango.Render
 
         public override bool IsVisible()
         {
-            return building.Render.IsVisible();
+            return building != null && building.Render != null && building.Render.IsVisible();
         }
 
         public override bool Update(Scenario scenario, float deltaTime)
         {
-            if (!IsVisible() || Input.GetMouseButtonDown(0))
+            if (!IsVisible())
             {
-                Action();
                 IsDone = true;
                 return IsDone;
             }
@@ -66,31 +56,10 @@ namespace Sango.Render
             }
             if (time > 1.2f)
             {
-                Action();
-
                 IsDone = true;
             }
             time += deltaTime;
             return IsDone;
         }
-
-
-        public void Action()
-        {
-            if (isAction) return;
-
-
-            if (target_list == null) return;
-
-            for (int i = 0; i < target_list.Count; i++)
-            {
-                Troop troop = target_list[i];
-                troop.ChangeMorale(value);
-                Sango.Log.Info($"{building.BelongForce.Name}的[{building.Name}] 对 {troop.Name} 恢复 {value} 气力:, 目标剩余气力: {troop.morale}");
-            }
-
-            isAction = true;
-        }
-
     }
 }

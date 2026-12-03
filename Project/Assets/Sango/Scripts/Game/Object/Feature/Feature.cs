@@ -180,6 +180,21 @@ namespace Sango.Core
         [JsonProperty] public int[] childListId;
 
         /// <summary>
+        /// 【AI 组建兵种】本特技适配的兵种 kind 列表。
+        /// <para>
+        /// 取值对应 <see cref="TroopType.kind"/>：2 枪 / 3 戟 / 4 弩 / 5 骑 / 6 水军 /
+        /// 8 冲车木兽 / 9 井阑投石；为空 = 不限兵种。
+        /// </para>
+        /// <para>
+        /// AI 组队时先看主将拥有的特技：只要有一条声明了适配兵种、且该兵种当前可造，
+        /// 就只在适配兵种里挑（例：枪神 → 枪兵），再按适性取最高、并列随机。
+        /// 与 <see cref="TroopType.matchFeatures"/> 方向相反（那边是"兵种记录适配哪些特技"），
+        /// 这里让特技自己声明主兵种，AI 不必反查整张兵种表。
+        /// </para>
+        /// </summary>
+        [JsonProperty] public int[] matchTroopKinds;
+
+        /// <summary>
         /// 子特技（运行期解析结果，仅混合组；指向剧本公共数据的引用，不复制）。
         /// </summary>
         [JsonIgnore] public SangoObjectList<Feature> childList;

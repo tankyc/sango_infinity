@@ -29,7 +29,15 @@ namespace Sango.Core
             if (!CheckForceTroop(skillInstance.master))
                 return;
             DestTroop = troop;
-            triggerCall?.Invoke(this);
+            activeTroop = skillInstance.master;
+            try
+            {
+                triggerCall?.Invoke(this);
+            }
+            finally
+            {
+                activeTroop = null;
+            }
         }
     }
 }

@@ -127,7 +127,7 @@ namespace Sango.UI
             ShortCity city = shortCities[0];
             if (city != null)
             {
-                if (city.BelongForceId == 0)
+                if (city.BelongForceId <= 0)
                 {
                     for (int i = 0; i < LastSel.Count; i++)
                     {

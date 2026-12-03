@@ -806,6 +806,17 @@ namespace Sango.Core
             {
                 if (IsProduceForbidden(city, (ItemStoreKindType)kind))
                     continue;
+
+                // 【必须检查生产建筑】枪 / 戟 / 弩要空闲锻冶厂，军马要空闲厩舍。
+                // 没有对应建筑也参与加权随机，只会白挑一次：执行体拿不到建筑又退回按适性
+                // 随机成别的兵装，弩 / 马就永远补不到 5000 的组建门槛。
+                Building workBuilding = city.GetFreeBuilding(
+                    kind == (int)ItemStoreKindType.Horse
+                        ? (int)BuildingKindType.Stable
+                        : (int)BuildingKindType.BlacksmithShop);
+                if (workBuilding == null)
+                    continue;
+
                 int n = city.itemStore.GetNumber(kind);
                 ItemType itemType = scenario != null ? scenario.GetObject<ItemType>(kind) : null;
                 int cap = itemType != null ? itemType.TransformLimit(city.StoreLimit) : city.StoreLimit;
@@ -860,9 +871,10 @@ namespace Sango.Core
             if (picked < 0)
                 return true;
 
-            // 分派执行：兵装走既有的按等级权重挑选，器械 / 船只各走专用入口
+            // 分派执行：兵装把按库存缺口选中的种类一并传下去（否则加权随机的选择被丢弃，
+            // 弩 / 马这类低适性兵装会被枪 / 戟长期挤占产能）；器械 / 船只各走专用入口。
             if (picked >= (int)ItemStoreKindType.Spear && picked <= (int)ItemStoreKindType.Horse)
-                AICreateItems(city, scenario);
+                AICreateItems(city, scenario, picked);
             else if (picked <= (int)ItemStoreKindType.Catapult)
                 AICreateMachine(city, scenario);
             else

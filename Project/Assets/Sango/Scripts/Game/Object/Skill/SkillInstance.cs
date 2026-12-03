@@ -1196,6 +1196,16 @@ namespace Sango.Core
         internal bool assistAttackFlag;
 
         /// <summary>
+        /// 本次结算允许命中己方部队（一次性标记）。
+        ///
+        /// 【用途】魅惑让被魅惑部队倒戈攻击自己的友军，但普攻的伤害闸门是
+        /// <c>troop.IsEnemy(beAtkTroop) || canDamageTeam</c>，普通战法的 canDamageTeam 恒为 false，
+        /// 结果只施加了混乱 / 眩晕而没有伤害。魅惑在调用 Action 前置位、结算后复位，
+        /// 只影响这一次施法，不改变战法本身的 canDamageTeam 配置。
+        /// </summary>
+        internal bool forceDamageTeam;
+
+        /// <summary>
         /// 强制指定本次结算使用的 Exp 事件行（-1 = 不强制）。
         ///
         /// 【用途】战法命中率判定失败时，原版仍按普攻打一次，但功绩 / 经验取的是该战法的
@@ -1281,7 +1291,7 @@ namespace Sango.Core
                 }
 
                 // atk>0 常规伤害; 落雷等独立固定伤害计略 atk=0 也能进分支(由内部 skill.Id 特判走独立公式)
-                if ((atk > 0 || skill.Id == ThunderSkillId) && beAtkTroop != null && canDamageTroop && (troop.IsEnemy(beAtkTroop) || canDamageTeam))
+                if ((atk > 0 || skill.Id == ThunderSkillId) && beAtkTroop != null && canDamageTroop && (troop.IsEnemy(beAtkTroop) || canDamageTeam || forceDamageTeam))
                 {
                     // 统一战斗上下文：命中（伤害结算前；无订阅者时不分配）
                     if (GameEvent.OnCombatHit != null)
@@ -1937,7 +1947,7 @@ namespace Sango.Core
 
                     Troop beAtkTroop = atkCell.troop;
                     if (beAtkTroop != null && canDamageTroop
-                        && (troop.IsEnemy(beAtkTroop) || canDamageTeam))
+                        && (troop.IsEnemy(beAtkTroop) || canDamageTeam || forceDamageTeam))
                     {
                         for (int ei = 0; ei < effects.Count; ei++) effects[ei].Action(target);
                         castCount++;

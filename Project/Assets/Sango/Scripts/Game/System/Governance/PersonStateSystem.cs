@@ -215,13 +215,27 @@ namespace Sango.Core
             // 语义是"君主在哪，哪就是第一军团"：若不改挂，君主带兵打下的城会留在原军团，
             // 出现"主城在 A 军团、君主本人却挂 B 军团"的分裂，
             // 进而让 CapitalCorps（= 君主所在军团）与实际主城对不上。
+            //
+            // 【修复：君主不在第一军团时不得改挂城市】
+            // 老存档 / 重编军团可能把君主挂进支军团（GovernanceValidator 也只会告警）。
+            // 若照旧执行，君主经过或入驻的每一座己方城池都会被静默拉进那个支军团 ——
+            // 玩家看到的就是"我的城下一回合自动被编入第二军团，还改不回来"。
+            // 此时保持城市原归属，另外记一条告警，提示把君主归回第一军团。
             if (person.IsGovernor
                 && city.BelongForce == person.BelongForce
                 && person.BelongCorps != null
                 && city.BelongCorps != person.BelongCorps)
             {
-                Sango.Log.Info($"*[军团]{person.Name}（君主）进入 {city.Name}，该城改挂 {person.BelongCorps.Name}");
-                CityStateSystem.SetCorps(city, person.BelongCorps);
+                if (person.BelongCorps.IsCaptainCorps)
+                {
+                    Sango.Log.Info($"*[军团]{person.Name}（君主）进入 {city.Name}，该城改挂 {person.BelongCorps.Name}");
+                    CityStateSystem.SetCorps(city, person.BelongCorps);
+                }
+                else
+                {
+                    Sango.Log.Warning($"*[军团]君主 {person.Name} 当前挂在 {person.BelongCorps.Name}（非第一军团），"
+                        + $"进入 {city.Name} 时不再改挂该城军团；请用重编 / 解散军团把君主归回第一军团");
+                }
             }
 
             // 未发现/在野 转为在籍

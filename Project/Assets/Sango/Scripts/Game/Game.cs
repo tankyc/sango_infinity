@@ -98,6 +98,10 @@ namespace Sango.Core
         {
             //MapRender.Instance.Clear();
             Sango.Log.Info("游戏关闭");
+
+            // 存档是后台落盘的：退出前等排队中的写入完成，避免最后一次存档被进程退出截断
+            Sango.Core.Scenario.FlushPendingSaves();
+
             GameEvent.OnGameShutdown?.Invoke();
         }
 

@@ -316,7 +316,17 @@ namespace Sango.Core.Action
 
                 skill.BeginNewCast();
                 Sango.Log.Info($"[魅惑][{target.Name}] 受 [{Troop?.Name ?? Force?.Name}] 影响，倒戈攻击 [{victim.Name}]");
-                skill.Action(victim.cell, 100);
+                // 普攻默认只对敌军结算伤害；魅惑的倒戈必须临时放开"可打友军"，
+                // 否则只会施加混乱 / 眩晕而伤害为 0。标记只作用于这一次 Action。
+                skill.forceDamageTeam = true;
+                try
+                {
+                    skill.Action(victim.cell, 100);
+                }
+                finally
+                {
+                    skill.forceDamageTeam = false;
+                }
             }
             finally
             {

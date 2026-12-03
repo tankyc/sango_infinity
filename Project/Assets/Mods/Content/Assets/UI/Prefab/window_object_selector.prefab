@@ -1386,6 +1386,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   scaleable: 0
+  scaleable_new: 0
 --- !u!114 &675257776077119108
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5419,7 +5420,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6304480342391640508, guid: c879cf60ed465754ba57ed32196fc104, type: 3}
       propertyPath: m_AnchorMin.y
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 6304480342391640508, guid: c879cf60ed465754ba57ed32196fc104, type: 3}
       propertyPath: m_SizeDelta.x
@@ -5427,7 +5428,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6304480342391640508, guid: c879cf60ed465754ba57ed32196fc104, type: 3}
       propertyPath: m_SizeDelta.y
-      value: -235.3609
+      value: 479.6391
       objectReference: {fileID: 0}
     - target: {fileID: 6304480342391640508, guid: c879cf60ed465754ba57ed32196fc104, type: 3}
       propertyPath: m_LocalPosition.x
@@ -5463,7 +5464,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6304480342391640508, guid: c879cf60ed465754ba57ed32196fc104, type: 3}
       propertyPath: m_AnchoredPosition.y
-      value: 107.9209
+      value: -607.0791
       objectReference: {fileID: 0}
     - target: {fileID: 6304480342391640508, guid: c879cf60ed465754ba57ed32196fc104, type: 3}
       propertyPath: m_LocalEulerAnglesHint.x

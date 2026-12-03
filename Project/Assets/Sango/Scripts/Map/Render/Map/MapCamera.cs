@@ -143,6 +143,16 @@ namespace Sango.Render
             NeedUpdateCamera();
         }
 
+        /// <summary>
+        /// 确保观察点 Transform 存在：Init 尚未执行或相机被 Clear 销毁时 lookAt 为空，
+        /// 这里按需重建，避免 position / LookAt 等每帧路径直接空引用。
+        /// </summary>
+        private void EnsureLookAt()
+        {
+            if (lookAt == null)
+                lookAt = new GameObject("lookAt").transform;
+        }
+
         public void MoveCameraTo(Vector3 pos)
         {
             // 顶视图下"定位到某处"说明玩家想离开顶视图：立即结束（不缓动）再移动，
@@ -286,6 +296,7 @@ namespace Sango.Render
                     value.z = map.mapData.world_width - safeBoder;
 
                 look_position = value;
+                EnsureLookAt();
                 lookAt.position = look_position;
                 NeedUpdateCamera();
             }
@@ -729,6 +740,7 @@ namespace Sango.Render
             if (changed)
             {
                 changed = false;
+                EnsureLookAt();
                 transform.rotation = Quaternion.Euler(look_rotate);
                 transform.position = lookAt.position - transform.forward * cur_distance;
                 cameraDistanceFactor = (cur_distance - limitDistance.x) / (limitDistance.y - limitDistance.x);
@@ -809,7 +821,8 @@ namespace Sango.Render
                     if (viewPlane.Raycast(ray, out dis))
                     {
                         Vector3 offset = oldDragPos - ray.GetPoint(dis);
-                        lookAt.position += offset;
+                        if (lookAt != null)
+                            lookAt.position += offset;
                         position += offset;
                         NeedUpdateCamera();
                     }
@@ -1018,7 +1031,8 @@ namespace Sango.Render
                         if (viewPlane.Raycast(ray, out dis))
                         {
                             Vector3 offset = oldDragPos - ray.GetPoint(dis);
-                            lookAt.position += offset;
+                            if (lookAt != null)
+                                lookAt.position += offset;
                             position += offset;
                             NeedUpdateCamera();
                         }

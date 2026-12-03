@@ -12,8 +12,8 @@ namespace Sango.Core
 
         public override void Clear()
         {
-            if (Troop != null)
-                GameEvent.OnTroopChangeMorale -= OnTroopChangeMorale;
+            // 势力宿主时 Troop 为空，旧写法会漏退订，导致旧剧本的动作继续挂在全局事件上。
+            GameEvent.OnTroopChangeMorale -= OnTroopChangeMorale;
         }
 
         public void OnTroopChangeMorale(Troop troop, int value, OverrideData<int> overrideData)
@@ -22,7 +22,15 @@ namespace Sango.Core
                 return;
 
             valueOverride = overrideData;
-            triggerCall?.Invoke(this);
+            activeTroop = troop;
+            try
+            {
+                triggerCall?.Invoke(this);
+            }
+            finally
+            {
+                activeTroop = null;
+            }
         }
     }
 }

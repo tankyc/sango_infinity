@@ -55,7 +55,12 @@ namespace Sango.Core
             // AI 军团行动力兜底：对齐 s11_game_ai_district.cpp:52-62
             // 原版这里写死 `city_count * 2 * 20`（每城 40 点）；本项目把 40 提到剧本配置
             // （剧本参数 → AI参数 → AI行动力基础值，默认 40），便于按剧本规模调 AI 节奏。
-            if (!corps.IsPlayerControl)
+            //
+            // 【只对 AI 势力兜底】原版对玩家军团（含委任军团）不做兜底，玩家军团的行动力
+            // 只来自 AddActionPoint 的自然增长，必须严格受「行动力上限」和「行动力加成」约束。
+            // 旧判定用 !IsPlayerControl 只排除了主军团，玩家的委任军团会被这里的兜底直接覆盖，
+            // 既可能突破剧本的行动力上限，也不受行动力加成影响。
+            if (!corps.IsPlayer)
             {
                 int basePoint = scenario.Variables != null
                     ? scenario.Variables.aiActionPointBase

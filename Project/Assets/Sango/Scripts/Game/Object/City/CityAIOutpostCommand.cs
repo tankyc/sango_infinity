@@ -2356,6 +2356,9 @@ namespace Sango.Core
                 // 同盟 —— :579-581
                 if (force.IsAlliance(targetForce))
                     continue;
+                // 半年内被本势力禁止仕官（登庸失败后的冷却），避免 AI 反复空跑
+                if (person.IsBannedFrom(force))
+                    continue;
 
                 City targetCity = person.CurrentCity ?? person.BelongCity;
                 if (targetCity == null)
@@ -2428,6 +2431,7 @@ namespace Sango.Core
                         {
                             // 普通敌将：忠诚越低越容易动摇 —— :667-679
                             int n = 100 - target.loyalty;
+                            if (n <= 5) continue;
                             n = n * n / 25;                  // 0 .. 400
                             if (!GameRandom.Chance(System.Math.Min(n, 50)))
                                 continue;

@@ -1066,16 +1066,76 @@ namespace Sango.Core
                 isNameColumn = true,        // 名字列：宽度按剧本参数"名字最大支持字数"计算(1.05×字数)
                 name = "势力",
                 width = 3.00f,
+                // 君主数据缺失（剧本数据不完整 / 自建势力尚未指定君主）时用占位名，避免列表渲染崩溃
                 valueGetCall = x =>
                 {
-
-                    ShortPerson person = scenario.personSet.Get(x.Governor);
-                    return person.Name;
+                    ShortPerson person = scenario != null && scenario.personSet != null
+                        ? scenario.personSet.Get(x.Governor)
+                        : null;
+                    return person != null ? person.Name : $"势力{x.Id}";
                 },
                 personSortFunc = (a, b) => a.Governor.CompareTo(b.Governor),
                 valueObjGet = x => x.Governor,
                 valueObjSet = null,
             };
+        }
+
+        /// <summary>统计某势力的武将数量（按 ShortPerson.BelongForceId 归属现算，不依赖展示缓存）</summary>
+        static int CountPerson(ShortScenario scenario, int forceId)
+        {
+            int count = 0;
+            if (scenario != null && scenario.personSet != null)
+            {
+                scenario.personSet.ForEach(p =>
+                {
+                    if (p.BelongForceId == forceId)
+                        count++;
+                });
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// 统计某势力的都市数量与资金 / 粮食 / 士兵合计（现算，不依赖展示缓存）。
+        /// 自建势力（IsAppend）的城池尚未落地，按每城基准值估算。
+        /// </summary>
+        static void CollectForceStats(ShortScenario scenario, ShortForce force,
+            out int cityCount, out int totalGold, out int totalFood, out int totalTroops)
+        {
+            cityCount = 0;
+            totalGold = 0;
+            totalFood = 0;
+            totalTroops = 0;
+            if (scenario == null || force == null || scenario.citySet == null)
+                return;
+
+            // out 参数不能在 lambda 里捕获，这里用局部变量累计后再统一赋值
+            int count = 0;
+            int gold = 0;
+            int food = 0;
+            int troops = 0;
+            scenario.citySet.ForEach(c =>
+            {
+                if (c.BelongForceId == force.Id)
+                {
+                    count++;
+                    troops += c.troops;
+                    gold += c.gold;
+                    food += c.food;
+                }
+            });
+
+            if (force.IsAppend)
+            {
+                troops = count * 10000 + 10000;
+                gold = count * 4000;
+                food = count * 40000;
+            }
+
+            cityCount = count;
+            totalGold = gold;
+            totalFood = food;
+            totalTroops = troops;
         }
 
         public static SortTitle SortByPersonCount(ShortScenario scenario)
@@ -1085,20 +1145,10 @@ namespace Sango.Core
             {
                 name = "武将",
                 width = 1.40f,
-                valueGetCall = x =>
-                {
-                    x.personCount = 0;
-                    scenario.personSet.ForEach(p =>
-                    {
-                        if (p.BelongForceId == x.Id)
-                        {
-                            x.personCount++;
-                        }
-                    });
-                    return x.personCount.ToString();
-                },
-                personSortFunc = (a, b) => a.personCount.CompareTo(b.personCount),
-                valueObjGet = x => x.personCount,
+                valueGetCall = x => CountPerson(scenario, x.Id).ToString(),
+                // 排序必须现算：列表只渲染可见行，缓存值在未渲染过的势力上还是旧值
+                personSortFunc = (a, b) => CountPerson(scenario, a.Id).CompareTo(CountPerson(scenario, b.Id)),
+                valueObjGet = x => CountPerson(scenario, x.Id),
                 valueObjSet = null,
             };
         }
@@ -1112,32 +1162,20 @@ namespace Sango.Core
                 width = 1.40f,
                 valueGetCall = x =>
                 {
-                    x.cityCount = 0;
-                    x.totalTroops = 0;
-                    x.totalGold = 0;
-                    x.totalFood = 0;
-                    scenario.citySet.ForEach(p =>
-                    {
-                        if (p.BelongForceId == x.Id)
-                        {
-                            x.cityCount++;
-                            x.totalTroops += p.troops;
-                            x.totalGold += p.gold;
-                            x.totalFood += p.food;
-                        }
-                    });
-
-                    if (x.IsAppend)
-                    {
-                        x.totalTroops = x.cityCount * 10000 + 10000;
-                        x.totalGold = x.cityCount * 4000;
-                        x.totalFood = x.cityCount * 40000;
-                    }
-
-                    return x.cityCount.ToString();
+                    CollectForceStats(scenario, x, out int cityCount, out _, out _, out _);
+                    return cityCount.ToString();
                 },
-                personSortFunc = (a, b) => a.cityCount.CompareTo(b.cityCount),
-                valueObjGet = x => x.cityCount,
+                personSortFunc = (a, b) =>
+                {
+                    CollectForceStats(scenario, a, out int aCount, out _, out _, out _);
+                    CollectForceStats(scenario, b, out int bCount, out _, out _, out _);
+                    return aCount.CompareTo(bCount);
+                },
+                valueObjGet = x =>
+                {
+                    CollectForceStats(scenario, x, out int cityCount, out _, out _, out _);
+                    return cityCount;
+                },
                 valueObjSet = null,
             };
         }
@@ -1151,10 +1189,20 @@ namespace Sango.Core
                 width = 5.00f,
                 valueGetCall = x =>
                 {
-                    return x.totalGold.ToString();
+                    CollectForceStats(scenario, x, out _, out int gold, out _, out _);
+                    return gold.ToString();
                 },
-                personSortFunc = (a, b) => a.totalGold.CompareTo(b.totalGold),
-                valueObjGet = x => x.totalGold,
+                personSortFunc = (a, b) =>
+                {
+                    CollectForceStats(scenario, a, out _, out int aGold, out _, out _);
+                    CollectForceStats(scenario, b, out _, out int bGold, out _, out _);
+                    return aGold.CompareTo(bGold);
+                },
+                valueObjGet = x =>
+                {
+                    CollectForceStats(scenario, x, out _, out int gold, out _, out _);
+                    return gold;
+                },
                 valueObjSet = null,
             };
         }
@@ -1168,10 +1216,20 @@ namespace Sango.Core
                 width = 5.00f,
                 valueGetCall = x =>
                 {
-                    return x.totalFood.ToString();
+                    CollectForceStats(scenario, x, out _, out _, out int food, out _);
+                    return food.ToString();
                 },
-                personSortFunc = (a, b) => a.totalFood.CompareTo(b.totalFood),
-                valueObjGet = x => x.totalFood,
+                personSortFunc = (a, b) =>
+                {
+                    CollectForceStats(scenario, a, out _, out _, out int aFood, out _);
+                    CollectForceStats(scenario, b, out _, out _, out int bFood, out _);
+                    return aFood.CompareTo(bFood);
+                },
+                valueObjGet = x =>
+                {
+                    CollectForceStats(scenario, x, out _, out _, out int food, out _);
+                    return food;
+                },
                 valueObjSet = null,
             };
         }
@@ -1185,10 +1243,20 @@ namespace Sango.Core
                 width = 5.00f,
                 valueGetCall = x =>
                 {
-                    return x.totalTroops.ToString();
+                    CollectForceStats(scenario, x, out _, out _, out _, out int troops);
+                    return troops.ToString();
                 },
-                personSortFunc = (a, b) => a.totalTroops.CompareTo(b.totalTroops),
-                valueObjGet = x => x.totalTroops,
+                personSortFunc = (a, b) =>
+                {
+                    CollectForceStats(scenario, a, out _, out _, out _, out int aTroops);
+                    CollectForceStats(scenario, b, out _, out _, out _, out int bTroops);
+                    return aTroops.CompareTo(bTroops);
+                },
+                valueObjGet = x =>
+                {
+                    CollectForceStats(scenario, x, out _, out _, out _, out int troops);
+                    return troops;
+                },
                 valueObjSet = null,
             };
         }

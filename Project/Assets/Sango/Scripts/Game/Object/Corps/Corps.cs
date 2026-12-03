@@ -929,16 +929,20 @@ namespace Sango.Core
             }
             n = n + tallyOfficeCount * 5;
 
+            // 上限与倍率统一取本次剧本参数，避免 Scenario.Cur 与传入 scenario 不一致时口径错位。
+            int actionPointLimit = scenario.Variables != null ? scenario.Variables.ActionPointLimit : 0;
+            float actionPointFactor = scenario.Variables != null ? scenario.Variables.ActionPointFactor : 1f;
+
             if (IsInfiniteActionPoint)
             {
                 // 【AI 无限行动力】外部读数由 getter 给足，这里把真实值维持在正常满值，
                 // 玩家取消勾选后不会残留下 999999，也不会变成 0。
-                actionPoint = Scenario.Cur.Variables.ActionPointLimit;
+                actionPoint = actionPointLimit;
             }
             else
             {
-                ActionPoint = System.Math.Min(Scenario.Cur.Variables.ActionPointLimit,
-                    ActionPoint + (int)(n * scenario.Variables.ActionPointFactor));
+                ActionPoint = System.Math.Min(actionPointLimit,
+                    ActionPoint + (int)(n * actionPointFactor));
                 ActionPoint = System.Math.Max(0, ActionPoint);
             }
 

@@ -26,7 +26,16 @@ namespace Sango.Core.Action
         public override void Execute(Trigger trigger)
         {
             if(trigger == null) return;
-            if (trigger.ActionTroop != Troop) return;
+
+            // 归属判定：装配在部队上时要求行动方就是该部队；装配在势力技法上时只校验势力归属。
+            // 旧写法 `trigger.ActionTroop != Troop` 在势力宿主下 Troop 为 null、行动方也有值，
+            // 判断恒不成立，效果会静默失效。
+            Troop owner = trigger.ActionTroop;
+            if (owner == null) return;
+            if (Troop != null && owner != Troop) return;
+            if (Force != null && owner.BelongForce != Force) return;
+            if (trigger.ValueOverride == null) return;
+
             int srcValue = trigger.ValueOverride.Value;
             switch(modifyType)
             {

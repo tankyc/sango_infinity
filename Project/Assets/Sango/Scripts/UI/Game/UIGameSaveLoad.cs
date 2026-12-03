@@ -209,10 +209,23 @@ namespace Sango.UI
             // window_dialog 的确认/取消:确认才写盘,取消留在界面
             GameDialog.Instance.Open(GameDialog.DialogStyle.Normal, content, () =>
             {
-                player.Save(index);
-                newestData = all_saved_scenario_list[index];
-                newestData.LoadContent();
-                ShowPage(curShowPage);
+                // 存档落盘在后台进行：写入完成（回调回到主线程）后再读取文件内容刷新详情，
+                // 否则可能读到旧档（覆盖保存）或读不到文件（首次保存）。
+                player.Save(index, ok =>
+                {
+                    // 落盘是异步的：回调时窗口可能已被关闭/回收，不能再操作界面
+                    if (this == null || !gameObject.activeInHierarchy)
+                        return;
+                    if (!ok)
+                    {
+                        GameDialog.Instance.Open(GameDialog.DialogStyle.Normal,
+                            "存档写入失败，请检查磁盘空间或存档目录权限。", null);
+                        return;
+                    }
+                    newestData = all_saved_scenario_list[index];
+                    newestData.LoadContent();
+                    ShowPage(curShowPage);
+                });
             }, () => { });
         }
 
@@ -384,6 +397,15 @@ namespace Sango.UI
                 return;
             }
 
+            // 后台落盘尚未完成：此时读文件要么 FileNotFound（首次保存），要么读到旧内容（覆盖保存）。
+            // 不读文件；读档本身会等待写盘完成（见 Player.LoadFromFileRoutine），存档模式则等回调刷新。
+            if (Sango.Core.Scenario.IsSavePending(scenario.FilePath))
+            {
+                if (!isSave)
+                    Load(index);
+                return;
+            }
+
             scenario.LoadContent();
             if (scenario.loadFailed)
             {
@@ -428,6 +450,10 @@ namespace Sango.UI
                 ShowModsDifferDetail(index, scenario);
                 return false;
             }
+
+            // Update 每帧都会进来，写盘未完成时直接跳过本帧（不能读文件），下一帧会自动重试
+            if (Sango.Core.Scenario.IsSavePending(scenario.FilePath))
+                return false;
 
             scenario.LoadContent();
             if (scenario.loadFailed)

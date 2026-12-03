@@ -163,206 +163,6 @@ namespace Sango.UI
         /// </summary>
         static readonly string[] LifeModeNames = { "史实", "长寿", "虚构", "无死亡" };
 
-        /// <summary>锁定的参数行在标题后追加的标记</summary>
-        const string LockedSuffix = "（剧本锁定）";
-
-        /// <summary>
-        /// 参数行标题 → ScenarioVariables 字段名。
-        ///
-        /// 【用途】剧本文件的 <c>Variables</c> 段显式写出的参数由剧本锁定，
-        /// 界面上要变成只读。Add*Item 只能拿到标题，因此用这张表反查字段名。
-        /// 未列出的行（动态行 / Gain 配置表等）不做锁定。
-        /// 新增剧本参数行时，需要同步在这里补一条映射，否则该行不会被锁定。
-        /// </summary>
-        static readonly Dictionary<string, string> VariableFieldByTitle = new Dictionary<string, string>
-        {
-            { "难度", "difficulty" },
-            { "AI每回合加钱", "aiTurnAddGold" },
-            { "AI每回合加粮", "aiTurnAddFood" },
-            { "AI每回合加士兵", "aiTurnAddTroops" },
-            { "AI每回合加兵装", "aiTurnAddArms" },
-            { "剧本人口是否开启", "hantuPopulationEnabled" },
-            { "人口增长预设", "hantuPopulationGrowthPreset" },
-            { "AI无限行动力(不含玩家军团)", "aiInfiniteActionPoint" },
-            { "<color=#ee2222>编辑生效</color>", "ApplyEdit" },
-            { "名字最大支持字数", "maxNameLength" },
-            { "我的队伍数量上限(0=不限)", "maxCustomTroopTeamCount" },
-            { "最大生效特技数量(0=不限)", "maxActiveFeatureCount" },
-            { "电脑粮食倍率", "foodFactor" },
-            { "电脑资金倍率", "goldFactor" },
-            { "玩家粮食倍率", "playerFoodFactor" },
-            { "玩家资金倍率", "playerGoldFactor" },
-            { "行动力上限", "ActionPointLimit" },
-            { "行动力获取倍率", "ActionPointFactor" },
-            { "势力技巧点上限(0=不限)", "maxForceTechniquePoint" },
-            { "年龄生效", "AgeEnabled" },
-            { "能力随年龄变化", "EnableAgeAbilityFactor" },
-            { "寿命模式", "lifeMode" },
-            { "战死频率", "battleDeathMode" },
-            { "建筑间隔距离", "BuildingSpace" },
-            { "是否让武将在登场年份到达后登场", "allowInvalidPersonValidWhenYearPass" },
-            { "队伍粮食基础消耗率", "baseFoodCostInTroop" },
-            { "城池中粮食基础消耗率", "baseFoodCostInCity" },
-            { "城池缺粮后每回合逃跑的士兵比例", "runawayWhenCityFoodNotEnough" },
-            { "治安对于收入的影响最低值", "securityInfluenceMax" },
-            { "治安影响的正负范围", "securityInfluence" },
-            { "治安对征兵的影响值比例", "securityInfluenceRecruitTroops" },
-            { "每一月治安下降最大数", "securityChangeOnMonthStart" },
-            { "每一季度治安下降最大数", "securityChangeOnSeasonStart" },
-            { "建筑建造最大回合数", "BuildMaxTurn" },
-            { "破城时候的抓捕率(百分比)", "captureChangceWhenCityFall" },
-            { "队伍溃败时候的抓捕率(百分比)", "captureChangceWhenTroopFall" },
-            { "单挑获胜时候的基础抓捕率(百分比)", "captureChangceWhenDuelWin" },
-            { "全局和平回合数", "AIAttackProtectedCount" },
-            { "基础伤害", "fight_base_damage" },
-            { "基准兵力(攻守兵力差)", "fight_base_troops_need" },
-            { "每多基准兵力,获得一次兵力系数增益", "fight_base_troop_count" },
-            { "兵力系数增益", "fight_damage_magic_number" },
-            { "基础火焰伤害", "baseFireDamage" },
-            { "火焰-允许蔓延到相邻格", "fireSpreadEnabled" },
-            { "启用剧本事件（常规剧情）", "eventSystemEnabled" },
-            { "攻击-武力影响(万分比)", "fight_troop_attack_strength_factor" },
-            { "攻击-智力影响(万分比)", "fight_troop_attack_intelligence_factor" },
-            { "攻击-统率影响(万分比)", "fight_troop_attack_command_factor" },
-            { "攻击-政治影响(万分比)", "fight_troop_attack_politics_factor" },
-            { "攻击-魅力影响(万分比)", "fight_troop_attack_glamour_factor" },
-            { "防御-武力影响(万分比)", "fight_troop_defence_strength_factor" },
-            { "防御-智力影响(万分比)", "fight_troop_defence_intelligence_factor" },
-            { "防御-统率影响(万分比)", "fight_troop_defence_command_factor" },
-            { "防御-政治影响(万分比)", "fight_troop_defence_politics_factor" },
-            { "防御-魅力影响(万分比)", "fight_troop_defence_glamour_factor" },
-            { "移动力倍率(百分比,100=不变)", "moveAbilityFactor" },
-            { "最大带兵数量(0=不限)", "maxUnitTransportTroops" },
-            { "最大兵装数量(基准值,0=不限)", "maxUnitEquipmentQuantity" },
-            { "最大金钱数量(0=不限)", "maxUnitTransportGold" },
-            { "最大粮食数量(0=不限)", "maxUnitTransportFood" },
-            { "每级兵种适应力对技能释放成功率的加成(百分比)", "skillSuccessRateAddByAbility" },
-            { "每级兵种适应力对技能暴击率的加成(百分比)", "skillCriticalRateAddByAbility" },
-            { "基础技能暴击率(百分比)", "baseSkillCriticalRate" },
-            { "武力对暴击的加成值", "skillCriticalRateAddByStength" },
-            { "暴击倍率(百分比)", "skillCriticalFactor" },
-            { "战法命中后触发单挑的基础概率(百分比)", "skillDuelChance" },
-            { "单挑-禁用一击必杀(一合取胜)", "duelDisableFirstTurnKill" },
-            { "单挑-禁用捕缚(不会捕获敌将)", "duelDisableCapture" },
-            { "单挑-禁用AI退却", "duelDisableAIRetreat" },
-            { "舌战-禁用会心(不出现追击/留情)", "debateDisableCritical" },
-            { "舌战-外交失败触发概率(百分比)", "debateChanceWhenDiplomacyFail" },
-            { "舌战-招募失败触发概率(百分比)", "debateChanceWhenRecruitFail" },
-            { "舌战-AI之间也触发(后台结算不弹界面)", "debateAllowAIVsAI" },
-            { "近战击溃部队缴获的金钱比例(百分比)", "defeatTroopCanGainGoldFactor" },
-            { "近战击溃部队缴获的粮食比例(百分比)", "defeatTroopCanGainFoodFactor" },
-            { "基础越狱概率(万分比)", "baseEscapeProbabllity" },
-            { "越狱概率每回合增长(万分比)", "baseEscapeProbablilityAddByTurn" },
-            { "AI行动力基础值(每城每回合)", "aiActionPointBase" },
-            { "进攻时候留守最低的兵力", "minTroopsKeepWhenAttack" },
-            { "进攻时候留守最低的粮食", "minFoodKeepWhenAttack" },
-            { "防御时候留守最低的兵力", "minTroopsKeepWhenDefence" },
-            { "防御时候留守最低的粮食", "minFoodKeepWhenDefence" },
-            { "寻路安全次数限制", "pathfindingSafeCount" },
-            { "可招募的忠诚度阈值", "recruitableLine" },
-            { "玩家招募加成", "playerRecruitAdd" },
-            { "挖角敌将关系惩罚(成功)", "recruitForeignRelationPenalty" },
-            { "挖角敌将关系惩罚(失败)", "recruitForeignRelationPenaltyFailed" },
-            { "求仕系统开关(0=关闭)", "seekOfficeEnabled" },
-            { "求仕在野月数门槛", "seekOfficeMinWildMonths" },
-            { "吸引度基础分", "seekOfficeBaseScore" },
-            { "相性差每档点数", "seekOfficeCompatibilityStep" },
-            { "近相性每档分值(0~2档)", "seekOfficeCompatibilityWeight" },
-            { "在野时长分子(每满月)", "seekOfficeWildMonthWeightNum" },
-            { "在野时长分母", "seekOfficeWildMonthWeightDen" },
-            { "在野计分月数上限", "seekOfficeWildMonthCap" },
-            { "每位亲爱武将分值", "seekOfficeLikePersonWeight" },
-            { "亲爱项封顶", "seekOfficeLikePersonCap" },
-            { "血亲/义兄弟/配偶分值", "seekOfficeKinshipWeight" },
-            { "君主魅力每多少点±1分", "seekOfficeGlamourWeight" },
-            { "小势力都市数上限", "seekOfficeSmallForceCities" },
-            { "小势力加分", "seekOfficeSmallForceBonus" },
-            { "吸引度→月概率除数(1=直取%)", "seekOfficeChanceDivisor" },
-            { "月概率下限(%)", "seekOfficeMinChance" },
-            { "月概率上限(%)(硬顶50)", "seekOfficeMaxChance" },
-            { "玩家每月最多来投人数", "seekOfficePlayerOffersPerMonth" },
-            { "每月全局结算上限(0=不限)", "seekOfficeMonthlyBudget" },
-            { "婉拒冷却回合(旬)", "seekOfficeRejectCooldownTurns" },
-            { "名士播报阈值", "seekOfficeFamousThreshold" },
-            { "求仕统计日志(0=关)", "seekOfficeLogStats" },
-            { "城市中逃跑概率减少值", "escapeCityReduction" },
-            { "部队中逃跑概率增加值", "escapeTroopIncrease" },
-            { "最大逃跑概率", "escapeMaxProbability" },
-            { "发现敌方新建部队的基础概率(万分比)", "discoverEnemyTroopBaseProbability" },
-            { "军师智力对发现概率的影响系数(万分比)", "discoverEnemyTroopIntelligenceFactor" },
-            { "流言忠诚下限闸门", "cityStrategyRumorLoyaltyFloor" },
-            { "同城流言冷却回合", "cityStrategyRumorImmunityTurns" },
-            { "AI褒奖响应标记回合", "cityStrategyRumorVictimRewardTurns" },
-            { "AI褒奖响应追加人数", "cityStrategyRumorVictimRewardBoost" },
-            { "技巧点获取倍率(0=不获得)", "techniquePointGainFactor" },
-            { "能力经验获取倍率(0=不获得)", "attributeExpGainFactor" },
-            { "适性经验获取倍率(0=不获得)", "abilityExpGainFactor" },
-            { "国库基础容量(件，0=不限)", "treasuryLimitBase" },
-            { "国库每城容量增量(件，0=不限)", "treasuryLimitPerCity" },
-            { "装备变更技巧点消耗(0=免费)", "itemChangeTechniqueCost" },
-        };
-
-        /// <summary>当前正在构建参数行的剧本（用于判断参数是否被剧本锁定）；游戏设置界面为 null</summary>
-        Scenario variableLockScenario;
-
-        /// <summary>标题对应的参数是否被剧本锁定</summary>
-        bool IsTitleLocked(string title)
-        {
-            if (variableLockScenario == null || !variableLockScenario.HasLockedVariables || string.IsNullOrEmpty(title))
-                return false;
-            return VariableFieldByTitle.TryGetValue(title, out string field)
-                && variableLockScenario.IsVariableLocked(field);
-        }
-
-        /// <summary>指定参数字段是否被剧本锁定</summary>
-        bool IsFieldLocked(string field)
-        {
-            return variableLockScenario != null && variableLockScenario.IsVariableLocked(field);
-        }
-
-        /// <summary>取参数行左侧的标题文本组件（行类型不同，标题组件也不同）</summary>
-        static Text GetRowTitleText(GameObject obj)
-        {
-            UIIntegerField integerField = obj.GetComponent<UIIntegerField>();
-            if (integerField != null) return integerField.title;
-            UIFloatField floatField = obj.GetComponent<UIFloatField>();
-            if (floatField != null) return floatField.title;
-            UIIntegerSliderField integerSlider = obj.GetComponent<UIIntegerSliderField>();
-            if (integerSlider != null) return integerSlider.title;
-            UIFloatSliderField floatSlider = obj.GetComponent<UIFloatSliderField>();
-            if (floatSlider != null) return floatSlider.title;
-            UIToggleField toggleField = obj.GetComponent<UIToggleField>();
-            if (toggleField != null) return toggleField.title;
-            UIDropdownField dropdownField = obj.GetComponent<UIDropdownField>();
-            if (dropdownField != null) return dropdownField.title;
-            UIToggleGroupField toggleGroup = obj.GetComponent<UIToggleGroupField>();
-            if (toggleGroup != null) return toggleGroup.title;
-            return null;
-        }
-
-        /// <summary>
-        /// 动态行（特技槽、Gain 配置表）的锁定：这些行的标题是运行时拼出来的，
-        /// 无法预先登记到 <see cref="VariableFieldByTitle"/>，因此在这里按字段名直接加锁。
-        /// </summary>
-        void LockRowIfFieldLocked(GameObject row, string field)
-        {
-            if (row == null || !IsFieldLocked(field))
-                return;
-            Text titleText = GetRowTitleText(row);
-            if (titleText != null && !titleText.text.EndsWith(LockedSuffix))
-                titleText.text += LockedSuffix;
-            SetRowInteractable(row, false);
-        }
-
-        /// <summary>统一设置整行的可交互状态（锁定时禁用行内所有输入控件）</summary>
-        static void SetRowInteractable(GameObject obj, bool interactable)
-        {
-            Selectable[] selectables = obj.GetComponentsInChildren<Selectable>(true);
-            for (int i = 0; i < selectables.Length; i++)
-                selectables[i].interactable = interactable;
-        }
-
-
         public void ShowVariables(Scenario scenario)
         {
             // 重建前清空分组上下文；collapsedGroups 保留，折叠状态跨重建生效。
@@ -372,15 +172,8 @@ namespace Sango.UI
             groupItemMap.Clear();
             groupCount = 0;
 
-            // 记录当前剧本，Add*Item 据此判断哪些行被剧本锁定
-            variableLockScenario = scenario;
-
             ScenarioVariables variables = scenario.Variables;
             AddBigTitle(scenario.Name);
-
-            // 剧本自带参数锁定提示：具体行在 Add*Item 里显示"（剧本锁定）"并禁用输入
-            if (scenario.HasLockedVariables)
-                AddTitle($"本剧本自带参数已锁定 {scenario.LockedVariableCount} 项（标记“剧本锁定”，不可修改）");
 
             // 参数预设放在最前面：玩家进来先决定"用哪套参数"，再往下微调
             ShowPresetSection(scenario);
@@ -394,8 +187,6 @@ namespace Sango.UI
                 variables.playerFoodFactor = player_lvlFactor[v];
                 variables.playerGoldFactor = player_lvlFactor[v];
                 ApplyAIDifficultyBonus(variables, v);
-                // 难度会连带改上面四项倍率：若其中某项被剧本锁定，这里要恢复回剧本值
-                scenario.RestoreLockedVariables();
                 RefreshSetting();
             });
 
@@ -454,11 +245,9 @@ namespace Sango.UI
             for (int i = 0; i < featureSlotCount; i++)
             {
                 int slotIndex = i;
-                GameObject slotRow = AddNumberItem($"第{i + 1}槽解锁等级",
+                AddNumberItem($"第{i + 1}槽解锁等级",
                     ScenarioVariables.GetSkillSlotUnlockLevel(variables.skillSlotUnlockLevels, slotIndex), 0, 30,
                     (v) => { variables.SetSkillSlotUnlockLevel(slotIndex, v); });
-                // 动态标题无法预先登记，按字段名直接锁定（剧本写了 skillSlotUnlockLevels 即整组只读）
-                LockRowIfFieldLocked(slotRow, "skillSlotUnlockLevels");
             }
 
             AddNumberItem("电脑粮食倍率", variables.foodFactor, 0, 100, (v) => { variables.foodFactor = v; });
@@ -540,6 +329,11 @@ namespace Sango.UI
 
             AddTitle("剧本事件");
             AddToggleItem("启用剧本事件（常规剧情）", variables.eventSystemEnabled, (v) => { variables.eventSystemEnabled = v; });
+
+            AddTitle("反玩家联盟");
+            AddNumberItem("合纵-玩家城池数门槛(0=关闭)", variables.coalitionMinPlayerCityCount, 0, 999, (v) => { variables.coalitionMinPlayerCityCount = v; });
+            AddNumberItem("合纵-每季度触发概率(百分比)", variables.coalitionSeasonChance, 0, 100, (v) => { variables.coalitionSeasonChance = v; });
+            AddNumberItem("合纵-同盟持续回合(36=1年)", variables.coalitionDurationTurns, 1, 360, (v) => { variables.coalitionDurationTurns = v; });
 
             AddTitle("部队参数");
             AddNumberItem("攻击-武力影响(万分比)", variables.fight_troop_attack_strength_factor, 0, 100000, (v) => { variables.fight_troop_attack_strength_factor = v; });
@@ -661,15 +455,15 @@ namespace Sango.UI
             AddNumberItem("AI褒奖响应追加人数", variables.cityStrategyRumorVictimRewardBoost, 0, 10, (v) => { variables.cityStrategyRumorVictimRewardBoost = v; });
 
             AddBigTitle("成长资源获取");
-            AddGainTable("功绩", variables.meritGain, GainValueConfig.MeritPlaces, "meritGain");
-            AddGainTable("技巧点", variables.techniquePointGain, GainValueConfig.TechniquePointPlaces, "techniquePointGain");
+            AddGainTable("功绩", variables.meritGain, GainValueConfig.MeritPlaces);
+            AddGainTable("技巧点", variables.techniquePointGain, GainValueConfig.TechniquePointPlaces);
             // 技巧点获取倍率：在 Force.GainTechniquePoint 的"减半"之后统一乘，
             // 内政 / 战斗 / 外交 / 事件的所有获取点一次调完；消耗（研究 / 外交 / 装备变更）不受影响。
             // 0 = 完全不获得技巧点；允许小数（0.5 = 半速）。
             AddNumberItem("技巧点获取倍率(0=不获得)", variables.techniquePointGainFactor, 0f, 100f,
                 (v) => { variables.techniquePointGainFactor = v; });
-            AddGainTable("武将经验", variables.expGain, GainValueConfig.ExpPlaces, "expGain");
-            AddGainTable("能力经验", variables.attributeExpGain, GainValueConfig.AttributeExpPlaces, "attributeExpGain");
+            AddGainTable("武将经验", variables.expGain, GainValueConfig.ExpPlaces);
+            AddGainTable("能力经验", variables.attributeExpGain, GainValueConfig.AttributeExpPlaces);
             // 能力经验 / 适性经验获取倍率：分别乘在两套经验的**写入口**上，
             // 覆盖战斗 / 内政 / 舌战 / 培育 / 事件的全部来源；0 = 完全不获得，允许小数。
             // 与上面两张 GainValueConfig 表的区别：那些是"某场景给多少"，这里是"到手的再乘几倍"。
@@ -685,7 +479,7 @@ namespace Sango.UI
             // 宝物与装备：搜索人才的产出概率 / 限流（GainValueConfig 的 ItemDiscover* 段）
             // 与国库容量。节奏口径见 ForceItemDiscover 的类注释。
             AddBigTitle("宝物与装备产出");
-            AddGainTable("搜索人才产出", variables.itemDiscoverGain, GainValueConfig.ItemDiscoverPlaces, "itemDiscoverGain");
+            AddGainTable("搜索人才产出", variables.itemDiscoverGain, GainValueConfig.ItemDiscoverPlaces);
             // 国库容量：两项同时为 0 = 不设上限（策划案 4.2 的 v1 默认口径），
             // 任意一项调到大于 0 即恢复「基础容量 + 城数 × 每城增量」的上限计算
             AddNumberItem("国库基础容量(件，0=不限)", variables.treasuryLimitBase, 0, 999, (v) => { variables.treasuryLimitBase = v; });
@@ -699,7 +493,7 @@ namespace Sango.UI
             // 能力研究 / 培育：势力级能力研究的金钱消耗、培育的金钱消耗 /
             // 单次提升点数 / 触发概率（GainValueConfig 的 AbilityStudy* 段，见 AbilityStudySystem）。
             AddBigTitle("能力研究与培育");
-            AddGainTable("能力研究与培育", variables.abilityStudyGain, GainValueConfig.AbilityStudyPlaces, "abilityStudyGain");
+            AddGainTable("能力研究与培育", variables.abilityStudyGain, GainValueConfig.AbilityStudyPlaces);
 
             AddBigTitle("Mod相关");
             GameEvent.OnScenarioVariablesSetting?.Invoke(this, scenario);
@@ -1349,11 +1143,8 @@ namespace Sango.UI
                 obj.name = "integerObj";
             }
 
-            bool locked = IsTitleLocked(title);
-            obj.GetComponent<UIIntegerField>().Set(locked ? title + LockedSuffix : title, number, min, max,
-                locked ? null : onChange);
+            obj.GetComponent<UIIntegerField>().Set(title, number, min, max, onChange);
             RegisterItem(obj);
-            SetRowInteractable(obj, !locked);
             obj.transform.SetAsLastSibling();
             return obj;
         }
@@ -1364,8 +1155,7 @@ namespace Sango.UI
         /// 键来自 GainPlace 枚举（表归属集中维护在 GainValueConfig 里），
         /// 所以以后新增获取地点只需加枚举项 + 填默认值，不需要再手写界面行。
         /// </summary>
-        /// <param name="lockField">对应 ScenarioVariables 的字段名；剧本显式配置了该字段时整表只读</param>
-        void AddGainTable(string title, GainValueConfig config, GainPlace[] places, string lockField)
+        void AddGainTable(string title, GainValueConfig config, GainPlace[] places)
         {
             if (config == null || places == null || places.Length == 0)
             {
@@ -1382,27 +1172,24 @@ namespace Sango.UI
                 {
                     // 区间类：最小值 / 最大值两行
                     config.GetRange(place, out int min, out int max);
-                    GameObject minRow = AddNumberItem(GainValueConfig.NameOf(place) + " 最小", min, 0, GainValueConfig.MaxOf(place),
+                    AddNumberItem(GainValueConfig.NameOf(place) + " 最小", min, 0, GainValueConfig.MaxOf(place),
                         v =>
                         {
                             config.GetRange(place, out int curMin, out int curMax);
                             config.SetRange(place, v, curMax);
                         });
-                    LockRowIfFieldLocked(minRow, lockField);
 
-                    GameObject maxRow = AddNumberItem(GainValueConfig.NameOf(place) + " 最大", max, 0, GainValueConfig.MaxOf(place),
+                    AddNumberItem(GainValueConfig.NameOf(place) + " 最大", max, 0, GainValueConfig.MaxOf(place),
                         v =>
                         {
                             config.GetRange(place, out int curMin, out int curMax);
                             config.SetRange(place, curMin, v);
                         });
-                    LockRowIfFieldLocked(maxRow, lockField);
                 }
                 else
                 {
-                    GameObject row = AddNumberItem(GainValueConfig.NameOf(place), config.Get(place), 0, GainValueConfig.MaxOf(place),
+                    AddNumberItem(GainValueConfig.NameOf(place), config.Get(place), 0, GainValueConfig.MaxOf(place),
                         v => config.Set(place, v));
-                    LockRowIfFieldLocked(row, lockField);
                 }
             }
         }
@@ -1420,11 +1207,8 @@ namespace Sango.UI
                 obj = GameObject.Instantiate(floatObj, floatObj.transform.parent);
                 obj.name = "floatObj";
             }
-            bool locked = IsTitleLocked(title);
-            obj.GetComponent<UIFloatField>().Set(locked ? title + LockedSuffix : title, number, min, max,
-                locked ? null : onChange);
+            obj.GetComponent<UIFloatField>().Set(title, number, min, max, onChange);
             RegisterItem(obj);
-            SetRowInteractable(obj, !locked);
             obj.transform.SetAsLastSibling();
             return obj;
         }
@@ -1442,11 +1226,8 @@ namespace Sango.UI
                 obj = GameObject.Instantiate(integerSliderObj, integerSliderObj.transform.parent);
                 obj.name = "integerSliderObj";
             }
-            bool locked = IsTitleLocked(title);
-            obj.GetComponent<UIIntegerSliderField>().Set(locked ? title + LockedSuffix : title, value, min, max,
-                locked ? null : onValueChange);
+            obj.GetComponent<UIIntegerSliderField>().Set(title, value, min, max, onValueChange);
             RegisterItem(obj);
-            SetRowInteractable(obj, !locked);
             obj.transform.SetAsLastSibling();
             return obj;
         }
@@ -1464,11 +1245,8 @@ namespace Sango.UI
                 obj = GameObject.Instantiate(floatSliderObj, floatSliderObj.transform.parent);
                 obj.name = "floatSliderObj";
             }
-            bool locked = IsTitleLocked(title);
-            obj.GetComponent<UIFloatSliderField>().Set(locked ? title + LockedSuffix : title, value, min, max,
-                locked ? null : onValueChange);
+            obj.GetComponent<UIFloatSliderField>().Set(title, value, min, max, onValueChange);
             RegisterItem(obj);
-            SetRowInteractable(obj, !locked);
             obj.transform.SetAsLastSibling();
             return obj;
         }
@@ -1486,11 +1264,8 @@ namespace Sango.UI
                 obj = GameObject.Instantiate(toggleObj, toggleObj.transform.parent);
                 obj.name = "toggleObj";
             }
-            bool locked = IsTitleLocked(title);
-            obj.GetComponent<UIToggleField>().Set(locked ? title + LockedSuffix : title, value,
-                locked ? null : onValueChange);
+            obj.GetComponent<UIToggleField>().Set(title, value, onValueChange);
             RegisterItem(obj);
-            SetRowInteractable(obj, !locked);
             obj.transform.SetAsLastSibling();
             return obj;
         }
@@ -1508,11 +1283,8 @@ namespace Sango.UI
                 obj = GameObject.Instantiate(dropdownObj, dropdownObj.transform.parent);
                 obj.name = "dropdownObj";
             }
-            bool locked = IsTitleLocked(title);
-            obj.GetComponent<UIDropdownField>().Set(locked ? title + LockedSuffix : title, value, values,
-                locked ? null : onValueChange);
+            obj.GetComponent<UIDropdownField>().Set(title, value, values, onValueChange);
             RegisterItem(obj);
-            SetRowInteractable(obj, !locked);
             obj.transform.SetAsLastSibling();
             return obj;
         }
@@ -1530,11 +1302,8 @@ namespace Sango.UI
                 obj = GameObject.Instantiate(toggleGroupObj, toggleGroupObj.transform.parent);
                 obj.name = "toggleGroupObj";
             }
-            bool locked = IsTitleLocked(title);
-            obj.GetComponent<UIToggleGroupField>().Set(locked ? title + LockedSuffix : title, value, values,
-                locked ? null : onValueChange);
+            obj.GetComponent<UIToggleGroupField>().Set(title, value, values, onValueChange);
             RegisterItem(obj);
-            SetRowInteractable(obj, !locked);
             obj.transform.SetAsLastSibling();
             return obj;
         }

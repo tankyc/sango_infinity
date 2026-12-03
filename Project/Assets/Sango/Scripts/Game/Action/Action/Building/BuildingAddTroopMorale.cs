@@ -102,9 +102,21 @@ namespace Sango.Core.Action
 
                 if (target_list.Count > 0)
                 {
+                    // 数值在这里立即结算，不依赖演出事件：演出可能被其他事件排队、
+                    // 建筑不可见或特效加载失败，旧实现会让气力永远不恢复。
+                    for (int i = 0; i < target_list.Count; i++)
+                    {
+                        Troop troop = target_list[i];
+                        if (troop == null || !troop.IsAlive)
+                            continue;
 
+                        troop.ChangeMorale(value);
+                        Sango.Log.Info($"{Building.BelongForce?.Name}的[{Building.Name}] 对 {troop.Name} 恢复 {value} 气力:, 目标剩余气力: {troop.morale}");
+                    }
+
+                    // 演出只负责播放特效。
                     BuildingAddTroopMoraleEvent buildingAddTroopMoraleEvent = RenderEvent.Instance.Create<BuildingAddTroopMoraleEvent>();
-                    buildingAddTroopMoraleEvent.Init(building, target_list, value);
+                    buildingAddTroopMoraleEvent.Init(building);
                     RenderEvent.Instance.Add(buildingAddTroopMoraleEvent);
                 }
             }

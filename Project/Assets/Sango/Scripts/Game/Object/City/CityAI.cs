@@ -589,7 +589,7 @@ namespace Sango.Core
                 if (city.freePersons.Count < 2)
                     break;
 
-                Troop troop = AIMakeTroop(city, turnCount, true, scenario);
+                Troop troop = AIMakeTroop(city, turnCount, true, scenario, minKeepTroops);
                 if (troop == null)
                     break;
 
@@ -693,7 +693,11 @@ namespace Sango.Core
             // 【军团边界】扫描时按 IsThreatToOwnCorps 过滤：禁攻军团只把"踩在本军团领地上的"
             // 敌军算作威胁，邻接的玩家第一军团被围不再算本城受威胁（详见该方法注释）。
             int scannedEnemyCount = 0;
-            int scanRange = AIConfig.Instance.cityDefenseScanRange;
+            // 【口径统一】与 AICanDefense 用同一个有效范围（alert / scan 取较大值）。
+            // 只按 scanRange 数敌人的话，7~8 格外的敌军会"触发出兵、却不算敌群规模"，
+            // 和回城判定（见 TroopProtectCity）也不一致。
+            int scanRange = Math.Max(AIConfig.Instance.cityDefenseAlertRange,
+                                     AIConfig.Instance.cityDefenseScanRange);
             scenario.Map.SpiralAction(city.CenterCell, scanRange, (cell) =>
             {
                 Troop enemy = cell.troop;
@@ -706,16 +710,22 @@ namespace Sango.Core
                 scannedEnemyCount++;
             });
 
-            // 禁攻军团只用过滤后的扫描结果：city.EnemyCount 来自预计算敌人列表，
-            // 里面可能混入"站在别的军团领地上"的敌军，用它兜底会绕过军团边界。
-            int defenseEnemyCount = IsAttackForbidden(city)
-                ? scannedEnemyCount
-                : Math.Max(city.EnemyCount, scannedEnemyCount);
+            // 【口径统一】只以**同一范围（max(alert, scan)）内**的实时扫描结果作为出兵依据。
+            // 旧实现还会退回 city.EnemyCount —— 它统计的是整个领地（最远 40 格）里的敌人：
+            // 敌军在十几格外拆内政地时也会触发守军出城，而守军下一回合按同样的小范围
+            // 扫不到敌人就判定"城已安全"返城，下一回合又派 —— 反复出城/回城。
+            // 远处敌军交给"驱逐"任务（FindThreatTroopInRange / DispatchDriveOutTroop）处理。
+            int defenseEnemyCount = scannedEnemyCount;
             if (defenseEnemyCount <= 0)
                 return;
 
             // 在外守军上限（原判据）：敌军越多，允许出城的守军越多
             int maxDefenseTroopCount = Math.Max(3, defenseEnemyCount + 4);
+
+            // 【留守底线 = 回城门槛】守城部队会在"城内兵力 < defenseReturnGarrisonTroops"时回城，
+            // 所以出城时必须保证城内留守不低于同一数值，否则下一回合就会被自己召回来，
+            // 再下一回合又派出去 —— 玩家看到的"反复出城/回城"就是这么来的。
+            int keepGarrison = AIConfig.Instance.defenseReturnGarrisonTroops;
 
             int createdCount = 0;
             // 【口径修正】名额只看"守本城的部队"，不含远在前线攻城的部队。
@@ -737,13 +747,13 @@ namespace Sango.Core
                     Sango.Log.Info($"{city.BelongForce?.Name}在{city.Name}无可用武将（城内空闲 0 人），无法出城防守");
                     break;
                 }
-                if (city.troops <= 0)
+                if (city.troops <= keepGarrison)
                 {
-                    Sango.Log.Info($"{city.BelongForce?.Name}在{city.Name}无兵可出（城内兵力 0），无法出城防守");
+                    Sango.Log.Info($"{city.BelongForce?.Name}在{city.Name}城内兵力 {city.troops} <= 留守底线 {keepGarrison}，不再派守军出城");
                     break;
                 }
 
-                Troop troop = AIMakeTroop(city, 20, false, scenario);
+                Troop troop = AIMakeTroop(city, 20, false, scenario, keepGarrison);
                 if (troop == null)
                     break;
 
@@ -1496,6 +1506,13 @@ namespace Sango.Core
                 if (troop.missionType != (int)MissionType.TroopOccupyCity)
                     continue;
 
+                // 【意图层同步】只改任务不改意图，会让部队层 UpdateAIOrder 仍按
+                // 原进攻意图（deployType=Attack、deployTarget=旧敌城）处理：
+                // 旧敌城一旦被本方/友军拿下，就会命中"目标已变成己方 → 改派移动过去"，
+                // 把召回回防的部队拐去那座城，而不是回本城防守。
+                // 召回统一按防守意图登记，与 TroopProtectCity 的任务语义一致。
+                troop.deployType = (int)TroopDeployType.Defense;
+                troop.deployTarget = city.Id;
                 troop.SetMission(MissionType.TroopProtectCity, city.Id);
                 troop.NeedPrepareMission();
                 Sango.Log.Info($"{scenario.GetDateStr()}{city.Name}受到攻击,召回{troop.Leader?.Name}的部队回防!");
@@ -1533,6 +1550,11 @@ namespace Sango.Core
                 if (!IsOutwardExpedition(city, troop))
                     continue;
 
+                // 【意图层同步】理由同 RecallAttackingTroops：任务改成守城后，
+                // 出征意图也必须同步为 Defense + 本城，否则部队层会按旧意图
+                // 把召回部队改派到原目标（攻城 / 运输 / 建造），而不是回城待命。
+                troop.deployType = (int)TroopDeployType.Defense;
+                troop.deployTarget = city.Id;
                 troop.SetMission(MissionType.TroopProtectCity, city.Id);
                 troop.NeedPrepareMission();
                 Sango.Log.Info($"{scenario.GetDateStr()}{city.Name}：军团委任已禁止攻击，召回{troop.Leader?.Name}的部队回城待命!");
@@ -1774,6 +1796,29 @@ namespace Sango.Core
                         if (allyCity.BelongForce != ally) continue;
                         if (!allyCity.CheckEnemiesIfAlive()) continue;
                         if (reinforceCandidates.Contains(allyCity)) continue;
+
+                        // 【出兵门槛 = 部队层召回门槛】TroopProtectCity.Prepare 对"盟友城协防"
+                        // 有一条 TroopAIFallback.CanSupportDefense 判定（距离上限
+                        // allySupportMaxDistance、兵力比 allySupportMinTroopRatio），
+                        // 不满足就立刻召回。若这里把远处 / 打不过的盟友城也派出去，
+                        // 援军下一回合就会被自己召回来，城市下一回合再派 —— 反复出城/回城。
+                        // 因此选候选时先用同一距离门槛挡住；兵力比用"本城 + 目标城"作上限预判。
+                        if (aiConfig.allySupportMaxDistance > 0
+                            && scenario.Map != null && city.CenterCell != null
+                            && allyCity.CenterCell != null
+                            && scenario.Map.Distance(city.CenterCell, allyCity.CenterCell)
+                               > aiConfig.allySupportMaxDistance)
+                            continue;
+                        if (aiConfig.allySupportMinTroopRatio > 0 && allyCity.CenterCell != null)
+                        {
+                            BattleSituation.ThreatSnapshot allyThreat = BattleSituation.EvaluateThreat(
+                                allyCity.CenterCell, aiConfig.cityDefenseScanRange, allyCity, scenario);
+                            if (allyThreat.enemyTroops > 0
+                                && (long)(city.troops + allyCity.troops) * 100
+                                   < (long)allyThreat.enemyTroops * aiConfig.allySupportMinTroopRatio)
+                                continue;
+                        }
+
                         reinforceCandidates.Add(allyCity);
                     }
                 }
@@ -3282,16 +3327,22 @@ namespace Sango.Core
             // 己方建筑误判为"道路封锁",导致大城(周边建筑密集)几乎永远不出兵防守。
             // 现在不再以 IsRoadBlocked 否决,只要城池周边存在敌方部队就允许出城防守。
 
+            // 【范围统一】必须与出城防守 / 守军回城用同一个有效半径。
+            // 旧实现只要 city.EnemyCount > 0（= 领地内最远 40 格里有敌人）就返回 true，
+            // 而 DispatchDefenseTroop 与 TroopProtectCity 只看 max(alert, scan) 格：
+            // 十几格外拆内政地的敌军会让城市每回合都判定"需要防守"，派出的守军
+            // 扫不到敌人又立刻返城，下一回合再派 —— 正是反复出城/回城。
+            int range = Math.Max(AIConfig.Instance.cityDefenseAlertRange,
+                                 AIConfig.Instance.cityDefenseScanRange);
+
             // 0) 本城正在被围攻 —— 这一条不需要军团过滤：敌人打的就是本城
-            if (city.EnemyCount > 0)
+            if (city.EnemyCount > 0 && city.NearestEnemyDistance <= range)
                 return true;
 
             // 1) / 2) 合并为一次实时扫描。
             // 原逻辑先用预计算敌人(alertRange)判、再实时扫 6 格兜底；两段都是按**势力**算敌我，
             // 现在都要过 IsThreatToOwnCorps 的军团过滤，而预计算只能拿到聚合值，
             // 故统一成一次带过滤的扫描，范围取两者较大值，口径一致且不会漏判。
-            int range = Math.Max(AIConfig.Instance.cityDefenseAlertRange,
-                                 AIConfig.Instance.cityDefenseScanRange);
             return HasThreatInRange(city, scenario, range);
         }
 
@@ -3664,10 +3715,28 @@ namespace Sango.Core
         /// （见 Corps.cs），AI 的行动点根本扣不动 —— 这里的次数上限只为节奏与观感而设，
         /// 不是资源约束。
         /// </summary>
-        /// <param name="city">城市对象</param>
-        /// <param name="scenario">场景对象</param>
         /// <returns>恒定 true（与其它城池 AI 命令一致，不阻断命令队列）</returns>
         public static bool AICreateItems(City city, Scenario scenario)
+        {
+            // 不指定种类时按**库存缺口**自动挑一种（枪 / 戟 / 弩 / 马中库存最低且未达组建门槛者）。
+            // 【为什么不能沿用适性加权随机】弩 / 马在多数城里的武将适性总和远低于枪 / 戟，
+            // 加权随机长期产不出足够的弩 / 马，库存永远到不了组建门槛（AIMakeTroop 的 5000），
+            // 于是 AI 只会组建枪兵 / 戟兵 —— 玩家看到的就是"AI 从不组建骑兵和弩兵"。
+            return AICreateItems(city, scenario, PickShortageArmType(city));
+        }
+
+        /// <summary>
+        /// AI生产兵装逻辑（指定优先兵装种类）。
+        /// </summary>
+        /// <param name="city">城市对象</param>
+        /// <param name="scenario">场景对象</param>
+        /// <param name="preferredItemTypeId">
+        /// 优先生产的兵装种类（2 枪 / 3 戟 / 4 弩 / 5 马）；0 = 不指定。
+        /// 由 <see cref="PickShortageArmType"/> 或 <see cref="CityAIOutpost"/> 的加权随机选出后传入，
+        /// 保证"缺哪种就真的补哪种"，而不是只挑中类别、执行时又按适性随机成别的兵装。
+        /// </param>
+        /// <returns>恒定 true（与其它城池 AI 命令一致，不阻断命令队列）</returns>
+        public static bool AICreateItems(City city, Scenario scenario, int preferredItemTypeId)
         {
             int maxRounds = 1;
             if (BuildingPlanner.ShouldEmergencyExpandArms(city, scenario))
@@ -3679,11 +3748,45 @@ namespace Sango.Core
 
             for (int round = 0; round < maxRounds; round++)
             {
-                if (!ProduceArmsOnce(city, scenario))
+                if (!ProduceArmsOnce(city, scenario, preferredItemTypeId))
                     break;
+                // 指定兵种只优先产一次：紧急扩产的后续轮次回到按缺口加权的老逻辑，
+                // 避免把同一种兵装一次堆到容量上限、其它兵种依旧空着。
+                preferredItemTypeId = 0;
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// 按库存缺口挑选优先生产的兵装种类（2 枪 / 3 戟 / 4 弩 / 5 马）。
+        /// <para>
+        /// 返回库存最低且低于组建门槛（<see cref="AIMakeTroop"/> 的 5000）的一类；全部达标返回 0
+        /// （回到按武将适性加权随机）。弩 / 马在多数城的武将适性总和远低于枪 / 戟，只靠加权随机
+        /// 长期补不满 5000，导致 AI 永远组不出弩兵 / 骑兵。
+        /// </para>
+        /// </summary>
+        /// <param name="city">城市对象</param>
+        /// <returns>兵装种类 Id；无缺口时为 0</returns>
+        static int PickShortageArmType(City city)
+        {
+            if (city == null || city.itemStore == null)
+                return 0;
+
+            const int recruitThreshold = 5000;
+            int bestId = 0;
+            int bestNum = recruitThreshold;
+            for (int itemTypeId = (int)ItemStoreKindType.Spear;
+                 itemTypeId <= (int)ItemStoreKindType.Horse; itemTypeId++)
+            {
+                int number = city.itemStore.GetNumber(itemTypeId);
+                if (number < bestNum)
+                {
+                    bestNum = number;
+                    bestId = itemTypeId;
+                }
+            }
+            return bestId;
         }
 
         /// <summary>
@@ -3692,8 +3795,9 @@ namespace Sango.Core
         /// </summary>
         /// <param name="city">城市对象</param>
         /// <param name="scenario">场景对象</param>
+        /// <param name="preferredItemTypeId">优先生产的兵装种类（0 = 按武将适性加权随机）</param>
         /// <returns>本次是否成功挂上生产任务</returns>
-        public static bool ProduceArmsOnce(City city, Scenario scenario)
+        public static bool ProduceArmsOnce(City city, Scenario scenario, int preferredItemTypeId = 0)
         {
             if (city.freePersons.Count == 0) return false;
 
@@ -3799,11 +3903,22 @@ namespace Sango.Core
             if (validItem.Count == 0)
                 return false;
 
-            int[] pr = new int[validItem.Count];
-            for (int i = 0; i < pr.Length; i++)
-                pr[i] = levelTotal[validItem[i] - 2];
+            int targetItemId;
+            if (preferredItemTypeId >= 2 && preferredItemTypeId <= 5
+                && validItem.Contains(preferredItemTypeId))
+            {
+                // 按库存缺口选中的种类优先生产：弩 / 马这类低适性兵装如果继续走
+                // levelTotal 加权随机，长期抢不过枪 / 戟，库存永远到不了 5000 的组建门槛。
+                targetItemId = preferredItemTypeId;
+            }
+            else
+            {
+                int[] pr = new int[validItem.Count];
+                for (int i = 0; i < pr.Length; i++)
+                    pr[i] = levelTotal[validItem[i] - 2];
 
-            int targetItemId = validItem[GameRandom.RandomWeightIndex(pr)];
+                targetItemId = validItem[GameRandom.RandomWeightIndex(pr)];
+            }
             Person[] people = ForceAI.CounsellorRecommendCreateItems(city.freePersons);
             if (people == null) return false;
             ItemType itemType = Scenario.Cur.GetObject<ItemType>(targetItemId);
@@ -3988,6 +4103,103 @@ namespace Sango.Core
             return featurePermissions != null && featurePermissions.Allows(troopType);
         }
 
+        /// <summary>AI 组队时收集主将特技的复用容器。</summary>
+        static readonly List<Feature> aiTroopFeatures = new List<Feature>();
+        /// <summary>主将特技声明的适配兵种 kind（复用容器）。</summary>
+        static readonly List<int> aiMatchedTroopKinds = new List<int>();
+
+        /// <summary>
+        /// AI 组队挑选兵种：
+        ///   ① 先看主将特技声明的适配兵种（<see cref="Feature.matchTroopKinds"/>）——
+        ///      有适配兵种且当前可造时，只在适配兵种里挑（例：枪神必出枪兵）；
+        ///   ② 没有适配特技时，在全部可造兵种里挑；
+        ///   ③ 在选定范围里取兵种适性最高者，**并列时随机一个**，
+        ///      避免永远落到候选表靠前的枪兵 / 戟兵。
+        /// </summary>
+        /// <param name="person">主将（城里军事能力最强者）</param>
+        /// <param name="candidates">当前可组建的兵种</param>
+        /// <param name="fromFeature">输出：是否由特技适配兵种决定（true = 后续克制 / 推荐队伍不得覆盖）</param>
+        /// <returns>选中的兵种；无法判定时返回 null</returns>
+        static TroopType PickTroopTypeForPerson(Person person, List<TroopType> candidates,
+            out bool fromFeature)
+        {
+            fromFeature = false;
+            if (person == null || candidates == null || candidates.Count == 0)
+                return null;
+
+            // 收集主将当前生效特技声明的适配兵种 kind
+            aiTroopFeatures.Clear();
+            person.CollectEffectiveFeatures(int.MaxValue, aiTroopFeatures);
+            aiMatchedTroopKinds.Clear();
+            for (int i = 0; i < aiTroopFeatures.Count; i++)
+            {
+                Feature feature = aiTroopFeatures[i];
+                if (feature == null || feature.matchTroopKinds == null)
+                    continue;
+                for (int k = 0; k < feature.matchTroopKinds.Length; k++)
+                {
+                    int kind = feature.matchTroopKinds[k];
+                    if (kind > 0 && !aiMatchedTroopKinds.Contains(kind))
+                        aiMatchedTroopKinds.Add(kind);
+                }
+            }
+
+            // 特技适配兵种必须"当前可造"才算数；一个都造不了就回落到全部候选。
+            if (aiMatchedTroopKinds.Count > 0)
+            {
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    TroopType t = candidates[i];
+                    if (t != null && aiMatchedTroopKinds.Contains(t.kind))
+                    {
+                        fromFeature = true;
+                        break;
+                    }
+                }
+            }
+
+            // 第一步：取适性最高值
+            int bestLevel = -1;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                TroopType t = candidates[i];
+                if (t == null || (fromFeature && !aiMatchedTroopKinds.Contains(t.kind)))
+                    continue;
+                int level = Troop.CheckTroopTypeLevel(t, person);
+                if (level > bestLevel)
+                    bestLevel = level;
+            }
+            if (bestLevel < 0)
+                return null;
+
+            // 第二步：统计并列最高者，随机挑一个
+            int tieCount = 0;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                TroopType t = candidates[i];
+                if (t == null || (fromFeature && !aiMatchedTroopKinds.Contains(t.kind)))
+                    continue;
+                if (Troop.CheckTroopTypeLevel(t, person) == bestLevel)
+                    tieCount++;
+            }
+            if (tieCount <= 0)
+                return null;
+
+            int pick = GameRandom.Range(0, tieCount);
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                TroopType t = candidates[i];
+                if (t == null || (fromFeature && !aiMatchedTroopKinds.Contains(t.kind)))
+                    continue;
+                if (Troop.CheckTroopTypeLevel(t, person) != bestLevel)
+                    continue;
+                if (pick == 0)
+                    return t;
+                pick--;
+            }
+            return null;
+        }
+
         /// <summary>
         /// AI创建部队逻辑
         /// </summary>
@@ -3995,10 +4207,15 @@ namespace Sango.Core
         /// <param name="minTurn">最小回合数</param>
         /// <param name="isAttack">是否为攻击</param>
         /// <param name="scenario">场景对象</param>
+        /// <param name="minKeepTroops">
+        /// 城内最少留守兵力（0 = 不限制）。组建时最多抽走 <c>city.troops - minKeepTroops</c>，
+        /// 保证不会把守军抽到"回城门槛"以下（否则下一回合守城部队就会因城内兵力不足返城）。
+        /// </param>
         /// <returns>创建的部队</returns>
-        public static Troop AIMakeTroop(City city, int minTurn, bool isAttack, Scenario scenario)
+        public static Troop AIMakeTroop(City city, int minTurn, bool isAttack, Scenario scenario,
+            int minKeepTroops = 0)
         {
-            if (city.troops == 0) return null;
+            if (city.troops <= 0) return null;
 
             // 【出城队列】这里**不再**因为"上一支部队还没走出城头"就拒绝组建。
             // 同回合连续派多支是允许的：新部队由 CityTroopFactory.EnqueueOutTroop 排队，
@@ -4112,33 +4329,24 @@ namespace Sango.Core
                 spType = FindSpecialTroopType(costEnoughTroopTypes, featurePermissions);
             }
 
+            // 【特技优先】主将拥有"适配某兵种"的特技（如枪神 / 骑神）时优先按特技组建；
+            // 没有适配特技才在全部可造兵种里按适性挑；同一适性并列时随机一个。
+            bool skillMatched = false;
             if (spType == null)
             {
-                // 【修复】原先直接取 freePersons[0]，列表为空时会抛异常；
-                // 兜底兵种也由"随机挑选"改为"挑选与主将适应性最高的兵种"。
+                // 【修复】原先直接取 freePersons[0]，列表为空时会抛异常。
                 city.freePersons.Sort((a, b) => b.MilitaryAbility.CompareTo(a.MilitaryAbility));
                 Person person = city.freePersons.Count > 0 ? city.freePersons[0] : null;
                 if (person != null)
-                {
-                    int bestLevel = -1;
-                    for (int i = 0; i < costEnoughTroopTypes.Count; i++)
-                    {
-                        TroopType troopType = costEnoughTroopTypes[i];
-                        int level = Troop.CheckTroopTypeLevel(troopType, person);
-                        if (level > bestLevel)
-                        {
-                            bestLevel = level;
-                            spType = troopType;
-                        }
-                    }
-                }
+                    spType = PickTroopTypeForPerson(person, costEnoughTroopTypes, out skillMatched);
                 if (spType == null)
                     spType = costEnoughTroopTypes[0];
             }
 
             // 【编队克制】普通兵种在出征时按目标城守军构成择优（枪/戟/骑/弩克制）。
-            // 特殊兵（兵符 / 城市特色）优先，不会被顶掉；关闭开关后完全回到原有适性排序。
-            if (isAttack && spType != null && AIConfig.Instance.useTroopComposer
+            // 特殊兵（兵符 / 城市特色）与特技适配兵种优先，不会被顶掉；
+            // 关闭开关后完全回到原有适性排序。
+            if (isAttack && spType != null && !skillMatched && AIConfig.Instance.useTroopComposer
                 && !IsSpecialTroopType(spType, featurePermissions))
             {
                 TroopType counterType = TroopComposer.ChooseCounterType(city, costEnoughTroopTypes);
@@ -4155,11 +4363,11 @@ namespace Sango.Core
             {
                 if (teamPick.troopType != null)
                 {
-                    // 推荐队伍不能把已经选中的特殊兵顶掉：普通推荐队伍只有在
+                    // 推荐队伍不能把已经选中的特殊兵 / 特技适配兵种顶掉：普通推荐队伍只有在
                     // "当前没有特殊兵"或"推荐队伍本身也是特殊兵"时才覆盖。
                     bool currentSpecial = IsSpecialTroopType(spType, featurePermissions);
                     bool teamSpecial = IsSpecialTroopType(teamPick.troopType, featurePermissions);
-                    if (!currentSpecial || teamSpecial)
+                    if (!skillMatched && (!currentSpecial || teamSpecial))
                         spType = teamPick.troopType;
                 }
                 people = teamPick.members.ToArray();
@@ -4209,6 +4417,16 @@ namespace Sango.Core
             if (city.troops < maxTroopNum * 2)
                 maxTroopNum = (city.troops / 2000) * 1000;
 
+            // 【留守底线】调用方要求城内至少留下的兵力（出城防守 = 回城门槛）。
+            // 不卡这一刀的话，一支守军出城就能把城内兵力抽到门槛以下，
+            // 下一回合它就会因为"本城危急"返城，然后又被派出去 —— 来回震荡。
+            if (minKeepTroops > 0)
+            {
+                int allowed = city.troops - minKeepTroops;
+                if (allowed < maxTroopNum)
+                    maxTroopNum = allowed;
+            }
+
             maxTroopNum = city.itemStore.CheckCostMin(spType.costItems, maxTroopNum);
 
             // 【水军】挑一个可用的水上兵种（大船优先，兵力不足则回落走舸），
@@ -4218,6 +4436,13 @@ namespace Sango.Core
             if (waterTroopType == null)
                 return null;    // 兵种数据缺失，放弃本次出征（避免后续 Cost 空引用）
             maxTroopNum = city.itemStore.CheckCostMin(waterTroopType.costItems, maxTroopNum);
+
+            // 留守底线 / 兵装不足可能把可编成兵力压到 0：不创建 0 人部队
+            if (maxTroopNum <= 0)
+            {
+                LogAttack(city, "可编成兵力为 0（留守兵力 / 兵装不足），放弃组建部队");
+                return null;
+            }
 
             // 剑兵兜底(兵装不足改派剑兵)：实际能编成的兵力必须超过阈值才出征，
             // 否则出城也只是送掉一支弱旅，不如全师固守城池。

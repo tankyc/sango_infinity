@@ -174,6 +174,8 @@ namespace Sango.Core.Player
             customTargetTitleList = new List<ObjectSortTitle>()
             {
                 PersonSortFunction.SortByName,
+                // 名字后紧跟一列：本势力是否已派出武将前去登庸该目标（○ / ✕）
+                PersonSortFunction.GetSortByRecruitDispatched(TargetCity.BelongForce),
                 PersonSortFunction.SortByBelongForce,
                 PersonSortFunction.SortByState,
                 PersonSortFunction.SortByLoyalty,

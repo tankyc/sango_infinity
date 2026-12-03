@@ -2625,6 +2625,18 @@ namespace Sango.Core
                 scenario.RegisterActor(this);
             else
                 scenario.UnregisterActor(this);
+
+            // 【势力任务队列】登庸界面等需要按势力快速查询"谁在执行任务 / 谁已被派去登庸"。
+            // 任务挂上 / 清除是唯一的状态切换点，在这里同步维护，
+            // 避免各查询点各自遍历全势力名册（O(城×人)）。
+            Force force = BelongForce;
+            if (force != null)
+            {
+                if (missionType != 0)
+                    force.RegisterMissionPerson(this);
+                else
+                    force.UnregisterMissionPerson(this);
+            }
         }
 
         /// <summary>
@@ -3614,6 +3626,12 @@ namespace Sango.Core
                 if (type == (int)PersonRecruitType.Normal
                     && Sango.Core.Debate.DebateTrigger.OnRecruitFailed(this, person, targetCity))
                     return false;
+
+                // 【失败禁仕官】确认没有舌战接管后，才给目标挂"半年内拒绝仕官本势力"
+                // （对齐原版 person_set_banned_kunshu(..., 6)）。必须放在舌战入口之后：
+                // 舌战辩胜时 DebateConsequence 会再走 BeRecruit，而 BeRecruit 会校验禁止仕官，
+                // 提前挂 ban 会把辩胜的改判也挡掉。
+                ApplyRecruitFailureBan(person, type);
             }
             ScenarioVariables variables = Scenario.Cur.Variables;
             int jobId = (int)CityJobType.RecruitPerson;
@@ -3705,6 +3723,32 @@ namespace Sango.Core
                     $"挖角{targetForce.ColorName}的{target.ColorName}{(success ? "得手" : "未果且已暴露")}，双方关系由 {before} 降至 {after}。",
                     myForce, anchor != null ? anchor.x : 0, anchor != null ? anchor.y : 0);
             }
+        }
+
+        /// <summary>
+        /// 登庸失败后给目标挂"禁止仕官"：半年内拒绝本势力登用（对应原版
+        /// person_set_banned_kunshu(kunshu_id, 6)），压制靠反复登庸堆概率。
+        /// 仅普通登庸生效；破城招降 / 灭亡势力招降是俘虏处置，不在此列。
+        /// </summary>
+        /// <param name="target">被登庸的武将</param>
+        /// <param name="type">登庸类型，见 PersonRecruitType</param>
+        private void ApplyRecruitFailureBan(Person target, int type)
+        {
+            if (type != (int)PersonRecruitType.Normal)
+                return;
+            if (target == null || target == this || target.IsDead || target.IsActiveGovernor)
+                return;
+
+            Force myForce = BelongForce;
+            if (myForce == null || myForce.Governor <= 0)
+                return;
+            // 已经成为我方的人不需要再标记
+            if (target.BelongForce == myForce)
+                return;
+
+            target.BannedKunshuId = myForce.Governor;
+            target.BanTimer = PersonStateSystem.BanMonthsAfterLeavingForce;
+            Sango.Log.Info($"@登庸@{myForce.Name} 登用 {target.Name} 失败，{PersonStateSystem.BanMonthsAfterLeavingForce} 个月内禁止其仕官本势力");
         }
 
         public void BeRecruit(Person person, City targetCity)

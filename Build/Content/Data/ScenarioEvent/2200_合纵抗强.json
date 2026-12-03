@@ -1,0 +1,39 @@
+[
+  {
+    "Id": 2200,
+    "Name": "合纵抗强",
+    "Category": "Diplomacy",
+    "Description": "【反玩家联盟 · 事件演出】玩家城池数达到剧本参数「合纵-玩家城池数门槛」后，由 PlayerCoalitionSystem 每季度按概率判定；命中时所有存活电脑势力结成一张多势力同盟（默认 72 回合 = 2 年），并调用 FireEventNow(2200) 播放本事件。\n\n触发方式为 ManualCall：本事件不订阅任何 GameEvent，不会被季度自动流程单独评估；概率、城池门槛与「势力数再次减少」的冷却全部由 PlayerCoalitionSystem 控制。\n\n冷却语义：记录上次合纵时的电脑势力数，只有存活电脑势力数跌破该值（又有势力灭亡）后才会重新进入可触发状态。",
+    "Enabled": true,
+    "AlwaysEnabled": true,
+    "Priority": 450,
+    "Level": "Critical",
+    "Mode": "Flexible",
+    "Interrupt": true,
+    "Trigger": {
+      "Kind": "ManualCall",
+      "Scope": "PlayerForce",
+      "Once": false,
+      "Chance": 100
+    },
+    "Slots": [
+      {
+        "Key": "ActionForce",
+        "Type": "Force",
+        "Source": "PlayerForce",
+        "Optional": false,
+        "Label": "玩家势力"
+      }
+    ],
+    "Stages": [
+      {
+        "Op": "TalkWindow",
+        "Params": {
+          "Text": "〔合纵〕\n{:ActionForce}连年用兵，城池日广，威震海内。\n\n天下诸侯皆惧其势，遂弃前嫌、歃血为盟，\n约定两年之内同进同退，共抗强敌。\n\n自此，四方兵锋将共指{:ActionForce}。"
+        }
+      },
+      { "Op": "End" }
+    ],
+    "Variables": {}
+  }
+]

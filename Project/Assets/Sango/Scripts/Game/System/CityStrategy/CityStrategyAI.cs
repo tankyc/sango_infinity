@@ -62,7 +62,8 @@ namespace Sango.Core
             List<Alliance> allianceSnapshot = new List<Alliance>();
             force.AllianceList.ForEach(alliance =>
             {
-                if (alliance != null && alliance.IsAlive && alliance.allianceType == AllianceType.Alliance)
+                if (alliance != null && alliance.IsAlive && !alliance.isCoalition
+                    && alliance.allianceType == AllianceType.Alliance)
                     allianceSnapshot.Add(alliance);
             });
 

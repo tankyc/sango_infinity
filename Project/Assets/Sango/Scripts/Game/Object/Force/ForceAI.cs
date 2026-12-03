@@ -1168,6 +1168,10 @@ namespace Sango.Core
                 Alliance a = force.AllianceList[i];
                 if (a == null || !a.IsAlive || a.allianceType != AllianceType.Alliance) continue;
 
+                // 【合纵不可背弃】反玩家合纵是剧本机制，不按友好度随机破盟；
+                // 否则多势力同盟会被逐对拆散，且原移除逻辑只摘双方列表，会留下脏数据。
+                if (a.isCoalition) continue;
+
                 for (int j = 0; j < a.ForceList.Count; j++)
                 {
                     Force other = a.ForceList[j];
@@ -1435,6 +1439,8 @@ namespace Sango.Core
             foreach (Alliance alliance in force.AllianceList)
             {
                 if (!alliance.IsAlive) continue;
+                // 反玩家合纵由剧本机制维护，AI 不主动撕毁（到期由 Alliance.OnTurnStart 摘除）
+                if (alliance.isCoalition) continue;
 
                 // 找到同盟中的另一个势力
                 Force otherForce = null;

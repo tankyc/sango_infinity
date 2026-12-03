@@ -1474,6 +1474,34 @@ namespace Sango.Core
             };
         }
 
+        /// <summary>
+        /// "已派遣"列：本势力是否已经派出武将前去登庸该目标。
+        /// ○ = 已派遣（再选会造成重复派发/浪费行动力），✕ = 未派遣。
+        ///
+        /// 数据来自势力级任务队列 <see cref="Force.IsRecruitingTarget"/>，
+        /// 避免每渲染一行目标就去遍历全势力名册。
+        /// </summary>
+        /// <param name="force">发起登庸的势力（通常为 <c>TargetCity.BelongForce</c>）</param>
+        public static SortTitle GetSortByRecruitDispatched(Force force)
+        {
+            return new SortTitle()
+            {
+                name = "已派遣",
+                width = 3.00f,
+                valueStrGetCall = x => (force != null && force.IsRecruitingTarget(x)) ? "○" : "✕",
+                valueSortFunc = (a, b) =>
+                {
+                    bool aDispatched = force != null && force.IsRecruitingTarget(a);
+                    bool bDispatched = force != null && force.IsRecruitingTarget(b);
+                    if (aDispatched != bDispatched)
+                        return -aDispatched.CompareTo(bDispatched);   // 已派遣在前
+                    return -a.Glamour.CompareTo(b.Glamour);
+                },
+                valueObjGet = x => force != null && force.IsRecruitingTarget(x),
+                valueObjSet = null,
+            };
+        }
+
         public static SortTitle GetSortByDistanceDay(City where)
         {
             return new SortTitle()
@@ -1595,7 +1623,9 @@ namespace Sango.Core
             valueStrGetCall = x => GetMissionTypeName(x),
             valueSortFunc = (a, b) => a.missionType.CompareTo(b.missionType),
             valueObjGet = x => x.missionType,
-            valueObjSet = (x, v) => x.missionType = (int)v,
+            // 调试工具直接写字段会绕过 NotifyMissionChanged，让势力任务队列下次查询时重建，
+            // 避免"已派遣"列 / 在途武将表与真实任务状态不一致。
+            valueObjSet = (x, v) => { x.missionType = (int)v; x.BelongForce?.InvalidateMissionPersons(); },
         };
 
         public static SortTitle SortByMissionTarget = new SortTitle()
@@ -1605,7 +1635,7 @@ namespace Sango.Core
             valueStrGetCall = x => GetMissionTargetName(x),
             valueSortFunc = (a, b) => a.missionTarget.CompareTo(b.missionTarget),
             valueObjGet = x => x.missionTarget,
-            valueObjSet = (x, v) => x.missionTarget = (int)v,
+            valueObjSet = (x, v) => { x.missionTarget = (int)v; x.BelongForce?.InvalidateMissionPersons(); },
         };
 
         /// <summary>

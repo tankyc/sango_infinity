@@ -811,9 +811,14 @@ namespace RTEditor
                 // Create post transform snapshots
                 TakeObjectTransformSnapshots(out _postTransformObjectSnapshots);
 
-                // Execute a post gizmo transformed objects action
-                var action = new PostGizmoTransformedObjectsAction(_preTransformObjectSnapshots, _postTransformObjectSnapshots, this);
-                action.Execute();
+                // Execute a post gizmo transformed objects action.
+                // 前后快照任一为空(按下时无可变换对象 / 对象中途被销毁)时跳过撤销记录，
+                // 否则 PostGizmoTransformedObjectsAction 内部的 List 构造会抛 ArgumentNullException。
+                if (_preTransformObjectSnapshots != null && _postTransformObjectSnapshots != null)
+                {
+                    var action = new PostGizmoTransformedObjectsAction(_preTransformObjectSnapshots, _postTransformObjectSnapshots, this);
+                    action.Execute();
+                }
 
                 // Reset for the next transform session
                 _objectsWereTransformedSinceLeftMouseButtonWasPressed = false;

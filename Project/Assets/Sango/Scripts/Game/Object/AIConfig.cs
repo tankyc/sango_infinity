@@ -116,6 +116,15 @@ namespace Sango.Core
         public int cityRecallScanRange = 4;
 
         /// <summary>
+        /// 守城部队"回城"的城内兵力门槛（默认 2000）。
+        ///
+        /// 城内兵力低于此值时，在外守军判定本城危急，回城驻守（TroopProtectCity）。
+        /// 【必须与出兵门槛同口径】DispatchDefenseTroop 派兵/组建时会保证城内留守不低于此值，
+        /// 否则就会出现"出门 → 城内兵力跌破门槛 → 下一回合回城 → 再下一回合又出城"的反复震荡。
+        /// </summary>
+        public int defenseReturnGarrisonTroops = 2000;
+
+        /// <summary>
         /// 进攻部队"顺手歼灭城下守军"的扫描范围（格）。
         ///
         /// 【用途】<c>Troop.UpdateAIOrder</c> 的 Attack 分支在改派攻击时，需要按原版语义

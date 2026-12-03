@@ -99,7 +99,12 @@ namespace Sango.Core
             }
 
             // 【优化】移除"断粮时 30% 概率撤退"的随机判断，统一由 Troop.AIPrepare 处理
-            if (IsMissionComplete || (TargetCity.troops < 2000 && TargetCity == Troop.BelongCity))
+            // 【门槛统一】城内兵力门槛取 AIConfig.defenseReturnGarrisonTroops，
+            // 出城防守（CityAI.DispatchDefenseTroop）用的是同一个值做留守底线，
+            // 避免"出城把城内抽到门槛以下 → 下一回合回城 → 再下一回合又出城"的震荡。
+            if (IsMissionComplete
+                || (TargetCity.troops < AIConfig.Instance.defenseReturnGarrisonTroops
+                    && TargetCity == Troop.BelongCity))
             {
                 // 全局和平期 / 军团被设为禁止攻击：城池虽失守也不反攻，改为返城待命，
                 // 避免 AI 部队在和平期或禁攻期内自主发起进攻。
@@ -171,7 +176,13 @@ namespace Sango.Core
             Troop nearest = null;
             int bestDistance = int.MaxValue;
 
-            scenario.Map.SpiralAction(city.CenterCell, AIConfig.Instance.cityDefenseScanRange, (cell) =>
+            // 【口径统一】与 CityAI.AICanDefense / DispatchDefenseTroop 使用同一个有效范围。
+            // 原先这里只扫 cityDefenseScanRange(6)，而出兵判定看的是 alertRange(8)：
+            // 敌人停在 7~8 格时，城市每回合派守军出城，守军下一回合扫不到敌人就判定"城已安全"返城，
+            // 再下一回合又被派出去 —— 正是玩家反馈的反复出城/回城。
+            int scanRange = System.Math.Max(AIConfig.Instance.cityDefenseAlertRange,
+                                            AIConfig.Instance.cityDefenseScanRange);
+            scenario.Map.SpiralAction(city.CenterCell, scanRange, (cell) =>
             {
                 Troop enemy = cell.troop;
                 if (enemy == null || !enemy.IsAlive || !self.IsEnemy(enemy))
