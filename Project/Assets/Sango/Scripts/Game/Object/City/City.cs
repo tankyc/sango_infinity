@@ -4410,6 +4410,9 @@ namespace Sango.Core
         /// <returns>是否成功</returns>
         public bool DoJobCreateBoat(ItemType itemType, int buildingId, int totalValue)
         {
+            Scenario scenario = Scenario.Cur;
+            Building building = scenario.GetObject<Building>(buildingId);
+
             List<Person> people = new List<Person>();
             // 【性能】原 ForEach(lambda) 捕获 people，改为按下标遍历。
             for (int i = 0; i < allPersons.Count; i++)
@@ -4418,10 +4421,21 @@ namespace Sango.Core
                 if (person != null && person.missionType == (int)MissionType.PersonCreateBoat)
                     people.Add(person);
             }
-            if (people.Count == 0) return false;
 
-            Scenario scenario = Scenario.Cur;
-            Building building = scenario.GetObject<Building>(buildingId);
+            // 【修复 · 永久卡任务】原实现这里直接 return false：既不清执行武将的任务，
+            // 也不释放 building.isWorking。一旦结算城的 allPersons 里找不到执行者
+            // （派工城与武将名册不一致、户口巡检把武将迁走等），武将就会永远停在
+            // "生产船只"，设施也会因为 isWorking 一直为 true 而再也派不了工。
+            // 现在至少释放设施占用并记录日志；武将任务由 Person.UpdateMission
+            // 的到期兜底 ClearMission 清除。
+            if (people.Count == 0)
+            {
+                if (building != null)
+                    building.isWorking = false;
+                Sango.Log.Warning($"<{Name}> 船只生产结算时未找到执行武将（建筑[{(building != null ? building.Name : buildingId.ToString())}]），已释放设施占用");
+                return false;
+            }
+
             if (building == null)
             {
                 for (int i = 0; i < people.Count; i++)
@@ -4666,6 +4680,9 @@ namespace Sango.Core
         /// <returns>是否成功</returns>
         public bool DoJobCreateMachine(ItemType itemType, int buildingId, int totalValue)
         {
+            Scenario scenario = Scenario.Cur;
+            Building building = scenario.GetObject<Building>(buildingId);
+
             List<Person> people = new List<Person>();
             // 【性能】原 ForEach(lambda) 捕获 people，改为按下标遍历。
             for (int i = 0; i < allPersons.Count; i++)
@@ -4674,9 +4691,17 @@ namespace Sango.Core
                 if (person != null && person.missionType == (int)MissionType.PersonCreateMachine)
                     people.Add(person);
             }
-            if (people.Count == 0) return false;
-            Scenario scenario = Scenario.Cur;
-            Building building = scenario.GetObject<Building>(buildingId);
+
+            // 【修复 · 永久卡任务】同 DoJobCreateBoat：原来这里直接 return false，
+            // 武将任务与设施占用都会永久卡住。现在释放设施占用并记录日志。
+            if (people.Count == 0)
+            {
+                if (building != null)
+                    building.isWorking = false;
+                Sango.Log.Warning($"<{Name}> 器械生产结算时未找到执行武将（建筑[{(building != null ? building.Name : buildingId.ToString())}]），已释放设施占用");
+                return false;
+            }
+
             if (building == null)
             {
                 for (int i = 0; i < people.Count; i++)

@@ -312,6 +312,15 @@ namespace Sango.Core
                     if (x.BelongCity != BelongCity || x.BelongForce != BelongForce || x.BelongCorps != BelongCorps ||
                         x.missionType != (int)MissionType.PersonBuild || x.missionTarget != this.Id || x.mBelongTroop != null)
                     {
+                        // 【修复 · 永久卡任务】被摘除的建造者若仍挂着本建筑的 PersonBuild 任务，
+                        // 必须一并清掉并复位行动标记：Person.UpdateMission 的 PersonBuild 分支
+                        // 只在"目标失效 / 完工"时清任务，建筑一直"在建"时不会动它 ——
+                        // 只摘名册不清任务，武将会永远停在"建造"（与船只 / 器械生产同一类问题）。
+                        if (x.missionType == (int)MissionType.PersonBuild && x.missionTarget == this.Id)
+                        {
+                            x.ClearMission();
+                            x.ActionOver = false;
+                        }
                         Builder.Remove(x);
                     }
                 }

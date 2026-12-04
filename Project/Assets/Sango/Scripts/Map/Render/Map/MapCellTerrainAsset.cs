@@ -590,7 +590,12 @@ namespace Sango.Render
             MapData.VertexData[][] vm = mapData.vertexDatas;
             int texW = VertexWidth;
             int texH = VertexHeight;
-            byte[] raw = ControlTex.GetRawTextureData();
+            // 【必须取直达视图，不能用无参 GetRawTextureData()】
+            // 2021.3 的无参重载返回 byte[]，是"拷贝"（UnityEngine.CoreModule.xml 原文：
+            // "Gets the raw data from a texture, as a copy."）；往这个数组里写数据不会回到纹理，
+            // 后面的 Apply 反而把旧内容原样重传 —— 表现为编辑器里改 textureIndex 后画面完全不变。
+            // 泛型重载返回指向纹理 CPU 缓冲的 NativeArray 视图，写入后 Apply 才会真正生效。
+            NativeArray<byte> raw = ControlTex.GetRawTextureData<byte>();
 
             int x1 = Math.Min(vx0 + w, Math.Min(texW, vm.Length));
             int y1 = Math.Min(vy0 + h, texH);

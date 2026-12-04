@@ -1262,12 +1262,58 @@ namespace Sango.Core
             HantuPopulation.Prepare(this, initializeScenario: Info?.isSave == false);
             Sango.Log.Info("世界初始化[3/5] 剧本 Init", Sango.Log.LogType.World);
             this.Init(this);
+            // 【新开局 · 忠诚度自检】只对新开局生效；读档必须保留玩家存档里的真实忠诚，
+            // 不能被兜底逻辑覆盖。见 FixupInitialLoyalty 的说明。
+            if (Info != null && !Info.isSave)
+                FixupInitialLoyalty();
             Sango.Log.Info("世界初始化[4/5] 控制器 Reset", Sango.Log.LogType.World);
             GameController.Instance.Reset();
             Sango.Log.Info("世界初始化[5/5] 进入游戏 Start", Sango.Log.LogType.World);
             this.Start();
             MapRender.Instance.OnMapLoaded -= OnWorldLoaded;
             Sango.Log.Info("世界初始化完成", Sango.Log.LogType.World);
+        }
+
+        /// <summary>
+        /// 【新开局 · 忠诚度自检】把"在职武将"里明显非法的忠诚度修正为 100。
+        ///
+        /// 【背景】剧本 JSON 的在职武将数据里存在 loyalty = 0 的条目（例如乌丸 / 羌 / 山越 /
+        /// 南蛮头目与贼将），忠诚 0 会让武将在登用、离间、褒赏、叛逃等判定里被当成
+        /// "随时反水"，玩家会看到一批开局即处于异常低忠诚的在职武将。
+        ///
+        /// 【只修在职】口径为 state ∈ [君主, 普通]（1~4）。在野 / 俘虏 / 未发现 / 死亡，
+        /// 以及没有有效势力归属的对象都不处理。
+        /// 【只修非法值】只把 loyalty &lt;= 0 视为非法：120 / 150 / 250 这类高于 100 的值
+        /// 是原版合法的"死忠"档位（亲爱 / 义兄弟 / 君主），必须保留。
+        /// 【只在新开局执行】读档时保留存档里的真实值，避免覆盖玩家局面。
+        /// </summary>
+        void FixupInitialLoyalty()
+        {
+            if (personSet == null)
+                return;
+
+            int fixedCount = 0;
+            for (int i = 0; i < personSet.Count; i++)
+            {
+                Person person = personSet[i];
+                if (person == null || person.BelongForce == null)
+                    continue;
+
+                // 在职：君主(1) / 都督(2) / 太守(3) / 普通(4)
+                if (person.state < (int)PersonStateType.Governor || person.state > (int)PersonStateType.Normal)
+                    continue;
+
+                if (person.loyalty > 0)
+                    continue;
+
+                int oldLoyalty = person.loyalty;
+                person.loyalty = 100;
+                fixedCount++;
+                Sango.Log.Info($"[开局自检] 在职武将<{person.Name}>（{person.BelongForce.Name}）忠诚度异常({oldLoyalty})，已修正为100");
+            }
+
+            if (fixedCount > 0)
+                Sango.Log.Info($"[开局自检] 共修正 {fixedCount} 名在职武将的忠诚度");
         }
 
         /// <summary>

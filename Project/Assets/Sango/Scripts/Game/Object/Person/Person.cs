@@ -2414,7 +2414,22 @@ namespace Sango.Core
                             int buildingId = missionParams1;
                             int totalValue = missionParams2;
                             ItemType itemType = scenario.GetObject<ItemType>(missionTarget);
-                            BelongCity.DoJobCreateBoat(itemType, buildingId, totalValue);
+
+                            // 【修复 · 永久卡任务】必须用**建筑所属城**来结算，而不是本人 BelongCity。
+                            // DoJobCreateBoat 是按"本城 allPersons 中带该任务的人"来收集执行者的
+                            // （City.DoJobCreateBoat 开头 people.Count == 0 会直接 return，不清任务）。
+                            // 执行武将的 BelongCity 可能与派工城不一致（驻港/驻关、调动途中被改写），
+                            // 一旦用错城就会 people.Count == 0 → 任务永远不结束，武将一直显示"生产船只"。
+                            // 派工一定发生在建筑所属城，故以 building.BelongCity 为准。
+                            Building jobBuilding = scenario.GetObject<Building>(buildingId);
+                            City jobCity = (jobBuilding != null && jobBuilding.BelongCity != null)
+                                ? jobBuilding.BelongCity : BelongCity;
+                            if (jobCity != null)
+                                jobCity.DoJobCreateBoat(itemType, buildingId, totalValue);
+
+                            // 【兜底】无论结算是否成功，到期后本人任务必须清除，避免永久停留在任务中
+                            if (missionType == (int)MissionType.PersonCreateBoat)
+                                ClearMission();
                         }
                     }
                     break;
@@ -2426,7 +2441,18 @@ namespace Sango.Core
                             int buildingId = missionParams1;
                             int totalValue = missionParams2;
                             ItemType itemType = scenario.GetObject<ItemType>(missionTarget);
-                            BelongCity.DoJobCreateMachine(itemType, buildingId, totalValue);
+
+                            // 【修复 · 永久卡任务】同 PersonCreateBoat：以建筑所属城结算，
+                            // 避免 BelongCity 与派工城不一致时执行武将永远清不掉任务。
+                            Building jobBuilding = scenario.GetObject<Building>(buildingId);
+                            City jobCity = (jobBuilding != null && jobBuilding.BelongCity != null)
+                                ? jobBuilding.BelongCity : BelongCity;
+                            if (jobCity != null)
+                                jobCity.DoJobCreateMachine(itemType, buildingId, totalValue);
+
+                            // 【兜底】无论结算是否成功，到期后本人任务必须清除，避免永久停留在任务中
+                            if (missionType == (int)MissionType.PersonCreateMachine)
+                                ClearMission();
                         }
                     }
                     break;
@@ -2482,10 +2508,30 @@ namespace Sango.Core
                 case (int)MissionType.PersonBuild:
                     {
                         Building target = scenario.GetObject<Building>(missionTarget);
-                        if (target == null || !target.IsAlive || !target.IsSameForce(this) || (target.isComplate && !target.isUpgrading))
+                        // 【修复 · 永久卡任务】除"目标失效 / 完工"外，还要校验本人是否仍在该建筑的
+                        // 建造名单里：Building.OnForceTurnStart 会把户口 / 势力 / 军团与建筑不一致的
+                        // 建造者从 Builder 摘除，存量存档里已经出现过"被摘除但仍持有 PersonBuild 任务"
+                        // 的武将（目标一直在建，任务永远清不掉 → 一直显示"建造"）。
+                        // 不在建造名单里就说明这个任务已经失去执行者身份，直接清掉。
+                        if (target == null || !target.IsAlive || !target.IsSameForce(this)
+                            || (target.isComplate && !target.isUpgrading)
+                            || target.Builder == null
+                            || !target.Builder.Contains(this))
                         {
                             ClearMission();
                         }
+                    }
+                    break;
+                case (int)MissionType.PersonWork:
+                    {
+                        // 【自愈 · 永久卡任务】PersonWork 是旧版遗留的"工作"任务，
+                        // 当前版本已没有任何派发入口 —— 实际的工作关系由 BuildingWorking
+                        // 通过 person.workingBuilding 维护，不经过 mission。
+                        // 旧存档 / 外部脚本若残留该任务，本方法原本没有对应分支，
+                        // missionType 就永远不会清零，武将会永久停在"工作中"。
+                        // 这里直接清掉任务，交由归属巡检 / 空闲名单重新接管。
+                        Sango.Log.Warning($"*[工作]{Name} 残留旧版 PersonWork 任务，已自动清除");
+                        ClearMission();
                     }
                     break;
                 case (int)MissionType.PersonDiplomacy:

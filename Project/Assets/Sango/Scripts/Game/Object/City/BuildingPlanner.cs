@@ -125,9 +125,13 @@ namespace Sango.Core
             int[] count = new int[CityFacilityRequirement.KindArraySize];
             CityFacilityRequirement.CountGovFacility(city, count);
 
+            // 【P2】内政地 < 8 的城走固定优先级（兵舍 → 锻冶 → 交替市场/农田），
+            // 不再参与黑市特批与"缺项加权随机"，避免与拆迁逻辑形成拆建循环。
+            bool capacityLimited = CityFacilityRequirement.IsCapacityLimited(city);
+
             // ---- ① 黑市：金 <200 且够造价、空位比最低配置多、月份 ≤8 —— :386-401
             const int kindBlackMarket = (int)InteriorFacilityKind.BlackMarket;
-            if (city.gold < 200)
+            if (!capacityLimited && city.gold < 200)
             {
                 BuildingType blackMarket = GetFacilityType(scenario, kindBlackMarket);
                 if (blackMarket != null && city.gold >= blackMarket.cost)
@@ -154,6 +158,11 @@ namespace Sango.Core
             // ---- ② 内政未达最低配置：只在缺项里挑 —— :404-437
             if (!CityFacilityRequirement.MeetsMinGovFacilityCount(city))
             {
+                // 【P2 · 容量不足】内政地 < 8 时标准配置不可能凑齐，
+                // 按用户指定优先级确定性补建：兵舍 → 锻冶厂 → 交替市场/农田。
+                if (capacityLimited)
+                    return PickCapacityLimitedNext(city, scenario, count);
+
                 int[] min = new int[CityFacilityRequirement.KindArraySize];
                 CityFacilityRequirement.GetMinGovFacilityCount(city, min);
                 for (int i = 0; i < weight.Length; i++)
@@ -458,6 +467,50 @@ namespace Sango.Core
             if (type == null || type.level != 1)
                 return null;
             return type;
+        }
+
+        /// <summary>
+        /// 容量不足（内政地 &lt; 8）的城按固定优先级选下一个设施：
+        /// **兵舍 → 锻冶厂 → 交替补市场 / 农田**。
+        ///
+        /// 【为什么单独一条路径】标准最低配置（3 市场 + 3 农场 + 1 兵舍 + 1 锻冶）
+        /// 在内政地不足 8 块时永远凑不齐。若继续走"缺项加权随机"，AI 会与拆除逻辑形成
+        /// "补缺项 → 建满 → 拆低价值腾位 → 再补缺项"的循环，反复消耗建造 / 升级资金。
+        /// 这里给出确定顺序：先各保 1 座兵舍、锻冶，剩余地块在市场与农田之间交替补齐
+        /// （数量少的一类优先，相等时优先市场）。
+        ///
+        /// 【严格优先级】高优先级设施钱不够时返回 null（本回合不建），
+        /// 不越级去建低优先级设施，避免把地块提前占满后永远补不上兵舍 / 锻冶。
+        /// </summary>
+        /// <param name="city">城市对象</param>
+        /// <param name="scenario">场景对象</param>
+        /// <param name="count">本城各类内政设施数量</param>
+        /// <returns>要建的建筑类型；无需求或钱不够时返回 null</returns>
+        static BuildingType PickCapacityLimitedNext(City city, Scenario scenario, int[] count)
+        {
+            if (city == null || scenario == null || count == null)
+                return null;
+
+            // 1) 兵舍
+            if (count[(int)InteriorFacilityKind.Barracks] < 1)
+            {
+                BuildingType type = GetFacilityType(scenario, (int)InteriorFacilityKind.Barracks);
+                return (type != null && city.gold >= type.cost) ? type : null;
+            }
+
+            // 2) 锻冶厂
+            if (count[(int)InteriorFacilityKind.Smith] < 1)
+            {
+                BuildingType type = GetFacilityType(scenario, (int)InteriorFacilityKind.Smith);
+                return (type != null && city.gold >= type.cost) ? type : null;
+            }
+
+            // 3) 市场 / 农田交替：数量少的一类优先，相等时市场先
+            int nextKind = count[(int)InteriorFacilityKind.Market] <= count[(int)InteriorFacilityKind.Farm]
+                ? (int)InteriorFacilityKind.Market
+                : (int)InteriorFacilityKind.Farm;
+            BuildingType next = GetFacilityType(scenario, nextKind);
+            return (next != null && city.gold >= next.cost) ? next : null;
         }
 
         /// <summary>

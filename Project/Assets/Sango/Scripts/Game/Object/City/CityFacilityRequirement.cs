@@ -114,6 +114,27 @@ namespace Sango.Core
         }
 
         /// <summary>
+        /// 内政地数量阈值：低于该值视为"容量不足"，标准最低配置永远凑不齐。
+        /// </summary>
+        public const int CapacityLimitedThreshold = 8;
+
+        /// <summary>
+        /// 本城内政地是否不足以容纳标准最低配置
+        /// （3 市场 + 3 农场 + 1 兵舍 + 1 锻冶，共 8 项）。
+        ///
+        /// 【为什么单独判定】内政地少于 8 块时，逐项最低配置在数学上不可能达成，
+        /// 若仍按"未达标"驱动 AI，会出现"补缺项 → 建满 → 拆低价值腾位 → 再补缺项"
+        /// 的无限拆建循环，白白消耗建造与升级资金。
+        /// </summary>
+        public static bool IsCapacityLimited(City city)
+        {
+            return city != null
+                && city.interiorCellList != null
+                && city.interiorCellList.Count > 0
+                && city.interiorCellList.Count < CapacityLimitedThreshold;
+        }
+
+        /// <summary>
         /// 统计本城各类内政设施数量（Lv1/Lv2/Lv3 自动合并到同一个 kind）。
         ///
         /// 对齐出处：s11_sys_scen_ai.cpp:227-240（逐格取 kind 累加）
@@ -182,6 +203,26 @@ namespace Sango.Core
             int[] min = new int[KindArraySize];
             CountGovFacility(city, count);
             GetMinGovFacilityCount(city, min);
+
+            // 【P2 · 容量不足】内政地 < 8 的城凑不齐标准配置，改为"建满即达标"：
+            // 既不再为不可能的目标拆建循环，也让这类城在建设到位后能正常出兵 / 运粮 / 调人。
+            if (IsCapacityLimited(city))
+                return city.IsInteriorBuildFull();
+
+            // 【P0 · 容量守卫】最低配置总数 > 内政地数（例如 8 格城带特产需求共 9 项）：
+            // 目标同样不可达，改为"必需类设施已占满全部地块"即视为达标。
+            // 用 Σmin(count, min) 而不是简单判满，避免"城里恰好建满一批非必需设施"被误判完成。
+            int devCount = city.interiorCellList != null ? city.interiorCellList.Count : 0;
+            int minTotal = 0;
+            for (int i = 0; i < min.Length; i++)
+                minTotal += min[i];
+            if (minTotal > devCount)
+            {
+                int requiredSum = 0;
+                for (int i = 0; i < count.Length; i++)
+                    requiredSum += System.Math.Min(count[i], min[i]);
+                return requiredSum >= devCount;
+            }
 
             if (!city.BelongForce.IsPlayer)
             {
