@@ -416,17 +416,16 @@ namespace Sango.Core
 
         /// <summary>
         /// 判断当前设备是否不支持 URP 后处理。
-        /// 已知问题：天玑 7025-Ultra（IMG BXM-8-256）等 Imagination GPU 在 GLES3 下，
-        /// URP 后处理会让基础相机输出全黑。
+        /// 已知问题：天玑 7020 / 7025-Ultra（IMG BXM-8-256）等 Imagination/PowerVR GPU 上，
+        /// URP 12 后处理会让基础相机输出全黑（地图/建筑不可见，UI overlay 正常）。
+        /// 该驱动问题与图形 API 无关（GLES3 / Vulkan 都可能出现），因此不再只限 GLES3。
         /// </summary>
         static bool IsPostProcessingUnsupportedOnDevice()
         {
-            if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3)
-                return false;
-
             string vendor = SystemInfo.graphicsDeviceVendor ?? string.Empty;
             string name = SystemInfo.graphicsDeviceName ?? string.Empty;
             return vendor.IndexOf("Imagination", StringComparison.OrdinalIgnoreCase) >= 0
+                || vendor.IndexOf("PowerVR", StringComparison.OrdinalIgnoreCase) >= 0
                 || name.IndexOf("PowerVR", StringComparison.OrdinalIgnoreCase) >= 0
                 || name.IndexOf("IMG", StringComparison.OrdinalIgnoreCase) >= 0;
         }
@@ -438,13 +437,13 @@ namespace Sango.Core
         /// </summary>
         public void ApplyPostProcessingSettings()
         {
-            // IMG/PowerVR 的 GLES3 驱动在 URP 12 后处理链上会把基础相机输出渲染为全黑：
+            // IMG/PowerVR 的驱动在 URP 12 后处理链上会把基础相机输出渲染为全黑：
             // UI（overlay 相机）正常，但地图/建筑/世界空间名字板（基础相机）全部不可见。
             // 这类设备强制关闭后处理，避免黑屏。
             if (IsPostProcessingUnsupportedOnDevice())
             {
                 if (IsPostProcessingEnabled)
-                    Sango.Log.Warning($"[兼容] {SystemInfo.graphicsDeviceName} 的 URP 后处理会黑屏，已强制关闭");
+                    Sango.Log.Warning($"[兼容] {SystemInfo.graphicsDeviceName}（{SystemInfo.graphicsDeviceType}）的 URP 后处理会黑屏，已强制关闭");
                 IsPostProcessingEnabled = false;
             }
 

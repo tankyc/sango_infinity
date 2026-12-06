@@ -5,6 +5,8 @@ using Sango.Tools;
 using System;
 using System.IO;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using static Sango.Render.MapData;
 
 namespace Sango.Render
@@ -62,6 +64,13 @@ namespace Sango.Render
         /// UI（按钮高亮、提示条）、小地图等表现层可以订阅它，不需要自己轮询 isActive。
         /// </summary>
         public OnTopViewChangeCall onTopViewChange;
+
+        // ===== 世界相机全黑问题的一次性诊断 =====
+        // 现象：部分机型进图后世界（Base）相机区域纯黑、UI 正常，且与图形 API / 后处理无关。
+        // 在世界相机渲染若干帧后，把设备能力 / URP / 相机 / 地形资产 / 天空 / 渲染器统计
+        // 以 Error 级别打印一次，随错误日志上报，便于定位是"没画"还是"画成黑"。
+        bool renderDiagDone;
+        int renderDiagFrames;
 
         // camera move
         Vector3 moveDest;
@@ -642,6 +651,121 @@ namespace Sango.Render
 
             // 远景降级：镜头拉远后关掉实时阴影 / 地形描边 / 头顶条文字（内部判脏，只在翻转时切换）
             MapRenderLod.Tick();
+
+            // 进图后稳定渲染几帧再打诊断，避免读到尚未就绪的资产；
+            // mapData 为空说明还没走到 CreateDatas，此时不计数
+            if (!renderDiagDone && mapData != null)
+            {
+                renderDiagFrames++;
+                if (renderDiagFrames >= 5)
+                {
+                    renderDiagDone = true;
+                    DumpRenderDiagnostics();
+                }
+            }
+        }
+
+        /// <summary>
+        /// 世界相机全黑问题的一次性诊断输出（Error 级别，随错误日志上报）。
+        /// 只读状态、不改任何渲染设置。
+        /// </summary>
+        void DumpRenderDiagnostics()
+        {
+            try
+            {
+                Debug.LogError($"[RenderDiag] gpu={SystemInfo.graphicsDeviceType} name={SystemInfo.graphicsDeviceName} vendor={SystemInfo.graphicsDeviceVendor} ver={SystemInfo.graphicsDeviceVersion} shaderLevel={SystemInfo.graphicsShaderLevel} mem={SystemInfo.systemMemorySize} maxTex={SystemInfo.maxTextureSize} 2dArray={SystemInfo.supports2DArrayTextures} copyTex={SystemInfo.copyTextureSupport} instancing={SystemInfo.supportsInstancing}");
+
+                Debug.LogError($"[RenderDiag] screen={Screen.width}x{Screen.height} dpi={Screen.dpi} quality={QualitySettings.GetQualityLevel()} colorSpace={QualitySettings.activeColorSpace} vSync={QualitySettings.vSyncCount} targetFps={Application.targetFrameRate}");
+
+                UniversalRenderPipelineAsset urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+                if (urp == null)
+                {
+                    Debug.LogError("[RenderDiag] urp=null");
+                }
+                else
+                {
+                    Debug.LogError($"[RenderDiag] urp={urp.name} msaa={urp.msaaSampleCount} renderScale={urp.renderScale} depthTex={urp.supportsCameraDepthTexture} opaqueTex={urp.supportsCameraOpaqueTexture} srpBatcher={urp.useSRPBatcher} mainShadow={urp.supportsMainLightShadows}");
+                }
+
+                Light sun = RenderSettings.sun;
+                Debug.LogError($"[RenderDiag] sun={(sun != null ? sun.name : "null")} sunEnabled={(sun != null ? sun.enabled.ToString() : "?")} sunColor={(sun != null ? sun.color.ToString() : "?")} sunIntensity={(sun != null ? sun.intensity.ToString() : "?")} ambientMode={RenderSettings.ambientMode} ambientIntensity={RenderSettings.ambientIntensity} ambientSky={RenderSettings.ambientSkyColor} ambientEquator={RenderSettings.ambientEquatorColor} ambientGround={RenderSettings.ambientGroundColor} fog={RenderSettings.fog} fogColor={RenderSettings.fogColor} fogStart={RenderSettings.fogStartDistance} fogEnd={RenderSettings.fogEndDistance}");
+
+                Camera cam = mapCamera != null ? mapCamera.camera : Camera.main;
+                if (cam == null)
+                {
+                    Debug.LogError("[RenderDiag] worldCamera=null");
+                }
+                else
+                {
+                    UniversalAdditionalCameraData add = cam.GetUniversalAdditionalCameraData();
+                    string addInfo = add == null ? "null"
+                        : $"renderType={add.renderType} stack={(add.cameraStack != null ? add.cameraStack.Count : 0)} post={add.renderPostProcessing} requiresColor={add.requiresColorOption} requiresDepth={add.requiresDepthOption}";
+                    Debug.LogError($"[RenderDiag] cam name={cam.name} enabled={cam.enabled} active={cam.isActiveAndEnabled} tag={cam.tag} depth={cam.depth} clear={cam.clearFlags} bg={cam.backgroundColor} mask={cam.cullingMask} rect={cam.rect} pxRect={cam.pixelRect} near={cam.nearClipPlane} far={cam.farClipPlane} pos={cam.transform.position} fwd={cam.transform.forward} targetTex={(cam.targetTexture == null ? "null" : cam.targetTexture.name)} depthMode={cam.depthTextureMode} hdr={cam.allowHDR} {addInfo}");
+                }
+
+                int cellCount = mapTerrain != null && mapTerrain.terrainCells != null ? mapTerrain.terrainCells.Length : -1;
+                int batchCellCount = 0;
+                if (mapTerrain != null && mapTerrain.terrainCells != null)
+                {
+                    for (int i = 0; i < mapTerrain.terrainCells.Length; i++)
+                        if (mapTerrain.terrainCells[i] is MapCellBatch) batchCellCount++;
+                }
+
+                MapCellTerrainAsset asset = MapCellTerrainAsset.Current;
+                Material terrainMat = asset != null ? asset.TerrainMaterial : null;
+                string terrainShader = terrainMat != null && terrainMat.shader != null ? terrainMat.shader.name : "null";
+                string terrainShaderSupport = terrainMat != null && terrainMat.shader != null ? terrainMat.shader.isSupported.ToString() : "?";
+                Texture layerArray = terrainMat != null ? terrainMat.GetTexture("_LayerTexArray") : null;
+                Texture controlTex = terrainMat != null ? terrainMat.GetTexture("_ControlTex") : null;
+                Texture heightTex = terrainMat != null ? terrainMat.GetTexture("_HeightTex") : null;
+                Debug.LogError($"[RenderDiag] terrain cells={cellCount} batchCells={batchCellCount} asset={(asset != null)} layers={(asset != null ? asset.LayerCount : -1)} mat={(terrainMat != null ? terrainMat.name : "null")} shader={terrainShader} supported={terrainShaderSupport} passCount={(terrainMat != null && terrainMat.shader != null ? terrainMat.shader.passCount : -1)} layerArray={(layerArray != null ? layerArray.GetType().Name + ":" + layerArray.width + "x" + layerArray.height : "null")} controlTex={(controlTex != null ? controlTex.GetType().Name + ":" + controlTex.width + "x" + controlTex.height : "null")} heightTex={(heightTex != null ? heightTex.GetType().Name + ":" + heightTex.width + "x" + heightTex.height : "null")}");
+
+                if (mapSkyBox != null && mapSkyBox.skyTrans != null)
+                {
+                    MeshRenderer skyRenderer = mapSkyBox.skyTrans.GetComponentInChildren<MeshRenderer>();
+                    Material skyMat = skyRenderer != null ? skyRenderer.sharedMaterial : null;
+                    Debug.LogError($"[RenderDiag] sky active={mapSkyBox.skyTrans.gameObject.activeInHierarchy} renderer={(skyRenderer != null)} mat={(skyMat != null ? skyMat.name : "null")} shader={(skyMat != null && skyMat.shader != null ? skyMat.shader.name : "null")} supported={(skyMat != null && skyMat.shader != null ? skyMat.shader.isSupported.ToString() : "?")} tex={(skyMat != null && skyMat.GetTexture("_MainTex") != null ? skyMat.GetTexture("_MainTex").GetType().Name + ":" + skyMat.GetTexture("_MainTex").width + "x" + skyMat.GetTexture("_MainTex").height : "null")}");
+                }
+                else
+                {
+                    Debug.LogError("[RenderDiag] sky=null");
+                }
+
+                if (mapCamera != null && cam != null)
+                {
+                    Vector3 look = mapCamera.look_position;
+                    Vector3 screenPos = cam.WorldToScreenPoint(look);
+                    Debug.LogError($"[RenderDiag] lookPos={look} curDistance={mapCamera.cur_distance} worldToScreen={screenPos} topView={(mapTopView != null && mapTopView.isActive)}");
+                }
+
+                if (mapModels != null)
+                    Debug.LogError($"[RenderDiag] models static={mapModels.staticObjects.Count} dynamic={mapModels.dynamicObjects.Count} plants={mapModels.plantCount}");
+
+                Renderer[] renderers = UnityEngine.Object.FindObjectsOfType<Renderer>();
+                int enabledCount = 0;
+                int unsupportedCount = 0;
+                string firstUnsupported = "";
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    Renderer r = renderers[i];
+                    if (r == null)
+                        continue;
+                    if (r.enabled && r.gameObject.activeInHierarchy)
+                        enabledCount++;
+                    Material m = r.sharedMaterial;
+                    if (m != null && m.shader != null && !m.shader.isSupported)
+                    {
+                        unsupportedCount++;
+                        if (string.IsNullOrEmpty(firstUnsupported))
+                            firstUnsupported = $"{m.shader.name}@{r.name}({r.gameObject.layer})";
+                    }
+                }
+                Debug.LogError($"[RenderDiag] renderers total={renderers.Length} enabled={enabledCount} unsupportedMat={unsupportedCount} firstUnsupported={firstUnsupported}");
+            }
+            catch (Exception exception)
+            {
+                Debug.LogError($"[RenderDiag] dumpException: {exception}");
+            }
         }
 
         public void UpdateImmediate()

@@ -172,17 +172,46 @@ namespace Sango.Core
                     result = recruitor.JobRecruitPerson(target, fallCity, recruitType) == true ? 1 : 0;
                 else
                     result = recruitor.JobRecruitPerson(target, recruitType) == true ? 1 : 0;
+                ConsumeTry();
+
                 if (result == 1)
                 {
-                    GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay, $"{target.ColorName}愿为主公献犬马之劳", () =>
+                    // 确定 / 取消两条路径都要收尾，避免窗口被取消关闭时演出停在原地
+                    System.Action finish = () =>
                     {
                         Back();
                         doneAction?.Invoke(this);
-                    }, target);
+                    };
+                    GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay,
+                        $"{target.ColorName}愿为主公献犬马之劳", finish, finish, target);
+                    return;
                 }
-                ConsumeTry();
+
+                // 【失败反馈】"发现武将"流程（recruitType 0）在这里只有一次登用机会，
+                // 旧实现失败后什么都不弹、紧接着就关窗，玩家看到的就是"点招募没有任何反馈"。
+                // 与 RecruitTarget2（登庸武将）保持同一口径：失败弹拒绝台词，再按次数收尾。
+                // 若失败已交给舌战接管（DebateChallengeFlow / DebateManager），则不弹拒绝台词，
+                // 避免和舌战的对话抢队列。
+                bool debateTookOver = Sango.Core.Debate.DebateChallengeFlow.IsPending
+                    || Sango.Core.Debate.DebateManager.Instance.IsDebating;
+                if (debateTookOver)
+                {
+                    CloseIfTryExhausted();
+                    return;
+                }
+
+                GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay,
+                    talk[GameRandom.Range(0, talk.Length)],
+                    () => CloseIfTryExhausted(), () => CloseIfTryExhausted(), target);
+                return;
             }
 
+            CloseIfTryExhausted();
+        }
+
+        /// <summary>登用机会用完且非俘虏处置流程时，关闭窗口并通知调用方</summary>
+        void CloseIfTryExhausted()
+        {
             if (IsTryExhausted && atker == null && fallCity == null)
             {
                 Back();
