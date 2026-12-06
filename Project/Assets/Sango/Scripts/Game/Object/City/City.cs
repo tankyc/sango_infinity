@@ -5580,6 +5580,21 @@ namespace Sango.Core
                 return false;
             }
 
+            // 【禁止仕官前置】被本势力禁止仕官的人不该进入登用流程（对应原版
+            // get_employable_person_list 在候选阶段就过滤 banned_kunshu）。
+            //
+            // 【要解决的现网问题】人材府（BuildingWorking.OnCityTurnEnd）的自动登用
+            // 直接读 City.CollectWildPersons，不过滤禁仕官；于是每回合都会派人去登用
+            // 一个已经被挂 ban 的武将。掷骰成功时表面"成功招募"，实际在
+            // Person.BeRecruit 里被禁仕官拦下，人继续留在野 —— 人材府下一回合又来一遍，
+            // 玩家看到的就是"一会成功一会失败、人一直在野，手动登庸却找不到他"。
+            // 在入口就拦掉：不扣行动力、不派任务、不播演出，AI 侧也能拿到 dispatched=false。
+            if (BelongForce != null && dest.IsBannedFrom(BelongForce))
+            {
+                Sango.Log.Info($"*[登用]{person.Name} 无法登用 {dest.Name}：还剩 {dest.BanTimer} 个月禁止仕官 {BelongForce.Name}");
+                return false;
+            }
+
             Scenario scenario = Scenario.Cur;
             ScenarioVariables variables = scenario.Variables;
             int jobId = (int)CityJobType.RecruitPerson;

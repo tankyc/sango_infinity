@@ -2127,7 +2127,16 @@ namespace Sango.Core
             for (int i = 0; i < sRecruitWildCandidates.Count; i++)
             {
                 Person target = sRecruitWildCandidates[i];
-                if (target == null)
+                // 【目标筛选】与玩家侧（城市登庸列表 / 人材府）同一口径：
+                // 只登在野武将，排除特殊武将（异族 / 贼 / 事件）、在职君主，
+                // 以及半年内拒绝过本势力的人（banned_kunshu）。
+                // 旧实现不过滤禁仕官，AI 会每回合派人去登用一个注定被
+                // Person.BeRecruit 拒收的目标，白花行动力与武将空闲名额。
+                if (target == null || !target.IsAlive || target.IsDead)
+                    continue;
+                if (!target.IsWild || target.IsSpecialPerson || target.IsActiveGovernor)
+                    continue;
+                if (city.BelongForce != null && target.IsBannedFrom(city.BelongForce))
                     continue;
 
                 Person recommandPerson = ForceAI.CounsellorRecommendRecruitPerson(city.freePersons, target, null);

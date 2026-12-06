@@ -1191,6 +1191,118 @@ namespace Sango.Core
         static List<Person> sAutoRecruitCandidates = new List<Person>();
 
         /// <summary>
+        /// 人才府自动登用的执行武将快照（已排除人材府自己的工人）。
+        /// 复用同一实例，避免每回合每城都 new List。
+        /// </summary>
+        static List<Person> sAutoRecruitExecutors = new List<Person>();
+
+        /// <summary>
+        /// 人材府自动登用（每回合一次）。
+        ///
+        /// 【口径】与城池 AI 的登用（CityAI.AIRecruitPerson）共用 City.CollectWildPersons，
+        /// 保证"搜索在港关发现的人才"两边都能登到。
+        ///
+        /// 【必须过滤的三类目标】旧实现把在野名册原样交给军师推荐，不做任何筛选：
+        ///   · 被本势力禁仕官的人（半年内拒绝过我方）—— 掷骰可能"成功"，
+        ///     但 Person.BeRecruit 的禁仕官闸门会拒绝，人继续留在野，
+        ///     下一回合又被推荐 → 玩家看到的"一会成功一会失败、人一直在野"就是这条；
+        ///   · 在职君主 / 特殊武将（异族 / 贼 / 事件）—— 本来就不是登用对象；
+        ///   · 已被我方派出登用的目标 —— 避免同一目标叠多个出使任务。
+        /// </summary>
+        /// <param name="city">人材府所在城</param>
+        /// <param name="building">人材府建筑</param>
+        void AutoRecruitFromBuilding(City city, Building building)
+        {
+            if (city == null || building == null || city.BelongForce == null)
+                return;
+
+            city.CollectWildPersons(sAutoRecruitCandidates);
+            if (sAutoRecruitCandidates.Count == 0)
+                return;
+
+            // 【执行武将】人材府的工人不能被自己派出去登用（派走后当回合人材府就没人产出）；
+            // 只有在全城找不到别的空闲武将时，才退回到"工人也可以被派"。
+            sAutoRecruitExecutors.Clear();
+            for (int i = 0; i < city.freePersons.Count; i++)
+            {
+                Person p = city.freePersons[i];
+                if (p == null)
+                    continue;
+                if (building.Workers != null && building.Workers.Contains(p))
+                    continue;
+                sAutoRecruitExecutors.Add(p);
+            }
+            if (sAutoRecruitExecutors.Count == 0)
+            {
+                for (int i = 0; i < city.freePersons.Count; i++)
+                {
+                    Person p = city.freePersons[i];
+                    if (p != null)
+                        sAutoRecruitExecutors.Add(p);
+                }
+            }
+            if (sAutoRecruitExecutors.Count == 0)
+                return;
+
+            // 【单回合上限】按人材府的工人数换登用次数（至少 1 次）。
+            // 旧实现会把本城若有在野武将全部一次性登用，既不真实也会把全城空闲武将占空。
+            int maxPerTurn = building.Workers != null ? building.Workers.Count : 0;
+            if (maxPerTurn <= 0)
+                maxPerTurn = 1;
+
+            int recruited = 0;
+            // 用快照正序遍历：JobRecruitPerson 成功后会从原 wildPersons 移除目标，
+            // 原先「按原列表下标倒序」在跨两个列表后容易跳项/漏人。
+            for (int i = 0; i < sAutoRecruitCandidates.Count && recruited < maxPerTurn; i++)
+            {
+                Person target = sAutoRecruitCandidates[i];
+                if (!CanAutoRecruitTarget(city, target))
+                    continue;
+
+                Person recommandPerson = ForceAI.CounsellorRecommendRecruitPerson(sAutoRecruitExecutors, target, null);
+                if (recommandPerson == null)
+                    continue;
+
+                // out dispatched 区分"真的派出"与"被前置校验拦下"（禁仕官 / 君主 / 目标无城）：
+                // 没派出就不占名额、不算这一回合做了事。
+                city.JobRecruitPerson(recommandPerson, target, out bool dispatched);
+                if (!dispatched)
+                    continue;
+
+                // 执行武将已被占用（同城当场结算会把它从 freePersons 摘掉），
+                // 快照里也要同步摘掉，避免同一人一回合被派给多个目标。
+                sAutoRecruitExecutors.Remove(recommandPerson);
+                recruited++;
+            }
+        }
+
+        /// <summary>
+        /// 人材府自动登用的目标筛选：只登"真的能登"的在野武将。
+        /// </summary>
+        /// <param name="city">人材府所在城</param>
+        /// <param name="target">候选目标</param>
+        /// <returns>可以尝试登用返回 true</returns>
+        static bool CanAutoRecruitTarget(City city, Person target)
+        {
+            if (target == null || !target.IsAlive || target.IsDead)
+                return false;
+            // 只登在野：君主 / 特殊武将 / 其它身份都不在自动登用范围
+            if (!target.IsWild)
+                return false;
+            if (target.IsSpecialPerson || target.IsActiveGovernor)
+                return false;
+            if (city.BelongForce == null)
+                return false;
+            // 【禁仕官】半年内被本势力拒绝过的人不该反复尝试 —— 这是"一会成功一会失败"的根源
+            if (target.IsBannedFrom(city.BelongForce))
+                return false;
+            // 已被我方派出登用的目标不重复派人（对应 Force.IsRecruitingTarget）
+            if (city.BelongForce.IsRecruitingTarget(target))
+                return false;
+            return true;
+        }
+
+        /// <summary>
         /// 回合结束搜索
         /// </summary>
         /// <param name="scenario"></param>
@@ -1213,26 +1325,7 @@ namespace Sango.Core
                     case (int)BuildingKindType.RecruitBuilding:
                         if (building.Workers != null)
                         {
-                            // 人才府自动走军师推荐去登庸在野武将。
-                            // 【人才池含港关】与 CityAI.AIRecruitPerson 同口径（City.CollectWildPersons）：
-                            // 搜索在港关发现的人才落到的是**港关**的 wildPersons，只看本城会永远登用不到。
-                            city.CollectWildPersons(sAutoRecruitCandidates);
-                            if (sAutoRecruitCandidates.Count > 0)
-                            {
-                                // 用快照正序遍历：JobRecruitPerson 成功后会从原 wildPersons 移除目标，
-                                // 原先「按原列表下标倒序」在跨两个列表后容易跳项/漏人。
-                                for (int i = 0; i < sAutoRecruitCandidates.Count; i++)
-                                {
-                                    Person target = sAutoRecruitCandidates[i];
-                                    if (target == null || !target.IsAlive)
-                                        continue;
-                                    Person recommandPerson = ForceAI.CounsellorRecommendRecruitPerson(city.freePersons, target, null);
-                                    if (recommandPerson != null)
-                                    {
-                                        city.JobRecruitPerson(recommandPerson, target);
-                                    }
-                                }
-                            }
+                            AutoRecruitFromBuilding(city, building);
 
                             // 【性能】原 ForEach(lambda) 捕获 city，改为按下标遍历
                             //（SangoObjectList 原为倒序，这里保持一致）。

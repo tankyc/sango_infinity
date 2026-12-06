@@ -3132,10 +3132,18 @@ namespace Sango.Core
                     // 原先这里手写"赋三字段 + 裸 AddPerson + 裸 freePersons.Add + 手改 state"，
                     // 漏掉了在野/未发现名册的摘除，且把刚登场的人直接塞进空闲名单
                     // （他本回合还没行动过，本该等回合刷新后再入名单）。
-                    City becameCity = IsPrisoner ? BelongForce?.CapitalCity : BelongCity;
-                    if (becameCity == null)
+                    //
+                    // 【落城必须取本势力的有效据点】旧实现是
+                    // `becameCity = IsPrisoner ? BelongForce?.CapitalCity : BelongCity`，
+                    // 取的是**父亲个人**的户口城 / 都城。父亲的户口因城陷、迁城或旧档残留
+                    // 指向敌城时（线上日志：马超的户口在曹操的洛阳），儿子就会被送进敌城，
+                    // Enter 触发"外势力在职武将不得入城"拒收并刷一条带完整调用栈的 Error，
+                    // 儿子当回合被改去返程、根本没落位。改为按"本人户口 → 父亲户口 →
+                    // 势力都城 → 最近己方据点 → 全势力任取"逐级解析，每一级都校验归属。
+                    City becameCity;
+                    if (!PrepareDebutCity(x, out becameCity))
                     {
-                        Sango.Log.Error($"*{Name} 的儿子 {x.Name} 成年，但找不到可出仕的城池");
+                        Sango.Log.Error($"*{Name} 的儿子 {x.Name} 成年，但 {BelongForce?.Name ?? "所在势力"} 找不到可出仕的城池");
                         continue;
                     }
 
@@ -3180,6 +3188,103 @@ namespace Sango.Core
         public override bool OnForceTurnEnd(Scenario scenario)
         {
             return base.OnForceTurnEnd(scenario);
+        }
+
+        /// <summary>
+        /// 成年出仕：解析儿子该落在哪座城，并校正跨势力残留户口。
+        /// </summary>
+        /// <param name="child">刚成年的儿子（state = Invalid）</param>
+        /// <param name="city">输出：合法落城</param>
+        /// <returns>找到合法落城返回 true</returns>
+        bool PrepareDebutCity(Person child, out City city)
+        {
+            city = ResolveDebutCity(child);
+            if (city == null)
+                return false;
+
+            // 【户口跨势力残留】儿子的户口若挂在别的势力（旧档 / 城陷 / 迁移残留），
+            // 不能让它经过 SyncFromCity 的"以城为准"把儿子改造成敌方武将。
+            // 这里先摘掉旧城的在籍 / 在野 / 未发现名册，再把户口就地改到合法落城；
+            // 名册登记统一交给紧随其后的 SetState(Normal) -> RebuildRoster，
+            // 避免在 Invalid 身份下提前 AddPerson 造成"不能重复添加"。
+            City own = child.BelongCity;
+            if (own != null && own.BelongForce != BelongForce)
+            {
+                Sango.Log.Warning($"*[入城]{child.Name} 的户口 {own.Name}（{own.BelongForce?.Name ?? "无主"}）"
+                    + $"不属于 {BelongForce?.Name ?? "无主"}，成年出仕改落 {city.Name}");
+                own.RemovePerson(child);
+                own.RemoveWildPerson(child);
+                own.RemoveInvisiblePerson(child);
+                child.BelongCity = city;
+                child.BelongCorps = city.BelongCorps;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 成年出仕的落城解析（对应 Open311 person_debut → person_enter 的 service 选择）。
+        ///
+        /// 每一级都必须校验"该城属于父亲所在势力"，因为父亲的户口 / 势力都城都可能
+        /// 因城陷、迁城、旧档残留而指向已易主的城（线上案例：马超的户口在曹操的洛阳，
+        /// 儿子直接被送进敌城，撞上 Enter 的"外势力在职武将不得入城"）。
+        /// </summary>
+        /// <param name="child">刚成年的儿子，可为空</param>
+        /// <returns>合法落城；势力没有任何据点时返回 null</returns>
+        City ResolveDebutCity(Person child)
+        {
+            Force force = BelongForce;
+
+            // 俘虏（父亲被俘期间儿子成年）：以势力都城为准，绝不落在关押城
+            if (IsPrisoner && force != null)
+            {
+                City prisonCapital = force.CapitalCity;
+                if (prisonCapital != null && prisonCapital.BelongForce == force)
+                    return prisonCapital;
+            }
+
+            // ① 儿子自己的户口城（必须属于本势力）
+            if (child != null && child.BelongCity != null && child.BelongCity.BelongForce == force)
+                return child.BelongCity;
+
+            // ② 父亲的户口城（必须属于本势力）——
+            //    旧实现无条件使用它，父亲户口脏时儿子会被送进敌城
+            if (BelongCity != null && BelongCity.BelongForce == force)
+                return BelongCity;
+
+            if (force == null)
+                return null;
+
+            // ③ 势力都城：CapitalCity 内部已做"君主据点失效 → 同军团都督 → 最近据点"兜底，
+            //    这里再校验一次归属，防止兜底本身也失灵时仍返回敌城
+            City capital = force.CapitalCity;
+            if (capital != null && capital.BelongForce == force)
+                return capital;
+
+            // ④ 以父亲当前所在地为起点找最近的己方据点
+            City from = BelongCity ?? CurrentCity;
+            if (from != null && from.BelongForce != null)
+            {
+                City nearest = from.GetNearnestForceCity();
+                if (nearest != null && nearest.BelongForce == force)
+                    return nearest;
+            }
+
+            // ⑤ 最后兜底：全地图任取一座属于本势力的都市（关 / 港不作出仕落点）
+            Scenario scenario = Scenario.Cur;
+            if (scenario != null && scenario.citySet != null)
+            {
+                City[] cities = scenario.citySet.objects;
+                for (int i = 1; i < cities.Length; i++)
+                {
+                    City c = cities[i];
+                    if (c == null || c.BelongForce != force || !IsUrbanCity(c))
+                        continue;
+                    return c;
+                }
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -3633,12 +3738,32 @@ namespace Sango.Core
 
         public bool JobRecruitPerson(Person person, City targetCity, int type)
         {
+            if (person == null)
+                return false;
+
             // 【君主不可登用】原版候选身份不含 Mibun_Kunshu
             // （get_employable_person_list，s11_sys_person_order_personnel.cpp:904-954）。
             // 候选列表 / 事件入口都可能漏筛，这里在结算前再拦一次，避免白扣行动力与概率。
-            if (person != null && person.IsActiveGovernor)
+            if (person.IsActiveGovernor)
             {
                 Sango.Log.Warning($"*[登用]{Name} 无法登用 {person.Name}：对方是{person.BelongForce?.Name}的君主");
+                return false;
+            }
+
+            // 【禁止仕官必须在掷骰前拦】
+            //
+            // BeRecruit 内部也有一道禁仕官检查，但它位于掷骰之后：
+            //   掷骰成功 → BeRecruit 拒绝归顺 → 本方法仍返回 true
+            //   → 界面播报"成功招募了XX"、功绩按成功 +200、技巧点照发，
+            //   而人还好端端留在在野名册里，下一回合人材府又会继续登用他。
+            // 玩家看到的就是"一会成功一会失败，人一直在野"。
+            //
+            // 语义上"半年内禁止仕官本势力"的人本来就不该进入掷骰（原版是候选阶段就过滤掉的），
+            // 所以这里直接按无效处理：不掷骰、不计成败、不再重复挂禁仕官。
+            Force targetForce = targetCity != null ? targetCity.BelongForce : null;
+            if (targetForce != null && person.IsBannedFrom(targetForce))
+            {
+                Sango.Log.Info($"*[登用]{Name} 无法登用 {person.Name}：还剩 {person.BanTimer} 个月禁止仕官 {targetForce.Name}，本次不结算");
                 return false;
             }
 
@@ -3661,7 +3786,13 @@ namespace Sango.Core
 
             if (success)
             {
-                person.BeRecruit(this, targetCity);
+                // 【真实归顺才算成功】掷骰过了不等于归顺成功：
+                // BeRecruit 内部还可能因为君主身份 / 禁止仕官 / 名册或户口异常而拒绝。
+                // 旧实现把这里当成"必然归顺"，于是出现"播报成功、功绩 +200、技巧点照发，
+                // 人却还在野"的假成功（玩家反馈的"人材府一会成功一会失败、人一直在野"即此）。
+                // 以 BeRecruit 的真实结果为准，失败时按失败分档结算功绩，界面也不会再谎报成功。
+                if (!person.BeRecruit(this, targetCity))
+                    success = false;
             }
             else
             {
@@ -3804,7 +3935,17 @@ namespace Sango.Core
             Sango.Log.Info($"@登庸@{myForce.Name} 登用 {target.Name} 失败，{PersonStateSystem.BanMonthsAfterLeavingForce} 个月内禁止其仕官本势力");
         }
 
-        public void BeRecruit(Person person, City targetCity)
+        /// <summary>
+        /// 登用归顺（把本人收编进 <paramref name="targetCity"/> 所属势力）。
+        /// </summary>
+        /// <param name="person">执行登用的武将</param>
+        /// <param name="targetCity">归顺后所属城</param>
+        /// <returns>
+        /// 是否**真的完成归顺**。调用方（<see cref="JobRecruitPerson(Person,City,int)"/>）
+        /// 必须以本返回值作为登用成败，不能再拿掷骰结果当结论 ——
+        /// 否则会出现"播报成功、发了功绩，人还在野"的假成功。
+        /// </returns>
+        public bool BeRecruit(Person person, City targetCity)
         {
             // 【必须判空】person 是出使归来的执行武将，targetCity 是他的户口城（BelongCity）。
             //
@@ -3816,7 +3957,7 @@ namespace Sango.Core
             if (person == null || targetCity == null)
             {
                 Sango.Log.Warning($"*[登用]{Name} 加入失败：{(person == null ? "执行武将" : "执行武将的所属城")}已不存在（势力灭亡 / 城陷 / 下野）");
-                return;
+                return false;
             }
 
             // 【异常隔离】归顺是个多步骤事务（摘名册 → 换势力 → 换户口 → 重算太守/都督），
@@ -3826,11 +3967,12 @@ namespace Sango.Core
             // 这里兜住并只放弃"本次归顺"：宁可武将留在原处，也不能让演出队列停摆。
             try
             {
-                BeRecruitInternal(person, targetCity);
+                return BeRecruitInternal(person, targetCity);
             }
             catch (System.Exception e)
             {
                 Sango.Log.Error($"*[登用]{Name} 归顺过程异常，已放弃本次归顺：{e}");
+                return false;
             }
         }
 
@@ -3839,7 +3981,8 @@ namespace Sango.Core
         /// </summary>
         /// <param name="person">执行登用的武将（归顺后加入的目标势力）</param>
         /// <param name="targetCity">归顺后所属城</param>
-        void BeRecruitInternal(Person person, City targetCity)
+        /// <returns>是否真的完成归顺</returns>
+        bool BeRecruitInternal(Person person, City targetCity)
         {
             // 【君主不可被登用】势力尚存的君主一旦被挖走，原势力会失去 mGovernor
             // （Force.Name / CapitalCity / IsAlive 全部派生自它），紧接着触发势力灭亡、
@@ -3855,7 +3998,7 @@ namespace Sango.Core
             if (IsActiveGovernor)
             {
                 Sango.Log.Warning($"*[登用]{Name} 是{BelongForce?.Name}的君主，拒绝归顺（君主只能被释放或处斩）");
-                return;
+                return false;
             }
 
             // 【禁止仕官】最后一道闸：候选列表已经过滤过，这里防的是
@@ -3863,7 +4006,7 @@ namespace Sango.Core
             if (IsBannedFrom(targetCity.BelongForce))
             {
                 Sango.Log.Warning($"*[登用]{Name} 半年内被 {targetCity.BelongForce?.Name} 禁止仕官，本次登用无效");
-                return;
+                return false;
             }
 
             Sango.Log.Info($"[{person.BelongForce?.Name}]<{person.Name}>登庸成功, {Name}加入了势力{person.BelongForce?.Name}");
@@ -3940,6 +4083,12 @@ namespace Sango.Core
                 }
             }
             ActionOver = true;
+
+            // 【结果校验】归顺事务走完后再核对一次真实归属：
+            // PersonStateSystem.Recruit 在"目标城无势力 / 君主保护 / 名册异常"等分支会静默返回，
+            // 单看代码路径无法保证成功，必须用实际势力兜底，否则又会退回
+            // "播报成功、人还在野"的假成功。
+            return BelongForce != null && BelongForce == targetCity.BelongForce;
         }
 
         /// <summary>
