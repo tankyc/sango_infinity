@@ -1262,6 +1262,8 @@ namespace Sango.Core
             HantuPopulation.Prepare(this, initializeScenario: Info?.isSave == false);
             Sango.Log.Info("世界初始化[3/5] 剧本 Init", Sango.Log.LogType.World);
             this.Init(this);
+            // 地图与城池都已就绪：优先同步读取 Save/RouteCache 下的预热文件
+            RouteCachePersistence.TryLoadSync(this);
             // 【新开局 · 忠诚度自检】只对新开局生效；读档必须保留玩家存档里的真实忠诚，
             // 不能被兜底逻辑覆盖。见 FixupInitialLoyalty 的说明。
             if (Info != null && !Info.isSave)
@@ -1270,6 +1272,10 @@ namespace Sango.Core
             GameController.Instance.Reset();
             Sango.Log.Info("世界初始化[5/5] 进入游戏 Start", Sango.Log.LogType.World);
             this.Start();
+            // 【AI 预热】首个 PriorityAction 调用含约 32ms 的首次 JIT/初始化，
+            // 放在加载阶段跑一次，避免落到第一个 AI 帧。只读评估，不写协同计划。
+            TroopAIUtility.Warmup(this);
+            FrontPlanner.Warmup(this);
             MapRender.Instance.OnMapLoaded -= OnWorldLoaded;
             Sango.Log.Info("世界初始化完成", Sango.Log.LogType.World);
         }
@@ -2216,11 +2222,15 @@ namespace Sango.Core
         bool isThreadPause = false;
         public void Start()
         {
-            MapRender.Instance.SetCamera(View.cameraPosition, View.cameraRotation, View.cameraDistance);
+            // View 来自剧本 JSON 的 View 段；老存档 / 手工编辑过的剧本可能缺少该段，
+            // 直接取 View.cameraPosition 会抛空引用并中断开局
+            //（实战崩栈：OnWorldLoaded → Start）。
+            if (MapRender.Instance != null && View != null)
+                MapRender.Instance.SetCamera(View.cameraPosition, View.cameraRotation, View.cameraDistance);
 
             MakeForceQuene();
             // 恢复游戏
-            if (Info.curForceId > 0)
+            if (Info != null && Info.curForceId > 0)
             {
                 // 【空队列保护】MakeForceQuene() 可能排出空队列：没有存活势力、
                 // playerForceList 为空、或存档里的势力已全部灭亡。
@@ -2290,6 +2300,9 @@ namespace Sango.Core
 
         public void MakeForceQuene()
         {
+            if (Info == null || forceSet == null)
+                return;
+
             // 玩家排到最前面
             if (Info.playerForceList != null)
             {
@@ -2420,6 +2433,10 @@ namespace Sango.Core
 
         public bool RunForces()
         {
+            // 剧本测试模式：单势力推进时，等待玩家点击"下一势力"
+            if (ScenarioTestMode.IsForceStepBlocked)
+                return false;
+
             // 处理当前势力的逻辑
             if (CurRunForce != null && CurRunForce.IsAlive)
             {
@@ -2430,6 +2447,13 @@ namespace Sango.Core
                     CurRunForce.OnForceTurnEnd(this);
                     GameEvent.OnForceTurnEnd?.Invoke(CurRunForce, this);
                     CurRunForce = null;
+
+                    // 单势力模式：一个势力行动结束后挂起，等待下一次点击
+                    if (ScenarioTestMode.ShouldBlockAfterForce())
+                    {
+                        ScenarioTestMode.NotifyForceCompleted();
+                        return false;
+                    }
                 }
             }
             // 完成一轮
@@ -2623,6 +2647,10 @@ namespace Sango.Core
 
                 Sango.Log.Warning($"{GetDateStr()}  第{Info.turnCount}回");
                 MakeForceQuene();
+
+                // 剧本测试模式：单步回合暂停 / 达到目标回合自动结束
+                if (ScenarioTestMode.Enabled)
+                    ScenarioTestMode.NotifyTurnCompleted(this);
 
                 HasTurnEnded = false;
                 HasTurnStarted = false;

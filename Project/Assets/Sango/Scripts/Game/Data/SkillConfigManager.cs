@@ -139,30 +139,45 @@ namespace Sango.Core
             string skillConfigPath = mod.GetFullPath("Data/Skill/Skills.json");
             if (File.Exists(skillConfigPath))
             {
-                JsonSerializerSettings jsonSerializerSettings = new JsonSerializerSettings();
-                jsonSerializerSettings.Converters.Add(new SangoObjectMapConverter<Skill>());
-                SangoObjectMap<Skill> modSkills = JsonConvert.DeserializeObject<SangoObjectMap<Skill>>(File.ReadAllText(skillConfigPath), jsonSerializerSettings);
-                if (modSkills != null)
+                // 模组配置格式错误（非数字 Id、坏 JSON 等）不能让整个模组加载中断
+                try
                 {
-                    modSkills.ForEach(skill =>
+                    JsonSerializerSettings jsonSerializerSettings = new JsonSerializerSettings();
+                    jsonSerializerSettings.Converters.Add(new SangoObjectMapConverter<Skill>());
+                    SangoObjectMap<Skill> modSkills = JsonConvert.DeserializeObject<SangoObjectMap<Skill>>(File.ReadAllText(skillConfigPath), jsonSerializerSettings);
+                    if (modSkills != null)
                     {
-                        _skillConfigs.Add(skill);
-                    });
+                        modSkills.ForEach(skill =>
+                        {
+                            _skillConfigs.Add(skill);
+                        });
+                    }
+                }
+                catch (System.Exception e)
+                {
+                    Sango.Log.Error($"加载模组技能配置失败[{skillConfigPath}]: {e.Message}");
                 }
             }
 
             string buffConfigPath = mod.GetFullPath("Data/Skill/Buffs.json");
             if (File.Exists(buffConfigPath))
             {
-                JsonSerializerSettings jsonSerializerSettings = new JsonSerializerSettings();
-                jsonSerializerSettings.Converters.Add(new SangoObjectMapConverter<Buff>());
-                SangoObjectMap<Buff> modBuffs = JsonConvert.DeserializeObject<SangoObjectMap<Buff>>(File.ReadAllText(buffConfigPath), jsonSerializerSettings);
-                if (modBuffs != null)
+                try
                 {
-                    modBuffs.ForEach(buff =>
+                    JsonSerializerSettings jsonSerializerSettings = new JsonSerializerSettings();
+                    jsonSerializerSettings.Converters.Add(new SangoObjectMapConverter<Buff>());
+                    SangoObjectMap<Buff> modBuffs = JsonConvert.DeserializeObject<SangoObjectMap<Buff>>(File.ReadAllText(buffConfigPath), jsonSerializerSettings);
+                    if (modBuffs != null)
                     {
-                        _buffConfigs.Add(buff);
-                    });
+                        modBuffs.ForEach(buff =>
+                        {
+                            _buffConfigs.Add(buff);
+                        });
+                    }
+                }
+                catch (System.Exception e)
+                {
+                    Sango.Log.Error($"加载模组Buff配置失败[{buffConfigPath}]: {e.Message}");
                 }
             }
         }

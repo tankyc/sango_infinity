@@ -14,6 +14,7 @@
  *   · 军团长性格 → Doctrine（进取 / 均衡 / 保守），影响进攻门槛与预备队比例。
  */
 
+using System;
 using System.Collections.Generic;
 
 namespace Sango.Core
@@ -166,6 +167,48 @@ namespace Sango.Core
             orders.Clear();
             lastTargetByCity.Clear();
             lastTargetTurn.Clear();
+        }
+
+        /// <summary>
+        /// 加载阶段预热：选一个已有城池的势力跑一次完整 Plan，然后清空订单与跨回合记忆。
+        ///
+        /// Plan 是大型方法，Mono 首次调用约 40ms（实测 FrontPlan max 40.85ms，整轮仅一次）。
+        /// 预热后首个 AI 帧不再承担这段 JIT；结束后 ClearMemory 保证不留下任何订单状态。
+        /// </summary>
+        public static void Warmup(Scenario scenario)
+        {
+            if (scenario == null || scenario.forceSet == null)
+                return;
+
+            Force sample = null;
+            for (int i = 0; i < scenario.forceSet.Count; i++)
+            {
+                Force force = scenario.forceSet[i];
+                if (force == null || !force.IsAlive)
+                    continue;
+                if (force.CityList == null || force.CityList.Count == 0)
+                    continue;
+                sample = force;
+                break;
+            }
+            if (sample == null)
+                return;
+
+            try
+            {
+                AIWorldSnapshot snapshot = AIWorldSnapshot.EnsureCurrent(scenario);
+                Plan(sample, scenario, snapshot);
+                IsPreferredTarget(sample, sample.CityList[0]);
+                GetOrder(sample);
+            }
+            catch (Exception e)
+            {
+                Sango.Log.Warning("[AI预热] FrontPlanner 预热失败: " + e.Message);
+            }
+            finally
+            {
+                ClearMemory();
+            }
         }
 
         /// <summary>为势力生成本回合战役订单。</summary>

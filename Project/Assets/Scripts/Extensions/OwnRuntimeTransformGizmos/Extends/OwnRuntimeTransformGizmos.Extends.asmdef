@@ -1,0 +1,16 @@
+{
+    "name": "OwnRuntimeTransformGizmos.Extends",
+    "rootNamespace": "",
+    "references": [
+        "OwnRuntimeTransformGizmos.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

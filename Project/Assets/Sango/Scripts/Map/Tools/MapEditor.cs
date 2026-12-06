@@ -349,15 +349,30 @@ namespace Sango.Tools
             menuData.Add("视图/-", null); // 分隔线
             menuData.Add("视图/加载高度", () =>
             {
+                if (map == null || map.mapData == null)
+                {
+                    Sango.Log.Error("[地图编辑器] 地图数据尚未初始化，无法加载高度");
+                    return;
+                }
                 map.mapData.LoadHeight();
 
             });
             menuData.Add("视图/加载图层", () =>
             {
+                if (map == null || map.mapData == null)
+                {
+                    Sango.Log.Error("[地图编辑器] 地图数据尚未初始化，无法加载图层");
+                    return;
+                }
                 map.mapData.LoadLayer();
             });
             menuData.Add("视图/加载水", () =>
             {
+                if (map == null || map.mapData == null)
+                {
+                    Sango.Log.Error("[地图编辑器] 地图数据尚未初始化，无法加载水");
+                    return;
+                }
                 map.mapData.LoadWater();
 
             });
@@ -554,7 +569,7 @@ namespace Sango.Tools
             {
                 if (city != null)
                 {
-                    city.Render = new EditorBuildingRender(city);
+                    city.Render = Sango.Core.RenderFactory.CreateEditorBuilding(city);
                     Sango.Log.Info($"城市已加载: {city.Name}");
                 }
             }

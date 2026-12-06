@@ -27,9 +27,23 @@ namespace Sango.Core
             }
         }
 
+        static int seedOverride = -1;
+
+        /// <summary>测试用：固定后续所有 Init() 的种子。</summary>
+        public static void SetSeedOverride(int seed)
+        {
+            seedOverride = seed;
+            Init(seed);
+        }
+
+        public static void ClearSeedOverride()
+        {
+            seedOverride = -1;
+        }
+
         public static void Init()
         {
-            random = new Random(Guid.NewGuid().GetHashCode());
+            random = new Random(seedOverride >= 0 ? seedOverride : Guid.NewGuid().GetHashCode());
         }
 
         /// <summary>

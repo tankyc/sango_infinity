@@ -71,16 +71,6 @@ namespace Sango.Render
         static MapHeadbarManager instance;
 
         /// <summary>
-        /// 让 headbar 正面朝向相机所需的 180° Y 轴翻转。
-        ///
-        /// uGUI 世界空间 Canvas 的正面法线是 -Z，而 <see cref="BillboardUI"/> 原实现
-        /// <c>LookAt(pos + camRot * back, camRot * up)</c> 等价于 <c>camRot * 180°Y</c>；
-        /// 直接写 <c>camRot</c> 会把背面朝向相机（uGUI 默认 Cull Off → 文字左右镜像）。
-        /// 缓存成静态值，避免每帧为每个 headbar 各算一次 <c>Quaternion.Euler</c>。
-        /// </summary>
-        static readonly Quaternion FacingCamera180 = Quaternion.Euler(0f, 180f, 0f);
-
-        /// <summary>
         /// 全局单例。首次访问时自动创建，随场景卸载一起销毁（销毁后再次访问会重建）。
         /// </summary>
         public static MapHeadbarManager Instance
@@ -325,9 +315,7 @@ namespace Sango.Render
         /// <summary>
         /// 写入单个 headbar 的位置 / 朝向 / 缩放。
         /// 计算口径与 <see cref="BillboardUI"/> 的原实现逐项对齐：
-        ///   · 朝向 = 相机朝向再绕 Y 轴转 180°（原 LookAt(cam.rotation * back, cam.rotation * up)
-        ///     的等价写法；少转这 180° 就变成背面朝相机，uGUI 默认 Cull Off 会把整块牌子
-        ///     镜像渲染，看起来就是"城市名字板反了"）
+        ///   · 朝向 = 相机朝向（原 LookAt(cam.rotation * back, cam.rotation * up) 的等价写法）
         ///   · 偏移 = cacheOffset + Lerp(offsetFactor, zero, factor)，在锚点局部空间内
         ///   · 缩放 = Lerp(initScale * scaleFactor.x, initScale * scaleFactor.y, factor)
         ///           再乘一个按视深算出的屏幕保底系数（见 <see cref="CalcMinScreenScale"/>）
@@ -358,7 +346,7 @@ namespace Sango.Render
 
             Transform hb = e.headbar;
             hb.position = e.anchor.TransformPoint(localOffset);
-            hb.rotation = camRot * FacingCamera180;
+            hb.rotation = camRot;
             hb.localScale = localScale;
         }
 

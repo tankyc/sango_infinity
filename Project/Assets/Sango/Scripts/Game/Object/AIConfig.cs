@@ -163,6 +163,17 @@ namespace Sango.Core
         public bool supportCrossCorpsAsGarrison = true;
 
         /// <summary>
+        /// 派兵支援时是否做目标容量预检（默认开）。
+        ///
+        /// 开：目标据点兵力已满 / 剩余容量不足以再容纳一支支援队时，不再派兵；
+        ///     同一目标单回合派多支时，累计派出兵力不超过目标剩余容量
+        ///     （<see cref="City.TroopsLimit"/> - 当前兵力）。
+        /// 关：恢复旧行为，可能把远超港口/关隘容量的部队塞进去，
+        ///     抵达 EnterCity 时被 AddTroops 按上限截断，多出的兵凭空消失。
+        /// </summary>
+        public bool supportTargetCapacityGuard = true;
+
+        /// <summary>
         /// 驻防型协防部队在目标城"连续无战事"多少回合后返回所属城（默认 3）。
         /// 0 或负数表示不自动返回（一直驻守到目标城失守 / 部队断粮等）。
         /// </summary>
@@ -1265,6 +1276,27 @@ namespace Sango.Core
         /// <summary>需求分在运输目标选择中的叠加权重。</summary>
         public float logisticsDemandBias = 2f;
 
+        /// <summary>
+        /// 是否启用路线风险切换（R2）：走廊保持出门时的静态走向，
+        /// 每回合只比较“主路 vs 备路”下一段的实时风险，必要时切到更安全的一条。
+        /// </summary>
+        public bool useRouteRiskSwitch = true;
+
+        /// <summary>路线风险比较的前瞻格数（只算接下来这么多格，避免长途代价干扰局部判断）。</summary>
+        public int routeRiskLookahead = 8;
+
+        /// <summary>切路阈值（百分比）：备路风险低于主路的该比例才切换，防止两边接近时反复横跳。</summary>
+        public int routeRiskSwitchRatio = 60;
+
+        /// <summary>两次切路之间的最小回合间隔，避免同一支部队来回切换。</summary>
+        public int routeRiskSwitchCooldownTurns = 3;
+
+        /// <summary>
+        /// 施法范围光环加成按技能只算一次（A/B 开关）。
+        /// 关闭时退回“每个落点查一次 AuraManager”的旧路径。
+        /// </summary>
+        public bool useSkillRangeAuraCache = true;
+
         /// <summary>是否启用组合技编排（火球 + 点火等）。</summary>
         public bool useComboPlanner = true;
 
@@ -1318,6 +1350,48 @@ namespace Sango.Core
 
         /// <summary>计划目标已够伤害（收尾阶段）时，非收尾部队继续打该目标的降权倍率。</summary>
         public float cooperationReleasePenalty = 0.7f;
+
+        /// <summary>
+        /// 是否启用战场节奏调度（FieldTempoPlanner）：
+        /// 撤退部队先行、器械通道预约、待机友军让路。
+        /// </summary>
+        public bool useFieldOrderScheduler = true;
+
+        /// <summary>是否允许调度器为攻城器械预约通道 / 让路。</summary>
+        public bool usePassageReservation = true;
+
+        /// <summary>攻城器械自动寻找目标城的半径（格）。</summary>
+        public int siegePassageRadius = 6;
+
+        /// <summary>让路判定的"城下"半径：占位友军距城中心不超过该值才考虑让路。</summary>
+        public int passageYieldRadius = 2;
+
+        /// <summary>单军团每回合最多下达的让路命令数。</summary>
+        public int passageReservationMax = 4;
+
+        /// <summary>判定"兵力偏低需要优先撤离"的兵力比例。</summary>
+        public float retreatTroopRatio = 0.35f;
+
+        /// <summary>是否启用位移战法规划（DisplacementPlanner）。</summary>
+        public bool useDisplacementPlanner = true;
+
+        /// <summary>位移落点带来的最大候选加权倍率（1 表示不加权）。</summary>
+        public float displacementMaxBonus = 1.6f;
+
+        /// <summary>是否启用计策选择层（StratagemSelector）。</summary>
+        public bool useStratagemSelector = true;
+
+        /// <summary>每个协作个体同时保留的计策数上限。</summary>
+        public int stratagemMaxActive = 2;
+
+        /// <summary>同一计策再次入选的冷却回合数。</summary>
+        public int stratagemCooldownTurns = 6;
+
+        /// <summary>计策有效回合数（过期后释放目标偏好）。</summary>
+        public int stratagemHorizonTurns = 3;
+
+        /// <summary>计策目标候选的加权倍率。</summary>
+        public float stratagemTargetBias = 1.25f;
 
         /// <summary>是否启用部队目标预约（抑制溢出伤害）。</summary>
         public bool useTargetReservation = true;

@@ -51,7 +51,7 @@ namespace Sango.UI
         {
             if (target.IsAlive)
             {
-                ObjectRender targetRender = target.GetRender();
+                IRender targetRender = target.GetRender();
                 if (targetRender != null)
                 {
                     transform.position = targetRender.GetPosition();

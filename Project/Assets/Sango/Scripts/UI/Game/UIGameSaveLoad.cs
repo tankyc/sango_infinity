@@ -545,6 +545,17 @@ namespace Sango.UI
         /// </summary>
         public bool RenderCities(ShortScenario scenario)
         {
+            // 存档正文缺失（地图/城池未加载或损坏）时直接清空形势图，
+            // 避免取 Map / citySet 的空引用把读档界面打断
+            if (scenario == null || scenario.Map == null || scenario.citySet == null || mapBounds == null)
+            {
+                for (int j = 0; j < cityList.Count; j++)
+                {
+                    cityList[j].SetActive(false);
+                }
+                return false;
+            }
+
             int i = 0;
             foreach (ShortCity city in scenario.citySet)
             {
@@ -575,9 +586,14 @@ namespace Sango.UI
                 Image bgImg = cityObj.transform.GetChild(0).GetComponent<Image>();
                 if (city.BelongForceId > 0)
                 {
-                    ShortForce shortForce = scenario.forceSet[city.BelongForceId];
-                    Flag flag = scenario.CommonData.Flags[shortForce.Flag];
-                    bgImg.color = flag.color;
+                    // 下标保护：forceSet / Flags 都是定长数组容器，存档里势力或旗号 Id
+                    // 超出容器长度时会抛 IndexOutOfRangeException（实战崩栈：RenderCities）。
+                    // 统一走 Get() 判空，缺失时按无主城池处理。
+                    ShortForce shortForce = scenario.forceSet != null ? scenario.forceSet.Get(city.BelongForceId) : null;
+                    Flag flag = (shortForce != null && shortForce.Flag > 0
+                        && scenario.CommonData != null && scenario.CommonData.Flags != null)
+                        ? scenario.CommonData.Flags.Get(shortForce.Flag) : null;
+                    bgImg.color = flag != null ? flag.color : Color.white;
                 }
                 else
                 {

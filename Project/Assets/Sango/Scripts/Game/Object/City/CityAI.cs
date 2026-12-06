@@ -4211,9 +4211,13 @@ namespace Sango.Core
         /// 城内最少留守兵力（0 = 不限制）。组建时最多抽走 <c>city.troops - minKeepTroops</c>，
         /// 保证不会把守军抽到"回城门槛"以下（否则下一回合守城部队就会因城内兵力不足返城）。
         /// </param>
+        /// <param name="maxEmitTroops">
+        /// 本次编成兵力上限（0 = 不限制）。用于"支援目标城"时按目标剩余容量限制单支规模，
+        /// 避免抵达后 AddTroops 按 TroopsLimit 截断产生兵力蒸发。
+        /// </param>
         /// <returns>创建的部队</returns>
         public static Troop AIMakeTroop(City city, int minTurn, bool isAttack, Scenario scenario,
-            int minKeepTroops = 0)
+            int minKeepTroops = 0, int maxEmitTroops = 0)
         {
             if (city.troops <= 0) return null;
 
@@ -4426,6 +4430,10 @@ namespace Sango.Core
                 if (allowed < maxTroopNum)
                     maxTroopNum = allowed;
             }
+
+            // 【目标容量】支援并兵时单支编成不超过目标剩余容量，避免抵达后按 TroopsLimit 截断。
+            if (maxEmitTroops > 0 && maxTroopNum > maxEmitTroops)
+                maxTroopNum = maxEmitTroops;
 
             maxTroopNum = city.itemStore.CheckCostMin(spType.costItems, maxTroopNum);
 

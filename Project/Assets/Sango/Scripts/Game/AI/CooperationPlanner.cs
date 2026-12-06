@@ -56,6 +56,18 @@ namespace Sango.Core
         Rearguard = 4,
         /// <summary>区域封锁：卡住敌军增援通道。</summary>
         Blockade = 5,
+        /// <summary>掩护撤退：断后部队贴着撤退中的友军，挡住追兵。</summary>
+        CoveredRetreat = 6,
+        /// <summary>换防：生力军顶上前线，受损部队撤回。</summary>
+        Rotation = 7,
+        /// <summary>控制链：控制部队先手，突击部队同回合集火。</summary>
+        ControlChain = 8,
+        /// <summary>截辎重：拦截敌方运输队。</summary>
+        Interdict = 9,
+        /// <summary>护航：保护己方运输队。</summary>
+        SupplyEscort = 10,
+        /// <summary>围歼：多方向堵住退路后集火。</summary>
+        Encircle = 11,
     }
 
     /// <summary>计划阶段。</summary>
@@ -84,6 +96,16 @@ namespace Sango.Core
         Engineer = 5,
         Rearguard = 6,
         Blockade = 7,
+        /// <summary>清道：为器械 / 主力让开通道。</summary>
+        PathClearer = 8,
+        /// <summary>控制：用混乱 / 伪报 / 妖术先手压制目标。</summary>
+        Controller = 9,
+        /// <summary>换防生力军：顶替受损部队。</summary>
+        Relief = 10,
+        /// <summary>屏护：贴住受保护对象，清理近身敌军。</summary>
+        Screen = 11,
+        /// <summary>截击：专门追杀运输队 / 援军。</summary>
+        Interdictor = 12,
     }
 
     /// <summary>一条协作计划里的角色分配（只读使用）。</summary>
@@ -127,6 +149,11 @@ namespace Sango.Core
         public float Confidence;
         public readonly List<CooperationRole> Roles = new List<CooperationRole>(4);
 
+        /// <summary>诊断计数：是否已统计为"进入进攻阶段"。</summary>
+        internal bool assaultCounted;
+        /// <summary>诊断计数：是否已统计为"目标完成"。</summary>
+        internal bool completedCounted;
+
         /// <summary>取某支部队在本计划中的角色；不在计划中返回 null。</summary>
         public CooperationRole FindRole(int troopId)
         {
@@ -167,9 +194,74 @@ namespace Sango.Core
         }
     }
 
+    /// <summary>协作层统计（供测试/诊断读取）。</summary>
+    public sealed class CooperationStats
+    {
+        public int plansCreated;
+        public int multiTroopPlans;
+        public int assaultPlans;
+        public int completedPlans;
+        public int participantRoles;
+        public int maxParticipants;
+        public int focusFirePlans;
+        public int pincerPlans;
+        public int siegePlans;
+        public int rearguardPlans;
+        public int interceptRoles;
+        public int blockadeRoles;
+        public int coveredRetreatPlans;
+        public int rotationPlans;
+        public int controlChainPlans;
+        public int interdictPlans;
+        public int supplyEscortPlans;
+        public int encirclePlans;
+
+        public void Reset()
+        {
+            plansCreated = 0;
+            multiTroopPlans = 0;
+            assaultPlans = 0;
+            completedPlans = 0;
+            participantRoles = 0;
+            maxParticipants = 0;
+            focusFirePlans = 0;
+            pincerPlans = 0;
+            siegePlans = 0;
+            rearguardPlans = 0;
+            interceptRoles = 0;
+            blockadeRoles = 0;
+            coveredRetreatPlans = 0;
+            rotationPlans = 0;
+            controlChainPlans = 0;
+            interdictPlans = 0;
+            supplyEscortPlans = 0;
+            encirclePlans = 0;
+        }
+
+        public CooperationStats Clone()
+        {
+            return (CooperationStats)MemberwiseClone();
+        }
+    }
+
     /// <summary>部队协作层。</summary>
     public static class CooperationPlanner
     {
+        static readonly CooperationStats stats = new CooperationStats();
+
+        /// <summary>本剧本累计协作统计（测试报告用）。</summary>
+        public static CooperationStats Stats { get { return stats; } }
+
+        public static CooperationStats GetStatsCopy()
+        {
+            return stats.Clone();
+        }
+
+        public static void ResetStats()
+        {
+            stats.Reset();
+        }
+
         // 与 ComboPlanner 保持同一口径（TroopType.kind 的战斗器械 / 攻城器械）
         const int KindMachine = 8;
         const int KindSiegeArtillery = 9;
@@ -217,6 +309,7 @@ namespace Sango.Core
             boards.Clear();
             troopPlan.Clear();
             recordTurn.Clear();
+            stats.Reset();
         }
 
         /// <summary>
@@ -287,6 +380,15 @@ namespace Sango.Core
                         usedTroops.Add(plan.Roles[j].TroopId);
                 }
 
+                // 统一仲裁：先保命 / 保通道，再谈集火与攻城。
+                // 顺序即优先级：掩护撤退 > 换防 > 截辎重 > 护航 > 控制链 > 围歼 >
+                //               集火 / 包抄 > 攻城梯队 > 断后。
+                CollectCoveredRetreatPlans(force, corps, scenario, board, cfg, maxPlans, maxParts);
+                CollectRotationPlans(force, corps, scenario, board, cfg, maxPlans, maxParts);
+                CollectInterdictPlans(force, corps, scenario, board, cfg, maxPlans, maxParts, scanRadius);
+                CollectSupplyEscortPlans(force, corps, scenario, board, cfg, maxPlans, maxParts);
+                CollectControlChainPlans(force, corps, scenario, board, cfg, maxPlans, maxParts, scanRadius);
+                CollectEncirclePlans(force, corps, scenario, board, cfg, maxPlans, maxParts, scanRadius);
                 CollectTroopPlans(force, corps, scenario, board, cfg, maxPlans, maxParts, scanRadius);
                 CollectCityPlans(force, corps, scenario, board, cfg, maxPlans, maxParts, scanRadius);
                 CollectRearguardPlans(force, corps, scenario, board, cfg, maxPlans, maxParts);
@@ -396,6 +498,49 @@ namespace Sango.Core
                     list.ScaleWeights(PredEnemyNearAnchor, roleBias, false);
                     break;
                 }
+                case CooperationRoleKind.PathClearer:
+                {
+                    // 清道：只做一件事 —— 尽快离开器械的射击通道。
+                    activeAnchor = role.StagingCell != null ? role.StagingCell : plan.Anchor;
+                    list.ScaleWeights(PredApproachStaging, stagingBias, false);
+                    break;
+                }
+                case CooperationRoleKind.Controller:
+                {
+                    // 控制：优先对控制链目标施放混乱 / 伪报；没有控制技时也会靠近目标。
+                    activeAnchor = plan.Anchor;
+                    list.ScaleWeights(PredTargetsPlan, roleBias, false);
+                    list.ScaleWeights(PredApproachStaging, stagingBias, false);
+                    break;
+                }
+                case CooperationRoleKind.Relief:
+                {
+                    // 换防：生力军顶上受损部队的位置，并清理贴脸敌军。
+                    activeAnchor = plan.Anchor;
+                    activeRadius = 4;
+                    list.ScaleWeights(PredStayNearAnchor, stagingBias, false);
+                    list.ScaleWeights(PredEnemyNearAnchor, roleBias, false);
+                    break;
+                }
+                case CooperationRoleKind.Screen:
+                {
+                    // 屏护：贴住受保护对象，优先打贴近的敌人。
+                    activeAnchor = plan.Anchor;
+                    activeRadius = 3;
+                    list.ScaleWeights(PredStayNearAnchor, stagingBias, false);
+                    activeRadius = 4;
+                    list.ScaleWeights(PredEnemyNearAnchor, roleBias, false);
+                    break;
+                }
+                case CooperationRoleKind.Interdictor:
+                {
+                    // 截击：锁定运输队 / 援军，并朝其当前位置推进。
+                    activeAnchor = plan.Anchor;
+                    activeRadius = 4;
+                    list.ScaleWeights(PredTargetsRoleTarget, roleBias, false);
+                    list.ScaleWeights(PredApproachStaging, stagingBias, false);
+                    break;
+                }
             }
 
             // 多次 sort=false 之后统一排序一次，避免热路径上重复 O(n log n)。
@@ -457,9 +602,15 @@ namespace Sango.Core
             if (plan.Phase == CooperationPhase.Gathering)
             {
                 if (AllRolesInPosition(plan))
+                {
                     plan.Phase = CooperationPhase.Assault;
+                    MarkAssault(plan);
+                }
                 else if (plan.RequiresSync && turn >= plan.SyncTurn + cfg.cooperationSyncToleranceTurns)
+                {
                     plan.Phase = CooperationPhase.Assault;
+                    MarkAssault(plan);
+                }
             }
 
             role.EtaTurn = turn;
@@ -605,7 +756,7 @@ namespace Sango.Core
 
             // 让目标预约层跳过这条计划的目标：计划内的集中火力不应被"重复目标降权"抵消。
             // 黑板每回合 BeginTurn 会 Reset，这里登记只在当前回合有效。
-            board.Plans.Add(plan);
+            CommitPlan(board, plan);
         }
 
         // ============================ 规划：城市目标 ============================
@@ -754,7 +905,7 @@ namespace Sango.Core
             if (maxEta <= 0)
                 plan.Phase = CooperationPhase.Assault;
 
-            board.Plans.Add(plan);
+            CommitPlan(board, plan);
         }
 
         // ============================ 规划：断后 ============================
@@ -811,12 +962,442 @@ namespace Sango.Core
                     RemovePlan(board, plan);
                     return;
                 }
-                board.Plans.Add(plan);
+                CommitPlan(board, plan);
+                return;
+            }
+        }
+
+        // ============================ 规划：掩护撤退 ============================
+
+        static void CollectCoveredRetreatPlans(Force force, Corps corps, Scenario scenario, OperationBoard board,
+            AIConfig cfg, int maxPlans, int maxParts)
+        {
+            if (board.Plans.Count >= maxPlans)
+                return;
+
+            // 每回合最多一条：避免把普通回城也编排成撤退戏。
+            for (int i = 0; i < board.Plans.Count; i++)
+            {
+                if (board.Plans[i].Kind == CooperationPlanKind.CoveredRetreat)
+                    return;
+            }
+
+            for (int i = 0; i < ownTroops.Count && i < 32; i++)
+            {
+                Troop weak = ownTroops[i];
+                if (!IsUsable(weak) || troopPlan.ContainsKey(weak.Id))
+                    continue;
+                if (!FieldTempoPlanner.IsRetreating(weak))
+                    continue;
+
+                Troop enemy = FindEnemyNear(scenario, force, weak.cell, 4);
+                if (enemy == null)
+                    continue;
+
+                Troop guard = FindHealthyTroop(force, weak.cell, 5, weak);
+                if (guard == null)
+                    continue;
+
+                CooperationPlan plan = NewPlan(board, force, corps, scenario, cfg);
+                plan.Kind = CooperationPlanKind.CoveredRetreat;
+                plan.TargetTroopId = enemy.Id;
+                plan.Anchor = weak.cell;
+                plan.Radius = 3;
+                plan.RequiresSync = false;
+                plan.Phase = CooperationPhase.Assault;
+                plan.Confidence = 0.6f;
+                plan.DeadlineTurn = scenario.TurnCount + 2;
+                plan.DamageBudget = EstimateTroopDamage(guard, enemy);
+
+                if (AddTroopRole(plan, CooperationRoleKind.Rearguard, guard, weak.cell,
+                    scenario.TurnCount, ref plan.SyncTurn) == null)
+                {
+                    RemovePlan(board, plan);
+                    return;
+                }
+                CommitPlan(board, plan);
+                return;
+            }
+        }
+
+        // ============================ 规划：换防 ============================
+
+        static void CollectRotationPlans(Force force, Corps corps, Scenario scenario, OperationBoard board,
+            AIConfig cfg, int maxPlans, int maxParts)
+        {
+            if (board.Plans.Count >= maxPlans)
+                return;
+            for (int i = 0; i < board.Plans.Count; i++)
+            {
+                if (board.Plans[i].Kind == CooperationPlanKind.Rotation)
+                    return;
+            }
+
+            for (int i = 0; i < ownTroops.Count && i < 32; i++)
+            {
+                Troop hurt = ownTroops[i];
+                if (!IsUsable(hurt) || troopPlan.ContainsKey(hurt.Id))
+                    continue;
+                if (FieldTempoPlanner.IsRetreating(hurt))
+                    continue;                   // 已在撤退：走掩护撤退，不重复编排
+
+                bool lowTroops = hurt.MaxTroops > 0 && hurt.troops < hurt.MaxTroops * 0.4f;
+                bool lowMorale = hurt.morale < 40;
+                if (!lowTroops && !lowMorale)
+                    continue;
+
+                Troop enemy = FindEnemyNear(scenario, force, hurt.cell, 5);
+                if (enemy == null)
+                    continue;
+
+                Troop relief = FindHealthyTroop(force, hurt.cell, 6, hurt);
+                if (relief == null)
+                    continue;
+
+                CooperationPlan plan = NewPlan(board, force, corps, scenario, cfg);
+                plan.Kind = CooperationPlanKind.Rotation;
+                plan.TargetTroopId = enemy.Id;
+                plan.Anchor = hurt.cell;
+                plan.Radius = 3;
+                plan.RequiresSync = false;
+                plan.Phase = CooperationPhase.Assault;
+                plan.Confidence = 0.55f;
+                plan.DeadlineTurn = scenario.TurnCount + 2;
+                plan.DamageBudget = EstimateTroopDamage(relief, enemy);
+
+                if (AddTroopRole(plan, CooperationRoleKind.Relief, relief, hurt.cell,
+                    scenario.TurnCount, ref plan.SyncTurn) == null)
+                {
+                    RemovePlan(board, plan);
+                    return;
+                }
+                CommitPlan(board, plan);
+                return;
+            }
+        }
+
+        // ============================ 规划：截辎重 ============================
+
+        static void CollectInterdictPlans(Force force, Corps corps, Scenario scenario, OperationBoard board,
+            AIConfig cfg, int maxPlans, int maxParts, int scanRadius)
+        {
+            if (board.Plans.Count >= maxPlans)
+                return;
+
+            seenTroopTargets.Clear();
+            int found = 0;
+            for (int i = 0; i < scenario.troopsSet.Count && board.Plans.Count < maxPlans && found < 2; i++)
+            {
+                Troop transport = scenario.troopsSet[i];
+                if (transport == null || !transport.IsAlive || !transport.IsTransport
+                    || transport.cell == null || transport.BelongForce == null)
+                    continue;
+                if (!force.IsEnemy(transport.BelongForce))
+                    continue;
+                if (seenTroopTargets.Contains(transport.Id) || board.HasTroopTarget(transport.Id))
+                    continue;
+
+                Troop hunter = FindSpareTroop(force, transport.cell, scanRadius);
+                if (hunter == null)
+                    continue;
+                if (hunter.cell.Distance(transport.cell) > scanRadius)
+                    continue;
+
+                seenTroopTargets.Add(transport.Id);
+                CooperationPlan plan = NewPlan(board, force, corps, scenario, cfg);
+                plan.Kind = CooperationPlanKind.Interdict;
+                plan.TargetTroopId = transport.Id;
+                plan.Anchor = transport.cell;
+                plan.Radius = 4;
+                plan.RequiresSync = false;
+                plan.Phase = CooperationPhase.Assault;
+                plan.Confidence = 0.7f;
+                plan.DeadlineTurn = scenario.TurnCount + 2;
+                plan.DamageBudget = EstimateTroopDamage(hunter, transport);
+
+                CooperationRole role = AddTroopRole(plan, CooperationRoleKind.Interdictor, hunter,
+                    transport.cell, scenario.TurnCount, ref plan.SyncTurn);
+                if (role == null)
+                {
+                    RemovePlan(board, plan);
+                    continue;
+                }
+                role.TargetTroopId = transport.Id;
+                CommitPlan(board, plan);
+                found++;
+            }
+        }
+
+        // ============================ 规划：护航 ============================
+
+        static void CollectSupplyEscortPlans(Force force, Corps corps, Scenario scenario, OperationBoard board,
+            AIConfig cfg, int maxPlans, int maxParts)
+        {
+            if (board.Plans.Count >= maxPlans)
+                return;
+
+            for (int i = 0; i < scenario.troopsSet.Count && board.Plans.Count < maxPlans; i++)
+            {
+                Troop transport = scenario.troopsSet[i];
+                if (transport == null || !transport.IsAlive || !transport.IsTransport
+                    || transport.cell == null || transport.BelongForce != force)
+                    continue;
+                if (corps != null && transport.BelongCorps != corps)
+                    continue;
+                if (troopPlan.ContainsKey(transport.Id))
+                    continue;
+
+                Troop enemy = FindEnemyNear(scenario, force, transport.cell, 4);
+                if (enemy == null)
+                    continue;
+
+                Troop guard = FindHealthyTroop(force, transport.cell, 4, transport);
+                if (guard == null)
+                    continue;
+
+                CooperationPlan plan = NewPlan(board, force, corps, scenario, cfg);
+                plan.Kind = CooperationPlanKind.SupplyEscort;
+                plan.TargetTroopId = enemy.Id;
+                plan.Anchor = transport.cell;
+                plan.Radius = 3;
+                plan.RequiresSync = false;
+                plan.Phase = CooperationPhase.Assault;
+                plan.Confidence = 0.6f;
+                plan.DeadlineTurn = scenario.TurnCount + 2;
+                plan.DamageBudget = EstimateTroopDamage(guard, enemy);
+
+                if (AddTroopRole(plan, CooperationRoleKind.Escort, guard, transport.cell,
+                    scenario.TurnCount, ref plan.SyncTurn) == null)
+                {
+                    RemovePlan(board, plan);
+                    return;
+                }
+                CommitPlan(board, plan);
+                return;                          // 每回合最多一条护航
+            }
+        }
+
+        // ============================ 规划：控制链 ============================
+
+        static void CollectControlChainPlans(Force force, Corps corps, Scenario scenario, OperationBoard board,
+            AIConfig cfg, int maxPlans, int maxParts, int scanRadius)
+        {
+            if (board.Plans.Count >= maxPlans)
+                return;
+
+            for (int i = 0; i < ownTroops.Count && board.Plans.Count < maxPlans; i++)
+            {
+                Troop controller = ownTroops[i];
+                if (!IsUsable(controller) || troopPlan.ContainsKey(controller.Id))
+                    continue;
+                if (controller.isSilence || !IsControlTroop(controller))
+                    continue;
+
+                Troop target = FindEnemyNear(scenario, force, controller.cell, scanRadius);
+                if (target == null || target.cell == null)
+                    continue;
+                if (troopPlan.ContainsKey(target.Id) || board.HasTroopTarget(target.Id))
+                    continue;
+                if (target.troops < cfg.cooperationMinTargetTroops)
+                    continue;
+
+                Troop striker = FindSpareTroop(force, target.cell, scanRadius);
+                if (striker == null || striker == controller)
+                    continue;
+
+                CooperationPlan plan = NewPlan(board, force, corps, scenario, cfg);
+                plan.Kind = CooperationPlanKind.ControlChain;
+                plan.TargetTroopId = target.Id;
+                plan.Anchor = target.cell;
+                plan.Radius = 3;
+                plan.RequiresSync = true;
+                plan.SyncTurn = scenario.TurnCount;
+                plan.Phase = CooperationPhase.Assault;
+                plan.Confidence = 0.65f;
+                plan.DeadlineTurn = scenario.TurnCount + 2;
+                plan.DamageBudget = EstimateTroopDamage(striker, target);
+
+                if (AddTroopRole(plan, CooperationRoleKind.Controller, controller, target.cell,
+                    scenario.TurnCount, ref plan.SyncTurn) == null)
+                {
+                    RemovePlan(board, plan);
+                    continue;
+                }
+                AddTroopRole(plan, CooperationRoleKind.Assault, striker, target.cell,
+                    scenario.TurnCount, ref plan.SyncTurn);
+
+                if (plan.Roles.Count < 2)
+                {
+                    RemovePlan(board, plan);
+                    continue;
+                }
+                CommitPlan(board, plan);
+            }
+        }
+
+        static bool IsControlTroop(Troop troop)
+        {
+            if (HasControlSkill(troop.skills))
+                return true;
+            return HasControlSkill(troop.StrategySkills);
+        }
+
+        static bool HasControlSkill(List<SkillInstance> skills)
+        {
+            if (skills == null)
+                return false;
+            for (int i = 0; i < skills.Count; i++)
+            {
+                SkillInstance skill = skills[i];
+                if (skill == null)
+                    continue;
+                int st = skill.strategyType;
+                if (st == (int)StrategyType.Gihou
+                    || st == (int)StrategyType.Kakuran
+                    || st == (int)StrategyType.Yojutsu)
+                    return true;
+            }
+            return false;
+        }
+
+        // ============================ 规划：围歼 ============================
+
+        static void CollectEncirclePlans(Force force, Corps corps, Scenario scenario, OperationBoard board,
+            AIConfig cfg, int maxPlans, int maxParts, int scanRadius)
+        {
+            if (board.Plans.Count >= maxPlans)
+                return;
+            for (int i = 0; i < board.Plans.Count; i++)
+            {
+                if (board.Plans[i].Kind == CooperationPlanKind.Encircle)
+                    return;
+            }
+
+            for (int i = 0; i < ownTroops.Count && i < 32; i++)
+            {
+                Troop anchor = ownTroops[i];
+                if (!IsUsable(anchor) || troopPlan.ContainsKey(anchor.Id))
+                    continue;
+
+                Troop target = FindEnemyNear(scenario, force, anchor.cell, 5);
+                if (target == null || target.cell == null || troopPlan.ContainsKey(target.Id))
+                    continue;
+                if (board.HasTroopTarget(target.Id) || target.troops < cfg.cooperationMinTargetTroops)
+                    continue;
+
+                // 必须已有足够的己方部队围在附近，否则不叫"围歼"。
+                int nearby = 0;
+                for (int j = 0; j < ownTroops.Count; j++)
+                {
+                    Troop t = ownTroops[j];
+                    if (t == null || !IsUsable(t) || t.cell == null || troopPlan.ContainsKey(t.Id))
+                        continue;
+                    if (t.cell.Distance(target.cell) <= 4)
+                        nearby++;
+                }
+                if (nearby < 3)
+                    continue;
+
+                CooperationPlan plan = NewPlan(board, force, corps, scenario, cfg);
+                plan.Kind = CooperationPlanKind.Encircle;
+                plan.TargetTroopId = target.Id;
+                plan.Anchor = target.cell;
+                plan.Radius = 4;
+                plan.RequiresSync = true;
+                plan.SyncTurn = scenario.TurnCount;
+                plan.Phase = CooperationPhase.Assault;
+                plan.Confidence = 0.7f;
+                plan.DeadlineTurn = scenario.TurnCount + 2;
+                plan.DamageBudget = (int)(target.troops * DamageSafety(cfg));
+
+                int maxEta = plan.SyncTurn;
+                int assigned = 0;
+                for (int j = 0; j < ownTroops.Count && assigned < maxParts; j++)
+                {
+                    Troop t = ownTroops[j];
+                    if (t == null || !IsUsable(t) || t.cell == null || troopPlan.ContainsKey(t.Id))
+                        continue;
+                    if (t.cell.Distance(target.cell) > 5)
+                        continue;
+
+                    CooperationRoleKind kind = assigned < 2
+                        ? CooperationRoleKind.Assault
+                        : CooperationRoleKind.Blockade;
+                    Cell staging = kind == CooperationRoleKind.Assault
+                        ? target.cell
+                        : PickStaging(scenario, target.cell, t.cell, 2);
+                    if (AddTroopRole(plan, kind, t, staging, scenario.TurnCount, ref maxEta) != null)
+                        assigned++;
+                }
+
+                if (plan.Roles.Count < 3)
+                {
+                    RemovePlan(board, plan);
+                    continue;
+                }
+                plan.SyncTurn = maxEta;
+                CommitPlan(board, plan);
                 return;
             }
         }
 
         // ============================ 计划维护 ============================
+
+        /// <summary>把计划登记进作战板，并累计诊断统计。</summary>
+        static void CommitPlan(OperationBoard board, CooperationPlan plan)
+        {
+            if (board == null || plan == null)
+                return;
+            board.Plans.Add(plan);
+
+            stats.plansCreated++;
+            if (plan.Roles.Count >= 2)
+                stats.multiTroopPlans++;
+            stats.participantRoles += plan.Roles.Count;
+            if (plan.Roles.Count > stats.maxParticipants)
+                stats.maxParticipants = plan.Roles.Count;
+
+            switch (plan.Kind)
+            {
+                case CooperationPlanKind.FocusFire: stats.focusFirePlans++; break;
+                case CooperationPlanKind.Pincer: stats.pincerPlans++; break;
+                case CooperationPlanKind.SiegeEchelon: stats.siegePlans++; break;
+                case CooperationPlanKind.Rearguard: stats.rearguardPlans++; break;
+                case CooperationPlanKind.CoveredRetreat: stats.coveredRetreatPlans++; break;
+                case CooperationPlanKind.Rotation: stats.rotationPlans++; break;
+                case CooperationPlanKind.ControlChain: stats.controlChainPlans++; break;
+                case CooperationPlanKind.Interdict: stats.interdictPlans++; break;
+                case CooperationPlanKind.SupplyEscort: stats.supplyEscortPlans++; break;
+                case CooperationPlanKind.Encircle: stats.encirclePlans++; break;
+            }
+
+            for (int i = 0; i < plan.Roles.Count; i++)
+            {
+                if (plan.Roles[i].Kind == CooperationRoleKind.Intercept)
+                    stats.interceptRoles++;
+                else if (plan.Roles[i].Kind == CooperationRoleKind.Blockade)
+                    stats.blockadeRoles++;
+            }
+
+            if (plan.Phase == CooperationPhase.Assault)
+                MarkAssault(plan);
+        }
+
+        static void MarkAssault(CooperationPlan plan)
+        {
+            if (plan == null || plan.assaultCounted)
+                return;
+            plan.assaultCounted = true;
+            stats.assaultPlans++;
+        }
+
+        static void MarkCompleted(CooperationPlan plan)
+        {
+            if (plan == null || plan.completedCounted || plan.Roles.Count < 2)
+                return;
+            plan.completedCounted = true;
+            stats.completedPlans++;
+        }
 
         static CooperationPlan NewPlan(OperationBoard board, Force force, Corps corps, Scenario scenario, AIConfig cfg)
         {
@@ -907,6 +1488,7 @@ namespace Sango.Core
                 if (target == null || !target.IsAlive)
                 {
                     plan.Phase = CooperationPhase.Done;
+                    MarkCompleted(plan);
                     return false;
                 }
             }
@@ -917,6 +1499,7 @@ namespace Sango.Core
                 if (city == null || !city.IsAlive)
                 {
                     plan.Phase = CooperationPhase.Done;
+                    MarkCompleted(plan);
                     return false;
                 }
                 Force owner = city.BelongForce;
@@ -924,6 +1507,7 @@ namespace Sango.Core
                 if (owner == null || self == null || !self.IsEnemy(owner))
                 {
                     plan.Phase = CooperationPhase.Done;
+                    MarkCompleted(plan);
                     return false;
                 }
             }

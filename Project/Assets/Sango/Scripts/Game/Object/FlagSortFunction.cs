@@ -107,8 +107,12 @@ namespace Sango.Core
         {
             name = "旗帜",
             width = 4.00f,
-            valueStrGetCall = x => x.Name,
-            valueSortFunc = (a, b) => a.Name.CompareTo(b.Name),
+            valueStrGetCall = x => x.Name ?? string.Empty,
+            // Name 是可空属性（剧本里存在未命名的占位旗帜），旧写法
+            // a.Name.CompareTo(b.Name) 会在排序比较器里抛 NullReferenceException，
+            // List.Sort 再把它包装成 InvalidOperationException 中断旗号选择界面
+            //（实战崩栈：FlagSortFunction.SortTitle.Sort → List.Sort）。
+            valueSortFunc = (a, b) => string.CompareOrdinal(a?.Name, b?.Name),
             valueObjGet = x => x.Name,
             valueObjSet = (x, v) => x.Name = (string)v,
             editType = DataEditType.Text,

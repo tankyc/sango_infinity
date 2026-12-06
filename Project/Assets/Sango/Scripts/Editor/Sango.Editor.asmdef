@@ -1,0 +1,29 @@
+{
+    "name": "Sango.Editor",
+    "rootNamespace": "Sango",
+    "references": [
+        "Sango.Framework",
+        "Sango.Game",
+        "MCPForUnity.Editor",
+        "HSVPicker",
+        "HSVPicker.Editors",
+        "LoopScrollRect.Runtime",
+        "LoopScrollRect.Editor",
+        "OwnRuntimeTransformGizmos.Runtime",
+        "OwnRuntimeTransformGizmos.Editor",
+        "Unity.VisualScripting.Core",
+        "Unity.VisualScripting.Flow",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

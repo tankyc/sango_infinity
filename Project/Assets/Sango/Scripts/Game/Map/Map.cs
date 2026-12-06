@@ -16,6 +16,9 @@ namespace Sango.Core
     [JsonObject(MemberSerialization.OptIn)]
     public partial class Map
     {
+        /// <summary>AI 追击 / 路径预检的单次 A* 节点预算（封顶单次寻路耗时）。</summary>
+        public const int AiPathNodeBudget = 1600;
+
         /// <summary>
         /// 地图宽度
         /// </summary>
@@ -626,6 +629,12 @@ namespace Sango.Core
         /// <param name="cellList"></param>
         public void GetMoveRange(Troop troops, List<Cell> cellList)
         {
+            using (AIDiagnostics.Measure(AIDiagPhase.PathMoveRange))
+                GetMoveRangeCore(troops, cellList);
+        }
+
+        void GetMoveRangeCore(Troop troops, List<Cell> cellList)
+        {
             frontier.Clear();
             came_from.Clear();
             cost_so_far.Clear();
@@ -728,6 +737,12 @@ namespace Sango.Core
         /// <param name="dest"></param>
         /// <param name="cellList"></param>
         public void GetMovePath(Troop troop, Cell dest, List<Cell> cellList)
+        {
+            using (AIDiagnostics.Measure(AIDiagPhase.PathMove))
+                GetMovePathCore(troop, dest, cellList);
+        }
+
+        void GetMovePathCore(Troop troop, Cell dest, List<Cell> cellList)
         {
             //Cell c = dest;
             //while (c != null)
@@ -893,6 +908,12 @@ namespace Sango.Core
         /// <param name="dest"></param>
         /// <param name="cellList"></param>
         public void GetDirectPath(Cell start, Cell dest, List<Cell> cellList, CellCheck action = null)
+        {
+            using (AIDiagnostics.Measure(AIDiagPhase.PathDirect))
+                GetDirectPathCore(start, dest, cellList, action);
+        }
+
+        void GetDirectPathCore(Cell start, Cell dest, List<Cell> cellList, CellCheck action)
         {
             frontier.Clear();
             came_from.Clear();
@@ -1172,6 +1193,29 @@ namespace Sango.Core
         /// <param name="cellList">输出：起点 → 目标 的路径（含两端）；**地形上不可达时为空**</param>
         public void GetMinCostDirectPath(Troop troops, Cell start, Cell dest, List<Cell> cellList)
         {
+            using (AIDiagnostics.Measure(AIDiagPhase.PathMinCost))
+                GetMinCostDirectPathCore(troops, start, dest, cellList);
+        }
+
+        /// <summary>
+        /// 带节点预算的最小消耗路径：最多确定 <paramref name="maxSettled"/> 个格子。
+        ///
+        /// 预算用尽时不再继续展开，改为回溯到"已确定格子中离目标最近的那个"，
+        /// 返回一条**朝目标方向的局部路径**（可能是半截），而不是空列表。
+        /// 用于 AI 追击远距离移动目标：单次寻路耗时被硬性封顶，
+        /// 又能在下一回合继续朝目标推进。预算足够找到目标时，结果与无预算版本完全一致。
+        /// </summary>
+        /// <param name="maxSettled">最多确定的格子数（≤1 视为不限）</param>
+        public void GetMinCostDirectPath(Troop troops, Cell dest, List<Cell> cellList, int maxSettled)
+        {
+            if (troops == null)
+                return;
+            using (AIDiagnostics.Measure(AIDiagPhase.PathMinCost))
+                GetMinCostDirectPathCore(troops, troops.cell, dest, cellList, maxSettled);
+        }
+
+        void GetMinCostDirectPathCore(Troop troops, Cell start, Cell dest, List<Cell> cellList, int maxSettled = 0)
+        {
             if (troops == null || start == null || dest == null || cellList == null)
                 return;
 
@@ -1200,6 +1244,9 @@ namespace Sango.Core
 
             int safe_count = Scenario.Cur.Variables.pathfindingSafeCount;
             bool found = false;
+            // 预算截断时的回溯目标：已确定格子里离终点最近的那个
+            Cell bestNode = start;
+            int bestDistance = Distance(start, dest);
 
             while (frontier.Count > 0)
             {
@@ -1211,6 +1258,15 @@ namespace Sango.Core
                     found = true;
                     break;                                      // Dijkstra：目标出队即最优
                 }
+
+                int currentDistance = Distance(current, dest);
+                if (currentDistance < bestDistance)
+                {
+                    bestDistance = currentDistance;
+                    bestNode = current;
+                }
+                if (maxSettled > 1 && settledCells.Count >= maxSettled)
+                    break;                                      // 预算用尽：返回朝目标的局部路径
 
                 int cur_cost;
                 if (!minCostSoFar.TryGetValue(current, out cur_cost))
@@ -1247,12 +1303,12 @@ namespace Sango.Core
                 }
             }
 
-            if (!found)
+            if (!found && (maxSettled <= 1 || bestNode == start))
                 return;                                         // 地形上不可达 → 空列表（调用方可据此判定"过不去"）
 
             // 【性能】原先每步 Insert(0) 都要整体搬移已有元素（路径长 n → O(n²) 拷贝），
             // 改为尾部追加后一次 Reverse。
-            Cell c = dest;
+            Cell c = found ? dest : bestNode;
             while (c != null)
             {
                 cellList.Add(c);

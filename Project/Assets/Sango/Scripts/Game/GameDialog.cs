@@ -113,6 +113,26 @@ namespace Sango.Core
         void Enqueue(DialogStyle style, string content, System.Action sureAction, System.Action cancelAction,
             Person person, Vector3 startPoint, int sound, int bgm, List<TalkData> talks, System.Action talkEndAction)
         {
+            // 剧本测试模式：不弹界面，直接记录并执行收尾回调，避免自动测试卡在对话上
+            if (ScenarioTestMode.ShouldAutoConfirmDialog)
+            {
+                Sango.Log.Warning("[剧本测试] 自动确认对话：" + content);
+                try
+                {
+                    if (talkEndAction != null)
+                        talkEndAction();
+                    else if (sureAction != null)
+                        sureAction();
+                    else if (cancelAction != null)
+                        cancelAction();
+                }
+                catch (System.Exception e)
+                {
+                    Sango.Log.Error("[剧本测试] 自动确认对话回调异常：" + e);
+                }
+                return;
+            }
+
             DialogData dialogData = new DialogData
             {
                 seq = nextSeq++,

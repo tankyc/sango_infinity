@@ -7,7 +7,7 @@ using UnityEngine.UI;
 
 namespace Sango.Render
 {
-    public class TroopRender : ObjectRender
+    public class TroopRender : ObjectRender, ITroopRender
     {
         Troop Troop { get; set; }
         UGUIWindow HeadBar { get; set; }
@@ -81,14 +81,18 @@ namespace Sango.Render
 
         void OnModelLoaded(GameObject obj)
         {
+            // 模型加载失败时回调仍会到达，obj 可能为 null
+            if (obj == null)
+                return;
+
             UnityTools.SetLayer(obj, obj.layer);
 
             TroopModel = obj.GetComponent<TroopModel>();
             if (TroopModel != null)
             {
                 TroopModel.Init(Troop);
+                TroopModel.SetSmokeShow(false);
             }
-            TroopModel.SetSmokeShow(false);
 
             if (HeadBar != null)
             {

@@ -21,6 +21,35 @@ namespace Sango.Core
         /// <summary>技能 + 目标集合去重表(键为技能Id与目标无序哈希的组合),替代原先的线性查找去重</summary>
         static Dictionary<long, PriorityActionData> checkMap = new Dictionary<long, PriorityActionData>(256);
         static List<SangoObject> tempTargets = new List<SangoObject>(64);
+
+        // ---------- Open311 评分分项缓存（每次 PriorityAction 调用开始时清空） ----------
+        // 候选评分按「技能 × 命中格」反复调用，其中目标分 / 属性分 / 兵装分 / 成功率 /
+        // 位置分只取决于（部队、技能、目标格或施法格），与"本次候选的落点组合"无关。
+        // 同一目标会在大量候选的命中格里重复出现，这里做一次调用内缓存，
+        // 把重复的 2 环设施扫描、伤害公式、成功率光环链等省掉。
+        // 缓存只在单次 PriorityAction 内有效（调用入口清空），不会跨回合持有引用。
+        static readonly Dictionary<long, int> scoreTargetCache = new Dictionary<long, int>(512);
+        static readonly Dictionary<int, int> scoreParamCache = new Dictionary<int, int>(64);
+        static readonly Dictionary<int, int> scoreEquipCache = new Dictionary<int, int>(128);
+        static readonly Dictionary<long, int> scoreSuccessCache = new Dictionary<long, int>(256);
+        static readonly Dictionary<long, int> scorePosCache = new Dictionary<long, int>(512);
+
+        /// <summary>慢评分日志配额（定位用，最多打印固定条数）。</summary>
+        static int scoreSlowLogs;
+
+        static void ClearScoreCaches()
+        {
+            scoreTargetCache.Clear();
+            scoreParamCache.Clear();
+            scoreEquipCache.Clear();
+            scoreSuccessCache.Clear();
+            scorePosCache.Clear();
+        }
+
+        static long CellScoreKey(int id, Cell cell)
+        {
+            return ((long)id << 32) ^ ((long)(uint)cell.x << 16) ^ (uint)cell.y;
+        }
         /// <summary>城市防御评估用的敌人格缓存,避免每次调用分配内存</summary>
         static List<Cell> enemyCellsCache = new List<Cell>(64);
         /// <summary>出城空位检查用的格子缓存(对齐原版 has_empty_place 的固定圈检查)</summary>
@@ -40,6 +69,8 @@ namespace Sango.Core
             public bool canSpell;
             /// <summary>命中目标集合的无序哈希（用于候选去重）</summary>
             public int targetHash;
+            /// <summary>该施法格是否能形成候选（有目标，或空格但属于消火 / 火计的合法动作）</summary>
+            public bool usable;
             /// <summary>命中格快照</summary>
             public Cell[] atkCells;
             /// <summary>命中目标快照</summary>
@@ -48,6 +79,28 @@ namespace Sango.Core
 
         /// <summary>按技能复用的施法格缓存（每个技能开始时 Clear，避免跨技能串味）</summary>
         static Dictionary<Cell, SpellAttackCache> spellAttackCache = new Dictionary<Cell, SpellAttackCache>(128);
+
+        /// <summary>
+        /// <see cref="SpellAttackCache"/> 包装对象复用池。
+        ///
+        /// 【为什么可以复用】缓存对象只在"当前技能 × 当前 PriorityAction 调用"内被读取：
+        /// 候选（<see cref="PriorityActionData"/>）只拿走它内部的 atkCells / targets **数组引用**，
+        /// 不持有缓存对象本身；每个技能开头 cache 字典就会 Clear。
+        /// 因此清空字典时把对象本身回收进池，下次直接改写字段即可，
+        /// 省掉每次全量评估 new 数百个短命包装对象的开销。
+        /// </summary>
+        static readonly List<SpellAttackCache> spellAttackCachePool = new List<SpellAttackCache>(256);
+        static int spellAttackCachePoolCount;
+
+        static SpellAttackCache RentSpellAttackCache()
+        {
+            if (spellAttackCachePoolCount < spellAttackCachePool.Count)
+                return spellAttackCachePool[spellAttackCachePoolCount++];
+            SpellAttackCache cache = new SpellAttackCache();
+            spellAttackCachePool.Add(cache);
+            spellAttackCachePoolCount++;
+            return cache;
+        }
 
         public class PriorityActionData
         {
@@ -102,12 +155,25 @@ namespace Sango.Core
                 return null;
 
             // 【协同偏置】组合技锚点相关动作加权、重复目标降权（开关控制，关闭时无副作用）
+            using (AIDiagnostics.Measure(AIDiagPhase.PriorityBias))
+            {
             if (troop != null)
             {
                 ComboPlanner.ApplyActionBias(troop, wightList);
                 TacticalCoordinator.ScaleCandidateWeights(troop, wightList);
                 // 协作层最后执行并统一排序：计划角色的目标 / 集结点偏置。
                 CooperationPlanner.ApplyActionBias(troop, wightList);
+                // 位移战法：把敌人拉进火区 / 集火圈，或把自己送进有利位置。
+                using (AIDiagnostics.Measure(AIDiagPhase.Displacement))
+                {
+                    DisplacementPlanner.ApplyActionBias(troop, wightList);
+                }
+                // 计策层：关门捉贼 / 擒贼擒王 / 釜底抽薪等目标偏好。
+                using (AIDiagnostics.Measure(AIDiagPhase.Stratagem))
+                {
+                    StratagemSelector.ApplyActionBias(troop, wightList);
+                }
+            }
             }
 
             // 【严格对齐原版】原版 action_list_remove_by_chance（s11_sys_unit_action.cpp:1355-1386）
@@ -145,6 +211,105 @@ namespace Sango.Core
         }
 
         /// <summary>
+        /// 首次调用预热：加载阶段用真实部队跑一次核心候选评估，
+        /// 把 PriorityAction 及其下游（移动范围 BFS、技能/战法枚举、评分）的 JIT
+        /// 从首个 AI 帧移到加载阶段（实测首次调用约 32ms）。
+        /// 只调用不带协同偏置的核心重载，不写入战术/协作计划；结束后清空部队移动范围。
+        /// </summary>
+        public static void Warmup(Scenario scenario)
+        {
+            if (scenario == null || scenario.troopsSet == null || scenario.Map == null)
+                return;
+
+            Troop sample = null;
+            for (int i = 0; i < scenario.troopsSet.Count; i++)
+            {
+                Troop troop = scenario.troopsSet[i];
+                if (troop == null || !troop.IsAlive || troop.IsPlayerControl || troop.cell == null)
+                    continue;
+                if (troop.skills == null || troop.skills.Count == 0)
+                    continue;
+                sample = troop;
+                break;
+            }
+            if (sample == null)
+                return;
+
+            WeightList<PriorityActionData> warmList = new WeightList<PriorityActionData>();
+            WeightList<PriorityActionData> emptyList = new WeightList<PriorityActionData>();
+            try
+            {
+                // 【评分链路预热】原实现用 null 评分委托跑核心评估，只会预热候选枚举 / 去重，
+                // 不会进入 SkillStatusPriority 与伤害公式；首个真正参战的部队会为此付一次
+                // 数毫秒到十几毫秒的 JIT（实测孙坚一次 PriorityScore 9.7ms，且整轮仅出现一次）。
+                // 这里先对样本部队逐个技能直接调一遍评分与伤害公式，把这段一次性开销移到加载阶段。
+                for (int i = 0; i < sample.skills.Count; i++)
+                {
+                    SkillInstance skill = sample.skills[i];
+                    if (skill == null) continue;
+                    CalcOpen311BasePriority(sample, skill, sample.cell, sample.cell, sample.cell);
+                    CalcOpen311StrategyScore(sample, skill, sample.cell, sample.cell, sample.cell, 0);
+                    CalcOpen311SuccessChance(sample, skill, sample.cell);
+                    CalcOpen311DamageScore(sample, skill, sample.cell, sample.cell);
+                    PassTroopDamageGate(sample, sample, skill);
+                    Troop.CalculateSkillDamage(sample, sample, skill);
+                }
+                PriorityActionData warmAction = new PriorityActionData();
+                warmAction.atkCells = System.Array.Empty<Cell>();
+                HasUselessTrapInAttackCells(sample, warmAction);
+                warmList.Push(warmAction, 1);
+                warmList.RandomGetTop(1);
+
+                // 建筑 / 据点伤害公式（另一种重载）：就近找一座建筑各调一次。
+                BuildingBase warmBuilding = null;
+                List<Cell> warmCells = new List<Cell>(64);
+                sample.cell.Ring(4, warmCells);
+                for (int i = 0; i < warmCells.Count; i++)
+                {
+                    Cell cell = warmCells[i];
+                    if (cell != null && cell.building != null)
+                    {
+                        warmBuilding = cell.building;
+                        break;
+                    }
+                }
+                if (warmBuilding != null)
+                {
+                    SkillInstance warmSkill = sample.skills[0];
+                    Troop.CalculateSkillDamage(sample, warmBuilding, warmSkill);
+                    Troop.CalculateSkillDamage(warmBuilding, sample, warmSkill);
+                    City warmCity = warmBuilding as City;
+                    if (warmCity != null)
+                        Troop.CalculateSkillDamageTroopOnCity(sample, warmCity, warmSkill);
+                }
+
+                // 核心候选评估（移动范围 BFS / 技能枚举 / 评分）
+                PriorityAction(warmList, sample, sample.cell, scenario, SkillStatusPriority, SkillDefencePriority, AIPolicy.Default);
+                // 外层包装里的分级策略与各规划器偏置：空列表调用会在入口直接返回，
+                // 但足以让 Mono 完成方法本身的 JIT，且不产生任何计划写入。
+                AIPolicy.Combine(sample.GetTierWeights(scenario), sample.GetRoleWeights(), sample.LeaderPersonality);
+                ComboPlanner.ApplyActionBias(sample, emptyList);
+                TacticalCoordinator.ScaleCandidateWeights(sample, emptyList);
+                CooperationPlanner.ApplyActionBias(sample, emptyList);
+                DisplacementPlanner.ApplyActionBias(sample, emptyList);
+                StratagemSelector.ApplyActionBias(sample, emptyList);
+                // 候选择优（泛型方法首次调用）
+                emptyList.RandomGetTop(1);
+            }
+            catch (Exception e)
+            {
+                // 预热失败不能影响正常加载
+                Sango.Log.Warning("[AI预热] PriorityAction 预热失败: " + e.Message);
+            }
+            finally
+            {
+                warmList.Clear();
+                emptyList.Clear();
+                sample.MoveRange.Clear();
+            }
+        }
+
+        /// <summary>
         /// 获取技能的收益权重行动
         /// </summary>
         /// <param name="wightList">输出用的权重列表</param>
@@ -166,10 +331,12 @@ namespace Sango.Core
             prioritySkillDefMethod = prioritySkillDefMethod ?? SkillDefencePriority;
             wightList.Clear();
             checkMap.Clear();
+            ClearScoreCaches();
 
             Cell baseCheckCell = targetCell ?? troop.cell;
 
             bool moveRangeReady = false;
+            AIDiagScope scanScope = AIDiagnostics.Measure(AIDiagPhase.PriorityScan);
             for (int i = 0, count = skill_list.Count; i < count; i++)
             {
                 SkillInstance skill = skill_list[i];
@@ -212,6 +379,13 @@ namespace Sango.Core
                 // 都只取决于 (技能, 施法格)，与"从哪个落点放"无关。按技能缓存一次，
                 // 把原来的「落点数 × 施法格数」次重算压成「施法格数」次。
                 spellAttackCache.Clear();
+                spellAttackCachePoolCount = 0;
+
+                // 【性能】施法范围的光环加成只取决于（释放者, 技能类别），
+                // 原实现每个落点都查一次 AuraManager（单次评估上百次重复查询）。
+                // 这里按技能算一次，落点循环直接复用。开关用于 A/B 对照。
+                bool cacheAuraRange = AIConfig.Instance.useSkillRangeAuraCache;
+                int spellExtraRange = cacheAuraRange ? skill.GetSpellExtraRange(troop) : 0;
 
                 for (int j = 0; j < moveRangeCount; j++)
                 {
@@ -220,8 +394,13 @@ namespace Sango.Core
                     if (!((cell == troop.cell && cell.building == null) || cell.IsEmpty()))
                         continue;
 
+                    int dis = baseCheckCell.Distance(cell);
+
                     spellRangeCells.Clear();
-                    skill.GetSpellRange(troop, cell, spellRangeCells);
+                    if (cacheAuraRange)
+                        skill.GetSpellRange(troop, cell, spellRangeCells, spellExtraRange);
+                    else
+                        skill.GetSpellRange(troop, cell, spellRangeCells);
                     for (int k = 0, spellCount = spellRangeCells.Count; k < spellCount; k++)
                     {
                         Cell spellCell = spellRangeCells[k];
@@ -230,8 +409,9 @@ namespace Sango.Core
                         // 可施放判定 + 命中格 + 命中目标 + 目标哈希，全部与落点无关。
                         if (!spellAttackCache.TryGetValue(spellCell, out SpellAttackCache cache))
                         {
-                            cache = new SpellAttackCache();
+                            cache = RentSpellAttackCache();
                             cache.canSpell = skill.CanSpellToHere(troop, spellCell);
+                            cache.usable = false;
                             if (cache.canSpell)
                             {
                                 attackCells.Clear();
@@ -263,7 +443,18 @@ namespace Sango.Core
                                     : (attackCells.Count > 0
                                         ? (attackCells[0].x * 73856093) ^ (attackCells[0].y * 19349663)
                                         : 0);
-                                cache.atkCells = attackCells.Count > 0 ? attackCells.ToArray() : System.Array.Empty<Cell>();
+                                // 【性能】只有当这个施法格**真的能形成候选**时才快照命中格数组：
+                                //   · 命中目标非空，或
+                                //   · 空格但符合消火 / 火计的合法动作条件。
+                                // 绝大多数施法格是"用攻击技能扫到的空地"，会在下面的空格闸门被直接跳过；
+                                // 原实现仍为它们 ToArray() 了一份 Cell[]，是单次全量评估里数量最大的一类分配。
+                                bool usable = tempTargets.Count > 0
+                                    || IsEmptyFireCellShoukaCandidate(troop, skill, spellCell)
+                                    || IsEmptyCellFireCandidate(troop, skill, spellCell);
+                                cache.usable = usable;
+                                cache.atkCells = usable && attackCells.Count > 0
+                                    ? attackCells.ToArray()
+                                    : System.Array.Empty<Cell>();
                                 cache.targets = tempTargets.Count > 0 ? tempTargets.ToArray() : System.Array.Empty<SangoObject>();
                             }
                             spellAttackCache[spellCell] = cache;
@@ -278,20 +469,22 @@ namespace Sango.Core
                         //   · 火计 —— get_enabled_strategies 空对象分支（s11_sys_unit_target.cpp:374-378）
                         //       `if (is_firable_terrain(get_terrain_id())) flags[StrategyId_Fire] = true`
                         // 本项目原先用 `targets.Length == 0` 一刀切，两类空格动作都进不了候选。
-                        if (cache.targets.Length == 0
-                            && !IsEmptyFireCellShoukaCandidate(troop, skill, spellCell)
-                            && !IsEmptyCellFireCandidate(troop, skill, spellCell))
+                        // 【性能】可用性在缓存块已随命中信息一起算好（与落点无关），这里直接复用。
+                        if (!cache.usable)
                             continue;
 
                         // 【性能优化】用「技能Id + 目标集合无序哈希」作为唯一键做 O(1) 去重,
                         // 替代原先 checkList.Find 的 O(n²) 线性查找(O(n²) → O(n))
                         long key = ((long)skill.Id << 32) | (uint)cache.targetHash;
-                        int dis = baseCheckCell.Distance(cell);
 
                         if (checkMap.TryGetValue(key, out PriorityActionData exist))
                         {
                             if (dis < exist.prioriry)
                             {
+                                // 【已知问题】这里刻意不更新 prioriry（保持历史语义）。
+                                // 若改成真实最小值，候选落点会整体变化：120 回合实测 AI 轨迹偏移
+                                // （计划 89→113、耗时 294→468s）并出现 52ms 尖峰，故暂不在此处修复，
+                                // 详见验收文档“代码审查遗留”。
                                 exist.movetoCell = cell;
                                 exist.spellCell = spellCell;
                                 exist.atkCells = cache.atkCells;
@@ -313,13 +506,23 @@ namespace Sango.Core
                     }
                 }
             }
+            scanScope.Dispose();
 
             AIConfig cfgAgg = AIConfig.Instance;
             bool open311 = cfgAgg.useOpen311ScoreFormula;
 
+            AIDiagScope scoreScope = AIDiagnostics.Measure(AIDiagPhase.PriorityScore);
+            long scoreStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+            int scoredCandidates = 0;
+            int scoredCells = 0;
+            int maxCandidateCells = 0;
             foreach (KeyValuePair<long, PriorityActionData> pair in checkMap)
             {
                 PriorityActionData priorityActionData = pair.Value;
+                scoredCandidates++;
+                scoredCells += priorityActionData.atkCells.Length;
+                if (priorityActionData.atkCells.Length > maxCandidateCells)
+                    maxCandidateCells = priorityActionData.atkCells.Length;
 
                 // 【陷阱引爆闸门 —— 候选级】对齐原版 add_attack_action:408 / add_tactic_action:669
                 // （命中对象是"已建成陷阱"且非任务主目标时，原版不生成该候选）。
@@ -392,6 +595,16 @@ namespace Sango.Core
                     priorityActionData.prioriry = s_p / 100;
                     wightList.Push(priorityActionData, priorityActionData.prioriry);
                 }
+            }
+            scoreScope.Dispose();
+            double scoreMs = (System.Diagnostics.Stopwatch.GetTimestamp() - scoreStartTicks) * 1000.0
+                / System.Diagnostics.Stopwatch.Frequency;
+            if (scoreMs >= 4.0 && scoreSlowLogs < 30)
+            {
+                scoreSlowLogs++;
+                Sango.Log.Warning($"[AI评分慢] {scoreMs:F2}ms 候选={scoredCandidates} 命中格={scoredCells}"
+                    + $" 单候选最大格={maxCandidateCells} 部队={troop?.Name}"
+                    + $" 技能数={skill_list.Count} 移动范围={troop?.MoveRange?.Count}");
             }
         }
 
@@ -1239,6 +1452,65 @@ namespace Sango.Core
             return CalcOpen311BasePriority(troop, skill, target, movetoCell, spellCell);
         }
 
+        /// <summary>调用内缓存：目标分（只取决于 部队 + 技能 + 目标格）。</summary>
+        static int CachedTargetScore(Troop troop, SkillInstance skill, Cell target)
+        {
+            long key = CellScoreKey(skill.Id, target);
+            if (scoreTargetCache.TryGetValue(key, out int v))
+                return v;
+            v = CalcOpen311TargetScore(troop, skill, target);
+            scoreTargetCache[key] = v;
+            return v;
+        }
+
+        /// <summary>调用内缓存：属性分（只取决于 部队 + 技能）。</summary>
+        static int CachedParamScore(Troop troop, SkillInstance skill)
+        {
+            if (scoreParamCache.TryGetValue(skill.Id, out int v))
+                return v;
+            v = CalcOpen311ParamScore(troop, skill);
+            scoreParamCache[skill.Id] = v;
+            return v;
+        }
+
+        /// <summary>调用内缓存：兵装分（只取决于 部队 + 目标部队）。</summary>
+        static int CachedEquipScore(Troop troop, Troop target)
+        {
+            if (target == null)
+                return 0;
+            if (scoreEquipCache.TryGetValue(target.Id, out int v))
+                return v;
+            v = CalcOpen311EquipmentScore(troop, target);
+            scoreEquipCache[target.Id] = v;
+            return v;
+        }
+
+        /// <summary>调用内缓存：成功率（只取决于 部队 + 技能 + 施法格）。</summary>
+        static int CachedSuccessChance(Troop troop, SkillInstance skill, Cell spellCell)
+        {
+            if (skill == null || spellCell == null)
+                return 0;
+            long key = CellScoreKey(skill.Id, spellCell);
+            if (scoreSuccessCache.TryGetValue(key, out int v))
+                return v;
+            v = CalcOpen311SuccessChance(troop, skill, spellCell);
+            scoreSuccessCache[key] = v;
+            return v;
+        }
+
+        /// <summary>调用内缓存：位置分（只取决于 部队 + 格）。</summary>
+        static int CachedPosScore(Troop troop, Cell pos)
+        {
+            if (troop == null || pos == null)
+                return 0;
+            long key = CellScoreKey(troop.Id, pos);
+            if (scorePosCache.TryGetValue(key, out int v))
+                return v;
+            v = CalcOpen311PosScore(troop, pos);
+            scorePosCache[key] = v;
+            return v;
+        }
+
         /// <summary>
         /// 【原版直译】技能基础收益（离散加项制）。
         /// 三种动作分别对应原版的 add_attack_action / add_tactic_action / add_strategy_action。
@@ -1248,10 +1520,10 @@ namespace Sango.Core
             AIConfig cfg = AIConfig.Instance;
             if (troop == null || skill == null || target == null) return 0;
 
-            int targetScore = CalcOpen311TargetScore(troop, skill, target);
+            int targetScore = CachedTargetScore(troop, skill, target);
             if (targetScore < 0) return -1;              // 原版 -1 = 该动作从候选里丢弃
 
-            int paramScore = CalcOpen311ParamScore(troop, skill);
+            int paramScore = CachedParamScore(troop, skill);
 
             // 计略（add_strategy_action）
             // 原版 :894 `base_score += get_pos_score(self, src_pos) + 500;`
@@ -1260,7 +1532,7 @@ namespace Sango.Core
             {
                 int baseScore = paramScore + targetScore
                               + cfg.o311StrategyBaseBonus
-                              + CalcOpen311PosScore(troop, spellCell ?? movetoCell);
+                              + CachedPosScore(troop, spellCell ?? movetoCell);
                 return CalcOpen311StrategyScore(troop, skill, target, movetoCell, spellCell, baseScore);
             }
 
@@ -1285,10 +1557,10 @@ namespace Sango.Core
 
                 // :416-420 对部队目标追加兵装评分（get_equipment_score）
                 if (target.troop != null)
-                    score += CalcOpen311EquipmentScore(troop, target.troop);
+                    score += CachedEquipScore(troop, target.troop);
 
                 // :421 位置分（原版 get_pos_score(self, src_pos)，src_pos = 发起格）
-                score += CalcOpen311PosScore(troop, movetoCell ?? troop.cell);
+                score += CachedPosScore(troop, movetoCell ?? troop.cell);
 
                 return score;
             }
@@ -1297,14 +1569,14 @@ namespace Sango.Core
             // 原版把常量按 TacticId 硬编码（949/1049/899…），本项目由 Skill.aiActionBonus 配置，
             // 未配置（0）时回落到 o311TacticActionBonus。
             int tacticBonus = skill.aiActionBonus > 0 ? skill.aiActionBonus : cfg.o311TacticActionBonus;
-            int tacticChance2 = CalcOpen311SuccessChance(troop, skill, spellCell);
+            int tacticChance2 = CachedSuccessChance(troop, skill, spellCell);
             int tacticScore = paramScore + targetScore + tacticChance2 + tacticBonus
                             + CalcOpen311DamageScore(troop, skill, target, spellCell ?? movetoCell);
 
             // add_tactic_action：- get_pos_score(target) + get_pos_score(self)
             if (target.troop != null)
-                tacticScore -= CalcOpen311PosScore(target.troop, target);
-            tacticScore += CalcOpen311PosScore(troop, spellCell ?? movetoCell);
+                tacticScore -= CachedPosScore(target.troop, target);
+            tacticScore += CachedPosScore(troop, spellCell ?? movetoCell);
 
             // 【原版 :630-637 / :842-849】战法打陷阱不能靠常规伤害分判断（陷阱伤害分恒 0），
             // 必须改走 get_trap_score：
@@ -1920,7 +2192,7 @@ namespace Sango.Core
         static int CalcOpen311StrategyScore(Troop troop, SkillInstance skill, Cell target, Cell movetoCell, Cell spellCell, int baseScore)
         {
             AIConfig cfg = AIConfig.Instance;
-            int chance = CalcOpen311SuccessChance(troop, skill, spellCell);
+            int chance = CachedSuccessChance(troop, skill, spellCell);
 
             Troop targetTroop = target != null ? target.troop : null;
             BuildingBase targetBuilding = target != null ? target.building : null;
@@ -2480,7 +2752,8 @@ namespace Sango.Core
                 return false;
 
             blockingPathCache.Clear();
-            scenario.Map.GetMinCostDirectPath(troop, target, blockingPathCache);
+            // 与追击寻路同一口径：节点预算封顶，避免"打不到目标时的路径预检"每回合跑全图 A*
+            scenario.Map.GetMinCostDirectPath(troop, target, blockingPathCache, Map.AiPathNodeBudget);
             if (blockingPathCache.Count == 0)
                 return false;   // 地形上根本不通，不是据点挡路
 

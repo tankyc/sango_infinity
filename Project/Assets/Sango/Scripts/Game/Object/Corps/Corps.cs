@@ -1087,6 +1087,11 @@ namespace Sango.Core
             if (BelongForce != null && BelongForce.IsPlayer && !IsPlayerControl)
             {
                 CooperationPlanner.Plan(BelongForce, this, scenario, null);
+                // 玩家委任军团同样拥有独立的态势评估与计策偏好（不跨军团）。
+                using (AIDiagnostics.Measure(AIDiagPhase.Stratagem))
+                {
+                    StratagemSelector.Plan(BelongForce, this, scenario, null);
+                }
                 ComboPlanner.Plan(BelongForce, this, scenario, null);
             }
 
@@ -1130,6 +1135,48 @@ namespace Sango.Core
                     action(c);
                 }
             }
+        }
+
+        /// <summary>
+        /// 获取本军团的"返程城"：优先军团长（都督）所在都市，其次离 from 最近的军团都市。
+        ///
+        /// 【用途】
+        ///   · 城陷撤离：支军团的武将优先撤回本军团，而不是全部涌进第一军团（君主据点）；
+        ///   · 俘虏释放：回到原军团长的都市，而不是原势力君主据点。
+        ///
+        /// 只返回**都市**（港关不算），且必须属于本军团并存活；找不到返回 null，
+        /// 由调用方回退到原版"势力君主据点 / 最近己方据点"逻辑。
+        /// </summary>
+        /// <param name="from">起点（通常是被攻陷的据点 / 关押地），用于取最近城</param>
+        public City GetReturnCity(City from = null)
+        {
+            if (!IsAlive)
+                return null;
+
+            // 1. 军团长所在都市
+            if (mComander != null && mComander.BelongCity != null)
+            {
+                City commanderCity = mComander.BelongCity;
+                if (commanderCity != from && commanderCity.IsAlive && commanderCity.IsCity()
+                    && commanderCity.BelongCorps == this)
+                    return commanderCity;
+            }
+
+            // 2. 最近的军团都市
+            City best = null;
+            int bestDistance = int.MaxValue;
+            ForEachCity(c =>
+            {
+                if (c == from)
+                    return;
+                int distance = from != null ? c.Distance(from) : 0;
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = c;
+                }
+            });
+            return best;
         }
 
         public void ForEachPort(System.Action<City> action)

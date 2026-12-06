@@ -76,12 +76,12 @@ namespace Sango.Core
             set { mSrcCell = value; srcCellPos = CellXY.From(value); }
         }
 
-        public FireRender Render { get; private set; }
+        public IRender Render { get; private set; }
 
         public override void Init(Scenario scenario)
         {
             cell.fire = this;
-            Render = new FireRender(this);
+            Render = RenderFactory.CreateFire(this);
         }
 
         public override void OnScenarioPrepare(Scenario scenario)

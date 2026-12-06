@@ -1415,7 +1415,14 @@ namespace Sango.Core
         public int TroopsLimit
         {
             //TODO: 增加国家科技加持
-            get { return Math.Max(IsGovernor ? 15000 : 0, Official.troopsLimit) + Level.troops + troopsLimitExtra; }
+            // Official / Level 都是"读档后解析引用"的对象，引用缺失时为 null；
+            // 直接取子属性会在排序/列表刷新时抛空引用（实战崩栈：Person.get_TroopsLimit）。
+            get
+            {
+                int officialLimit = Official != null ? Official.troopsLimit : 0;
+                int levelTroops = Level != null ? Level.troops : 0;
+                return Math.Max(IsGovernor ? 15000 : 0, officialLimit) + levelTroops + troopsLimitExtra;
+            }
         }
 
         /// <summary>
@@ -4071,11 +4078,13 @@ namespace Sango.Core
             mBelongTroop = null;
         }
 
-        public Person Escape(EscapeType escapeType = EscapeType.None, SangoObject sangoObject = null)
+        public Person Escape(EscapeType escapeType = EscapeType.None, SangoObject sangoObject = null, bool quietIfNotPrisoner = false)
         {
             if (!IsPrisoner)
             {
-                Sango.Log.Error($"不是囚犯,无法逃跑!");
+                // 部队覆灭时清残留俘虏名册属于可恢复的兜底路径，不按 Error 中断剧本测试。
+                if (!quietIfNotPrisoner)
+                    Sango.Log.Error($"不是囚犯,无法逃跑!");
                 // 兜底清理:状态不是俘虏却仍被挂在俘虏列表里时,要把残留引用摘掉
                 CurrentCity?.RemoveCaptive(this);
                 if (mBelongTroop != null)

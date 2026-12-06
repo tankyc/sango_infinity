@@ -374,21 +374,36 @@ namespace Sango.Core
         }
 
         /// <summary>
+        /// 施法范围的光环加成（格）。只取决于（释放者, 是否计略），
+        /// 同一次 AI 评估内对同一技能是常量，可由调用方算一次后复用。
+        /// </summary>
+        /// <param name="atker">释放者；为空时返回 0</param>
+        public int GetSpellExtraRange(Troop atker)
+        {
+            if (atker == null)
+                return 0;
+            return AuraManager.GetValue(atker, IsStrategy()
+                ? AuraActionBase.AURA_STRATEGY_RANGE
+                : AuraActionBase.AURA_SKILL_RANGE);
+        }
+
+        /// <summary>
         /// 获取施放距离
         /// </summary>
-        /// <param name="atker"></param>
-        /// <param name="where"></param>
-        /// <param name="cells"></param>
+        /// <param name="atker">释放者</param>
+        /// <param name="where">落点</param>
+        /// <param name="cells">输出的施法格列表</param>
         public void GetSpellRange(Troop atker, Cell where, List<Cell> cells)
         {
-            // 特技光环：计略释放范围增加（格）。只对计略生效；
-            // 每次调用只查一次，避免在 spellRanges 循环里反复走 AuraManager。
-            int extraRange = atker == null
-                ? 0
-                : AuraManager.GetValue(atker, IsStrategy()
-                    ? AuraActionBase.AURA_STRATEGY_RANGE
-                    : AuraActionBase.AURA_SKILL_RANGE);
+            GetSpellRange(atker, where, cells, GetSpellExtraRange(atker));
+        }
 
+        /// <summary>
+        /// 带预计算光环加成的施法范围。调用方在“技能 × 落点”循环外算一次 <paramref name="extraRange"/>，
+        /// 避免每个落点都重复走一遍 AuraManager（一次全量评估会有上百次重复查询）。
+        /// </summary>
+        public void GetSpellRange(Troop atker, Cell where, List<Cell> cells, int extraRange)
+        {
             // 【性能】没有范围过滤器的技能占绝大多数（过滤器只有少数技能配）。
             // 这种情况直接把环形结果追加进调用方的列表，省掉每次调用 new List<Cell>() 的一次分配
             // —— AI 做一次全量技能评估会调用几百次，实测单次评估光这里就产生约 260KB GC。

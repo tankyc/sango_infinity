@@ -196,10 +196,15 @@ namespace Sango.Mod
             {
                 Sango.Log.Info($"Find Scenario: {file}");
                 ShortScenario shortScenario = ShortScenario.Add(file);
+                // Add 在文件不存在 / 读取失败时返回 null，直接取 Info 会抛空引用
+                if (shortScenario == null || shortScenario.Info == null)
+                    return;
                 shortScenario.Info.id = count + shortScenario.Info.id;
                 shortScenario.ModName = Name;
                
                 Scenario scenario = Scenario.Add(file);
+                if (scenario == null || scenario.Info == null)
+                    return;
                 scenario.Info.id = count + scenario.Info.id;
             });
         }

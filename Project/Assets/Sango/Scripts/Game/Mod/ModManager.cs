@@ -596,7 +596,19 @@ namespace Sango.Mod
             {
                 Mod mod = new Mod();
                 mod.ModDirName = System.IO.Path.GetFileName(path);
-                string[] lines = File.ReadAllLines(info_file);
+                // Android 分区存储下 File.Exists 可能为真但实际读取被拒绝，
+                // File.ReadAllLines 会抛 UnauthorizedAccessException 并中断整个模组初始化
+                //（实战崩栈：Game.Init → ModManager.Init → LoadMod）。
+                string[] lines;
+                try
+                {
+                    lines = File.ReadAllLines(info_file);
+                }
+                catch (System.Exception e)
+                {
+                    Sango.Log.Warning($"读取模组信息失败，已跳过该模组[{info_file}]: {e.Message}");
+                    return null;
+                }
                 foreach (string s in lines)
                 {
                     string[] c_v = s.Split('=');

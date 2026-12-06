@@ -2288,6 +2288,11 @@ namespace Sango.Core
             ComboPlanner.Plan(this, scenario, snap);
             // 电脑势力以**势力**为协作个体：可协调全势力部队（含各军团）。
             CooperationPlanner.Plan(this, null, scenario, snap);
+            // 态势评估 + 计策选择：只产出目标偏好，赋予协作计划一个可解释的意图。
+            using (AIDiagnostics.Measure(AIDiagPhase.Stratagem))
+            {
+                StratagemSelector.Plan(this, null, scenario, snap);
+            }
             LogisticsPlanner.Plan(this, scenario, snap);
             PersonnelPlanner.Plan(this, scenario, snap);
 

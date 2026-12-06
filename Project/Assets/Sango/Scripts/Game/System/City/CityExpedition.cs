@@ -293,7 +293,10 @@ namespace Sango.Core.Player
             });
             TargetCity.Render?.UpdateRender();
             // 走本城口径：军事府可让出阵 AP 减半（与 IsValid :89 同源）
-            TargetTroop.BelongCorps.ReduceActionPoint(TargetCity.GetJobCostAP(CityJobType.MakeTroop));
+            // BelongCorps 由主将实时推导，主将脱离编制/数据不全时可能为 null，
+            // 直接调用会抛空引用把出征流程打断（实战崩栈：CityExpedition.DoJob）。
+            if (TargetTroop.BelongCorps != null)
+                TargetTroop.BelongCorps.ReduceActionPoint(TargetCity.GetJobCostAP(CityJobType.MakeTroop));
             TargetCity.EnsureTroop(TargetTroop, Scenario.Cur);
             // 标记已派发：此后从 TroopSystem（含"部队返回"的 BackTo）退回本系统时，
             // OnBack 才需要把这次出征回滚掉。放在真正扣完钱粮、部队已进城之后置位，
@@ -327,7 +330,8 @@ namespace Sango.Core.Player
 
 
                 // 回滚金额必须与 :199 的扣减同源，否则回滚会多退/少退
-                TargetTroop.BelongCorps.ReduceActionPoint(-TargetCity.GetJobCostAP(CityJobType.MakeTroop));
+                if (TargetTroop.BelongCorps != null)
+                    TargetTroop.BelongCorps.ReduceActionPoint(-TargetCity.GetJobCostAP(CityJobType.MakeTroop));
                 // 取消组建的回滚：部队尚未出发，直接收回
                 TargetTroop.EnterCity(TargetCity);
                 TargetTroop.ForEachPerson(person =>
@@ -400,6 +404,9 @@ namespace Sango.Core.Player
                     TargetCity.ResolveRing(), out teamPick)
                 && ApplyTeam(teamPick.team))
             {
+                // ApplyTeam 只负责选人/选兵种，兵力仍是建造时的默认值(1)；
+                // 自动编队必须补一次满编，否则 AI 出征只会带 1 个兵。
+                SetTroops(TargetTroop.MaxTroops);
                 return true;
             }
 

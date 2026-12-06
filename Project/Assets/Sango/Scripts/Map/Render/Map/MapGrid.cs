@@ -191,9 +191,27 @@ namespace Sango.Render
         public void Create(int size)
         {
             Sango.Log.Info(string.Format("创建格子: size: {0}", size), Sango.Log.LogType.World);
+
+            // 【防御】地图数据未初始化 / 宽高不是 4 的倍数时，MapData.Create 会静默返回，
+            // world_width / world_height 保持 0，bounds 也就是 0；
+            // 此时 Texture2D(0,0) + SetPixels32 会抛
+            // "texture data is either not readable, corrupted or does not exist"
+            //（实战崩栈：MapEditor.CreateNewMap → MapGrid.Create）。
+            if (map == null || map.mapData == null || map.mapData.vertexDatas == null
+                || map.mapData.world_width <= 0 || map.mapData.world_height <= 0)
+            {
+                Sango.Log.Error("[地图格子] 地图数据尚未就绪，跳过格子纹理创建");
+                return;
+            }
+
             gridSize = Mathf.Max(size, map.mapData.quadSize);
             gridVertexCount = gridSize / map.mapData.quadSize;
             bounds = new Vector2Int(map.mapData.world_width / gridSize, map.mapData.world_height / gridSize);
+            if (bounds.x <= 0 || bounds.y <= 0)
+            {
+                Sango.Log.Error($"[地图格子] 地图尺寸非法({map.mapData.world_width}x{map.mapData.world_height})，跳过格子纹理创建");
+                return;
+            }
             hexWorld.InitLayout(new Hexagon.Point(gridSize, gridSize), new Hexagon.Point(0, 0));
 
             if (GridMaskTexture != null)

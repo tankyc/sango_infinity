@@ -571,8 +571,12 @@ namespace Sango.Core
 
             OutpostInfo selfInfo = OutpostRuntime.Get(city.Id);
             int shortageCount = selfInfo.minPersonCount - selfInfo.personCount;
-            // 不缺人 —— :268-270（原版写的是 < 0，等于 0 时仍会尝试）
-            if (shortageCount < 0)
+            // 不缺人 —— :268-270
+            // 【必须 <= 0 直接返回】原版在缺额为 0 时虽然会进入抽取分支，但按 shortageCount 取 0 人，
+            // 等于什么都不做。本项目下面的分支写的是"候选不够 → 全部召唤"，若缺额为 0 仍继续，
+            // 就会命中 else 把同军团所有富余武将一次性瞬移进本城（MoveToCity 是即时落位），
+            // 表现为"军团的人突然全挤到一座城里、其它城空掉"。
+            if (shortageCount <= 0)
                 return true;
 
             List<Person> candidates = new List<Person>();
@@ -1673,6 +1677,16 @@ namespace Sango.Core
                 int minTroops = (dest.IsCity() ? 6000 : 3000) * 2;
                 if (dest.troops > minTroops)
                     continue;
+
+                // 【容量预检】目标已经满员时不再往里塞兵。
+                // 港关的 TroopsLimit 远低于都市，抵达后 AddTroops 会把溢出部分直接截断
+                // （玩家看到的"十万大军进港变四万"就是这么来的）。
+                // 跨军团驻防不并兵、不占目标兵力容量，不受本检查影响。
+                bool destWillGarrison = dest.BelongCorps != null && city.BelongCorps != null
+                                        && dest.BelongCorps != city.BelongCorps
+                                        && AIConfig.Instance.supportCrossCorpsAsGarrison;
+                if (AIConfig.Instance.supportTargetCapacityGuard && !destWillGarrison && dest.TroopsIsFull)
+                    continue;
                 // 本据点兵力还不如目标 —— :90-91
                 if (city.troops < dest.troops)
                     continue;
@@ -1713,12 +1727,28 @@ namespace Sango.Core
             // 【一次出多支】maxUnitCount 已受"行动力 / 可下令人数 / 留守人数"三者限制，
             // 以前只用了它做上限判断却只组建 1 支，兵力不足的友城等不到第二波。
             // 每支单独扣一次行动力；留守兵力、粮草、行动力不足时自动收尾。
+            //
+            // 【目标容量】同一条命令内可以连出多支，但目标城只会在抵达时并兵，
+            // 期间 city.troops 不会变化。必须用 targetRoom 记录"目标还能再收多少"，
+            // 否则多支累加会超过 TroopsLimit，抵达时被 AddTroops 截断。
+            // 跨军团驻防（asGarrison）不并兵、不占目标城兵力容量，不参与本预检。
+            bool crossCorpsTarget = target.BelongCorps != null && city.BelongCorps != null
+                                    && target.BelongCorps != city.BelongCorps;
+            bool asGarrisonTarget = crossCorpsTarget && AIConfig.Instance.supportCrossCorpsAsGarrison;
+            bool capacityGuard = AIConfig.Instance.supportTargetCapacityGuard && !asGarrisonTarget;
+            int targetRoom = capacityGuard ? target.TroopsLimit - target.troops : 0;
             int createdCount = 0;
             while (createdCount < maxUnitCount)
             {
                 // 硬上限保护（防止异常数据导致同一帧无限出兵）
                 if (createdCount >= MaxEmitTroopPerDispatch)
                     break;
+                if (capacityGuard && targetRoom <= 0)
+                {
+                    Sango.Log.Info($"{city.BelongForce?.Name}向{target.Name}的支援停止：目标兵力已满"
+                                    + $"（{target.troops}/{target.TroopsLimit}）");
+                    break;
+                }
                 if (cost > 0 && OutpostRuntime.actionPoint < cost)
                     break;
                 if (city.freePersons.Count <= 0)
@@ -1731,7 +1761,8 @@ namespace Sango.Core
                 if (OutpostRuntime.gold < (createdCount + 1) * 400)
                     break;
 
-                Troop troop = AIMakeTroop(city, 20, false, scenario);
+                // 【容量预检】单支编成兵力不超过目标剩余容量（0 表示不限制）
+                Troop troop = AIMakeTroop(city, 20, false, scenario, 0, capacityGuard ? targetRoom : 0);
                 if (troop == null)
                     break;
                 troop = CityTroopFactory.EmitTroop(city, troop, scenario);
@@ -1802,6 +1833,10 @@ namespace Sango.Core
                 // 必须放在出城成功之后 —— 出城失败时部队已被撤销，若提前登记会留下
                 // "永远在途"的假标记，导致该目标城本回合再也不能接收运输 / 支援。
                 AIWorldSnapshot.NoteTransportDeployed(target.Id);
+
+                // 并兵型支援：从目标剩余容量里扣掉本支兵力，防止同一命令内多支累加超上限。
+                if (capacityGuard)
+                    targetRoom -= troop.troops;
 
                 // 每支单独扣据点行动力（自扣型命令，告诉调度器不要再补扣一次）
                 OutpostRuntime.actionPoint -= cost;

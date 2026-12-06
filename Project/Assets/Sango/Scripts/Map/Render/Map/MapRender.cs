@@ -893,6 +893,10 @@ namespace Sango.Render
 
         public void SetCamera(Vector3 pos, Vector3 rot, float dis)
         {
+            // 地图相机尚未创建（开局/编辑器初始化早期）时直接忽略，避免空引用
+            if (mapCamera == null)
+                return;
+
             // 直接设定视角同样要退出顶视图，否则顶视图缓动会在下一帧把参数改回去
             CancelTopView();
 
@@ -940,6 +944,10 @@ namespace Sango.Render
 
         public void MoveCameraKeyBoard(bool[] keyFlags)
         {
+            // 相机未初始化时（地图尚未加载完成）边框/键盘推镜仍会每帧调用，
+            // 直接转发会抛空引用（实战崩栈：GameController.HandleBorderMoveCamera → MoveCameraKeyBoard）
+            if (mapCamera == null)
+                return;
             mapCamera.MoveCameraKeyBoard(keyFlags);
         }
 

@@ -108,6 +108,15 @@ namespace Sango.Core
                     AIDecisionTrace.Clear();
                     ComboPlanner.Clear();
                     CooperationPlanner.Clear();
+                    FieldTempoPlanner.Clear();
+                    StratagemSelector.Clear();
+                    DisplacementPlanner.ResetStats();
+                    // 路线缓存如果已经按新剧本同步载入，就不要清掉；只有仍属于旧剧本时才清理。
+                    if (RouteCache.CachedScenario != scenario)
+                    {
+                        ChokepointIndex.Clear();
+                        RouteCache.Clear();
+                    }
                     PersonnelPlanner.Clear();
                     LogisticsPlanner.Clear();
                     TacticalCoordinator.Reset();

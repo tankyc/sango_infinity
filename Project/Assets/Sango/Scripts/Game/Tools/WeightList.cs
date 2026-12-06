@@ -15,6 +15,9 @@ namespace Sango.Tools
         public int TotaleWeight { get; private set; }
         public int Count { get { return nodes.Count; } }
 
+        /// <summary>只读访问第 index 个候选值（供协同 / 位移规划器做逐个候选预测）。</summary>
+        public T this[int index] { get { return nodes[index].value; } }
+
         public void Push(T value, int wight)
         {
             TotaleWeight += wight;

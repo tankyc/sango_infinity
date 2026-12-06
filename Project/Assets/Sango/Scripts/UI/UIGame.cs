@@ -422,10 +422,11 @@ namespace Sango.UI
             if (obj is Troop)
             {
                 Troop troop = (Troop)obj;
+                string forceName = troop.BelongForce.Name;
                 if (troop.TroopType.isFight)
-                    item.name.text = $"[{troop.BelongForce.Name}]<{troop.TroopType.Name}>{troop.Name}队,{troop.Member1?.Name}{troop.Member2?.Name}";
+                    item.name.text = $"[{forceName}]<{troop.TroopType.Name}>{troop.Name}队,{troop.Member1?.Name}{troop.Member2?.Name}";
                 else
-                    item.name.text = $"**[{troop.BelongForce.Name}]<{troop.TroopType.Name}>{troop.Name}运输队,{troop.Member1?.Name}{troop.Member2?.Name}";
+                    item.name.text = $"**[{forceName}]<{troop.TroopType.Name}>{troop.Name}运输队,{troop.Member1?.Name}{troop.Member2?.Name}";
 
                 item.name.color = troop.BelongForce.mFlag.color;
             }

@@ -33,7 +33,7 @@ namespace Sango.Core
                     return;
                 }
 
-                ObjectRender objectRender = target.GetRender();
+                IRender objectRender = target.GetRender();
                 if (objectRender == null)
                 {
                     Sango.Log.Error("[Buff] CreateAsset: GetRender() 为空，跳过特效创建");

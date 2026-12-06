@@ -535,6 +535,16 @@ namespace Sango.Core
             if (corps.GetAppointValue(Corps.AppointContentType.Person) == 1)
                 return true;
 
+            // 【委任钳制 · 港关驻军】"港关驻军"关闭（=1）时，港 / 关不参与军团级人员调度：
+            //   · 不能作为"没人 → 待补"的调入目标（否则空港 / 空关每回合都把都市武将吸走一个）；
+            //   · 也不作为输出方被抽人（保留港关现有编制，不因岗位填不满而把人当富余调走）。
+            // 语义与已删除的 DeploymentSolver 的 localOnly 一致：AI 不管理这些港关的驻军编制，
+            // 但也不会把港关抽空。缺这条时，玩家一旦关闭港关驻军，空港关会变成永久"待补据点"，
+            // 军团每回合把都市武将填进港关 → 都市没人 / 行动力骤降 / 军团委任摆烂，
+            // 港关再失守时武将被俘，最终触发"无人可任都督 → 整军并入第一军团"。
+            bool portGateGarrisonDisabled =
+                corps.GetAppointValue(Corps.AppointContentType.PortGateGarrison) == 1;
+
             int cost = JobType.GetJobCostAP((int)CityJobType.TransformPerson);
             // 行动力不足 —— :60-61
             if (OutpostRuntime.actionPoint < cost)
@@ -547,6 +557,9 @@ namespace Sango.Core
             {
                 City city = scenario.citySet[i];
                 if (city == null || !city.IsAlive || city.BelongCorps != corps)
+                    continue;
+                // 港关驻军关闭：港 / 关整体不参与军团级人员调度（既不当调入目标，也不当输出方）
+                if (portGateGarrisonDisabled && !city.IsCity())
                     continue;
                 OutpostInfo info = OutpostRuntime.Get(city.Id);
 

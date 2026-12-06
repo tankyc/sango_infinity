@@ -206,7 +206,7 @@ namespace Sango.Core
                 return;
 
             if (Render == null)
-                Render = new BuildingRender(this);
+                Render = RenderFactory.CreateBuilding(this);
         }
 
         /// <summary>

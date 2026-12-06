@@ -317,13 +317,13 @@ namespace Sango
         public T Open<T>(string windowName) where T : UGUIWindow
         {
             WindowInterface win = Open(windowName);
-            return win.ugui_instance as T;
+            return win == null ? null : win.ugui_instance as T;
         }
 
         public T Open<T>(string windowName, params object[] objects) where T : UGUIWindow
         {
             WindowInterface win = Open(windowName, objects);
-            return win.ugui_instance as T;
+            return win == null ? null : win.ugui_instance as T;
         }
 
 
@@ -354,13 +354,13 @@ namespace Sango
         public T OpenNew<T>(string windowName) where T : UGUIWindow
         {
             WindowInterface win = OpenNew(windowName);
-            return win.ugui_instance as T;
+            return win == null ? null : win.ugui_instance as T;
         }
 
         public T OpenNew<T>(string windowName, params object[] objects) where T : UGUIWindow
         {
             WindowInterface win = OpenNew(windowName, objects);
-            return win.ugui_instance as T;
+            return win == null ? null : win.ugui_instance as T;
         }
 
 

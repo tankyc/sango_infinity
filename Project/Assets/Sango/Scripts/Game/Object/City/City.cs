@@ -1807,7 +1807,7 @@ namespace Sango.Core
         /// </summary>
         public override void OnPrepareRender()
         {
-            Render = new CityRender(this);
+            Render = RenderFactory.CreateCity(this);
         }
 
         /// <summary>
@@ -3254,10 +3254,26 @@ namespace Sango.Core
 
             // 确认一个撤退城市
             City escapeCity = null;
-            if (this == BelongForce.CapitalCity)
-                escapeCity = GetNearnestForceCity();
-            else
-                escapeCity = BelongForce.CapitalCity;
+
+            // 【玩家委任军团边界】支军团的据点陷落时，优先撤回**本军团**的返程城
+            // （军团长都市 → 最近军团都市），而不是无条件涌向势力君主据点。
+            // 原逻辑 `escapeCity = BelongForce.CapitalCity` 会把整军团武将的户口
+            // 经 ChangeBelongCity 改成首都所属军团（第一军团），这正是玩家看到的
+            // "城一丢，武将全回到第一势力"。
+            // 只对玩家势力生效：AI 势力以"势力"为个体单位，保留原版集中到君主据点的口径。
+            if (BelongForce != null && BelongForce.IsPlayer
+                && BelongCorps != null && !BelongCorps.IsCaptainCorps)
+            {
+                escapeCity = BelongCorps.GetReturnCity(this);
+            }
+
+            if (escapeCity == null)
+            {
+                if (this == BelongForce.CapitalCity)
+                    escapeCity = GetNearnestForceCity();
+                else
+                    escapeCity = BelongForce.CapitalCity;
+            }
 
             // 【修复】CapitalCity 是君主户口（mGovernor?.BelongCity）的派生值。
             // 君主出征 / 在途时，下方城陷循环会跳过君主（CurrentCity != this）、不迁其户口，

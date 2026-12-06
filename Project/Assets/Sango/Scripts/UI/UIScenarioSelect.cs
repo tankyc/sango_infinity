@@ -135,6 +135,15 @@ namespace Sango.UI
                 return;
             }
             ScenarioInfo scenarioInfo = scenario.Info;
+            if (scenarioInfo == null || scenario.Map == null)
+            {
+                // 剧本缺少 Info / Map 段时不能继续取子属性，按不可预览处理
+                scenarioInfoText.text = "";
+                scenarioDescText.text = "剧本数据不完整，无法预览";
+                for (int j = 0; j < cityList.Count; j++)
+                    cityList[j].SetActive(false);
+                return;
+            }
 
             mapBoundsImg.texture = Render.MapRender.LoadBoundTex(scenario.Map.WorkContent);
 
@@ -209,8 +218,17 @@ namespace Sango.UI
 
         public void UpdateMap(ShortScenario scenario, float scale)
         {
+            // 【判空】Update 每帧会按鼠标悬停项调用本方法，而列表项对应的剧本可能
+            // 尚未加载完成 / 加载失败（Map 为空）。此时直接取 scenario.Map.Width
+            // 会抛 NullReferenceException（实战崩栈：OnMapScale → UpdateMap）。
+            if (scenario == null || scenario.Map == null)
+                return;
+            if (mapBounds == null) return;
+
             int mapW = scenario.Map.Width;
             int mapH = scenario.Map.Height;
+            if (mapW <= 0 || mapH <= 0)
+                return;
 
             //int minSize = Math.Min(mapW, mapH);
             int maxSize = Math.Max(mapW, mapH);
@@ -436,7 +454,20 @@ namespace Sango.UI
                         Sango.Log.Error($"剧本[{scenario.FilePath}]武将数据损坏，已中止进入剧本", Sango.Log.LogType.World);
                         return;
                     }
-                    Scenario.CurSelected = new Scenario(scenario.FilePath);
+
+                    // 【防御】剧本列表在启动时登记，文件之后可能被删除/移动，或模组自带的
+                    // Scenario 文件缺失（实战崩栈：Android 上 Mods/huaxia/Scenario/Scenario20.json
+                    // 不存在 → FileNotFoundException 直接把选剧本界面打断）。
+                    try
+                    {
+                        Scenario.CurSelected = new Scenario(scenario.FilePath);
+                    }
+                    catch (System.Exception e)
+                    {
+                        Sango.Log.Error($"剧本[{scenario.FilePath}]加载失败，已中止进入剧本：{e.Message}", Sango.Log.LogType.World);
+                        Scenario.CurSelected = null;
+                        return;
+                    }
                 }
 
                 if (GameCustomEdit.Instance.ModScenarioAddon.PersonLibrary.Count > 0 || GameCustomEdit.Instance.SelfScenarioAddon.PersonLibrary.Count > 0)

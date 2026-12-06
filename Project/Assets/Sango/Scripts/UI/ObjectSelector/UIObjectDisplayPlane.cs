@@ -401,10 +401,22 @@ namespace Sango.UI
 
         public virtual void UpdateItemStartIndex(int startIndex)
         {
+            if (Objects == null)
+                return;
+            // startIndex 由滚动条 Lerp(0, Count - itemCount, value) 算出，候选不足一屏时
+            // 区间为负会得到负下标；上界也会因曲线取整越界。这里统一钳制，
+            // 否则 Objects[i + startIndex] 会抛 ArgumentOutOfRangeException
+            // （实战崩栈：OnScrollBarValueChange → UpdateItemStartIndex）。
+            int dataCount = Objects.Count;
+            int maxStart = dataCount - itemCount;
+            if (maxStart < 0) maxStart = 0;
+            if (startIndex < 0) startIndex = 0;
+            else if (startIndex > maxStart) startIndex = maxStart;
+
             for (int i = 0; i < itemCount; i++)
             {
                 UIObjectListItem listItem = uIObjectListItems[i];
-                if (i < Objects.Count)
+                if (i + startIndex < dataCount)
                 {
                     SangoObject sango = Objects[i + startIndex];
                     listItem.Set(sango, sortItems);

@@ -516,14 +516,28 @@ namespace Sango.Core
             // 改去本势力都城 —— 到达后 Enter 会正常迁户口与军团。
             if (service != null && service.BelongForce != null && service.BelongForce != person.BelongForce)
             {
-                City capital = person.BelongForce.CapitalCity;
-                // 【修复】都城必须真的属于本势力：CapitalCity 是派生值（君主所在城），
-                // 君主户口残留在已易主的城时会返回敌城。若不校验，这里会把返程任务设成"回敌城"，
-                // 到达后 Enter 拒绝、再调 ReturnHome 又设回敌城 —— 每回合刷错误日志的死循环。
-                if (capital != null && capital.BelongForce == person.BelongForce)
+                // 【玩家委任军团边界】所属城已陷落时，支军团成员优先回本军团的返程城，
+                // 而不是一律改返势力都城（第一军团）。
+                City fallback = null;
+                if (person.BelongForce.IsPlayer && person.BelongCorps != null
+                    && !person.BelongCorps.IsCaptainCorps)
+                    fallback = person.BelongCorps.GetReturnCity(service);
+
+                if (fallback == null)
                 {
-                    Sango.Log.Info($"*[在途]{person.Name} 的所属城 {service.Name} 已属 {service.BelongForce.Name}，改返本势力都城 {capital.Name}");
-                    service = capital;
+                    City capital = person.BelongForce.CapitalCity;
+                    // 【修复】都城必须真的属于本势力：CapitalCity 是派生值（君主所在城），
+                    // 君主户口残留在已易主的城时会返回敌城。若不校验，这里会把返程任务设成"回敌城"，
+                    // 到达后 Enter 拒绝、再调 ReturnHome 又设回敌城 —— 每回合刷错误日志的死循环。
+                    if (capital != null && capital.BelongForce == person.BelongForce)
+                        fallback = capital;
+                }
+
+                if (fallback != null)
+                {
+                    Sango.Log.Info($"*[在途]{person.Name} 的所属城 {service.Name} 已属 {service.BelongForce.Name}，"
+                                    + $"改返 {fallback.Name}");
+                    service = fallback;
                 }
                 else
                 {
@@ -701,8 +715,14 @@ namespace Sango.Core
             //    用 GovernorCity（无兜底）而不是 CapitalCity：后者在君主户口已易主时会
             //    自行按"都督 → 君主 → 最近"兜底选城，会把 ③ 的同军团最近据点抢掉，
             //    破坏原版"同军团优先"的顺序。
-            City capital = force.GovernorCity;
-            if (capital != null && capital != fallCity && capital.BelongForce == force)
+            //
+            // 【玩家委任军团边界】玩家势力的支军团成员跳过这一步，直接走 ③：
+            // 回自己的军团，而不是因为"同军团都督据点不可用"被塞回第一军团（君主据点）。
+            // AI 势力以"势力"为个体单位，保留原版顺序。
+            bool playerSubCorps = force != null && force.IsPlayer
+                                  && corps != null && !corps.IsCaptainCorps;
+            City capital = force != null ? force.GovernorCity : null;
+            if (!playerSubCorps && capital != null && capital != fallCity && capital.BelongForce == force)
             {
                 return capital;
             }
@@ -1014,20 +1034,36 @@ namespace Sango.Core
 
             // 2. 原势力仍存活 → 送回原势力（对应 person_release 的第一个分支 :2169-2181）
             Force formerForce = person.BelongForce;
+            Corps formerCorps = person.BelongCorps;
             if (formerForce != null && formerForce.IsAlive)
             {
-                City capital = formerForce.CapitalCity;
-                // 【必须校验据点归属】CapitalCity 是派生值（君主所在城，带都督/最近据点兜底），
-                // 君主户口残留在已易主的城时会返回敌城，Enter 会以
-                // "外势力在职武将不得入城"拒绝，人被卡在关押城。
-                if (capital != null && capital.BelongForce == formerForce)
+                // 【玩家委任军团边界】支军团俘虏释放后回原军团长都市，
+                // 而不是一律塞回势力君主据点（那会把武将的户口经 ChangeBelongCity
+                // 改成第一军团，玩家看到的就是"俘虏一放全回第一势力"）。
+                // 军团长都市失效（军团长本人被俘 / 城已丢）时回退到本军团最近都市。
+                City home = null;
+                if (formerCorps != null && formerCorps.IsAlive && !formerCorps.IsCaptainCorps)
+                    home = formerCorps.GetReturnCity(person.CurrentCity);
+
+                // 第一军团 / 支军团已无可用都市 → 回退到原版"势力君主据点"
+                if (home == null)
+                {
+                    City capital = formerForce.CapitalCity;
+                    // 【必须校验据点归属】CapitalCity 是派生值（君主所在城，带都督/最近据点兜底），
+                    // 君主户口残留在已易主的城时会返回敌城，Enter 会以
+                    // "外势力在职武将不得入城"拒绝，人被卡在关押城。
+                    if (capital != null && capital.BelongForce == formerForce)
+                        home = capital;
+                }
+
+                if (home != null)
                 {
                     // 顺序与原版一致：先改身份（此时 BelongCity 仍为 null，名册重建不会误登记到关押城），
                     // 再由 Enter 把户口/所在地落到原势力据点
                     SetState(person, PersonStateType.Normal, reason);
-                    Enter(person, capital, reason);
-                    person.SetMission(MissionType.PersonReturn, person.BelongCity ?? capital);
-                    Sango.Log.Info($"*[{reason}]{person.Name} 被释放，回到 {formerForce.Name} 的 {capital.Name}");
+                    Enter(person, home, reason);
+                    person.SetMission(MissionType.PersonReturn, person.BelongCity ?? home);
+                    Sango.Log.Info($"*[{reason}]{person.Name} 被释放，回到 {formerForce.Name} 的 {home.Name}");
                     return;
                 }
 

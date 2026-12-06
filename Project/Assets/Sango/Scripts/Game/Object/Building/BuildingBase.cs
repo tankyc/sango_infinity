@@ -120,9 +120,9 @@ namespace Sango.Core
         /// <summary>
         /// 渲染器
         /// </summary>
-        public ObjectRender Render { get; set; }
+        public IRender Render { get; set; }
 
-        public override ObjectRender GetRender() { return Render; }
+        public override IRender GetRender() { return Render; }
 
         public bool IsPlayer => BelongForce?.IsPlayer ?? false;
 

@@ -33,7 +33,6 @@ namespace Sango.Core.Player
             GameEvent.OnForceTurnStart += OnForceTurnStart;
             GameEvent.OnGameSetting += OnGameSetting;
             GameEvent.OnGameSettingApply += OnGameSettingApply;
-            GameEvent.OnGameSettingCancel += OnGameSettingCancel;
             autoSave = PlayerPrefs.GetInt("AutoSave", 0);
             autoSaveTurnType = PlayerPrefs.GetInt("AutoSaveTurnType", 0);
 
@@ -44,7 +43,6 @@ namespace Sango.Core.Player
             GameEvent.OnForceTurnStart -= OnForceTurnStart;
             GameEvent.OnGameSetting -= OnGameSetting;
             GameEvent.OnGameSettingApply -= OnGameSettingApply;
-            GameEvent.OnGameSettingCancel -= OnGameSettingCancel;
         }
 
         /// <summary>
@@ -57,11 +55,6 @@ namespace Sango.Core.Player
             PlayerPrefs.SetInt("AutoSave", autoSave);
             PlayerPrefs.SetInt("AutoSaveTurnType", autoSaveTurnType);
             PlayerPrefs.Save();
-        }
-
-        void OnGameSettingCancel()
-        {
-
         }
 
         void OnGameSetting(IVariablesSetting variablesSetting)
@@ -270,6 +263,12 @@ namespace Sango.Core.Player
         public void Load(int index)
         {
             LoadFromFile(GetSaveFileName(index + 1));
+        }
+
+        /// <summary>按完整路径读档（剧本测试驱动 / 工具使用）。</summary>
+        public void LoadFromPath(string fileName)
+        {
+            LoadFromFile(fileName);
         }
 
         /// <summary>

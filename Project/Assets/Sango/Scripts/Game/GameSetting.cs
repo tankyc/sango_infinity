@@ -100,7 +100,7 @@ namespace Sango.Core
         /// <summary>
         /// 后处理开关（Bloom / 景深 / 色彩分级等屏幕后处理效果总开关）
         /// </summary>
-        public bool IsPostProcessingEnabled { get; set; } = true;
+        public bool IsPostProcessingEnabled { get; set; } = false;
 
         /// <summary>
         /// 阴影开关
@@ -415,12 +415,39 @@ namespace Sango.Core
         }
 
         /// <summary>
+        /// 判断当前设备是否不支持 URP 后处理。
+        /// 已知问题：天玑 7025-Ultra（IMG BXM-8-256）等 Imagination GPU 在 GLES3 下，
+        /// URP 后处理会让基础相机输出全黑。
+        /// </summary>
+        static bool IsPostProcessingUnsupportedOnDevice()
+        {
+            if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3)
+                return false;
+
+            string vendor = SystemInfo.graphicsDeviceVendor ?? string.Empty;
+            string name = SystemInfo.graphicsDeviceName ?? string.Empty;
+            return vendor.IndexOf("Imagination", StringComparison.OrdinalIgnoreCase) >= 0
+                || name.IndexOf("PowerVR", StringComparison.OrdinalIgnoreCase) >= 0
+                || name.IndexOf("IMG", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>
         /// 应用后处理开关
         /// 触发 OnPostProcessingChanged 事件，由监听者（如 PostProcessVolume 控制器）负责实际启用/禁用。
         /// 同时将设置写入 PlayerPrefs 持久化。
         /// </summary>
         public void ApplyPostProcessingSettings()
         {
+            // IMG/PowerVR 的 GLES3 驱动在 URP 12 后处理链上会把基础相机输出渲染为全黑：
+            // UI（overlay 相机）正常，但地图/建筑/世界空间名字板（基础相机）全部不可见。
+            // 这类设备强制关闭后处理，避免黑屏。
+            if (IsPostProcessingUnsupportedOnDevice())
+            {
+                if (IsPostProcessingEnabled)
+                    Sango.Log.Warning($"[兼容] {SystemInfo.graphicsDeviceName} 的 URP 后处理会黑屏，已强制关闭");
+                IsPostProcessingEnabled = false;
+            }
+
             // 通知外部监听者（如 PostProcessVolume 控制器）处理
             GameEvent.OnPostProcessingChanged?.Invoke(IsPostProcessingEnabled);
 
@@ -585,7 +612,7 @@ namespace Sango.Core
             QualityLevel = PlayerPrefs.GetInt("QualityLevel", 2);
 
             // 后处理开关
-            IsPostProcessingEnabled = PlayerPrefs.GetInt("IsPostProcessingEnabled", 1) == 1;
+            IsPostProcessingEnabled = PlayerPrefs.GetInt("IsPostProcessingEnabled", 0) == 1;
 
             // 控制设置
             KeyboardMoveSpeed = PlayerPrefs.GetFloat("KeyboardMoveSpeed", 300f);
@@ -627,7 +654,7 @@ namespace Sango.Core
             VSync = true;
             FrameRateLimit = 30;
             QualityLevel = 2;
-            IsPostProcessingEnabled = true;
+            IsPostProcessingEnabled = false;
 
             // 控制设置
             KeyboardMoveSpeed = 300f;
@@ -988,7 +1015,7 @@ namespace Sango.Core
             FrameRateLimit = 30;
             CurrentFrameRateIndex = 1;
             QualityLevel = 2;
-            IsPostProcessingEnabled = true;
+            IsPostProcessingEnabled = false;
 
             // 控制设置
             KeyboardMoveSpeed = 300f;

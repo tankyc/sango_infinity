@@ -42,6 +42,13 @@ namespace Sango.Core
         /// <returns>全部部队执行完毕返回 true</returns>
         public static bool AITroops(Corps corps, Scenario scenario)
         {
+            // ⓪ 战场节奏准备：提前执行 unit_update_order（撤退前移），
+            //    并为攻城器械预约通道 / 给占位友军下让路命令。
+            using (AIDiagnostics.Measure(AIDiagPhase.FieldTempo))
+            {
+                FieldTempoPlanner.PrepareCorps(corps, scenario);
+            }
+
             // ① 收集本军团未行动的部队 —— :31-43
             List<Troop> unitList = new List<Troop>();
             for (int i = 0; i < scenario.troopsSet.Count; ++i)
@@ -62,6 +69,14 @@ namespace Sango.Core
                 // 不先清空就会互相覆盖 cell.troop（重叠）。原版对应 unit_deploy 后的立即 run_order。
                 if (a.isNewEmitted != b.isNewEmitted)
                     return a.isNewEmitted ? -1 : 1;
+
+                // 战场节奏票据：撤退 > 让路 > 控制 > 器械 > 突击 > 器械/护卫 > 运输。
+                // 放在 isNewEmitted 之后、requestForceId 之前：
+                //   新出兵必须最先清空城头；援军请求是外部契约，优先级低于本回合的保命动作。
+                int at = FieldTempoPlanner.GetSortPriority(a);
+                int bt = FieldTempoPlanner.GetSortPriority(b);
+                if (at != bt)
+                    return bt.CompareTo(at);
 
                 // 第一级：援军部队优先（原版 `a->get_request_force_id() >= 0`）
                 bool aRequest = a.requestForceId >= 0;

@@ -32,7 +32,16 @@ namespace Sango.Core
                 {
                     if (!string.IsNullOrEmpty(lastPropertyName))
                     {
-                        int Id = int.Parse(lastPropertyName);
+                        // 模组配置里可能混入注释 / 元数据节点（键不是数字）。
+                        // 旧实现直接 int.Parse 会抛 FormatException 并中断整个模组加载
+                        //（实战崩栈：SkillConfigManager.LoadModSkillConfigs）。
+                        // 这类节点不是有效条目，跳过即可。
+                        if (!int.TryParse(lastPropertyName, out int Id))
+                        {
+                            Sango.Log.Warning($"忽略非数字键的配置节点: {lastPropertyName}");
+                            reader.Skip();
+                            continue;
+                        }
                         T exsist = dest.Get(Id);
                         if (exsist != null)
                         {

@@ -171,6 +171,14 @@ namespace Sango.Tools
 
                 DrawSettingsSection("🎥 相机设置", () =>
                 {
+                    // 地图未加载时 mapCamera 为空，读取其参数会抛空引用
+                    //（实战崩栈：DrawSettingsWindow 的相机设置段）。
+                    if (editor == null || editor.map == null || editor.map.mapCamera == null)
+                    {
+                        GUILayout.Label("地图尚未加载，无法编辑相机参数");
+                        return;
+                    }
+
                     GUILayout.BeginHorizontal();
                     GUILayout.Label("移动速度:", GUILayout.Width(130));
                     float moveSpeed = EditorUtility.FloatField(editor.map.mapCamera.keyBoardMoveSpeed, GUILayout.MaxWidth(70));
@@ -296,6 +304,13 @@ namespace Sango.Tools
                     if (newMapWidth <= 0 || newMapHeight <= 0)
                     {
                         Sango.Log.Error("地图宽度和高度必须为正整数");
+                        return;
+                    }
+                    // MapData 只接受 4 的倍数，否则地图顶点数据不会创建，
+                    // 后续 MapGrid 建 0 尺寸贴图会抛异常，这里提前拦下并提示
+                    if (newMapWidth % 4 != 0 || newMapHeight % 4 != 0)
+                    {
+                        Sango.Log.Error("地图宽度和高度必须是 4 的倍数");
                         return;
                     }
                     if (string.IsNullOrEmpty(newMapKey))
@@ -676,6 +691,15 @@ namespace Sango.Tools
                 GUILayout.Space(10);
                 GUILayout.Label("", GUI.skin.horizontalSlider);
                 GUILayout.Space(15);
+
+                // 地图未加载时 mapLight 为空（编辑器刚打开/切换场景），
+                // 继续绘制会直接抛空引用（实战崩栈：DrawLightWindow）。
+                if (editor == null || editor.map == null || editor.map.mapLight == null)
+                {
+                    GUILayout.Label("地图尚未加载，无法编辑灯光");
+                    GUILayout.EndArea();
+                    return;
+                }
 
                 string[] seasons = { "秋", "春", "夏", "冬" };
 

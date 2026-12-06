@@ -50,6 +50,24 @@ namespace Sango.Core
     public class Skill : SangoObjectExtensionData
     {
         /// <summary>
+        /// 命中范围收集用的复用缓冲（仅 <see cref="GetAttackCells(int[], Troop, Cell, List{Cell}, bool)"/>
+        /// 的环形 / 螺旋 / 方向线分支使用）。
+        ///
+        /// 【为什么需要】原实现是 <c>spell.Ring(radius, cell =&gt; { if (cell.moveAble) cells.Add(cell); })</c>，
+        /// 每次调用都现分配一个闭包对象 + 一个委托；而 AI 会对同一技能按"每个施法格一次"反复调用，
+        /// 单次全量评估下来是成百上千次分配。改成静态缓冲 + 静态委托后，收集过程零分配，
+        /// 语义保持一致（只收集 moveAble 的格子，顺序不变）。
+        /// </summary>
+        static readonly List<Cell> moveAbleCellBuf = new List<Cell>(64);
+        static readonly Action<Cell> collectMoveAbleCell = CollectMoveAbleCell;
+
+        static void CollectMoveAbleCell(Cell cell)
+        {
+            if (cell != null && cell.moveAble)
+                moveAbleCellBuf.Add(cell);
+        }
+
+        /// <summary>
         /// 获取对象类型
         /// </summary>
         public override SangoObjectType ObjectType { get { return SangoObjectType.Skill; } }
@@ -288,7 +306,9 @@ namespace Sango.Core
                                     cells.Add(spell);
                                     return;
                                 }
-                                spell.Ring(radius, (cell) => { if (cell.moveAble) cells.Add(cell); });
+                                moveAbleCellBuf.Clear();
+                                spell.Ring(radius, collectMoveAbleCell);
+                                cells.AddRange(moveAbleCellBuf);
                             }
                             else
                                 Sango.Log.Error("技能命中配置不正确!!");
@@ -306,11 +326,9 @@ namespace Sango.Core
                                     return;
                                 }
 
-                                atker.cell.DirectionLine(spell, length, (cell) =>
-                                {
-                                    if (cell.moveAble)
-                                        cells.Add(cell);
-                                });
+                                moveAbleCellBuf.Clear();
+                                atker.cell.DirectionLine(spell, length, collectMoveAbleCell);
+                                cells.AddRange(moveAbleCellBuf);
                             }
                             else
                                 Sango.Log.Error("技能命中配置不正确!!");
@@ -327,7 +345,9 @@ namespace Sango.Core
                                     cells.Add(spell);
                                     return;
                                 }
-                                atker.cell.Ring(radius, (cell) => { if (cell.moveAble) cells.Add(cell); });
+                                moveAbleCellBuf.Clear();
+                                atker.cell.Ring(radius, collectMoveAbleCell);
+                                cells.AddRange(moveAbleCellBuf);
                             }
                             else
                                 Sango.Log.Error("技能命中配置不正确!!");
@@ -358,7 +378,9 @@ namespace Sango.Core
                                     cells.Add(spell);
                                     return;
                                 }
-                                spell.Spiral(radius, (cell) => { if (cell.moveAble) cells.Add(cell); });
+                                moveAbleCellBuf.Clear();
+                                spell.Spiral(radius, collectMoveAbleCell);
+                                cells.AddRange(moveAbleCellBuf);
                             }
                             else
                                 Sango.Log.Error("技能命中配置不正确!!");

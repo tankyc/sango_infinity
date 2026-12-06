@@ -769,6 +769,13 @@
   "logisticsFoodLowTurns": 6,
   "logisticsGoldLowTurns": 4,
   "logisticsDemandBias": 2.0,
+  // 路线风险切换（R2）：走廊走向不变，只在备路下一段风险显著更低时切换
+  "useRouteRiskSwitch": true,
+  "routeRiskLookahead": 8,
+  "routeRiskSwitchRatio": 60,
+  "routeRiskSwitchCooldownTurns": 3,
+  // 施法范围光环加成按技能只算一次（A/B 开关；false = 旧路径）
+  "useSkillRangeAuraCache": true,
   "useComboPlanner": true,
   "comboPlanMaxTargets": 8,
   "comboActionBoost": 1.25,
@@ -793,5 +800,19 @@
   "threatRadius": 2,
   "tacticalThreatPenalty": 0.85,
   "threatAvoidThreshold": 0.7,
-  "frontThreatDefenseWeight": 0.002
+  "frontThreatDefenseWeight": 0.002,
+  // 战场节奏 / 位移 / 计策层
+  "useFieldOrderScheduler": true,
+  "usePassageReservation": true,
+  "siegePassageRadius": 6,
+  "passageYieldRadius": 2,
+  "passageReservationMax": 4,
+  "retreatTroopRatio": 0.35,
+  "useDisplacementPlanner": true,
+  "displacementMaxBonus": 1.6,
+  "useStratagemSelector": true,
+  "stratagemMaxActive": 2,
+  "stratagemCooldownTurns": 6,
+  "stratagemHorizonTurns": 3,
+  "stratagemTargetBias": 1.25
 }

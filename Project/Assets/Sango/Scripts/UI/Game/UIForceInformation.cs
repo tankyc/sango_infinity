@@ -2,7 +2,9 @@ using Sango.Core.Player;
 using System.Collections.Generic;
 using UnityEngine.UI;
 
-using Sango.Core; namespace Sango.UI
+using Sango.Core;
+
+namespace Sango.UI
 {
     public class UIForceInformation : UGUIWindow
     {

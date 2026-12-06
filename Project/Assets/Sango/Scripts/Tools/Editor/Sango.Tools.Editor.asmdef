@@ -1,0 +1,20 @@
+{
+    "name": "Sango.Tools.Editor",
+    "rootNamespace": "SangoTools",
+    "references": [
+        "Sango.Framework",
+        "Sango.Game",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

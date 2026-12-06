@@ -1963,15 +1963,34 @@ namespace Sango.UI
             // 对象列表类编辑：遍历元素拼接显示（自动排除string类型）
             if (value is System.Collections.IEnumerable list)
             {
+                // 【长度上限】数据库字段（Id 列表）可能有上千条，整串塞进 Text 会让
+                // Unity UI 网格超过 65000 顶点上限而抛异常，界面也根本看不清内容。
+                // 这里限制展示条数与总长度，超出部分用"…"收尾。
+                const int maxItems = 64;
+                const int maxLength = 512;
                 List<string> names = new List<string>();
+                int totalLength = 0;
                 foreach (object item in list)
                 {
-                    if (item is SangoObject) names.Add(((SangoObject)item).Name);
-                    else if (item != null) names.Add(item.ToString());
+                    string name = item is SangoObject ? ((SangoObject)item).Name
+                        : (item != null ? item.ToString() : null);
+                    if (string.IsNullOrEmpty(name)) continue;
+                    if (names.Count >= maxItems || totalLength + name.Length > maxLength)
+                    {
+                        names.Add("…");
+                        break;
+                    }
+                    names.Add(name);
+                    totalLength += name.Length + 1;
                 }
                 return names.Count == 0 ? "无" : string.Join("，", names);
             }
-            return value.ToString();
+            string text = value.ToString();
+            // Database / 大集合的 ToString 是整串 Id，可能上万字符；
+            // 直接塞进 UGUI Text 会突破 65000 顶点上限（ArgumentException: Mesh can not have more than 65000 vertices）
+            if (text != null && text.Length > 1024)
+                text = text.Substring(0, 1024) + "…";
+            return text;
         }
 
         /// <summary>

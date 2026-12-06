@@ -1,0 +1,20 @@
+{
+    "name": "Sango.MapGenerator.Editor",
+    "rootNamespace": "Sango",
+    "references": [
+        "Sango.Framework",
+        "Sango.Game",
+        "MCPForUnity.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

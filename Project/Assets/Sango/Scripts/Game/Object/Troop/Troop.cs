@@ -527,6 +527,30 @@ namespace Sango.Core
         [JsonProperty] public int missionType;
 
         /// <summary>
+        /// 固定行军路线计划（AI 部队“出门即定路线”）。
+        ///
+        /// 只在任务下达时创建（见 <see cref="TroopRoutePlanService.OnMissionChanged"/>），
+        /// 之后每回合沿走廊前进、不再对目标城跑全图 A*；玩家第一军团不会创建该计划。
+        /// </summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public TroopRoutePlan routePlan;
+
+        /// <summary>追击路径缓存最多复用多少回合。</summary>
+        const int AiChasePathMaxAgeTurns = 2;
+        /// <summary>目标移动超过该格数就重算追击路径。</summary>
+        const int AiChasePathRefreshDistance = 3;
+
+        /// <summary>追击路径缓存：跨回合复用上一次 A* 的路径，避免每回合全图重算。</summary>
+        sealed class ChasePathCache
+        {
+            public Cell target;
+            public int turn;
+            public readonly List<Cell> path = new List<Cell>();
+        }
+
+        ChasePathCache chasePathCache;
+
+        /// <summary>
         /// 出征意图（见 <see cref="TroopDeployType"/>）。
         ///
         /// 【与原版的关系】对应原版 ScenarioAI 的 <c>context_-&gt;unit[].deploy_type</c>
@@ -1494,8 +1518,8 @@ namespace Sango.Core
         /// </summary>
         public bool IsJustCreated => BelongCity != null && x == BelongCity.x && y == BelongCity.y;
 
-        public override ObjectRender GetRender() { return Render; }
-        public TroopRender Render { get; private set; }
+        public override IRender GetRender() { return Render; }
+        public ITroopRender Render { get; private set; }
         bool isMissionPrepared = false;
         /// <summary>
         /// 【出城兜底】标记任务已结束、但出城移动动画尚未播完。
@@ -1735,7 +1759,7 @@ namespace Sango.Core
                 belongCity.allTroops.Add(this);
             }
             cell.troop = this;
-            Render = new TroopRender(this);
+            Render = RenderFactory.CreateTroop(this);
             foodCost = (int)System.Math.Ceiling(scenario.Variables.baseFoodCostInTroop * (troops + woundedTroops) * TroopType.foodCostFactor);
             foodCost = (int)Math.Ceiling(foodCost * foodCostFactor);
 
@@ -3172,7 +3196,7 @@ namespace Sango.Core
             for (int i = captiveList.Count - 1; i >= 0; i--)
             {
                 Person person = captiveList[i];
-                person.Escape(EscapeType.TroopDestroyed);
+                person.Escape(EscapeType.TroopDestroyed, null, true);
             }
             captiveList.Clear();
         }
@@ -3422,15 +3446,45 @@ namespace Sango.Core
 
                 if (tryToDest == null)
                 {
-                    //TODO: 移动
-                    map.GetMinCostDirectPath(this, targetCell, tempCellList);
-                    for (int i = tempCellList.Count - 1; i >= 0; i--)
+                    // 【出门定路线】有固定走廊的 AI 部队：本回合沿走廊推进，
+                    // 不再对目标城跑 GetMinCostDirectPath（全图 A*）。
+                    Cell planStep;
+                    if (routePlan != null && routePlan.TryGetStepTarget(this, targetCell, map, out planStep))
+                        tryToDest = planStep;
+                }
+
+                if (tryToDest == null)
+                {
+                    // 【AI 追击】优先复用上一次的追击路径：目标移动不大、缓存未过期时，
+                    // 不再对移动目标跑全图 A*，直接沿旧路径取本回合最远可落脚点。
+                    if (!IsPlayerControl && check == null && TryTakeCachedChaseStep(targetCell, map, out tryToDest))
                     {
-                        Cell dest = tempCellList[i];
-                        if (MoveRange.Contains(dest) )
+                        // 已由缓存路径给出落脚点
+                    }
+                    else
+                    {
+                        if (IsPlayerControl)
                         {
-                            tryToDest = dest;
-                            break;
+                            map.GetMinCostDirectPath(this, targetCell, tempCellList);
+                        }
+                        else
+                        {
+                            // AI 部队：节点预算封顶，避免移动目标导致每回合全图 A*（实测 10ms+ 尖峰）
+                            map.GetMinCostDirectPath(this, targetCell, tempCellList, Map.AiPathNodeBudget);
+                            // 带 check 的调用（如进城）语义特殊，不复用通用追击缓存
+                            if (check == null)
+                                RememberChasePath(targetCell);
+                            else
+                                chasePathCache = null;
+                        }
+                        for (int i = tempCellList.Count - 1; i >= 0; i--)
+                        {
+                            Cell dest = tempCellList[i];
+                            if (MoveRange.Contains(dest) )
+                            {
+                                tryToDest = dest;
+                                break;
+                            }
                         }
                     }
                 }
@@ -3458,6 +3512,60 @@ namespace Sango.Core
             }
 
             return MoveTo(tryToDest);
+        }
+
+        /// <summary>取本回合可落脚、且比当前位置更接近目标的缓存路径格子。</summary>
+        bool TryTakeCachedChaseStep(Cell targetCell, Map map, out Cell step)
+        {
+            step = null;
+            ChasePathCache cache = chasePathCache;
+            if (cache == null || cache.path.Count < 2 || targetCell == null || map == null)
+                return false;
+            Scenario sc = Scenario.Cur;
+            if (sc == null || sc.Info == null)
+                return false;
+            if (sc.Info.turnCount - cache.turn > AiChasePathMaxAgeTurns)
+                return false;
+            if (cache.target == null || map.Distance(cache.target, targetCell) > AiChasePathRefreshDistance)
+                return false;
+
+            int currentDistance = map.Distance(cell, targetCell);
+            for (int i = cache.path.Count - 1; i >= 1; i--)
+            {
+                Cell dest = cache.path[i];
+                if (dest == null || dest == cell)
+                    continue;
+                if (!MoveRange.Contains(dest))
+                    continue;
+                // 目标可能已转向：只接受比当前位置更接近“当前目标”的格子，避免沿旧路倒退
+                if (map.Distance(dest, targetCell) >= currentDistance)
+                    continue;
+                step = dest;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>记录本回合 A* 结果，供后续 1~2 回合复用。</summary>
+        void RememberChasePath(Cell targetCell)
+        {
+            if (targetCell == null || tempCellList.Count < 2)
+            {
+                chasePathCache = null;
+                return;
+            }
+            Scenario sc = Scenario.Cur;
+            if (sc == null || sc.Info == null)
+            {
+                chasePathCache = null;
+                return;
+            }
+            if (chasePathCache == null)
+                chasePathCache = new ChasePathCache();
+            chasePathCache.target = targetCell;
+            chasePathCache.turn = sc.Info.turnCount;
+            chasePathCache.path.Clear();
+            chasePathCache.path.AddRange(tempCellList);
         }
 
         void UpdateTerrainBonus(Cell destCell)
@@ -4508,6 +4616,8 @@ namespace Sango.Core
             missionTarget = 0;
             missionTargetCell = null;
             missionType = 0;
+            routePlan = null;
+            chasePathCache = null;
             ActionOver = true;
             // Render 已在本方法开头统一销毁（见 isCleared 处的注释），这里不要再清一次。
 
@@ -4848,6 +4958,10 @@ namespace Sango.Core
             Sango.Log.Info($"{BelongForce.Name}的[{Name}] 部队任务 → {missionType}（目标 Id={missionTarget}）");
             this.missionType = (int)missionType;
             this.missionTarget = missionTarget;
+            // 任务变更：旧的追击路径缓存失效
+            chasePathCache = null;
+            // 【出门定路线】目标城任务在此刻从路线缓存取一条固定走廊，之后只前进不重算。
+            TroopRoutePlanService.OnMissionChanged(this, missionType, missionTarget);
             NeedPrepareMission();
         }
 
@@ -4860,6 +4974,8 @@ namespace Sango.Core
             this.missionTargetCell = null;
             this.missionParams1 = 0;
             this.missionParams2 = 0;
+            this.routePlan = null;
+            this.chasePathCache = null;
             // 驻防标记随任务一起清：任务没了就不存在"驻防到期返程"
             this.garrisonLastBattleTurn = 0;
         }
@@ -4939,6 +5055,16 @@ namespace Sango.Core
             isMissionPrepared = false;
         }
 
+        /// <summary>任务 Prepare + 子阶段计时 + 慢调用日志。</summary>
+        void PrepareMissionWithProfiling(TroopMissionBehaviour behaviour, Scenario scenario)
+        {
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            using (AIDiagnostics.Measure(AIDiagPhase.TroopMissionPrepare))
+                behaviour.Prepare(this, scenario);
+            TroopAIProfiler.ReportPrepare(this, behaviour,
+                System.Diagnostics.Stopwatch.GetTimestamp() - start);
+        }
+
         public override bool DoAI(Scenario scenario)
         {
             using (AIDiagnostics.Measure(AIDiagPhase.TroopAI))
@@ -5005,7 +5131,8 @@ namespace Sango.Core
                 //   · Faction → 原版 unit_update_order 直译（UpdateAIOrder）
                 //   · Appoint → 委任 AI，不做任何判断，单纯执行被指派的任务
                 //   · None    → 无任务，不准备
-                PrepareByAIType(scenario);
+                using (AIDiagnostics.Measure(AIDiagPhase.TroopPrepareAI))
+                    PrepareByAIType(scenario);
                 AIPrepared = true;
                 GameEvent.OnTroopAIStart?.Invoke(this, scenario);
             }
@@ -5031,7 +5158,7 @@ namespace Sango.Core
 
             if (!isMissionPrepared)
             {
-                temp.Prepare(this, scenario);
+                PrepareMissionWithProfiling(temp, scenario);
                 isMissionPrepared = true;
 
                 // 【修复】Prepare 内部可能通过 SetMission 切换任务（例如 TroopOccupyCity.Prepare 在
@@ -5058,7 +5185,7 @@ namespace Sango.Core
                     // 新任务的行为对象可能尚未准备（例如被 NeedPrepareMission 标记过），补一次准备
                     if (!isMissionPrepared)
                     {
-                        temp.Prepare(this, scenario);
+                        PrepareMissionWithProfiling(temp, scenario);
                         isMissionPrepared = true;
                     }
                 }
@@ -5081,7 +5208,7 @@ namespace Sango.Core
                         temp = TroopMissionBehaviour;
                         if (temp != null)
                         {
-                            temp.Prepare(this, scenario);
+                            PrepareMissionWithProfiling(temp, scenario);
                             isMissionPrepared = true;
                         }
                     }
@@ -5104,7 +5231,13 @@ namespace Sango.Core
                 GameSystemManager.debug_StringBuilder.Append("1,");
             if (GameSystemManager.debug)
                 GameSystemManager.debug_StringBuilder.Append($"12:{temp.GetType()},");
-            if (!temp.DoAI(this, scenario))
+            bool missionFinished;
+            long runStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            using (AIDiagnostics.Measure(AIDiagPhase.TroopMissionRun))
+                missionFinished = temp.DoAI(this, scenario);
+            TroopAIProfiler.ReportRun(this, temp,
+                System.Diagnostics.Stopwatch.GetTimestamp() - runStart);
+            if (!missionFinished)
                 return false;
 
             // 【出城兜底】纯保底：仅在任务本回合动作已完成、部队却仍站在建筑格上时，

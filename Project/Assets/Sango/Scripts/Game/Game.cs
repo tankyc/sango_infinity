@@ -134,6 +134,9 @@ namespace Sango.Core
             yield return null;
             ModManager.Instance.InitMods();
 
+            // Mod 加载完成后启动路线缓存异步预热（等待具体地图/剧本就绪）
+            RouteCacheWarmup.Ensure();
+
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR
             CursorManager.Instance.InitCursorTextures();
             CursorManager.Instance.SetCursorStyle(0);
@@ -158,6 +161,9 @@ namespace Sango.Core
             Window.Instance.Open("window_start");
             Window.Instance.Close("window_loading");
             inited = true;
+
+            // 剧本测试：读取开关与自动测试计划（存在计划时自动读档并开始跑批）
+            ScenarioTestDriver.InitFromPrefsAndPlan();
             //Scenario scenario = new Scenario();
             //string path = Path.FindFile("Data/Scenario/Scenario.json");
             //scenario.FilePath = path;
@@ -209,6 +215,12 @@ namespace Sango.Core
             //PoolManager.Instance.CheckExpired(deltaTime);
 
             if (!inited) return;
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // F7：开发期快速开关剧本测试模式
+            if (Input.GetKeyDown(KeyCode.F7))
+                ScenarioTestMode.SetEnabled(!ScenarioTestMode.Enabled);
+#endif
 
             // 单挑进行中时独占主循环，暂停剧本推进
             if (Duel.DuelManager.Instance.IsDueling)

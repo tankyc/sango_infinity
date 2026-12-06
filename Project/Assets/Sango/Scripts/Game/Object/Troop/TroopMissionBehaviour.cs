@@ -21,6 +21,9 @@ namespace Sango.Core
 
         protected PriorityActionData priorityActionData;
 
+        /// <summary>Prepare 是否产出了优先动作（DoAI 会走 MoveTo / SpellSkill 分支）。</summary>
+        public bool HasPriorityAction { get { return priorityActionData != null; } }
+
         public static TroopMissionBehaviour Create(int missionType)
         {
             switch (missionType)

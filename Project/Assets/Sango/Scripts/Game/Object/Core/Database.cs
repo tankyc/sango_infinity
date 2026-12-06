@@ -69,7 +69,10 @@ namespace Sango.Core
                     sb.Append(',');
                 }
             }
-            sb.Remove(sb.Length - 1, 1);
+            // 空集合时 sb.Length == 0，Remove(-1,1) 会抛 ArgumentOutOfRangeException
+            // （实战崩栈：UIDataEdit.GetDisplayString → Database.ToString）
+            if (sb.Length > 0)
+                sb.Remove(sb.Length - 1, 1);
             return sb.ToString();
         }
         public virtual IStringDataObject FromString(string content)
