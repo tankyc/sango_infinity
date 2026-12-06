@@ -402,7 +402,7 @@ namespace Sango.Tools
                             editor.scenario.citySet.Add(newCity);
                             newCity.Name = $"[{newCity.Id}]{selectedModelConfig.Name}";
 
-                            newCity.Render = Sango.Core.RenderFactory.CreateEditorBuilding(newCity);
+                            newCity.Render = new EditorBuildingRender(newCity);
 
                             Sango.Log.Info($"添加{cityTypeNames[(int)currentCityType]}: {newCity.Name}");
 

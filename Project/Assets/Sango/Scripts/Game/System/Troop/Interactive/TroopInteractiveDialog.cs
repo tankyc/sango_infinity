@@ -11,7 +11,7 @@ namespace Sango.Core.Player
         public Troop TargetTroop { get; set; }
         public Cell TargetCell { get; set; }
 
-        public ITroopRender troopRender;
+        public TroopRender troopRender;
 
         public void Start(Troop troop, Cell targetCell, Vector3 startPoint)
         {

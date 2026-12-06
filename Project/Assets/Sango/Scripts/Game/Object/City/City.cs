@@ -1807,7 +1807,7 @@ namespace Sango.Core
         /// </summary>
         public override void OnPrepareRender()
         {
-            Render = RenderFactory.CreateCity(this);
+            Render = new CityRender(this);
         }
 
         /// <summary>

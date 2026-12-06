@@ -12,7 +12,7 @@ namespace Sango.Core
     {
         public override void OnPrepareRender()
         {
-            Render = RenderFactory.CreatePort(this);
+            Render = new PortRender(this);
         }
 
         public override bool OnForceTurnStart(Scenario scenario)

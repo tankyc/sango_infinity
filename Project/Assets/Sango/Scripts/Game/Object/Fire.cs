@@ -81,7 +81,7 @@ namespace Sango.Core
         public override void Init(Scenario scenario)
         {
             cell.fire = this;
-            Render = RenderFactory.CreateFire(this);
+            Render = new FireRender(this);
         }
 
         public override void OnScenarioPrepare(Scenario scenario)

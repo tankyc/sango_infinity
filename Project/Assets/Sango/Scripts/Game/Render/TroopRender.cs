@@ -7,7 +7,7 @@ using UnityEngine.UI;
 
 namespace Sango.Render
 {
-    public class TroopRender : ObjectRender, ITroopRender
+    public class TroopRender : ObjectRender
     {
         Troop Troop { get; set; }
         UGUIWindow HeadBar { get; set; }

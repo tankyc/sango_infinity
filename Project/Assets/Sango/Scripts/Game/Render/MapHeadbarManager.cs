@@ -314,8 +314,11 @@ namespace Sango.Render
 
         /// <summary>
         /// 写入单个 headbar 的位置 / 朝向 / 缩放。
-        /// 计算口径与 <see cref="BillboardUI"/> 的原实现逐项对齐：
-        ///   · 朝向 = 相机朝向（原 LookAt(cam.rotation * back, cam.rotation * up) 的等价写法）
+        /// 计算口径：
+        ///   · 朝向 = 相机朝向。uGUI 世界空间 Canvas 的正面法线是 -Z，
+        ///     相机 forward 指向场景内，因此 -transform.forward（画布正面）正好朝向相机。
+        ///     若再绕 Y 轴转 180°，就会把背面转向相机，uGUI 默认 Cull Off 下整块牌子
+        ///     左右镜像，看起来就是"城市名字板反了"。
         ///   · 偏移 = cacheOffset + Lerp(offsetFactor, zero, factor)，在锚点局部空间内
         ///   · 缩放 = Lerp(initScale * scaleFactor.x, initScale * scaleFactor.y, factor)
         ///           再乘一个按视深算出的屏幕保底系数（见 <see cref="CalcMinScreenScale"/>）

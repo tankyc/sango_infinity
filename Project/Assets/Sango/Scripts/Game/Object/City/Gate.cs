@@ -15,7 +15,7 @@ namespace Sango.Core
 
         public override void OnPrepareRender()
         {
-            Render = RenderFactory.CreateGate(this);
+            Render = new GateRender(this);
         }
 
         /// <summary>关隘允许的 AI 命令集合(不做都市内政)</summary>

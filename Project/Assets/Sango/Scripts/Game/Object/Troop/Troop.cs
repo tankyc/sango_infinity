@@ -1519,7 +1519,7 @@ namespace Sango.Core
         public bool IsJustCreated => BelongCity != null && x == BelongCity.x && y == BelongCity.y;
 
         public override IRender GetRender() { return Render; }
-        public ITroopRender Render { get; private set; }
+        public TroopRender Render { get; private set; }
         bool isMissionPrepared = false;
         /// <summary>
         /// 【出城兜底】标记任务已结束、但出城移动动画尚未播完。
@@ -1759,7 +1759,7 @@ namespace Sango.Core
                 belongCity.allTroops.Add(this);
             }
             cell.troop = this;
-            Render = RenderFactory.CreateTroop(this);
+            Render = new TroopRender(this);
             foodCost = (int)System.Math.Ceiling(scenario.Variables.baseFoodCostInTroop * (troops + woundedTroops) * TroopType.foodCostFactor);
             foodCost = (int)Math.Ceiling(foodCost * foodCostFactor);
 

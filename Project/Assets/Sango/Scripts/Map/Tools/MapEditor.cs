@@ -569,7 +569,7 @@ namespace Sango.Tools
             {
                 if (city != null)
                 {
-                    city.Render = Sango.Core.RenderFactory.CreateEditorBuilding(city);
+                    city.Render = new EditorBuildingRender(city);
                     Sango.Log.Info($"城市已加载: {city.Name}");
                 }
             }
