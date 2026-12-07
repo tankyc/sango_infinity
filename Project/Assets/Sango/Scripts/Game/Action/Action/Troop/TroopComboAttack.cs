@@ -69,8 +69,7 @@ namespace Sango.Core.Action
             if (trigger == null) return;
             if (trigger.ActionTroop != Troop) return;
             if (trigger.ActionSkill == null) return;
-            TroopActionConditionDatabase troopActionConditionDatabase = new TroopActionConditionDatabase(trigger.ActionSkill, trigger.TargetCell);
-            if (condition != null && !condition.Check(troopActionConditionDatabase))
+            if (condition != null && !condition.Check(trigger))
             {
                 // 【自愈】不满足触发条件 = 这次出手本来就不该连击。
                 // 计数必须一并归零：否则上一次连击链若在"外层条件"这一步中断，
@@ -84,7 +83,7 @@ namespace Sango.Core.Action
                 // 【记账位置】只有"条件通过且真的排了连击事件"才递增。
                 // 原写法先 ++ 再判 comboCondition：条件不满足时没有后续事件回到这里，
                 // 计数就卡在 1，下一次普攻直接走 else 被跳过。
-                if (comboCondition != null && !comboCondition.Check(troopActionConditionDatabase))
+                if (comboCondition != null && !comboCondition.Check(trigger))
                 {
                     // 条件不满足：本次不出连击，计数一并归零。
                     // 连击链中途失败时没有后续事件再回到这里，不清零会把计数卡在中间值，

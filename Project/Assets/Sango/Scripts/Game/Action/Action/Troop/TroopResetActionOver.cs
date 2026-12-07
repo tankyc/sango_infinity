@@ -62,7 +62,7 @@ namespace Sango.Core.Action
             if (kinds != null && !kinds.Contains(target.LandTroopType.kind) && !kinds.Contains(target.WaterTroopType.kind))
                 return;
 
-            if (condition != null && !condition.Check(new TroopConditionDatabase(target)))
+            if (condition != null && !condition.Check(trigger))
                 return;
 
             // 两种退还方式互斥，按 mode 只写一路：

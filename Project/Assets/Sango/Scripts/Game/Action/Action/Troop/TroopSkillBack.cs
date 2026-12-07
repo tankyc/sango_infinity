@@ -54,8 +54,7 @@ namespace Sango.Core.Action
             if (trigger == null) return;
             if (trigger.TargetTroop != Troop) return;
             if (trigger.ActionSkill == null) return;
-            TroopActionConditionDatabase troopActionConditionDatabase = new TroopActionConditionDatabase(trigger.ActionSkill, trigger.ActionCell);
-            if (condition != null && !condition.Check(troopActionConditionDatabase))
+            if (condition != null && !condition.Check(trigger))
             {
                 return;
             }
