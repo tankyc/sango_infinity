@@ -634,11 +634,46 @@ namespace Sango.Core
                 Sango.Log.Warning($"*[归属巡检] 在野武将 {person.Name} 仍在部队 {person.mBelongTroop.Name} 中");
                 hasIssue = true;
                 if (repair)
-                    person.mBelongTroop.RemovePerson(person);
+                {
+                    Troop troop = person.mBelongTroop;
+                    // 残留的随军俘虏引用必须走 RemoveCaptive：RemovePerson 会按"部队成员"处理，
+                    // 可能触发"成员摘光即解散"分支，把部队误销毁。
+                    if (troop.captiveList.Contains(person))
+                        troop.RemoveCaptive(person);
+                    else
+                        troop.RemovePerson(person);
+                }
             }
 
-            // 在野必须有落脚城，否则随机移动 / 登庸会空引用
-            City city = person.CurrentCity ?? person.BelongCity;
+            // 【在野无户口】旧档可能把落点记在 BelongCity 上：先迁到 CurrentCity，再清空户口。
+            City city = person.CurrentCity;
+            if (city == null && person.BelongCity != null)
+            {
+                city = person.BelongCity;
+                hasIssue = true;
+                if (repair)
+                {
+                    person.ChangeCurrentCity(city);
+                    Sango.Log.Warning($"*[归属巡检] 在野武将 {person.Name} 没有所在城，已用所属城 {city.Name} 补齐");
+                }
+            }
+
+            // 在野武将的 BelongCity 必须为空（它是组织归属，无主者不得持有）
+            if (person.BelongCity != null)
+            {
+                Sango.Log.Warning($"*[归属巡检] 在野武将 {person.Name} 仍挂着所属城 {person.BelongCity.Name}，已清除");
+                hasIssue = true;
+                if (repair)
+                {
+                    City stale = person.BelongCity;
+                    stale.RemovePerson(person);
+                    stale.RemoveWildPerson(person);
+                    stale.RemoveInvisiblePerson(person);
+                    person.BelongCity = null;
+                }
+            }
+
+            // 在野必须有落脚城，并登记在本城的在野名册（否则随机移动 / 登庸会找不到他）
             if (city == null)
             {
                 Sango.Log.Warning($"*[归属巡检] 在野武将 {person.Name} 没有任何所在城");
@@ -648,18 +683,17 @@ namespace Sango.Core
                     city = FindAnyCity();
                     if (city != null)
                     {
-                        person.BelongCity = city;
                         person.ChangeCurrentCity(city);
                         city.AddWildPerson(person);
                         Sango.Log.Warning($"*[归属巡检] 在野武将 {person.Name} 已安置到 {city.Name}");
                     }
                 }
             }
-            else if (person.BelongCity == null)
+            else if (repair && !city.wildPersons.Contains(person))
             {
-                // 所属城为空时用所在城补齐（在野不参与组织归属，但需要一致的落脚点）
-                if (repair)
-                    person.BelongCity = city;
+                Sango.Log.Warning($"*[归属巡检] 在野武将 {person.Name} 未登记在 {city.Name} 的在野名册");
+                hasIssue = true;
+                city.AddWildPerson(person);
             }
 
             return hasIssue;
@@ -684,7 +718,34 @@ namespace Sango.Core
                 }
             }
 
-            City city = person.CurrentCity ?? person.BelongCity;
+            // 【未发现无户口】旧档可能把落点记在 BelongCity 上：先迁到 CurrentCity，再清空户口。
+            City city = person.CurrentCity;
+            if (city == null && person.BelongCity != null)
+            {
+                city = person.BelongCity;
+                hasIssue = true;
+                if (repair)
+                {
+                    person.ChangeCurrentCity(city);
+                    Sango.Log.Warning($"*[归属巡检] 未发现武将 {person.Name} 没有所在城，已用所属城 {city.Name} 补齐");
+                }
+            }
+
+            // 未发现武将的 BelongCity 必须为空（无主者不持有组织归属）
+            if (person.BelongCity != null)
+            {
+                Sango.Log.Warning($"*[归属巡检] 未发现武将 {person.Name} 仍挂着所属城 {person.BelongCity.Name}，已清除");
+                hasIssue = true;
+                if (repair)
+                {
+                    City stale = person.BelongCity;
+                    stale.RemovePerson(person);
+                    stale.RemoveWildPerson(person);
+                    stale.RemoveInvisiblePerson(person);
+                    person.BelongCity = null;
+                }
+            }
+
             if (city == null)
             {
                 Sango.Log.Warning($"*[归属巡检] 未发现武将 {person.Name} 没有任何所在城");
@@ -694,11 +755,16 @@ namespace Sango.Core
                     city = FindAnyCity();
                     if (city != null)
                     {
-                        person.BelongCity = city;
                         person.ChangeCurrentCity(city);
                         city.AddInvisiblePerson(person);
                     }
                 }
+            }
+            else if (repair && !city.invisiblePersons.Contains(person))
+            {
+                Sango.Log.Warning($"*[归属巡检] 未发现武将 {person.Name} 未登记在 {city.Name} 的未发现名册");
+                hasIssue = true;
+                city.AddInvisiblePerson(person);
             }
 
             return hasIssue;

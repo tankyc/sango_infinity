@@ -124,7 +124,7 @@ namespace Sango.Core
                 return;
             }
 
-            // 【不变式】在野 / 未发现 的武将不得保留军团归属。
+            // 【不变式】在野 / 未发现 的武将不得保留军团归属，也不得保留户口（BelongCity）。
             //
             // `Person.BelongForce` 是派生属性（读 BelongCorps?.BelongForce，Person.cs:48），
             // 军团不清就会留下"在野却仍隶属某势力"的脏数据：
@@ -132,13 +132,27 @@ namespace Sango.Core
             //     "势力不一致!!" 错误（本次线上日志就是这条）；
             //   · 登用 / 人才搜索 / 势力统计会把在野武将算进原势力。
             //
+            // 户口（BelongCity）是"组织归属"，无主武将同样不得持有；位置只记 CurrentCity。
             // 存量代码里仍有直写 state 的路径（绕过本类，如剧本初始化与旧档恢复），
-            // 所以在治理层入口统一兜底：只清军团，不动 BelongCity（在野仍需要所在城）。
-            if ((state == PersonStateType.Unemployed || state == PersonStateType.Invisible)
-                && person.BelongCorps != null)
+            // 所以在治理层入口统一兜底。清户口仅在已有落点 CurrentCity 时执行，
+            // 避免把唯一的位置信息丢掉（两者都为空时交给 GovernanceValidator 安置）。
+            if (state == PersonStateType.Unemployed || state == PersonStateType.Invisible)
             {
-                Sango.Log.Warning($"*[身份]{person.Name} 转为{state}但残留军团 {person.BelongCorps.Name}，已清空归属");
-                person.BelongCorps = null;
+                if (person.BelongCorps != null)
+                {
+                    Sango.Log.Warning($"*[身份]{person.Name} 转为{state}但残留军团 {person.BelongCorps.Name}，已清空归属");
+                    person.BelongCorps = null;
+                }
+
+                if (person.BelongCity != null && person.CurrentCity != null)
+                {
+                    Sango.Log.Warning($"*[身份]{person.Name} 转为{state}但残留户口 {person.BelongCity.Name}，已清空");
+                    City stale = person.BelongCity;
+                    stale.RemovePerson(person);
+                    stale.RemoveWildPerson(person);
+                    stale.RemoveInvisiblePerson(person);
+                    person.BelongCity = null;
+                }
             }
 
             person.state = newState;
@@ -338,9 +352,17 @@ namespace Sango.Core
                 return;
             }
 
-            // 1. 摘部队（经部队接口，保证双向一致）
+            // 1. 摘部队（经部队接口，保证双向一致）。
+            //    随军俘虏必须走 RemoveCaptive：RemovePerson 会按"部队成员"处理，
+            //    可能触发"成员摘光即解散"分支，把部队误销毁。
             if (person.mBelongTroop != null)
-                person.mBelongTroop.RemovePerson(person);
+            {
+                Troop oldTroop = person.mBelongTroop;
+                if (oldTroop.captiveList.Contains(person))
+                    oldTroop.RemoveCaptive(person);
+                else
+                    oldTroop.RemovePerson(person);
+            }
 
             // 2. 摘除全部旧名册：在籍 / 在野 / 未发现 / 俘虏 四份都要清，
             //    否则会出现"人已经在新势力，旧城名册里还挂着"的双份脏数据
@@ -869,38 +891,89 @@ namespace Sango.Core
             if (person == null || person.IsDead)
                 return;
 
-            City oldCity = person.BelongCity;
-            City stayCity = city ?? person.CurrentCity ?? oldCity;
+            // 【户口不变式】无主武将（在野 / 未发现）没有户口：
+            // BelongCity 必须为空，位置只记在 CurrentCity，名册只挂 wildPersons / invisiblePersons。
+            // 户口只在入仕/归顺（Enter / Recruit）时才建立，下野必须清空。
+            City oldBelongCity = person.BelongCity;
+            City oldCurrentCity = person.CurrentCity;
+            City stayCity = city ?? oldCurrentCity ?? oldBelongCity;
+
+            Corps formerCorps = person.BelongCorps;
+            Force formerForce = person.BelongForce;
+            bool wasPrisoner = person.IsPrisoner;
 
             // 1. 清命令（否则会残留"正在执行某工作"的脏标记，卡住城池策略）
             person.ClearMission();
 
-            // 2. 摘除部队（必须经部队接口摘，直接置空会留下双向不一致）
-            if (person.mBelongTroop != null)
-                person.mBelongTroop.RemovePerson(person);
+            // 2. 摘除部队（必须经部队接口摘，直接置空会留下双向不一致）。
+            //    随军俘虏必须走 RemoveCaptive，直接 RemovePerson 会触发"成员摘光即解散"分支。
+            Troop troop = person.mBelongTroop;
+            if (troop != null)
+            {
+                if (wasPrisoner && troop.captiveList.Contains(person))
+                    troop.RemoveCaptive(person);
+                else
+                    troop.RemovePerson(person);
+            }
 
-            // 3. 旧名册摘除
-            oldCity?.RemovePerson(person);
-            oldCity?.RemoveWildPerson(person);
-            if (person.CurrentCity != null && person.CurrentCity != oldCity)
-                person.CurrentCity.RemovePerson(person);
+            // 3. 让出职务。必须在改身份之前，因为 IsCommander / IsLeader 读的是 state。
+            //    这里按"字段是否仍指向本人"判断，兼顾君主兼任都督 / 太守指针残留的情形。
+            if (formerCorps != null && formerCorps.mComander == person)
+            {
+                formerCorps.mComander = null;
+                formerCorps.NeedUpdateCommander();
+            }
+            if (oldBelongCity != null && oldBelongCity.Leader == person)
+            {
+                oldBelongCity.Leader = null;
+                oldBelongCity.NeedUpdateLeader();
+            }
 
-            // 4. 清归属（对应 Open311 person_set_district_id(self, -1)）
+            // 4. 摘除旧名册：所属城与所在城可能不同，四份名单（在籍/在野/未发现/俘虏）都要清。
+            //    对不在名单里的对象 Remove 是空操作，因此全调不会误删他人。
+            oldBelongCity?.RemovePerson(person);
+            oldBelongCity?.RemoveWildPerson(person);
+            oldBelongCity?.RemoveInvisiblePerson(person);
+            oldBelongCity?.RemoveCaptive(person);
+            if (oldCurrentCity != null && oldCurrentCity != oldBelongCity)
+            {
+                oldCurrentCity.RemovePerson(person);
+                oldCurrentCity.RemoveWildPerson(person);
+                oldCurrentCity.RemoveInvisiblePerson(person);
+                oldCurrentCity.RemoveCaptive(person);
+            }
+
+            // 5. 清归属（对应 Open311 person_set_district_id(self, -1)）：
+            //    军团与户口都置空，势力由军团派生自然清空。
+            if (wasPrisoner)
+                formerForce?.BeCaptiveList.Remove(person);
             person.BelongCorps = null;
-            // BelongForce 派生自 BelongCorps，随军团一并清空
-            person.BelongCity = stayCity;
+            person.BelongCity = null;
+
             if (stayCity != null && person.CurrentCity != stayCity)
                 person.ChangeCurrentCity(stayCity);
 
-            // 5. 改身份
+            // 6. 下野结算：忠诚 / 功绩 / 官职清零（与旧 Person.LeaveToWild 口径一致）
+            person.loyalty = 0;
+            person.merit = 0;
+            Scenario scenario = Scenario.Cur;
+            if (scenario != null && scenario.CommonData != null && scenario.CommonData.Officials != null)
+                person.UpgradeOfficial(scenario.CommonData.Officials.Get(0));
+
+            // 7. 改身份（此时 BelongCity 为空、CurrentCity 已是落点，RebuildRoster 会登记到正确的在野名册）
             SetState(person, PersonStateType.Unemployed, reason);
 
-            // 6. 登记在野名册
+            // 8. 登记在野名册（AddWildPerson 内部保证同城去重、跨城唯一）
             if (stayCity != null)
                 stayCity.AddWildPerson(person);
+            else
+                Sango.Log.Error($"@人才@<{person.Name}>下野失败:没有可挂靠的城市");
 
-            // 7. 太守重算
-            oldCity?.NeedUpdateLeader();
+            // 9. 解除工作建筑占用
+            person.workingBuilding = null;
+
+            // 10. 太守重算
+            oldBelongCity?.NeedUpdateLeader();
 
             Sango.Log.Info($"*[{reason}]{person.Name} 下野 -> {(stayCity != null ? stayCity.Name : "无城")}");
         }

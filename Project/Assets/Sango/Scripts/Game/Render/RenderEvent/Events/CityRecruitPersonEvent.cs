@@ -83,6 +83,11 @@ namespace Sango.Render
 
             InitJobFeature(person);
 
+            // 俘虏必须走俘虏口径（OnCityFall / OnForceFall）：城市登庸列表 / 一键登庸
+            // 的候选里同时包含在野武将和自家俘虏，统一按 Normal 结算会把俘虏当成
+            // "敌方在职武将"来掷骰，失败后还会给他挂 6 个月禁仕官（自家俘虏反而登不了）。
+            int recruitType = Person.ResolveRecruitType(target);
+
             // 判据用 IsPlayerControl（玩家势力 && 第一军团）而不是 IsPlayer：
             // 玩家势力委任军团的 IsPlayer 同样为真，但它由 AI 代管，
             // 走玩家分支会弹出"成功/失败"对话框并让回合卡在等待点击上。
@@ -91,13 +96,32 @@ namespace Sango.Render
                 IsDone = true;
                 // 已无势力（下野 / 灭亡）的人不再结算登用，直接结束本事件
                 if (person.BelongForce != null)
-                    person.JobRecruitPerson(target, (int)PersonRecruitType.Normal);
+                {
+                    bool joined = person.JobRecruitPerson(target, recruitType);
+
+                    // 委任军团 / 工作模式下的自动登用走的是这条无对话框分支，玩家此前
+                    // 完全看不到结果（一键登庸、人材府自动登用都受影响）。
+                    // 只要结算方是玩家势力，就补一条左下角消息，保证成功 / 失败都有反馈。
+                    // 舌战接管时不播失败：真正的结论由 DebateConsequence 在舌战结束时播报。
+                    if (person.BelongForce.IsPlayer
+                        && (joined || !Sango.Core.Debate.DebateConsequence.HasPending))
+                    {
+                        City anchor = person.BelongCity ?? target.CurrentCity;
+                        Sango.Core.Player.PlayerMessage.AddTextMessage(
+                            joined
+                                ? $"登用成功：{target.ColorName} 加入了{person.BelongForce.Name}"
+                                : $"登用失败：{target.ColorName} 拒绝了{person.BelongForce.Name}的登用",
+                            person.BelongForce,
+                            anchor != null ? anchor.x : 0,
+                            anchor != null ? anchor.y : 0);
+                    }
+                }
                 IsDone = true;
                 ClearJobFeature();
                 return;
             }
 
-            if (person.JobRecruitPerson(target, (int)PersonRecruitType.Normal))
+            if (person.JobRecruitPerson(target, recruitType))
             {
                 // 两层对话都要同时挂 sure / cancel：玩家点取消、或窗口被外部关闭时走的是 cancelAction，
                 // 过去只挂 sureAction，取消一次 IsDone 就永远停在 false，串行演出队列从此卡死。

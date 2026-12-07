@@ -134,10 +134,12 @@ namespace Sango.Core.Player
                     }
                     else
                     {
-                        person.LeaveToWild();
-                        // 流放到临近都市
-                        person.ChangeBelongCity(TargetCity.RandomNerghbor());
-                        person.CurrentCity = person.BelongCity;
+                        // 【归属治理】流放 = 下野 + 落到临近都市，统一走 PersonStateSystem.LeaveToWild：
+                        // 无主武将没有户口（BelongCity 为空），位置只记 CurrentCity。
+                        City dest = TargetCity.RandomNerghbor();
+                        if (dest == null)
+                            dest = TargetCity;
+                        PersonStateSystem.LeaveToWild(person, dest, PersonChangeReason.LeftToWild);
                         TargetForce.PersonCount--;
                         techPointDelta -= delta;
                     }
@@ -154,6 +156,15 @@ namespace Sango.Core.Player
                 Done();
 
             }, 56);
+        }
+
+        public override void OnBack(ICommandEvent whoGone)
+        {
+            // 流放流程本身没有独立窗口，界面就是弹出的"选择武将"窗口。
+            // 玩家在选择窗口点返回时，PersonSelectSystem 已被弹出，本系统仍在命令栈顶，
+            // 但没有任何窗口可关闭 —— 地图 / 镜头输入仍被命令链禁用，表现为"卡死"。
+            // 这里把本命令一并退出，回到上层（通常是城市菜单），恢复地图操作。
+            Back();
         }
 
         public override void OnDestroy()

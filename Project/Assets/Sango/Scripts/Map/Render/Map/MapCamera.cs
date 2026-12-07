@@ -126,6 +126,9 @@ namespace Sango.Render
                 camera = camObj.AddComponent<Camera>();
             }
             transform = camera.transform;
+
+            // IMG/PowerVR：进图时再确保相机堆叠已被拆开（GameSetting.Init 早于场景时 Camera.main 可能为空）
+            Sango.Core.GameSetting.ApplyImgCameraStackCompatibility();
             camera.fieldOfView = fov;
             camera.nearClipPlane = near_clip;
             if (!MapEditor.IsEditOn)

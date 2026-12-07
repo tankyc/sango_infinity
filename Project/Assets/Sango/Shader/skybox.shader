@@ -84,7 +84,12 @@ Shader "Sango/skybox"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _MainTex_ST;
-                half4 _Color;
+                // 【必须是 float4，不能是 half4】
+                // half 在 GLES 上是 mediump，写进 uniform block 后部分驱动（如 PowerVR/IMG）
+                // 会按 16 位对齐解释，导致后面的 _DepthFadeBegin/_HeightFadeBegin 等 float
+                // 全体错位、读到垃圾值 —— 天空圆筒 alpha 变成 1 且颜色变黑，整屏世界被盖住
+                // （表现：只有 UI 可见，进图后世界全黑）。与 sango_shaderLib.hlsl 的约束一致。
+                float4 _Color;
                 float _DepthFadeBegin;
                 float _DepthFadeEnd;
                 float _DepthPower;

@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.IO;
+using Sango.Core;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -118,7 +119,17 @@ namespace Sango.Render
         /// </summary>
         public static bool IsSupported()
         {
-            return SystemInfo.supports2DArrayTextures;
+            if (!SystemInfo.supports2DArrayTextures)
+                return false;
+
+            // 【IMG / PowerVR 回退】天玑 7020 / 7025-Ultra（IMG BXM-8-256）等设备上，
+            // 本路径依赖的 Texture2DArray + 控制贴图 + 自动 Mip/各向异性采样会整片输出黑色，
+            // 表现为进图后除 UI 外世界全黑（与图形 API、后处理无关）。
+            // 这类设备回退到旧 MapCell 逐层渲染（纯 Texture2D + 独立材质），保证画面可用。
+            if (GameSetting.IsImgPowerVRDevice())
+                return false;
+
+            return true;
         }
 
         /// <summary>
@@ -136,7 +147,7 @@ namespace Sango.Render
             // 【设备能力】低端移动 GPU 可能没有 2D 纹理数组，提前返回让调用方回退
             if (!IsSupported())
             {
-                Log.Warning("当前设备不支持 2D 纹理数组（supports2DArrayTextures = false），MapCell 管线保持旧分层渲染");
+                Log.Warning("当前设备不可用共享地形资产（纹理数组不支持或 IMG/PowerVR 回退），MapCell 管线保持旧分层渲染");
                 return null;
             }
 

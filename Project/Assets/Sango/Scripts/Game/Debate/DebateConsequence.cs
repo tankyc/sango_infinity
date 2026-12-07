@@ -175,6 +175,13 @@ namespace Sango.Core.Debate
                     : $"【舌战】{challenger.Name} 辩败，{action?.GetActionName()}交涉未能达成。";
                 OnSettled?.Invoke(failText, challenger);
 
+                // 【登用辩败也要挂禁仕官】走在 JobRecruitPerson 的失败分支时，
+                // 舌战一旦接管就提前 return 了，原本该挂的禁仕官被跳过。
+                // 不补这一步，人材府下一回合会继续登用同一个目标，形成
+                // "每回合只招这一个在野武将、其他人完全不管"的死循环。
+                if (kind == Kind.Recruit && recruiter != null && target != null)
+                    Person.ApplyRecruitFailureBan(target, recruiter, (int)PersonRecruitType.Normal);
+
                 // 【哨兵 -1】由 `DebateTrigger.ForceDiplomacyDebate` 登记的舌战，
                 // 外交的失败结算是**被跳过的**（Action.Perform 在进入舌战前直接 return 了）。
                 // 这里必须补一次，否则"确定性舌战落败"会让这次外交既不成功也不失败，
@@ -247,18 +254,29 @@ namespace Sango.Core.Debate
             }
 
             string text = $"【舌战】{recruiter.Name} 辩胜 {target.Name}，登用成功（{joinCity.Name}）。";
-            OnSettled?.Invoke(text, recruiter);
 
+            // 【必须校验归顺结果】BeRecruit 会自己兜异常并返回 false（名册 / 户口 / 城池
+            // 失去势力等）。旧实现忽略返回值、先播报"登用成功"，于是人材府看到的是
+            // "舌战打赢了、提示也成功了，人却还留在野"，下一回合继续登用同一个目标。
+            bool joined = false;
             try
             {
-                target.BeRecruit(recruiter, joinCity);
+                joined = target.BeRecruit(recruiter, joinCity);
             }
             catch (Exception e)
             {
                 Sango.Log.Error($"【舌战】登用改判执行失败：{e}");
+                joined = false;
+            }
+
+            if (!joined)
+            {
+                Person.ApplyRecruitFailureBan(target, recruiter, (int)PersonRecruitType.Normal);
+                NotifyRecruitAborted(recruiter, target, "归顺未能落地（名册 / 户口异常或城池已易主）");
                 return;
             }
 
+            OnSettled?.Invoke(text, recruiter);
             Log(text);
         }
 

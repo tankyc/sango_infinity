@@ -78,8 +78,8 @@ namespace Sango.Render
             if (BuildingModel != null)
             {
                 BuildingModel.Init(Building);
+                BuildingModel.SetFlash(false);
             }
-            BuildingModel.SetFlash(false);
             if (HeadBar != null)
             {
                 MapHeadbarManager.Detach(HeadBar.gameObject);

@@ -251,7 +251,7 @@ namespace Sango.Core.Player
                 for (int i = 0; i < TargetCity.freePersons.Count; i++)
                 {
                     Person person = TargetCity.freePersons[i];
-                    int probability = GameFormula.Instance.RecruitPersonProbability(person, target[0], 0);
+                    int probability = GameFormula.Instance.RecruitPersonProbability(person, target[0], Person.ResolveRecruitType(target[0]));
                     if (probability < threshold)
                         continue;
 
@@ -271,10 +271,35 @@ namespace Sango.Core.Player
 
         public override void DoJob()
         {
-            if (personList.Count <= 0 || target.Count <= 0)
+            if (target.Count <= 0)
+            {
+                GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay,
+                    "请先选择要登庸的对象。", () => { }, TargetCity.BelongForce.mCounsellor);
                 return;
+            }
 
-            if (!TargetCity.JobRecruitPerson(personList[0], target[0]))
+            if (personList.Count <= 0)
+            {
+                GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay,
+                    "如今并无适合担任此任务的人选。", () => { }, TargetCity.BelongForce.mCounsellor);
+                return;
+            }
+
+            // 用 out dispatched 区分三种结果，保证任何情况都有正确提示：
+            //   · dispatched=false            → 前置校验未通过（禁仕官 / 目标无城 / 执行者不在空闲名册等），
+            //                                   旧实现把它当成"异城出使"，误弹"交给我吧"；
+            //   · dispatched=true, immediate=true  → 同城就地结算，结果由 CityRecruitPersonEvent 播报；
+            //   · dispatched=true, immediate=false → 异城出使，任务已派发。
+            bool immediate = TargetCity.JobRecruitPerson(personList[0], target[0], out bool dispatched);
+            if (!dispatched)
+            {
+                GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay,
+                    $"很遗憾，\n无法执行对{target[0].ColorName}的登庸。",
+                    () => { Done(); }, personList[0]);
+                return;
+            }
+
+            if (!immediate)
             {
                 GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay, $"交给我吧", () =>
                 {
@@ -282,11 +307,11 @@ namespace Sango.Core.Player
                     Done();
 
                 }, personList[0]);
+                return;
             }
-            else
-            {
-                Done();
-            }
+
+            // 同城：结算已完成，演出会提示"成功招募了X" / "未能招募到X"
+            Done();
         }
 
     }

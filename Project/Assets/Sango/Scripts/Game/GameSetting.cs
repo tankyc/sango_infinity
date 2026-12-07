@@ -422,6 +422,16 @@ namespace Sango.Core
         /// </summary>
         static bool IsPostProcessingUnsupportedOnDevice()
         {
+            return IsImgPowerVRDevice();
+        }
+
+        /// <summary>
+        /// 当前设备是不是 Imagination / PowerVR（IMG）系列 GPU。
+        /// 已确认 IMG BXM-8-256（天玑 7020 / 7025-Ultra）在 URP 12 上会出现整片世界黑屏，
+        /// 供后处理、地形共享资产等渲染分支统一判断，避免各写一份厂商字符串。
+        /// </summary>
+        public static bool IsImgPowerVRDevice()
+        {
             string vendor = SystemInfo.graphicsDeviceVendor ?? string.Empty;
             string name = SystemInfo.graphicsDeviceName ?? string.Empty;
             return vendor.IndexOf("Imagination", StringComparison.OrdinalIgnoreCase) >= 0
@@ -454,9 +464,72 @@ namespace Sango.Core
             UniversalAdditionalCameraData additionalCameraData = camera.GetUniversalAdditionalCameraData();
             additionalCameraData.renderPostProcessing = IsPostProcessingEnabled;
 
+            // IMG/PowerVR：相机堆叠的"中间纹理 + 合成"链路在这些驱动上不可靠，拆成两个独立 Base 相机
+            ApplyImgCameraStackCompatibility();
+
             // 写入 PlayerPrefs 持久化
             PlayerPrefs.SetInt("IsPostProcessingEnabled", IsPostProcessingEnabled ? 1 : 0);
             PlayerPrefs.Save();
+        }
+
+        /// <summary>
+        /// IMG/PowerVR 兼容：拆掉 URP 相机堆叠，让 UI 相机以独立 Base 相机画在世界相机之上。
+        ///
+        /// 【为什么】URP 12 的相机堆叠会强制基础相机渲染到中间颜色纹理，再由 overlay 相机
+        /// 在同一目标上叠加，最后统一 blit。这条链路在 IMG/PowerVR 上不可靠：最终呈现的目标里
+        /// 拿不到基础相机的清屏色和任何绘制（地形/天空/模型全消失，连普通红方块都不可见），
+        /// 而 UI（overlay 相机）正常 —— 与项目已记录的"URP 12 后处理导致基础相机全黑"同类。
+        ///
+        /// 【四个必须同时满足的点，缺一个就还是会黑/丢 UI】
+        ///   · clearFlags = Nothing：URP 里 Depth 会走 ClearFlag.All，用 UI 相机背景色把世界清掉；
+        ///   · requiresDepthTexture/OpaqueTexture = false：否则 Android GLES 下
+        ///     createColorTexture |= createDepthTexture，UI 相机会再次离屏渲染并 blit 覆盖世界；
+        ///   · depth 大于世界相机：保证在世界之后绘制；
+        ///   · near/far 用正常正值：场景里被改成 -10/10，不适合独立 Base 相机。
+        /// 该函数幂等，设置界面反复切换后处理也不会重复处理。
+        /// </summary>
+        public static void ApplyImgCameraStackCompatibility()
+        {
+            if (!IsImgPowerVRDevice())
+                return;
+
+            Camera worldCamera = Camera.main;
+            if (worldCamera == null)
+                return;
+
+            UniversalAdditionalCameraData worldData = worldCamera.GetUniversalAdditionalCameraData();
+            if (worldData == null || worldData.cameraStack == null || worldData.cameraStack.Count == 0)
+                return;
+
+            Camera[] overlayCameras = worldData.cameraStack.ToArray();
+            for (int i = 0; i < overlayCameras.Length; i++)
+            {
+                Camera overlayCamera = overlayCameras[i];
+                if (overlayCamera == null)
+                    continue;
+
+                UniversalAdditionalCameraData overlayData = overlayCamera.GetUniversalAdditionalCameraData();
+                if (overlayData != null)
+                {
+                    overlayData.renderType = CameraRenderType.Base;
+                    overlayData.requiresDepthTexture = false;
+                    overlayData.requiresColorTexture = false;
+                    // UI 相机不需要后处理/阴影，避免它变成 Base 后重复渲染阴影图
+                    overlayData.renderPostProcessing = false;
+                    overlayData.renderShadows = false;
+                }
+
+                // 只清深度、不清颜色：URP 对 Nothing 的处理是 ClearFlag.DepthStencil
+                overlayCamera.clearFlags = CameraClearFlags.Nothing;
+                if (overlayCamera.depth <= worldCamera.depth)
+                    overlayCamera.depth = worldCamera.depth + 1;
+                overlayCamera.nearClipPlane = 0.3f;
+                overlayCamera.farClipPlane = 1000f;
+
+                Sango.Log.Warning($"[兼容] {SystemInfo.graphicsDeviceName} 拆分相机堆叠：{overlayCamera.name} → 独立 Base 相机（只清深度）");
+            }
+
+            worldData.cameraStack.Clear();
         }
 
         /// <summary>

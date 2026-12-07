@@ -1526,8 +1526,15 @@ namespace Sango.Core
                     continue;
 
                 person.ClearMission();
-                if (person.IsValid && !person.IsPrisoner)
+                if (person.IsPrisoner)
+                {
+                    // 随军俘虏：经部队接口摘除，避免 captiveList / 势力俘虏名录残留悬空引用
+                    person.mBelongTroop?.RemoveCaptive(person);
+                }
+                else if (person.IsValid)
+                {
                     person.LeaveToWild();
+                }
                 person.workingBuilding = null;
                 person.mBelongTroop = null;
                 person.BelongCorps = null;
@@ -3440,19 +3447,25 @@ namespace Sango.Core
             // 即"玩家没勾选军团长所在城时自动补上"。
             // 缺了它会出现"军团长不在自己军团里"的分裂：都督的 BelongCorps 还是旧军团，
             // 而这个新军团的 mComander 指向他，两边互相矛盾。
-            if (corps.mComander != null && corps.mComander.BelongCity != null)
+            if (corps.mComander != null)
             {
-                if (corps.inti_cities == null)
-                    corps.inti_cities = new List<City>();
-                if (!corps.inti_cities.Contains(corps.mComander.BelongCity))
-                    corps.inti_cities.Add(corps.mComander.BelongCity);
+                if (corps.mComander.BelongCity != null)
+                {
+                    if (corps.inti_cities == null)
+                        corps.inti_cities = new List<City>();
+                    if (!corps.inti_cities.Contains(corps.mComander.BelongCity))
+                        corps.inti_cities.Add(corps.mComander.BelongCity);
+                }
+
+                // 走治理入口：在位君主不会被静默降级为都督（SetState 内含君主保护）
+                PersonStateSystem.SetState(corps.mComander, PersonStateType.Commander, PersonChangeReason.DistrictChanged);
             }
 
-            corps.mComander.state = (int)PersonStateType.Commander;
             ChangeCitiesCorps(corps, corps.inti_cities, this);
 
             corps.inti_cities = null;
-            corps.mComander.BelongCity.UpdateNewLeader();
+            if (corps.mComander != null && corps.mComander.BelongCity != null)
+                corps.mComander.BelongCity.UpdateNewLeader();
             corps.PrepareCityInfo();
             GameEvent.OnCorpsCreate?.Invoke(corps, Scenario.Cur);
         }
@@ -3939,9 +3952,16 @@ namespace Sango.Core
                     continue;
 
                 ruinPerson.ClearMission();
-                // 俘虏不重复走 LeaveToWild（他们本来就没有户口）
-                if (ruinPerson.IsValid && !ruinPerson.IsPrisoner)
+                if (ruinPerson.IsPrisoner)
+                {
+                    // 随军俘虏：经部队接口摘除，避免 captiveList / 势力俘虏名录残留悬空引用
+                    ruinPerson.mBelongTroop?.RemoveCaptive(ruinPerson);
+                }
+                else if (ruinPerson.IsValid)
+                {
+                    // 俘虏不重复走 LeaveToWild；下野会清空户口（BelongCity）与军团
                     ruinPerson.LeaveToWild();
+                }
                 ruinPerson.workingBuilding = null;
                 ruinPerson.mBelongTroop = null;
                 ruinPerson.BelongCorps = null;

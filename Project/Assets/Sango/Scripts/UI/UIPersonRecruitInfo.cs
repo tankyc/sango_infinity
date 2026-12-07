@@ -37,6 +37,11 @@ using Sango.Core; namespace Sango.UI
             if (personRecruit.target != null && personRecruit.target.IsGovernor)
             {
                 titleText.text = "敌方君主";
+                // 释放 / 斩首按钮都在 btngroup2 内：必须显示该组，
+                // 否则君主俘虏会两个按钮组都不显示，玩家无按钮可点，只能卡死在窗口里。
+                btnGroup_2.gameObject.SetActive(true);
+                if (recruitBtn2 != null)
+                    recruitBtn2.interactable = false;
                 if (detainBtn != null)
                     detainBtn.interactable = false;
                 SetPerson(personRecruit.target);

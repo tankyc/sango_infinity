@@ -5589,7 +5589,10 @@ namespace Sango.Core
             // Person.BeRecruit 里被禁仕官拦下，人继续留在野 —— 人材府下一回合又来一遍，
             // 玩家看到的就是"一会成功一会失败、人一直在野，手动登庸却找不到他"。
             // 在入口就拦掉：不扣行动力、不派任务、不播演出，AI 侧也能拿到 dispatched=false。
-            if (BelongForce != null && dest.IsBannedFrom(BelongForce))
+            // 禁仕官只约束普通登庸；俘虏处置口径（OnCityFall / OnForceFall）不受限，
+            // 否则自家牢里的俘虏会因历史禁仕官记录而永久无法登用。
+            if (Person.ResolveRecruitType(dest) == (int)PersonRecruitType.Normal
+                && BelongForce != null && dest.IsBannedFrom(BelongForce))
             {
                 Sango.Log.Info($"*[登用]{person.Name} 无法登用 {dest.Name}：还剩 {dest.BanTimer} 个月禁止仕官 {BelongForce.Name}");
                 return false;

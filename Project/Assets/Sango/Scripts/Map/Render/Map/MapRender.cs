@@ -761,10 +761,54 @@ namespace Sango.Render
                     }
                 }
                 Debug.LogError($"[RenderDiag] renderers total={renderers.Length} enabled={enabledCount} unsupportedMat={unsupportedCount} firstUnsupported={firstUnsupported}");
+
+                // 只在已知出问题的 IMG/PowerVR 设备上放探针，避免影响其他机型
+                if (GameSetting.IsImgPowerVRDevice())
+                    CreateRenderProbe(cam);
             }
             catch (Exception exception)
             {
                 Debug.LogError($"[RenderDiag] dumpException: {exception}");
+            }
+        }
+
+        // ===== 临时诊断：世界相机渲染探针（定位完成后删除本方法与调用）=====
+        // 在相机视野左上角放一个亮红色立方体：
+        //   · 能看到 → 世界相机链路是通的，黑屏出在场景内容（地形/天空）上；
+        //   · 看不到 → 整个世界相机输出都是黑的，问题在相机 / URP 管线层。
+        // 只创建一次，不参与任何游戏逻辑。
+        void CreateRenderProbe(Camera cam)
+        {
+            if (cam == null)
+                return;
+
+            try
+            {
+                GameObject probe = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                probe.name = "RenderProbe(DeleteMe)";
+                UnityEngine.Object.Destroy(probe.GetComponent<Collider>());
+                probe.transform.position = cam.ViewportToWorldPoint(new Vector3(0.15f, 0.80f, 60f));
+                probe.transform.rotation = Quaternion.identity;
+                probe.transform.localScale = Vector3.one * 6f;
+
+                Renderer renderer = probe.GetComponent<Renderer>();
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                renderer.lightProbeUsage = LightProbeUsage.Off;
+
+                Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+                if (shader != null)
+                {
+                    Material material = new Material(shader);
+                    material.SetColor("_BaseColor", Color.red);
+                    renderer.sharedMaterial = material;
+                }
+
+                Debug.LogError($"[RenderDiag] probe pos={probe.transform.position} screen={cam.WorldToScreenPoint(probe.transform.position)}");
+            }
+            catch (Exception exception)
+            {
+                Debug.LogError($"[RenderDiag] probeException: {exception}");
             }
         }
 

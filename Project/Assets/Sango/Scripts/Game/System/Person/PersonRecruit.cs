@@ -2,6 +2,7 @@ using Sango.Core.Player;
 using Sango.Render;
 using Sango.UI;
 using System.Collections.Generic;
+using System.Text;
 
 namespace Sango.Core
 {
@@ -64,8 +65,9 @@ namespace Sango.Core
         {
             if (all_persons == null) return false;
             if (recruited_list.Count == 0) return false;
-            if (recruited_list.Count == all_persons.Count) return true;
-
+            // 注意不能因为"两个列表人数相等"就直接判定已登用：
+            // 一批里成功 N 人、失败 N 人时数量相同，但与失败者根本不是同一批对象。
+            // 只有 all_persons 里每个人都确实登用过才是 true。
             for (int i = 0; i < all_persons.Count; i++)
             {
                 if (!recruited_list.Contains(all_persons[i])) return false;
@@ -281,7 +283,16 @@ namespace Sango.Core
 
             result = 2;
             Force releaseForce = atker?.BelongForce ?? fallCity?.BelongForce;
-            target.SetMission(MissionType.PersonReturn, target.BelongCity);
+            // 【户口治理】释放按身份分流：
+            //   · 俘虏 → Release（解除俘虏：原势力存活则回家，否则落野）；
+            //   · 在野 / 未发现 → 本就没有户口，无需处理；
+            //   · 在籍 → ReturnHome（回所属城待命）。
+            // 原实现直接 SetMission(PersonReturn, BelongCity)，俘虏的 BelongCity 为空时
+            // 会挂出一个无目的地的返程任务，是"放了人却回不来"的根源。
+            if (target.IsPrisoner)
+                PersonStateSystem.Release(target, target.CurrentCity);
+            else if (target.IsValid && !target.IsWild && !target.Invisible)
+                PersonStateSystem.ReturnHome(target);
             GameEvent.OnPersonRelease?.Invoke(target, releaseForce);
             Back();
             doneAction?.Invoke(this);
@@ -354,13 +365,19 @@ namespace Sango.Core
             if (persons == null || persons.Count == 0)
                 return;
 
+            // 【登用失败也要有反馈】批量登用里，旧实现对每人连续掷 N 次后
+            // 失败就什么都不提示，玩家点完"登用"只会看到窗口关掉/重新打开，
+            // 不知道是成功、失败还是没执行。这里统计失败者，整批都没成功时统一播报。
+            List<Person> failed = null;
+            int successCount = 0;
+
             for (int i = 0; i < persons.Count; i++)
             {
                 Person person = persons[i];
-                recruited_list.Add(person);
                 // 不限次数模式在批量流程里必须有上限：这里是"对同一人连续掷 N 次"，
                 // 原版没有批量对应逻辑，按无限循环会在概率 0（被禁止仕官等）时死循环。
                 int maxTry = tryLimit == UnlimitedTry ? BatchUnlimitedMaxTry : tryLimit;
+                bool recruited = false;
                 for (int j = 0; j < maxTry; j++)
                 {
                     if (fallCity != null)
@@ -370,6 +387,11 @@ namespace Sango.Core
 
                     if (result == 1)
                     {
+                        recruited = true;
+                        successCount++;
+                        // 只有真正登用成功才记入"已登用"集合：
+                        // 失败者必须仍能被再次选择、再次登用（不限次数语义）。
+                        recruited_list.Add(person);
                         GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay, $"{person.ColorName}愿为主公献犬马之劳", () =>
                         {
 
@@ -378,18 +400,38 @@ namespace Sango.Core
                         break;
                     }
                 }
+
+                if (!recruited)
+                {
+                    if (failed == null)
+                        failed = new List<Person>();
+                    failed.Add(person);
+                }
             }
 
             if (all_persons.Count == 0)
             {
                 Back();
                 doneAction?.Invoke(this);
+                return;
             }
-            else
+
+            if (successCount == 0 && failed != null && failed.Count > 0)
             {
-                target = all_persons[0];
-                RefreshUI();
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < failed.Count; i++)
+                {
+                    if (i > 0)
+                        sb.Append("、");
+                    sb.Append(failed[i].ColorName);
+                }
+                GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay,
+                    $"很遗憾，{sb}拒绝了我方的登用。", () => { }, failed[0]);
             }
+
+            // 还有未处置的人：刷新到第一个剩余俘虏，让玩家继续登用 / 收押 / 释放 / 斩首
+            target = all_persons[0];
+            RefreshUI();
         }
 
 
@@ -402,7 +444,11 @@ namespace Sango.Core
             {
                 Person person = persons[i];
                 Force releaseForce = atker?.BelongForce ?? fallCity?.BelongForce;
-                person.SetMission(MissionType.PersonReturn, person.BelongCity);
+                // 与 ReleaseTarget 同一口径：俘虏走 Release，在籍走 ReturnHome，在野/未发现无户口无需处理
+                if (person.IsPrisoner)
+                    PersonStateSystem.Release(person, person.CurrentCity);
+                else if (person.IsValid && !person.IsWild && !person.Invisible)
+                    PersonStateSystem.ReturnHome(person);
                 GameEvent.OnPersonRelease?.Invoke(person, releaseForce);
                 all_persons.Remove((Person)person);
             }

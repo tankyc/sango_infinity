@@ -1987,8 +1987,11 @@ namespace Sango.Core
                                 }
                                 else
                                 {
+                                    // 无主：转为在野；无主武将不保留户口，位置只记 CurrentCity
                                     state = (int)PersonStateType.Unemployed;
-                                    BelongCity.AddWildPerson(this);
+                                    BelongCorps = null;
+                                    CurrentCity.AddWildPerson(this);
+                                    BelongCity = null;
                                 }
                             }
                             else
@@ -3012,6 +3015,31 @@ namespace Sango.Core
             // 伤病恢复：每回合（旬）结算一次，据点内休养才会好转（规则见 PersonInjury）
             PersonInjury.TryRecover(this);
 
+            // 【在野武将的计时推进】禁止仕官 / 求仕婉拒冷却必须每回合衰减。
+            //
+            // OnForceTurnStart 只会被 Force 按"BelongForce == 本势力"逐人调用
+            // （Force.cs 的 personSet 遍历带 `c.BelongForce == this` 过滤），
+            // 在野武将（BelongForce == null）永远不会走到那里。
+            // 于是登用失败挂上的 BanTimer 对在野武将只写不减：
+            //   一次失败就相当于"永久禁止仕官本势力"，人材府 / 手动登用都会被这里拦住，
+            //   武将会一直卡在在野。这里给无势力武将补上同一套月度衰减。
+            if (BelongForce == null)
+            {
+                if (BanTimer > 0)
+                {
+                    BanTimer--;
+                    if (BanTimer <= 0)
+                        BannedKunshuId = -1;
+                }
+
+                if (seekOfficeCooldownTimer > 0)
+                {
+                    seekOfficeCooldownTimer--;
+                    if (seekOfficeCooldownTimer <= 0)
+                        seekOfficeCooldownForceId = -1;
+                }
+            }
+
             if (state == (int)PersonStateType.Invalid)
             {
                 if (scenario.Variables.allowInvalidPersonValidWhenYearPass)
@@ -3413,7 +3441,7 @@ namespace Sango.Core
                             if (fallbackCity != null && fallbackCity != lastCity)
                             {
                                 ChangeCurrentCity(fallbackCity);
-                                BelongCity = fallbackCity;
+                                // 【户口不变式】无主武将没有户口（BelongCity），位置只记 CurrentCity。
                                 // 【必须补登记】ChangeCurrentCity 只改 CurrentCity 字段并发
                                 // OnPersonChangCurrentCity 事件，**不动任何名册**
                                 // （见 Person.ChangeCurrentCity 的实现）。
@@ -3440,7 +3468,7 @@ namespace Sango.Core
                         }
                         // 移动到新城市
                         ChangeCurrentCity(targetCity);
-                        BelongCity = targetCity;
+                        // 无主武将没有户口，只改所在地
 
                         // 重置停留时间
                         stayTurnCount = 0;
@@ -3459,7 +3487,7 @@ namespace Sango.Core
                             {
                                 // 移动到新城市
                                 ChangeCurrentCity(targetCity);
-                                BelongCity = targetCity;
+                                // 无主武将没有户口，只改所在地
 
                                 // 重置停留时间
                                 stayTurnCount = 0;
@@ -3736,6 +3764,22 @@ namespace Sango.Core
         }
 
 
+        /// <summary>
+        /// 解析对目标武将"应该如何登庸"的类型（PersonRecruitType）。
+        /// 俘虏必须走俘虏口径：有旧势力的俘虏 → OnCityFall，势力已灭的俘虏 → OnForceFall；
+        /// 其余（在野 / 他势力在职）→ Normal。
+        /// 城市登庸列表 / 一键登庸都同时包含在野与自家俘虏，若统一按 Normal 结算，
+        /// 俘虏会被套用低成功率并在失败后被挂 6 个月禁仕官（自家俘虏反而登不了）。
+        /// </summary>
+        public static int ResolveRecruitType(Person target)
+        {
+            if (target != null && target.IsPrisoner)
+                return target.BelongForce != null
+                    ? (int)PersonRecruitType.OnCityFall
+                    : (int)PersonRecruitType.OnForceFall;
+            return (int)PersonRecruitType.Normal;
+        }
+
         public bool JobRecruitPerson(Person person, City targetCity, int type)
         {
             if (person == null)
@@ -3761,7 +3805,9 @@ namespace Sango.Core
             // 语义上"半年内禁止仕官本势力"的人本来就不该进入掷骰（原版是候选阶段就过滤掉的），
             // 所以这里直接按无效处理：不掷骰、不计成败、不再重复挂禁仕官。
             Force targetForce = targetCity != null ? targetCity.BelongForce : null;
-            if (targetForce != null && person.IsBannedFrom(targetForce))
+            // 禁仕官只约束普通登庸：俘虏处置（OnCityFall / OnForceFall）本就是把关在自家
+            // 牢里的俘虏转为麾下，不应被"半年内禁止仕官"挡住（否则俘虏会永久无法登用）。
+            if (type == (int)PersonRecruitType.Normal && targetForce != null && person.IsBannedFrom(targetForce))
             {
                 Sango.Log.Info($"*[登用]{Name} 无法登用 {person.Name}：还剩 {person.BanTimer} 个月禁止仕官 {targetForce.Name}，本次不结算");
                 return false;
@@ -3791,8 +3837,15 @@ namespace Sango.Core
                 // 旧实现把这里当成"必然归顺"，于是出现"播报成功、功绩 +200、技巧点照发，
                 // 人却还在野"的假成功（玩家反馈的"人材府一会成功一会失败、人一直在野"即此）。
                 // 以 BeRecruit 的真实结果为准，失败时按失败分档结算功绩，界面也不会再谎报成功。
-                if (!person.BeRecruit(this, targetCity))
+                if (!person.BeRecruit(this, targetCity, type))
+                {
                     success = false;
+                    // 【失败也要挂禁仕官】掷骰虽然过了，但真实归顺没落地（名册 / 户口异常、
+                    // 目标城已失去势力等）。旧实现只在"掷骰失败"分支挂禁仕官，
+                    // 于是这种"假成功"目标既留在野、又没有冷却，人材府下一回合还会继续登用他，
+                    // 形成"每回合只招这一个、其他在野武将完全不管"的死循环。
+                    ApplyRecruitFailureBan(person, type);
+                }
             }
             else
             {
@@ -3918,12 +3971,26 @@ namespace Sango.Core
         /// <param name="type">登庸类型，见 PersonRecruitType</param>
         private void ApplyRecruitFailureBan(Person target, int type)
         {
+            ApplyRecruitFailureBan(target, this, type);
+        }
+
+        /// <summary>
+        /// 登庸失败挂"禁止仕官"的静态入口。
+        /// 供舌战等异步收尾流程复用：舌战落败 / 辩胜但归顺没落地时，
+        /// 同样要给目标挂冷却，否则人材府下一回合会继续登用同一个目标。
+        /// </summary>
+        /// <param name="target">被登庸的武将</param>
+        /// <param name="recruiter">执行登用的武将（用其势力作为禁仕官势力）</param>
+        /// <param name="type">登庸类型，见 PersonRecruitType</param>
+        internal static void ApplyRecruitFailureBan(Person target, Person recruiter, int type)
+        {
             if (type != (int)PersonRecruitType.Normal)
                 return;
-            if (target == null || target == this || target.IsDead || target.IsActiveGovernor)
+            if (target == null || recruiter == null || target == recruiter
+                || target.IsDead || target.IsActiveGovernor)
                 return;
 
-            Force myForce = BelongForce;
+            Force myForce = recruiter.BelongForce;
             if (myForce == null || myForce.Governor <= 0)
                 return;
             // 已经成为我方的人不需要再标记
@@ -3945,7 +4012,7 @@ namespace Sango.Core
         /// 必须以本返回值作为登用成败，不能再拿掷骰结果当结论 ——
         /// 否则会出现"播报成功、发了功绩，人还在野"的假成功。
         /// </returns>
-        public bool BeRecruit(Person person, City targetCity)
+        public bool BeRecruit(Person person, City targetCity, int type = (int)PersonRecruitType.Normal)
         {
             // 【必须判空】person 是出使归来的执行武将，targetCity 是他的户口城（BelongCity）。
             //
@@ -3967,7 +4034,7 @@ namespace Sango.Core
             // 这里兜住并只放弃"本次归顺"：宁可武将留在原处，也不能让演出队列停摆。
             try
             {
-                return BeRecruitInternal(person, targetCity);
+                return BeRecruitInternal(person, targetCity, type);
             }
             catch (System.Exception e)
             {
@@ -3982,7 +4049,7 @@ namespace Sango.Core
         /// <param name="person">执行登用的武将（归顺后加入的目标势力）</param>
         /// <param name="targetCity">归顺后所属城</param>
         /// <returns>是否真的完成归顺</returns>
-        bool BeRecruitInternal(Person person, City targetCity)
+        bool BeRecruitInternal(Person person, City targetCity, int type)
         {
             // 【君主不可被登用】势力尚存的君主一旦被挖走，原势力会失去 mGovernor
             // （Force.Name / CapitalCity / IsAlive 全部派生自它），紧接着触发势力灭亡、
@@ -4003,7 +4070,8 @@ namespace Sango.Core
 
             // 【禁止仕官】最后一道闸：候选列表已经过滤过，这里防的是
             // 剧本事件 / AI 直调 / 旧存档残留等在途绕过 UI 的接入点。
-            if (IsBannedFrom(targetCity.BelongForce))
+            // 俘虏处置口径（OnCityFall / OnForceFall）不受禁仕官约束。
+            if (type == (int)PersonRecruitType.Normal && IsBannedFrom(targetCity.BelongForce))
             {
                 Sango.Log.Warning($"*[登用]{Name} 半年内被 {targetCity.BelongForce?.Name} 禁止仕官，本次登用无效");
                 return false;
@@ -4169,62 +4237,11 @@ namespace Sango.Core
         /// </summary>
         public void LeaveToWild()
         {
-            if (IsCommander)
-            {
-                BelongCorps.mComander = null;
-                BelongCorps.NeedUpdateCommander();
-            }
-
-            if (IsLeader)
-            {
-                BelongCity.Leader = null;
-                BelongCity.NeedUpdateLeader();
-            }
-            ClearMission();
-            workingBuilding = null;
-            loyalty = 0;
-            BelongCity?.RemovePerson(this);
-            CurrentCity?.RemovePerson(this);
-
-            // 下野武将不允许再留在部队中(规则1),必须从部队里正常摘除。
-            // 直接把 mBelongTroop 置空会让部队的主将/成员引用残留,造成双向不一致
-            if (mBelongTroop != null)
-            {
-                mBelongTroop.RemovePerson(this);
-            }
-
-            UpgradeOfficial(Scenario.Cur.CommonData.Officials.Get(0));
-            merit = 0;
-            // 在港关下野时归属到其隶属的主城;CurrentCity 可能为空,需要做兜底
-            BelongCity = CurrentCity == null ? BelongCity : (CurrentCity.BelongCity == null ? CurrentCity : CurrentCity.BelongCity);
-            if (IsPrisoner)
-            {
-                BelongForce?.BeCaptiveList.Remove(this);
-                CurrentCity?.captiveList.Remove(this);
-                Sango.Log.Info($"@人才@<{Name}>失去势力,进入囚犯下野状态");
-            }
-            else
-            {
-                Sango.Log.Info($"@人才@[{BelongForce?.Name}]的<{Name}>下野至{BelongCity?.Name}");
-            }
-            // 【归属治理】身份切换走统一入口（对应 Open311 person_set_zaiya 里的 set_mibun），
-            // 内部会按新旧身份重建城市侧名册（从 allPersons 摘出、登记到 wildPersons），
-            // 避免"state 是野武将、人却还留在在籍名单里"的分裂
-            PersonStateSystem.SetState(this, PersonStateType.Unemployed, PersonChangeReason.LeftToWild);
-
-            CurrentCity = BelongCity;
-            // 在野武将必须挂靠到某个城市的在野名单上(规则1:必须有所在城市)
-            if (BelongCity != null)
-            {
-                BelongCity.AddWildPerson(this);
-            }
-            else
-            {
-                Sango.Log.Error($"@人才@<{Name}>下野失败:没有可挂靠的城市");
-            }
-
-            BelongCorps = null;
-            mBelongTroop = null;
+            // 【归属治理】下野事务统一走 PersonStateSystem.LeaveToWild，
+            // 由它保证无主武将的户口（BelongCity）为空、位置只记 CurrentCity、
+            // 名册/部队/职务完整收尾。旧实现手写了一套并会把 BelongCity 写回落点，
+            // 与"无主武将无户口"的设计冲突，这里只保留委托。
+            PersonStateSystem.LeaveToWild(this, null, PersonChangeReason.LeftToWild);
         }
 
         public Person Escape(EscapeType escapeType = EscapeType.None, SangoObject sangoObject = null, bool quietIfNotPrisoner = false)

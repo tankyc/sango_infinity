@@ -312,7 +312,9 @@ namespace Sango.Core.Event
 
             if (person.Invisible)
             {
-                person.state = (int)PersonStateType.Unemployed;
+                // 未发现 → 在野：走治理入口，保证无主武将没有户口（BelongCity 为空），
+                // 位置只记 CurrentCity 并登记到该城在野名册；原先直接写 state 会留下户口/名册分裂。
+                PersonStateSystem.LeaveToWild(person, city ?? person.CurrentCity, PersonChangeReason.Appeared);
                 Log.Info($"事件：{person.Name} 已被发现");
             }
             return true;
@@ -394,8 +396,11 @@ namespace Sango.Core.Event
             Force releaseForce = GetSlot<Force>("ForceSlot", context);
             if (releaseForce == null) releaseForce = person.BelongForce;
 
-            // 与 PersonRecruit.ReleaseTarget 同一动作：解除俘虏身份并回城待命
-            person.SetMission(MissionType.PersonReturn, person.BelongCity);
+            // 与 PersonRecruit.ReleaseTarget 同一动作：俘虏走 Release；在籍回所属城；在野/未发现无户口无需处理
+            if (person.IsPrisoner)
+                PersonStateSystem.Release(person, person.CurrentCity);
+            else if (person.IsValid && !person.IsWild && !person.Invisible)
+                PersonStateSystem.ReturnHome(person);
             GameEvent.OnPersonRelease?.Invoke(person, releaseForce);
             Log.Info($"事件：{person.Name} 被释放");
             return true;
@@ -446,7 +451,36 @@ namespace Sango.Core.Event
                 return false;
             }
 
-            person.ChangeCurrentCity(city);
+            // 【户口治理】迁城按身份分流，不能一律只改 CurrentCity：
+            //   · 俘虏 → ToCaptive（改关押点、进俘虏名册）；
+            //   · 在野 / 未发现 → 无户口，只改所在地并把在野/未发现名册随人迁移；
+            //   · 在籍 → MoveToCity（迁户口 + 入城归位）。
+            if (person.IsPrisoner)
+            {
+                PersonStateSystem.ToCaptive(person, city, PersonChangeReason.Moved);
+            }
+            else if (person.IsWild || person.Invisible)
+            {
+                City old = person.CurrentCity;
+                if (old != null && old != city)
+                {
+                    old.RemoveWildPerson(person);
+                    old.RemoveInvisiblePerson(person);
+                }
+                person.ChangeCurrentCity(city);
+                if (person.IsWild)
+                    city.AddWildPerson(person);
+                else
+                    city.AddInvisiblePerson(person);
+            }
+            else if (person.IsValid)
+            {
+                PersonStateSystem.MoveToCity(person, city, PersonChangeReason.Moved);
+            }
+            else
+            {
+                person.ChangeCurrentCity(city);
+            }
             Log.Info($"事件：{person.Name} 迁往 {city.Name}");
             return true;
         }

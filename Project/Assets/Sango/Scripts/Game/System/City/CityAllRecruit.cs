@@ -310,7 +310,7 @@ namespace Sango.Core.Player
                 if (candidate.missionType == (int)MissionType.PersonRecruitPerson)
                     continue;
 
-                int prob = GameFormula.Instance.RecruitPersonProbability(candidate, dest, 0);
+                int prob = GameFormula.Instance.RecruitPersonProbability(candidate, dest, Person.ResolveRecruitType(dest));
                 if (prob >= threshold && prob > bestProbability)
                 {
                     bestProbability = prob;
@@ -488,7 +488,12 @@ namespace Sango.Core.Player
 
             // ④ 按既定对应关系依次执行原有登庸逻辑（系统仍存活，与原有 DoJob 一致：
             //    先执行登庸，成功后再 Done 收尾）
-            List<Person> dispatched = null;
+            //    用 out dispatched 区分"真的派出 / 当场结算"与"被前置校验拦下"：
+            //    旧实现只看返回值，会把"禁仕官 / 君主 / 目标无城 / 不在空闲名册"这类
+            //    什么都没做的失败也当成"已派发任务"，玩家既看不到结果也看不到原因。
+            List<Person> dispatched = null;   // 异城出使（任务已派发）
+            List<Person> settled = null;      // 同城就地结算（结果由 CityRecruitPersonEvent 播报）
+            List<Person> skipped = null;      // 前置校验未通过，什么都没做
             for (int i = 0; i < target.Count && i < personList.Count; i++)
             {
                 Person action = personList[i];
@@ -496,8 +501,20 @@ namespace Sango.Core.Player
                 if (action == null)
                     continue;
 
-                // 返回 false 表示异城登庸（派发登庸任务），与原有 DoJob 的判定一致
-                if (!TargetCity.JobRecruitPerson(action, dest))
+                bool immediate = TargetCity.JobRecruitPerson(action, dest, out bool didDispatch);
+                if (!didDispatch)
+                {
+                    if (skipped == null)
+                        skipped = new List<Person>();
+                    skipped.Add(dest);
+                }
+                else if (immediate)
+                {
+                    if (settled == null)
+                        settled = new List<Person>();
+                    settled.Add(dest);
+                }
+                else
                 {
                     if (dispatched == null)
                         dispatched = new List<Person>();
@@ -508,20 +525,9 @@ namespace Sango.Core.Player
             // ⑤ 登庸执行完毕后再收尾系统（触发 Done 链：OnDone→OnDestroy→窗口关闭等）
             Done();
 
-            // ⑤ 若有异城登庸（派发任务）再弹提示；窗口已关，提示不再阻塞界面关闭。
-            if (dispatched != null && dispatched.Count > 0)
-            {
-                StringBuilder sb = new StringBuilder();
-                for (int i = 0; i < dispatched.Count; i++)
-                {
-                    if (i > 0)
-                        sb.Append("、");
-                    sb.Append(dispatched[i].ColorName);
-                }
-                GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay,
-                    $"以下武将的登庸任务已派发：\n{sb}",
-                    () => { }, TargetCity.BelongForce.mCounsellor);
-            }
+            // ⑥ 统一结果反馈：无论成败都给出明确提示，避免"点完决定什么都没发生"。
+            //    同城结算的具体成败由 CityRecruitPersonEvent 演出播报，这里只提示已执行。
+            ShowExecuteResult(settled, dispatched, skipped);
 
             // ⑥ 执行完成，清空已选目标/执行武将。
             //    防止窗口未完全关闭时再次打开选择界面出现残留预选，导致目标被重复登庸。
@@ -529,6 +535,48 @@ namespace Sango.Core.Player
             personList.Clear();
             usedActionPersons.Clear();
             hasUnavailable = false;
+        }
+
+        /// <summary>
+        /// 一键登庸执行后的统一结果提示。
+        /// 旧实现只对"返回值 false"的目标弹"任务已派发"，而同城就地结算的目标没有任何提示，
+        /// 被前置校验拦下的目标又被误报成"已派发"，玩家看到的就是"没有结果反馈"。
+        /// </summary>
+        void ShowExecuteResult(List<Person> settled, List<Person> dispatched, List<Person> skipped)
+        {
+            bool hasSettled = settled != null && settled.Count > 0;
+            bool hasDispatched = dispatched != null && dispatched.Count > 0;
+            bool hasSkipped = skipped != null && skipped.Count > 0;
+
+            StringBuilder sb = new StringBuilder();
+            if (!hasSettled && !hasDispatched && !hasSkipped)
+            {
+                sb.Append("没有可执行的登庸目标。");
+            }
+            else
+            {
+                AppendResultLine(sb, "就地登庸（结果稍后播报）", settled);
+                AppendResultLine(sb, "已派出使", dispatched);
+                AppendResultLine(sb, "无法执行", skipped);
+            }
+
+            GameDialog.Instance.Open(GameDialog.DialogStyle.ClickSay, sb.ToString(), () => { }, 56);
+        }
+
+        static void AppendResultLine(StringBuilder sb, string label, List<Person> persons)
+        {
+            if (persons == null || persons.Count == 0)
+                return;
+            if (sb.Length > 0)
+                sb.Append('\n');
+            sb.Append(label).Append('：');
+            for (int i = 0; i < persons.Count; i++)
+            {
+                if (i > 0)
+                    sb.Append('、');
+                Person p = persons[i];
+                sb.Append(p != null ? p.ColorName : "?");
+            }
         }
     }
 }
