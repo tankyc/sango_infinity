@@ -246,6 +246,19 @@ namespace Sango.Core.Player
             if (TargetTroop.food <= 0) return;
             if (personList.Count == 0) return;
 
+            // 【空引用修复】主将必须存在：EnsureTroop → Troop.Init 建头名板时会取
+            // troop.Leader.headIconID（UITroopHeadbar.Init），主将为空会抛空引用把出征流程打断；
+            // 即便建出来了，部队也会成为无主部队（BelongForce 为空），在地图上点选同样会崩
+            // （TroopSystem.OnClick）。正常界面流程 UpdateJobValue 已同步主将，
+            // 这里兜的是界面残留 / 脏数据：能按当前编队第一位补齐就补，补不了直接拒绝出阵。
+            if (TargetTroop.Leader == null && personList[0] != null)
+                TargetTroop.Leader = personList[0];
+            if (TargetTroop.Leader == null)
+            {
+                Sango.Log.Warning($"{TargetCity?.Name} 出征失败：部队主将为空");
+                return;
+            }
+
             // 【特殊兵最终闸门】界面已按上阵武将置灰，这里防"先选特殊兵、后把带道具的武将换下"
             // 的窗口期：兵种仍是特殊兵、但上阵武将已经没人持有道具，此时代扣兵装/出阵都不合法。
             if (!IsTroopTypeUsable(TargetTroop.LandTroopType)

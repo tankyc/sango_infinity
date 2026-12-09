@@ -1,7 +1,7 @@
 namespace Sango.Core
 {
     /// <summary>
-    /// 流言：使者抵达敌方据点后散布谣言，降低该据点全体武将的忠诚；
+    /// 流言：使者抵达敌方据点后散布谣言，按原版口径逐人判定抵抗、降低部分武将的忠诚；
     /// 目标为都市（非港/关）时同时降低治安。
     /// 治安是都市独有属性，港口和关隘没有治安概念，因此治安下降只对都市生效。
     /// 结算是四态（成功未被发现 / 成功露馅 / 失败 / 失败被擒），对齐原版流言结算钩子的返回值契约。
@@ -117,10 +117,22 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 落地流言的数值效果：整城存活武将按同一个基准值掉忠诚（逐人按义理加权），都市另掉治安。
-        /// 忠诚与治安的降幅各自只掷一次并整城共用（已确认口径），且不随成功率缩放。
-        /// GameRandom.Range 的上界是开区间，配置里的 Max 表示闭区间上界，因此传 max + 1。
-        /// 两道防线：① 抵达时若目标城已进入免疫窗则效果不落地；② 逐人受忠诚下限闸门约束，绝不把忠诚压到 floor 以下。
+        /// 落地流言的数值效果：逐人对忠诚做"抵抗判定 + 降幅"，都市另掉治安。
+        ///
+        /// 对齐出处：Open311 <c>PersonOrderManager::person_rumor_damage</c>
+        /// （s11_sys_person_order_strategy.cpp:1343-1384）：
+        /// <list type="number">
+        /// <item>候选只取 都督 / 太守 / 一般（<b>不含君主</b>，也不含事件 / 异族 / 贼）；</item>
+        /// <item>候选随机打乱后逐人判定抵抗率
+        ///   <c>智力 / 12 + 4 − 野心</c>（约 0~12%），命中即跳过；</item>
+        /// <item>已伤到 8 人后，后续每多一人抵抗率 +15（很快接近必免），
+        ///   所以原版一次流言通常只影响城中最靠前的 8~10 人，而不是整城；</item>
+        /// <item>降幅 <c>giri − rand( max((使者智力−40)/9, 2) ) − 5</c>，即 −1 ~ −10；</item>
+        /// <item>与目标势力君主 亲爱 / 夫妻 / 义兄弟 的武将不吃流言。</item>
+        /// </list>
+        ///
+        /// 【旧实现的偏差】原实现给整城每人固定 −8~−15（再按义理加权），
+        /// 一次就能把 50 名武将的忠诚全部压低，是"忠诚总在掉"的主要来源之一。
         /// </summary>
         /// <returns>供广播与日志复述的效果摘要</returns>
         private string ApplyEffects()
@@ -137,25 +149,74 @@ namespace Sango.Core
                 return null;
             }
 
-            // 忠诚下降：整城同一基准值，走 Person.AddLoyalty 统一钳制到 0..100
-            int baseDrop = GameRandom.Range(variables.cityStrategyRumorLoyaltyDropMin, variables.cityStrategyRumorLoyaltyDropMax + 1);
-            int loyaltyFloor = variables.cityStrategyRumorLoyaltyFloor;
-            int affectedCount = 0;
-            int minDrop = int.MaxValue;
-            int maxDrop = 0;
+            // 1) 候选：都督 / 太守 / 一般（对齐原版 test_mibun({Totoku, Taishu, Ippan})）
+            System.Collections.Generic.List<Person> candidates =
+                new System.Collections.Generic.List<Person>(TargetCity.allPersons.Count);
             TargetCity.allPersons.ForEach(person =>
             {
                 if (person == null || !person.IsAlive)
                     return;
-                // 义理越低越容易被谣言动摇（对齐 155 每月忠诚减少的 (义理_高 - giri)/2 加权方向）
-                int drop = baseDrop + GetGiriWeight(person, variables.cityStrategyRumorGiriDivisor);
+                if (person.IsSpecialPerson)
+                    return;
+                if (person.state != (int)PersonStateType.Commander
+                    && person.state != (int)PersonStateType.Leader
+                    && person.state != (int)PersonStateType.Normal)
+                    return;
+                candidates.Add(person);
+            });
 
-                // 忠诚下限闸门：流言永远不能把忠诚压到 floor 以下，
-                // 已被换季/事件压到 floor 之下的武将本次不再受流言影响（drop 被钳成 0）
+            // 2) 洗牌：原版按随机顺序决定谁先承受伤害；GameRandom 是确定性随机，回放/双端一致
+            for (int i = candidates.Count - 1; i > 0; --i)
+            {
+                int j = GameRandom.Range(0, i + 1);
+                Person tmp = candidates[i];
+                candidates[i] = candidates[j];
+                candidates[j] = tmp;
+            }
+
+            Person targetGovernor = TargetCity.BelongForce != null ? TargetCity.BelongForce.mGovernor : null;
+            int diplomatIntelligence = Diplomat != null ? Diplomat.Intelligence : 0;
+            // 原版上界 max((使者智力 − 40) / 9, 2)，rand_int 取 0..上界−1
+            int intelligenceRange = System.Math.Max((diplomatIntelligence - 40) / 9, 2);
+
+            int loyaltyFloor = variables.cityStrategyRumorLoyaltyFloor;
+            int affectedCount = 0;
+            int minDrop = int.MaxValue;
+            int maxDrop = 0;
+
+            for (int i = 0; i < candidates.Count; ++i)
+            {
+                Person person = candidates[i];
+                if (person == null || !person.IsAlive)
+                    continue;
+
+                // 抵抗率：智力/12 + 4 − 野心；已伤到 8 人后每多一人 +15（clamp 到 99）
+                int resistChance = person.Intelligence / 12
+                                 + (affectedCount <= 7 ? 0 : (affectedCount - 7) * 15)
+                                 + 4 - person.ambition;
+                if (resistChance < 0) resistChance = 0;
+                else if (resistChance > 99) resistChance = 99;
+                if (GameRandom.Chance(resistChance))
+                    continue;
+
+                // 与目标势力君主有亲密关系的武将不吃流言（对齐原版 is_gikyoudai / is_fuufu / is_like）
+                if (targetGovernor != null
+                    && (person.IsLike(targetGovernor)
+                        || person.IsSpouse(targetGovernor)
+                        || person.IsBrotherGroupmate(targetGovernor)))
+                    continue;
+
+                // 降幅：giri(0..4) − rand(0..上界−1) − 5 → 正数表示"掉多少"
+                int giri = person.mArgumentation != null ? person.mArgumentation.kind - 1 : 2;
+                int drop = 5 + GameRandom.Range(0, intelligenceRange) - giri;
+                if (drop <= 0)
+                    continue;
+
+                // 忠诚下限闸门（项目保留的保护，原版没有）：绝不把忠诚压到 floor 以下
                 if (loyaltyFloor > 0)
                     drop = System.Math.Min(drop, person.loyalty - loyaltyFloor);
                 if (drop <= 0)
-                    return;
+                    continue;
 
                 person.AddLoyalty(-drop);
                 // 标记"被流言动摇"，供 CityAI 优先褒奖、把忠诚补回来（见 cityStrategyRumorVictimRewardTurns）
@@ -165,7 +226,7 @@ namespace Sango.Core
                     minDrop = drop;
                 if (drop > maxDrop)
                     maxDrop = drop;
-            });
+            }
 
             // 治安下降：只对都市生效，港/关无治安属性
             int securityDrop = 0;
@@ -183,7 +244,7 @@ namespace Sango.Core
             // 广播里带上实际生效的武将在数与治安降幅：港/关不降治安，所以治安句必须按 securityDrop 条件拼接
             string effect;
             if (affectedCount <= 0)
-                effect = "但城中武将忠诚已及底线，未再动摇";
+                effect = "但城中军心稳固，未有人被谣言动摇";
             else if (minDrop == maxDrop)
                 effect = $"{affectedCount} 名武将忠诚下降 {maxDrop}";
             else
@@ -191,21 +252,6 @@ namespace Sango.Core
             if (securityDrop > 0)
                 effect += $"，治安下降 {securityDrop}";
             return effect;
-        }
-
-        /// <summary>
-        /// 单个武将的义理加权降幅。
-        /// </summary>
-        /// <param name="person">受影响的武将</param>
-        /// <param name="giriDivisor">加权分母，配 0 表示不加权</param>
-        /// <returns>在基准值之上额外扣除的忠诚点数（>=0）</returns>
-        private static int GetGiriWeight(Person person, int giriDivisor)
-        {
-            if (giriDivisor <= 0 || person?.mArgumentation == null)
-                return 0;
-            // Argumentation.kind 越大越讲信义（1=容易背叛 … 5=高义理），故义理越低扣得越多
-            int penalty = MaxGiriTier - person.mArgumentation.kind;
-            return penalty > 0 ? penalty / giriDivisor : 0;
         }
 
         /// <summary>

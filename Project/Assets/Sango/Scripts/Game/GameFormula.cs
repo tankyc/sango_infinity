@@ -136,18 +136,43 @@ namespace Sango.Core
             //目标武将有亲爱武将
             if (target.LikePersonList != null)
             {
+                // 普通登用时"忠诚 + 义理 ≥ 门槛"的必失败判定在原版里位于亲爱判定之前
+                // （s11_sys_scen_person.cpp:2325 → :2344），所以亲爱执行武将/其君主也不能越过这道门槛。
+                bool blockedByLoyalty = type == (int)PersonRecruitType.Normal
+                    && target.loyalty + CityStateSystem.GetGiri(target) >= Scenario.Cur.Variables.recruitableLine;
+
                 for (int i = 0; i < target.LikePersonList.Count; i++)
                 {
-                    // 目标武将的亲爱武将是目标武将的君主时，总是失敗
                     Person person = target.LikePersonList[i];
+
+                    // 目标武将亲爱执行武将：
+                    //   · 普通登用 → 必定成功（s11_sys_scen_person.cpp:2343-2348）
+                    //   · 俘虏处置 → 原版没有这一条（:2371-2376 只认"亲爱执行武将的君主"），跳过
                     if (person == actor)
-                        return true;
-                    //目标武将的亲爱武将是目标武将的君主时，总是失敗
-                    else if (target_is_returnable && person == target.BelongForce.mGovernor)
-                        return true;
-                    //目标武将的亲爱武将是执行武将的君主时，总是成功
-                    else if (person == actor.BelongForce.mGovernor)
                     {
+                        if (type == (int)PersonRecruitType.Normal)
+                        {
+                            if (blockedByLoyalty)
+                                return true;
+                            probability = 100;
+                            return true;
+                        }
+                        // 执行武将本人就是君主时，非普通口径仍有"亲爱执行武将的君主 → 成功"这一条（:2371-2376）
+                        if (actor == actor.BelongForce.mGovernor)
+                        {
+                            probability = 100;
+                            return true;
+                        }
+                        continue;
+                    }
+                    //目标武将的亲爱武将是自己的君主时，总是失敗（:2339-2342 / :2364-2370）
+                    if (target_is_returnable && target.BelongForce != null && person == target.BelongForce.mGovernor)
+                        return true;
+                    //目标武将的亲爱武将是执行武将的君主时，总是成功（:2344-2348 / :2371-2376）
+                    if (person == actor.BelongForce.mGovernor)
+                    {
+                        if (blockedByLoyalty)
+                            return true;
                         probability = 100;
                         return true;
                     }
@@ -183,17 +208,35 @@ namespace Sango.Core
 
             //检测是否有特殊关系
             if (RecruitPersonProbabilityByRelationship(actor, target, type, out int p))
-                return p + playerAdd;
+            {
+                // 关系判定命中即"必定成功 / 必定失败"，p = 0 表示必失败：
+                // 不能把玩家加成叠到必失败上（否则会变成 playerRecruitAdd% 成功）。
+                if (p <= 0)
+                    return 0;
+                return p + playerAdd > 100 ? 100 : p + playerAdd;
+            }
 
             int loyalty = target.loyalty;
             // 灭国招降：忠诚按不超过 70 参与计算 —— 对齐原版 `if (type == Touyou_HoryouShoguu_Ruined) loyalty = min(loyalty, 70)`
             if (type == (int)PersonRecruitType.OnForceFall && loyalty > 70)
                 loyalty = 70;
+
+            // 【义理档位换算】原版公式里的 `giri` 是 GiriEnum（Giri_Worst=0 ~ Giri_Best=4，
+            // s11_enum_scen.h:354-361），本项目 `Argumentation.kind / loyaltyAdd` 是 1~5，
+            // 必须先减 1 才能进公式（全项目惯例见 CityStateSystem.GetGiri）。
+            // 旧实现直接把 loyaltyAdd 当 giri 用，四处都多算 1 档：
+            //   · 忠诚惩罚 `5*loyalty*(giri+18)/100` 约多扣 4~5 点
+            //   · 随机项 `rand_int(5-giri)` 上限少 1
+            //   · 俘虏系数 `15-2*giri` 少 2（成功率最多低 20%）
+            //   · 登用门槛 `loyalty+giri>=96` 等效变成 94
+            int targetGiri = CityStateSystem.GetGiri(target);
+
             if (type == (int)PersonRecruitType.Normal)
             {
                 // 普通招募武将
                 loyalty = target.IsWild ? 0 : target.loyalty;
-                if (loyalty + target.mArgumentation.loyaltyAdd >= variables.recruitableLine)
+                // 目标忠诚 + 义理 ≥ 门槛 → 必定失败（s11_sys_scen_person.cpp:2325-2326，门槛 96）
+                if (loyalty + targetGiri >= variables.recruitableLine)
                     return 0;
             }
 
@@ -223,15 +266,25 @@ namespace Sango.Core
                 if (targetGovernor != null)
                     compatibility = target.CompatibilityDistance(targetGovernor);
             }
+
+            // 公式内统一使用 0~4 的 giri：
+            //   · 在野武将的义理固定为"普通"（原版 `giri = target->is_zaiya() ? Giri_Normal : target->get_giri()`，
+            //     s11_sys_scen_person.cpp:2215；Giri_Normal = 2）
+            //   · 其它情况取目标自身义理
+            // 这里以已经替换过的 ArgumentationId 为准，避免"在野却用本人义理"的偏差。
+            int giri = ArgumentationId != null ? ArgumentationId.kind - 1 : 2;
+            if (giri < 0) giri = 0;
+            else if (giri > 4) giri = 4;
+
             int n = variables.recruitBaseSuccessRate + (compatibility - target.CompatibilityDistance(actorGovernor)) * variables.recruitCompatibilityFactorNumerator / variables.recruitCompatibilityFactorDenominator;
-            n -= (ArgumentationId.loyaltyAdd + variables.recruitLoyaltyInfluenceBase) * loyalty * variables.recruitLoyaltyInfluenceNumerator / variables.recruitLoyaltyInfluenceDenominator;
+            n -= (giri + variables.recruitLoyaltyInfluenceBase) * loyalty * variables.recruitLoyaltyInfluenceNumerator / variables.recruitLoyaltyInfluenceDenominator;
             n += Math.Max(actor.Glamour, variables.recruitMinGlamour) * variables.recruitGlamourFactorNumerator / variables.recruitGlamourFactorDenominator;
             n -= target.IsLike(targetGovernor) ? variables.recruitLikePersonInfluence : 0;
             n -= target.IsParentchild(targetGovernor) ? variables.recruitParentChildInfluence : 0;
             n += target.IsHate(targetGovernor) ? variables.recruitHatePersonInfluence : 0;
             n += target.IsPrisoner ? variables.recruitPrisonerInfluence : 0;
-            // 随机浮动 —— 原版 `rand_int(Giri_Max - giri)`（s11_sys_scen_person.cpp:2222）
-            n += GameRandom.Range(0, Math.Max(0, variables.recruitRandomMax - ArgumentationId.loyaltyAdd));
+            // 随机浮动 —— 原版 `rand_int(Giri_Max - giri)`，即 0..(Giri_Max-giri-1)（s11_sys_scen_person.cpp:2222）
+            n += GameRandom.Range(0, Math.Max(0, variables.recruitRandomMax - giri));
 
             // 【已删除】原实现还有两项原版不存在的加成：
             //   · `target.wildTurnCount * 3`（在野每回合 +3%）
@@ -249,10 +302,12 @@ namespace Sango.Core
             if (type != 0 && actor.mPersonality != null)
                 n += actor.mPersonality.captiveDealAdd;
 
-            int giri = variables.recruitBaseGiri;
+            // 俘虏处置的义理系数（原版 `giri_coef`，s11_sys_scen_person.cpp:2395-2398）：
+            //   普通登用 = 10（即不缩放）；俘虏口径 = min(15 - giri*2, 10)
+            int giriCoef = variables.recruitBaseGiri;
             if (type != 0)
-                giri = Math.Min(variables.recruitMaxGiri - ArgumentationId.loyaltyAdd * variables.recruitGiriLoyaltyFactor, variables.recruitBaseGiri);
-            n = System.Math.Min(n * giri / variables.recruitBaseGiri, 100);
+                giriCoef = Math.Min(variables.recruitMaxGiri - giri * variables.recruitGiriLoyaltyFactor, variables.recruitBaseGiri);
+            n = System.Math.Min(n * giriCoef / variables.recruitBaseGiri, 100);
 
             int finalRate = n + playerAdd;
 

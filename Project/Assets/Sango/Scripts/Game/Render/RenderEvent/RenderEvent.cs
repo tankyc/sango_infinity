@@ -43,6 +43,9 @@ namespace Sango.Render
             eventQueue.Clear();
             listenerStack.Clear();
             CurEvent = null;
+            // 武将登场传闻的"每回合每州仅提示一次"是静态运行期状态，
+            // 不清的话新剧本会继承上一局的记录（TurnCount 都从 0 起算会误判）。
+            PersonValidEvent.ResetNotifiedCache();
         }
 
         /// <summary>

@@ -19,7 +19,12 @@ namespace Sango.Core.Player
             Troop troop = clickCell.troop;
             if (!troop.IsAlive) return;
             TargetTroop = troop;
-            if (!troop.ActionOver && troop.BelongForce.IsPlayer && troop.BelongForce == Scenario.Cur.CurRunForce)
+
+            // 【空引用修复】主将脱离编制（阵亡 / 被俘 / 读档脏数据）时 BelongForce 可能为空，
+            // 旧代码直接 troop.BelongForce.IsPlayer 会抛空引用，把整个点击流程打断。
+            // 无主部队一律走普通信息菜单，不进玩家操作流程。
+            Force force = troop.BelongForce;
+            if (force != null && !troop.ActionOver && force.IsPlayer && force == Scenario.Cur.CurRunForce)
             {
                 ContextMenuData.MenuData.Clear();
                 GameEvent.OnTroopContextMenuShow?.Invoke(ContextMenuData.MenuData, troop);
@@ -73,10 +78,16 @@ namespace Sango.Core.Player
 
         public override void OnEnter()
         {
-            if (TargetTroop.Leader.IsGovernor)
-                GameMedia.Instance.PlayPersonSay(TargetTroop.Leader, 3160);
-            else
-                GameMedia.Instance.PlayPersonSay(TargetTroop.Leader, GameRandom.Chance(50) ? 3132 : 3146);
+            // 【空引用修复】主将可能已脱离编制而势力缓存仍在（BelongForce 走 mBelongForce 兜底），
+            // 此时 OnClick 会把部队判成玩家部队并进入本系统，旧代码直接取 Leader.IsGovernor 会空引用。
+            Person leader = TargetTroop.Leader;
+            if (leader != null)
+            {
+                if (leader.IsGovernor)
+                    GameMedia.Instance.PlayPersonSay(leader, 3160);
+                else
+                    GameMedia.Instance.PlayPersonSay(leader, GameRandom.Chance(50) ? 3132 : 3146);
+            }
 
             TargetTroop.Render?.SetFlash(true);
 

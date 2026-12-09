@@ -1,4 +1,5 @@
 ﻿using Sango.Core;
+using System.Collections.Generic;
 
 namespace Sango.Render
 {
@@ -8,6 +9,61 @@ namespace Sango.Render
     /// </summary>
     public class PersonValidEvent : RenderEventBase
     {
+        /// <summary>
+        /// 当前回合已经播报过登场传闻的州 Id 集合。
+        ///
+        /// <para>
+        /// 【为什么需要】未登场武将每年按一定概率批量落地（Person.OnTurnStart 的 Invalid 分支），
+        /// 同一回合常有十几名武将落在同一个州。若逐人弹一个需要点击关闭的对话框，
+        /// 玩家要连点十几次才能继续回合。
+        /// </para>
+        /// <para>
+        /// 【口径】仅按**当前回合**去重：同一州本回合只提示一次，换回合自动清空。
+        /// 因此这是纯运行期状态，不进存档、不挂在 Scenario 上。
+        /// 州为 null（剧本数据缺省份）时统一归到 key 0，文本显示"某地"。
+        /// </para>
+        /// </summary>
+        static readonly HashSet<int> notifiedProvinceIds = new HashSet<int>();
+
+        /// <summary>当前集合所属的回合序号（与 Scenario.TurnCount 比对，变化即清空）</summary>
+        static int notifiedTurnCount = -1;
+
+        /// <summary>
+        /// 登记某个州并返回本回合是否需要弹出登场传闻（同州每回合仅一次）。
+        /// </summary>
+        /// <param name="scenario">当前剧本，用于取回合序号</param>
+        /// <param name="province">登场武将所在的州，可为 null</param>
+        /// <returns>true = 本回合该州首次提示；false = 本回合已提示过，跳过</returns>
+        public static bool TryMarkNotifiedThisTurn(Scenario scenario, Province province)
+        {
+            int turnCount = scenario != null ? scenario.TurnCount : -1;
+
+            // 换回合：清空上一回合的记录，重新开始计数
+            if (turnCount != notifiedTurnCount)
+            {
+                notifiedTurnCount = turnCount;
+                notifiedProvinceIds.Clear();
+            }
+
+            int key = province != null ? province.Id : 0;
+            // HashSet.Add 首次加入返回 true，重复加入返回 false，天然就是"仅一次"语义
+            return notifiedProvinceIds.Add(key);
+        }
+
+        /// <summary>
+        /// 清空回合去重记录（读档 / 回主菜单时由 <see cref="RenderEvent.Reset"/> 调用）。
+        ///
+        /// <para>
+        /// 【为什么必须清】新剧本的 <c>TurnCount</c> 又从 0 起算，若上一局恰好在第 0 回合
+        /// 退出，残留的州 Id 会让新局同一回合的登场传闻被误判成"已提示过"而静默。
+        /// </para>
+        /// </summary>
+        public static void ResetNotifiedCache()
+        {
+            notifiedProvinceIds.Clear();
+            notifiedTurnCount = -1;
+        }
+
         /// <summary>武将所在州</summary>
         public Province province;
 

@@ -13,7 +13,7 @@ PlayerSettings:
   useOnDemandResources: 0
   accelerometerFrequency: 60
   companyName: tank
-  productName: "Infinity\u4E09\u56FD\u5FD72"
+  productName: "\u65E0\u9650\u4E09\u56FD\u5FD7"
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
   m_SplashScreenBackgroundColor: {r: 0, g: 0, b: 0, a: 1}
@@ -139,7 +139,7 @@ PlayerSettings:
     16:10: 1
     16:9: 1
     Others: 1
-  bundleVersion: 0.4.291
+  bundleVersion: 0.4.30
   preloadedAssets: []
   metroInputSource: 0
   wsaTransparentSwapchain: 0
@@ -160,7 +160,7 @@ PlayerSettings:
   androidSupportedAspectRatio: 1
   androidMaxAspectRatio: 2.1
   applicationIdentifier:
-    Android: com.tank.sangoInfinity1
+    Android: com.tank.sangoInfinity
     Standalone: com.tank.SangoInfinity
     iPhone: com.tank.infinitysango
   buildNumber:
@@ -168,7 +168,7 @@ PlayerSettings:
     iPhone: 0.0.79111111
     tvOS: 0
   overrideDefaultApplicationIdentifier: 1
-  AndroidBundleVersionCode: 300
+  AndroidBundleVersionCode: 301
   AndroidMinSdkVersion: 22
   AndroidTargetSdkVersion: 0
   AndroidPreferredInstallLocation: 1

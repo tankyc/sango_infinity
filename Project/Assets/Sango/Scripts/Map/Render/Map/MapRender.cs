@@ -654,15 +654,15 @@ namespace Sango.Render
 
             // 进图后稳定渲染几帧再打诊断，避免读到尚未就绪的资产；
             // mapData 为空说明还没走到 CreateDatas，此时不计数
-            if (!renderDiagDone && mapData != null)
-            {
-                renderDiagFrames++;
-                if (renderDiagFrames >= 5)
-                {
-                    renderDiagDone = true;
-                    DumpRenderDiagnostics();
-                }
-            }
+            //if (!renderDiagDone && mapData != null)
+            //{
+            //    renderDiagFrames++;
+            //    if (renderDiagFrames >= 5)
+            //    {
+            //        renderDiagDone = true;
+            //        DumpRenderDiagnostics();
+            //    }
+            //}
         }
 
         /// <summary>

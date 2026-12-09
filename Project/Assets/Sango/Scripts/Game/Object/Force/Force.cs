@@ -3063,6 +3063,11 @@ namespace Sango.Core
 
                 // 走 AddLoyalty 而不是裸 `-=`：0 忠诚的人被连续扣忠会变成负数，
                 // 而显示层只兜上限不兜下限，脏数据会静默留存（见 Person.AddLoyalty 注释）。
+                // v == 0 是原版分布里的正常结果（rand_int(3)+rand_int(3) 可能掷出 0），
+                // 此时不扣也不打日志 —— 旧实现会打印"忠诚度下降: 0"，
+                // 一个季度几百条这种日志容易被误读成"所有人每月都在掉忠"。
+                if (v <= 0) return;
+
                 int newLoyalty = person.AddLoyalty(-v);
                 Sango.Log.Info($"势力：{Name}, 武将：{person.Name}, 忠诚度下降: {v}, 现有忠诚度:{newLoyalty}");
             });

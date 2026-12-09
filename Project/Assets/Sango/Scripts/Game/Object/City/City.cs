@@ -5656,13 +5656,18 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 褒奖武将
+        /// 褒奖武将（批量）。
+        ///
+        /// 【返回值改为"实际褒赏人数"】原版 <c>exec_bonus_command</c> 会用 <c>count</c>
+        /// 组装答谢台词（s11_sys_person_order_personnel.cpp:1164-1170），
+        /// 界面侧需要它来区分"褒赏 1 人 / 多人"的演出文本。
+        /// 只有 <c>CityReward.DoJob</c> 调用本方法，改签名不会影响其它调用方。
         /// </summary>
         /// <param name="persons">要褒奖的武将数组</param>
-        /// <returns>是否成功</returns>
-        public bool JobRewardPersons(Person[] persons)
+        /// <returns>实际完成褒赏的人数（资金不足时会少于入参人数）</returns>
+        public int JobRewardPersons(Person[] persons)
         {
-            if (!GameUtility.IsValidPersonArray(persons)) return true;
+            if (!GameUtility.IsValidPersonArray(persons)) return 0;
 
 
             Scenario scenario = Scenario.Cur;
@@ -5714,7 +5719,7 @@ namespace Sango.Core
 #if SANGO_DEBUG
             Sango.Log.Info($"@内政@[{BelongForce.Name}]在<{Name}>使用资金对{stringBuilder}进行了褒赏!!");
 #endif
-            return true;
+            return rewarded;
         }
 
 

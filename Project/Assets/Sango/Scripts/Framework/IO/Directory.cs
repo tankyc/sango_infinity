@@ -104,15 +104,31 @@ namespace Sango
         }
 
         /// <summary>
-        /// 删除文件
+        /// 删除文件夹（递归）
         /// </summary>
-        /// <param name="path"></param>
-        /// <param name="dest"></param>
+        /// <param name="path">要删除的目录</param>
         /// <returns></returns>
         static public void Delete(string path)
         {
-            if (System.IO.Directory.Exists(path))
+            if (string.IsNullOrEmpty(path))
+                return;
+
+            if (!System.IO.Directory.Exists(path))
+                return;
+
+            // 【异常修复】Android 分存储 / 权限受限时，Exists 可能返回 true，
+            // 但 Delete 仍会抛 DirectoryNotFoundException / UnauthorizedAccessException / IOException
+            // （实战崩栈：ModManager.ClearAll → Sango.Directory.Delete → System.IO.Directory.Delete）。
+            // 清理流程不能因为某个目录删不掉就整体中断（后面的 Mod / 缓存都清不完），
+            // 这里兜住异常并记录日志，由调用方继续处理剩余目录。
+            try
+            {
                 System.IO.Directory.Delete(path, true);
+            }
+            catch (Exception e)
+            {
+                Sango.Log.Warning($"[Directory] 删除目录失败: {path} ({e.GetType().Name}: {e.Message})");
+            }
         }
 
         static public void EnumFiles(string path, Action<string> action)

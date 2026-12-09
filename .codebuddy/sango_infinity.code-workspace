@@ -7,5 +7,7 @@
 			"path": "../../sango_infinity_tools"
 		}
 	],
-	"settings": {}
+	"settings": {
+		"genie.editCode.defaultDiffViewMode": "side-by-side"
+	}
 }

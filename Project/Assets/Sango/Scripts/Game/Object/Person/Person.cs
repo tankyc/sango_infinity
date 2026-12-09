@@ -203,7 +203,14 @@ namespace Sango.Core
         [JsonProperty] public int yearDead;
 
         /// <summary>
-        /// 相性
+        /// 相性上限（闭区间 <c>0 ~ MaxCompatibility</c>）。
+        /// 对齐 Open311 <c>MaxAishou = 149</c>（s11_scen_obj_person.h / s11_scen_obj_person.cpp:395-403），
+        /// 相性是首尾相接的环，<see cref="CompatibilityDistance"/> 依赖该值折算环形距离。
+        /// </summary>
+        public const int MaxCompatibility = 149;
+
+        /// <summary>
+        /// 相性（取值 0~<see cref="MaxCompatibility"/>）
         /// </summary>
         [JsonProperty] public int compatibility;
 
@@ -3096,11 +3103,17 @@ namespace Sango.Core
                             city.AddInvisiblePerson(this);
                             CurrentCity = city;
 
-                            RenderEvent.Instance.Add(new PersonValidEvent()
+                            // 【每个区域每回合仅提示一次】同一回合常有十几名武将落在同一个州，
+                            // 逐人弹对话框需要玩家连点十几次才能继续回合；因此只在
+                            // 该州本回合首次有武将登场时入队传闻演出，其余静默登场。
+                            if (PersonValidEvent.TryMarkNotifiedThisTurn(scenario, city.province))
                             {
-                                province = city.province,
-                                person = this
-                            });
+                                RenderEvent.Instance.Add(new PersonValidEvent()
+                                {
+                                    province = city.province,
+                                    person = this
+                                });
+                            }
                         }
                     }
                 }
@@ -5456,10 +5469,39 @@ namespace Sango.Core
             return otherCity.Distance(thisCity);
         }
 
+        /// <summary>
+        /// 相性差（0~75），对齐 Open311 <c>Person::get_aishou_distance</c>
+        /// （s11_scen_obj_person.cpp:395-403）。
+        ///
+        /// 【为什么是环形】相性 <see cref="compatibility"/> 是 0~<see cref="MaxCompatibility"/> 的闭环，
+        /// 原版取 <c>min(|d|, MaxAishou + 1 - |d|)</c>，即 0 与 149 只差 1、0 与 130 只差 20。
+        /// 旧实现直接返回 <c>|d|</c>（0~149），会把"相性极近"误判成"相性极远"：
+        ///   · 换季掉忠的"相性差 ≤ 25 免掉忠"失效，君相近的武将反而每季被扣忠诚；
+        ///   · 褒赏公式的 <c>(75 - 相性差) / 15</c> 变成负数，奖励只剩 0~4 点。
+        /// 本方法被求仕 / 登用 / 外交 / 单挑 / 忠诚 / 褒赏共同使用，只在这里修正口径，
+        /// 所有调用方一并回到原版的 0~75 语义。
+        /// </summary>
+        /// <param name="other">对比武将</param>
+        /// <returns>环形相性差，取值 0~75</returns>
         public int CompatibilityDistance(Person other)
         {
             if (other == null) return 0;
-            return System.Math.Abs(compatibility - (other.compatibility));
+
+            // 【先钳到原版合法域 0~MaxCompatibility】相性表本身是 0~149，但编辑器
+            // （UIPersonEdit 的输入上限是 255）与旧存档可能写入越界值。
+            // 越界后 `MaxCompatibility + 1 - diff` 会变成负数，环形距离返回负值，
+            // 褒赏公式的 `(75 - 相性差) / 15` 反而被放大，故读取时统一钳制。
+            int a = compatibility;
+            if (a < 0) a = 0;
+            else if (a > MaxCompatibility) a = MaxCompatibility;
+
+            int b = other.compatibility;
+            if (b < 0) b = 0;
+            else if (b > MaxCompatibility) b = MaxCompatibility;
+
+            int diff = System.Math.Abs(a - b);
+            int ring = MaxCompatibility + 1 - diff;
+            return diff < ring ? diff : ring;
         }
 
         public bool IsLike(Person other)

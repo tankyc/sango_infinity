@@ -1002,18 +1002,18 @@ namespace Sango.Core
             // 目前行为等价于"忽略 workingAppointType"，下方按设施容量统一分配。
 
             // 【性能】两条 ForEach(lambda) 改为按下标遍历。
-                            for (int bi = 0; bi < city.allBuildings.Count; bi++)
-                            {
-                                Building building = city.allBuildings[bi];
-                                if (building != null && building.isComplate)
-                                    building.Workers?.Clear();
-                            }
-                            for (int pi = 0; pi < city.allPersons.Count; pi++)
-                            {
-                                Person person = city.allPersons[pi];
-                                if (person != null)
-                                    person.workingBuilding = null;
-                            }
+            for (int bi = 0; bi < city.allBuildings.Count; bi++)
+            {
+                Building building = city.allBuildings[bi];
+                if (building != null && building.isComplate)
+                    building.Workers?.Clear();
+            }
+            for (int pi = 0; pi < city.allPersons.Count; pi++)
+            {
+                Person person = city.allPersons[pi];
+                if (person != null)
+                    person.workingBuilding = null;
+            }
 
             float targetGold = 3000f;
             if (city.BelongCorps.GetAppointValue(Corps.AppointContentType.ConserveGold) == 1)

@@ -157,7 +157,19 @@ namespace Sango.Tools.UndoRedo
         public void Destroy()
         {
             // 释放资源
-            urAction.OnRemovedFromUndoRedoStack();
+            // 【异常修复】第三方 RTEditor 的 Action（DeleteSelectedObjectsAction 等）在
+            // OnRemovedFromUndoRedoStack 里会直接访问内部的 GameObject 列表（EditorActions.cs:111），
+            // 列表中残留已销毁对象时会抛空引用（实战崩栈：MapEditor 清空历史 → ClearHistory）。
+            // 单条命令销毁失败不能让整条 ClearHistory 中断，否则剩余历史永远留在栈里。
+            try
+            {
+                urAction?.OnRemovedFromUndoRedoStack();
+            }
+            catch (System.Exception e)
+            {
+                Sango.Log.Warning($"[MapEditor] 撤销命令销毁失败: {e.GetType().Name}: {e.Message}");
+            }
+
             editor = null;
             urAction = null;
         }

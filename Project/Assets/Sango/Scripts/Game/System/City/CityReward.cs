@@ -147,9 +147,49 @@ namespace Sango.Core.Player
             if (personList.Count <= 0)
                 return;
 
-            TargetCity.JobRewardPersons(personList.ToArray());
-            Done();
+            // 【答谢演出的主角】对齐原版 exec_bonus_command：在加忠**之前**遍历 actors，
+            // 挑出忠诚最低者作为 leader（s11_sys_person_order_personnel.cpp:1149-1157）。
+            // 必须在 JobRewardPersons 之前取快照：加忠后多人可能并列，届时再挑就选不到
+            // "最该感谢"的那个人了。
+            Person leader = null;
+            for (int i = 0; i < personList.Count; ++i)
+            {
+                Person person = personList[i];
+                if (person == null) continue;
+                if (leader == null || person.loyalty < leader.loyalty)
+                    leader = person;
+            }
+
+            // 【记录褒赏前忠诚】忠诚内部值域 0..255，界面只显示 0..100；
+            // 96~99 的武将加 9 点后界面仍是 100，玩家会觉得"没加"。
+            // 答谢台词里直接报真实增量，让玩家看到这次褒赏实际生效了多少。
+            int leaderLoyaltyBefore = leader != null ? leader.loyalty : 0;
+
+            int rewarded = TargetCity.JobRewardPersons(personList.ToArray());
             GameMedia.Instance.PlayDoAcitonSfx();
+
+            // 【答谢对话框】原版在结算后用 F_MCD_BONUS_RESULT 给 leader 播一条气泡消息
+            // （s11_sys_person_order_personnel.cpp:1164-1170，消息里带受赏人数 count）。
+            // 这里用同一名武将的对话演出替代气泡。
+            //   · 确定 / 取消两条路径都走 finish，避免窗口被右键取消时命令卡在 DoJob；
+            //   · Done() 放进回调，保证先显示答谢对话框、点掉之后才关闭褒赏窗口；
+            //     若在弹窗前就 Done()，OnDestroy 的 GameEvent.DialogClose 会把刚开的窗口顶掉。
+            System.Action finish = () => { Done(); };
+            if (rewarded > 0 && leader != null)
+            {
+                int gain = leader.loyalty - leaderLoyaltyBefore;
+                string thanks = rewarded > 1
+                    ? $"多谢主公厚赏！我等{rewarded}人今后必当竭诚效命。"
+                    : "多谢主公厚赏！属下今后必当竭诚效命。";
+                if (gain > 0)
+                    thanks += $"（忠诚 +{gain}）";
+                GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay,
+                    $"{leader.ColorName}：{thanks}", finish, finish, leader);
+                return;
+            }
+
+            // 一个都没赏成（资金不足等极端情况）时仍要收尾，不能让界面停在原处。
+            finish();
         }
     }
 }

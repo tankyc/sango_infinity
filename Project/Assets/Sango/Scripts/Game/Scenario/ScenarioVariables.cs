@@ -433,9 +433,12 @@ namespace Sango.Core
         [JsonProperty] public int aiTurnAddArms = 0;
 
         /// <summary>
-        /// 可招募的忠诚度,高于或等于此数值不可招募
+        /// 可招募的忠诚度：忠诚 + 义理(giri，0~4) 大于或等于此数值时不可招募。
+        ///
+        /// 对齐原版 `target->get_loyalty() + giri >= 96`（s11_sys_scen_person.cpp:2325-2326）。
+        /// 旧默认值 95 是按"忠诚 + loyaltyAdd(1~5)"的错位量纲定的，换算成 giri 后应回到 96。
         /// </summary>
-        [JsonProperty] public float recruitableLine = 95;
+        [JsonProperty] public float recruitableLine = 96;
 
         /// <summary>
         /// 玩家招募加成
@@ -1082,21 +1085,22 @@ namespace Sango.Core
         [JsonProperty] public int cityStrategyFailedPenalty = 8;
 
         /// <summary>
-        /// 流言成功后武将忠诚下降区间下限（整城掷同一个基准值，再按义理逐人加权）。
-        /// 原版量级参照：每月自然掉忠 0~5（155）、事件级一次性掉忠 2~30（851 s11全事件解析.cpp），
-        /// 原值 10~25 相对偏低端事件过强，收到 8~15。
+        /// 【已不再使用】旧流言的"整城同一基准降幅"下限。
+        ///
+        /// 现口径已对齐 Open311 <c>person_rumor_damage</c>（s11_sys_person_order_strategy.cpp:1343-1384）：
+        /// 逐人抵抗判定 + 单人降幅 <c>giri − rand(max((使者智力−40)/9, 2)) − 5</c>（约 −1~−10）。
+        /// 字段保留只为兼容旧存档 / 旧配置的 JSON，不再参与结算。
         /// </summary>
         [JsonProperty] public int cityStrategyRumorLoyaltyDropMin = 8;
 
         /// <summary>
-        /// 流言成功后武将忠诚下降区间上限（闭区间上界，结算时按 max + 1 传给 GameRandom.Range）
+        /// 【已不再使用】旧流言的"整城同一基准降幅"上限（保留原因见 <see cref="cityStrategyRumorLoyaltyDropMin"/>）。
         /// </summary>
         [JsonProperty] public int cityStrategyRumorLoyaltyDropMax = 15;
 
         /// <summary>
-        /// 流言忠诚下降的义理加权上限。
-        /// 逐人降幅 = 基准值 + (义理档 - 最低档) / 本系数，义理越低越容易被谣言动摇（对齐 155 的 (义理_高 - giri)/2）。
-        /// 设为 0 表示不加权。
+        /// 【已不再使用】旧流言的义理加权分母（保留原因见 <see cref="cityStrategyRumorLoyaltyDropMin"/>）。
+        /// 义理现在直接参与原版降幅公式，不再作为额外加权项。
         /// </summary>
         [JsonProperty] public int cityStrategyRumorGiriDivisor = 2;
 
@@ -1390,8 +1394,8 @@ namespace Sango.Core
         /// 招募系统 - 随机影响最大值。
         ///
         /// 对齐原版 `rand_int(Giri_Max - giri)`（s11_sys_scen_person.cpp:2222）：
-        /// 上限是义理最大值 5，减去目标的义理档位，所以实际范围是 0..(5−giri)。
-        /// 公式侧已写成 `Range(0, recruitRandomMax - 义理)`，因此这里取 5。
+        /// 上限是义理最大值 5，减去目标的义理档位（0~4），实际取值范围是 [0, 5−giri)，即 0..(4−giri)。
+        /// 公式侧已写成 `Range(0, recruitRandomMax - giri)`，因此这里取 5。
         /// </summary>
         [JsonProperty] public int recruitRandomMax = 5;
 

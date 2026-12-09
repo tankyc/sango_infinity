@@ -82,7 +82,13 @@ using Sango.Core; namespace Sango.UI
             // headbar 是池化复用的：重置图标键，保证复用后第一次刷新必定写一次图标
             lastStateSpriteKey = null;
             name.text = troop.Name;
-            headIcon.texture = GameRenderHelper.LoadHeadIcon(troop.Leader.headIconID);
+
+            // 【空引用修复】主将可能为空（主将脱离编制 / 读档残留的无主部队），
+            // 旧代码直接取 troop.Leader.headIconID 会抛空引用，把模型加载回调整个打断
+            // （头名板建不出来，后续 Attach 也不会执行）。主将缺失时头像留空即可。
+            Person leader = troop.Leader;
+            headIcon.texture = leader != null ? GameRenderHelper.LoadHeadIcon(leader.headIconID) : null;
+
             skillText.Clear();
             UpdateState(troop);
             GameEvent.OnForceTurnStart += OnForceStart;
