@@ -290,6 +290,22 @@ namespace Sango.Core
         }
 
         /// <summary>
+        /// 爵位晋升用：当前爵位下「城池数连续达标」的月数（存档字段）。
+        /// 由 TitlePromotionSystem 每月累加；达到 3 个月触发晋升，随后清零重新计。
+        /// 老存档没有本字段时默认为 0，等价于从当月重新开始计数。
+        /// </summary>
+        [JsonProperty]
+        public int TitlePromotionStreak;
+
+        /// <summary>
+        /// 爵位晋升用：本轮连续达标所对应的爵位 Id（存档字段）。
+        /// 爵位一旦变化（晋升或被事件改封），该值不再匹配当前爵位，计数自动重置，
+        /// 避免把上一档的达标月数带到下一档。
+        /// </summary>
+        [JsonProperty]
+        public int TitlePromotionStreakRank;
+
+        /// <summary>
         /// 国号 id（存档数值），读取 Nation 时按需解析。
         /// 对齐 Open311 的 `force->nation_id`；0 表示未定国号。
         /// </summary>

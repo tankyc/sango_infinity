@@ -232,7 +232,8 @@ namespace Sango.Core
         [JsonProperty] public int requiredTitleId;
 
         /// <summary>
-        /// 实际生效的爵位门槛：显式配置优先，否则按品级推导（level 10 = 无官职 → 0）。
+        /// 旧版爵位门槛（仅保留给存档 / 老界面兼容，已不参与任职判定）。
+        /// 现行判定见 <see cref="CheckTitle"/>：直接比较 <c>Title.level &gt;= Official.level</c>。
         /// </summary>
         public int RequiredTitleId
         {
@@ -250,21 +251,24 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 当前势力君主是否已拥有足够爵位。
-        /// force 为空（编辑器数据）时不拦截；正常游戏人物一定有势力。
+        /// 当前势力爵位是否足以担任本官职。
+        ///
+        /// 【新口径】不再用 TitleId 与 9 级公式换算门槛，直接比较两张表的等级字段：
+        /// <c>Title.level &gt;= Official.level</c> 即允许任命 / 晋升。
+        /// 这样 12 档爵位表无需改数据即可全部参与判定，也不依赖 Id 的连续性与上限。
+        ///
+        /// force 为空（编辑器数据）时不拦截；爵位对象缺失（未授爵 / 数据未就绪）时按最低爵位
+        /// （等级视为无穷大）处理，保持旧版「无爵位不锁死最低官职」的行为。
         /// </summary>
         /// <param name="force">人物所属势力</param>
-        /// <returns>满足爵位门槛返回 true</returns>
+        /// <returns>满足爵位条件返回 true</returns>
         public bool CheckTitle(Force force)
         {
             if (force == null)
                 return true;
-            int need = RequiredTitleId;
-            if (need <= 0)
-                return true;
-            // TitleId <= 0 在爵位系统里等价于"无"（最低爵位 1），不能当成 0 级把最低官职也锁死。
-            int current = force.TitleId > 0 ? force.TitleId : 1;
-            return current >= need;
+            Title title = force.Title;
+            int currentLevel = title != null ? title.level : int.MaxValue;
+            return currentLevel >= level;
         }
 
         public bool CheckPerson(Person person)

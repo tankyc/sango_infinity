@@ -288,10 +288,24 @@ namespace Sango
             System.Action<float> onProgress, System.Action<bool, string, bool> onDone,
             bool allowInvalidCertificate = false, System.Func<bool> isCancelled = null)
         {
-            Sango.Directory.Create(savePath, false);
-
             // 下载中的数据写在 <savePath>.part:中途取消/断网/超时都保留,下次从断点继续
             string partPath = savePath + ".part";
+
+            // 【异常修复】安装目录可能只读 / 路径含特殊字符，创建 .part 所在目录失败时
+            // 直接抛出会打断协程。这里转成普通下载失败回调，让上层的重试与提示流程继续。
+            try
+            {
+                string partDir = System.IO.Path.GetDirectoryName(partPath);
+                if (!string.IsNullOrEmpty(partDir) && !System.IO.Directory.Exists(partDir))
+                    System.IO.Directory.CreateDirectory(partDir);
+            }
+            catch (System.Exception e)
+            {
+                string msg = "创建下载目录失败: " + partPath + " " + e.Message;
+                Log.Error(msg, Log.LogType.Download);
+                onDone?.Invoke(false, msg, false);
+                yield break;
+            }
 
             long existing = 0;
             try
@@ -342,7 +356,21 @@ namespace Sango
             using (UnityWebRequest request = new UnityWebRequest(url, UnityWebRequest.kHttpVerbGET))
             {
                 // append=true:续传时把新数据追加到 .part 末尾
-                request.downloadHandler = new DownloadHandlerFile(partPath, existing > 0);
+                DownloadHandlerFile fileHandler;
+                try
+                {
+                    fileHandler = new DownloadHandlerFile(partPath, existing > 0);
+                }
+                catch (System.Exception e)
+                {
+                    // 例如 .part 是只读文件 / 被占用 / 目录不可写。
+                    // 不抛异常，交给上层按普通下载失败处理，避免玩家界面卡死。
+                    string msg = "创建下载文件失败: " + partPath + " " + e.Message;
+                    Log.Error(msg, Log.LogType.Download);
+                    onDone?.Invoke(false, msg, false);
+                    yield break;
+                }
+                request.downloadHandler = fileHandler;
 
                 // 断点续传:告诉服务器只要剩余部分(R2 / nginx 都返回 206)
                 if (existing > 0)

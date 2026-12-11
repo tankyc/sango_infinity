@@ -29,6 +29,10 @@ namespace Sango.Core.Player
         {
             get
             {
+                // 系统在退出/切换过程中可能已被销毁，TargetTroop 为空时直接判定不可用。
+                if (TargetTroop == null)
+                    return false;
+
                 bool hasTarget = false;
                 // 攻击范围内必须有可攻击目标
                 Cell stayCell = ActionCell;
@@ -80,7 +84,8 @@ namespace Sango.Core.Player
             isShow = false;
             isMoving = false;
             ContextMenu.SetVisible(false);
-            MovePath = GameSystem.GetSystem<TroopSystem>().movePath;
+            TroopSystem troopSystem = GameSystem.GetSystem<TroopSystem>();
+            MovePath = troopSystem != null ? troopSystem.movePath : null;
             ShowSpellRange();
         }
 
@@ -92,7 +97,7 @@ namespace Sango.Core.Player
             for (int i = 0, count = spellRangeCell.Count; i < count; ++i)
             {
                 Cell c = spellRangeCell[i];
-                if (!MovePath.Contains(c))
+                if (MovePath == null || !MovePath.Contains(c))
                     mapRender.SetGridMaskColor(c.x, c.y, Color.red);
                 mapRender.SetDarkMaskColor(c.x, c.y, Color.black);
 
@@ -124,7 +129,7 @@ namespace Sango.Core.Player
             for (int i = 0, count = spellRangeCell.Count; i < count; ++i)
             {
                 Cell c = spellRangeCell[i];
-                if (!MovePath.Contains(c))
+                if (MovePath == null || !MovePath.Contains(c))
                     mapRender.SetGridMaskColor(c.x, c.y, Color.black);
                 mapRender.SetDarkMaskColor(c.x, c.y, Color.clear);
 
@@ -150,6 +155,8 @@ namespace Sango.Core.Player
             {
                 if (!isMoving)
                 {
+                    if (TargetTroop == null || spellSkill == null || spellCell == null)
+                        return;
                     if (TargetTroop.SpellSkill(spellSkill, spellCell))
                     {
                         TargetTroop.ActionOver = true;
@@ -162,7 +169,9 @@ namespace Sango.Core.Player
 
         void Action(Cell stayCell)
         {
-            GameSystem.GetSystem<TroopActionMenu>().troopRender?.Clear();
+            if (TargetTroop == null || MovePath == null || MovePath.Count == 0)
+                return;
+            GameSystem.GetSystem<TroopActionMenu>()?.troopRender?.Clear();
             ContextMenu.CloseAll();
             Cell start = TargetTroop.cell;
 
@@ -201,7 +210,9 @@ namespace Sango.Core.Player
 
                 case CommandEventType.Click:
                     {
-                        if (isOverUI) return;
+                        if (isOverUI || cell == null || TargetTroop == null
+                            || MovePath == null || MovePath.Count == 0)
+                            return;
 
                         if (spellRangeCell.Contains(cell))
                         {
@@ -216,7 +227,9 @@ namespace Sango.Core.Player
                                     spellSkill = TargetTroop.NormalRangeSkill;
                             }
 
-                            if (!spellSkill.CanSpellToHere(TargetTroop, cell))
+                            // 主将没有可用技能（NormalSkill / NormalRangeSkill 都为空）时直接忽略本次点击，
+                            // 不能对 null 调 CanSpellToHere。
+                            if (spellSkill == null || !spellSkill.CanSpellToHere(TargetTroop, cell))
                                 return;
 
 //#if UNITY_ANDROID || UNITY_IPHONE

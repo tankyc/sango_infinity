@@ -1,0 +1,34 @@
+fileFormatVersion: 2
+guid: f3c9385b1da31677a5ed5c4a310e2d5c
+TextureImporter:
+  internalIDToNameTable: []
+  externalObjects: {}
+  serializedVersion: 12
+  mipmaps:
+    mipMapMode: 0
+    enableMipMap: 0
+  isReadable: 0
+  streamingMipmaps: 0
+  textureSettings:
+    serializedVersion: 2
+    filterMode: 1
+    aniso: 1
+    mipBias: 0
+    wrapU: 1
+    wrapV: 1
+  nPOTScale: 0
+  alphaIsTransparency: 1
+  textureType: 8
+  textureShape: 1
+  singleChannelComponent: 0
+  spriteMode: 0
+  spriteExtrude: 1
+  spriteMeshType: 0
+  spritePixelsToUnits: 100
+  spriteBorder: {x: 0, y: 0, z: 0, w: 0}
+  spritePivot: {x: 0.5, y: 0.5}
+  spriteGenerateFallbackPhysicsShape: 1
+  alphaUsage: 1
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

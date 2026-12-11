@@ -81,8 +81,9 @@ namespace Sango.Render
 
         void OnModelLoaded(GameObject obj)
         {
-            // 模型加载失败时回调仍会到达，obj 可能为 null
-            if (obj == null)
+            // 模型加载失败时回调仍会到达，obj 可能为 null；
+            // 部队也可能在异步加载过程中被删除，Troop 为空时整段回调都应安全退出。
+            if (obj == null || Troop == null)
                 return;
 
             UnityTools.SetLayer(obj, obj.layer);
@@ -101,7 +102,8 @@ namespace Sango.Render
                 HeadBar = null;
             }
 
-            Troop.buffManager.OnModelLoaded(obj);
+            if (Troop.buffManager != null)
+                Troop.buffManager.OnModelLoaded(obj);
 
             if (!headbarCreate) return;
 
@@ -124,14 +126,13 @@ namespace Sango.Render
                 }
 
                 UGUIWindow uGUIWindow = headBar.GetComponent<UGUIWindow>();
-                if (uGUIWindow != null)
+                if (uGUIWindow == null)
+                    return; // 池中的对象缺窗口组件时只跳过头栏，不影响模型本体
+
+                UITroopHeadbar uITroopHeadbar = uGUIWindow as UITroopHeadbar;
+                if (uITroopHeadbar != null)
                 {
-                    string windowName = System.IO.Path.GetFileNameWithoutExtension(GameRenderHelper.TroopHeadbarRes);
-                    UITroopHeadbar uITroopHeadbar = uGUIWindow as UITroopHeadbar;
-                    if (uITroopHeadbar != null)
-                    {
-                        uITroopHeadbar.Init(Troop);
-                    }
+                    uITroopHeadbar.Init(Troop);
                 }
                 // 交给集中管理器驱动：关掉 BillboardUI 的每帧 Update，
                 // 由 MapHeadbarManager 在相机/锚点变化时统一批量更新。

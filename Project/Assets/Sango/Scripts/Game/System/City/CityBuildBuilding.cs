@@ -309,8 +309,8 @@ namespace Sango.Core.Player
             switch (eventType)
             {
                 case CommandEventType.Cancel:                //case CommandEventType.RClick:
-                //    {
-                        
+                                                             //    {
+
                 //        break;
                 //    }
 
@@ -325,7 +325,7 @@ namespace Sango.Core.Player
                                 SelectBuildingObject.Clear();
                                 SelectBuildingObject = null;
                             }
-                            if(lastEnterCell != null)
+                            if (lastEnterCell != null)
                             {
                                 OnCellOverExit(lastEnterCell);
                             }
@@ -344,7 +344,7 @@ namespace Sango.Core.Player
                     {
                         if (isOverUI) return;
 
-                        if (buildRangeCell.Contains(cell) && cell.building == null)
+                        if (buildRangeCell.Contains(cell) && cell.IsEmpty())
                         {
                             TargetCell = cell;
                             DoJob();

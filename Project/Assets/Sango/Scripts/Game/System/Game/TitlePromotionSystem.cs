@@ -4,11 +4,13 @@ using Sango.Render;
 namespace Sango.Core
 {
     /// <summary>
-    /// 势力爵位 / 称号晋升系统（月度结算）。
+    /// 势力爵位 / 称号晋升系统（月度累计结算）。
     ///
-    /// 对齐 Open311 的 <c>Game::title_rises</c>（s11_game_month.cpp:1772-1790）：每月结算时，
-    /// 对每个可受爵的势力按当前爵位、城池数、汉室状态（尚存/衰微）与是否保护皇帝，晋升一级，
-    /// 并产生三类演出分支：
+    /// 对齐 Open311 的 <c>Game::title_rises</c>（s11_game_month.cpp:1772-1790）的判定口径，
+    /// 节奏改为每月计算：势力城池数连续 3 个月达到当前爵位门槛才晋升一级；
+    /// 中途不达标即清零重新计。城池门槛来自 Titles.json，
+    /// 演出与结果均由本系统在代码内完成，不再依赖 ScenarioEvent 配置。
+    /// 三类演出分支：
     ///   · 爵位授予 / 自称（无~大将军）—— 对应汉帝授予 / 自称爵位；
     ///   · 王公授予 / 自称（大司马 / 公）；
     ///   · 称帝（王 → 皇帝：禅让 / 篡夺 / 自称）。
@@ -34,6 +36,9 @@ namespace Sango.Core
         const int TitleIdCommanderInChief = 6;    // 大将军（原版 TitleId_CommanderInChief = 4）
         const int TitleIdNone = 1;                // 无（原版 TitleId_None = 9）
 
+        /// <summary>晋升所需的连续达标月数：城池数连续 3 个月达到门槛才晋升。</summary>
+        const int TitlePromotionMonths = 3;
+
         /// <summary>献帝武将 Id（对齐原版 PersonId_Kentei；本项目武将库中献帝 Id = 703）</summary>
         const int PersonIdKentei = 703;
 
@@ -55,7 +60,10 @@ namespace Sango.Core
             GameEvent.OnMonthUpdate -= OnMonthStart;
         }
 
-        /// <summary>月度结算入口（订阅 OnMonthUpdate，与 CitySecurity/CityBusiness 同约定）。</summary>
+        /// <summary>
+        /// 月度结算入口：每月累计城池达标月数，连续达标满 3 个月才触发晋升。
+        /// 演出与结果在代码内完成，不再由 ScenarioEvent 配置驱动。
+        /// </summary>
         /// <param name="scenario">当前剧本</param>
         public void OnMonthStart(Scenario scenario)
         {
@@ -86,14 +94,65 @@ namespace Sango.Core
                 forceList.Insert(0, emperorForce);
             }
 
-            // 一次性过滤不可受爵的势力（s11_game_month.cpp:1781-1783，先判后晋升）
-            forceList.RemoveAll(f => !CanReceiveTitle(f, scenario));
-
-            // 逐个晋升（s11_game_month.cpp:1784-1789）
+            // 每月累计一次达标月数；只有连续满 TitlePromotionMonths 个月才调用晋升结算。
+            // 保持原列表顺序，确保「保护皇帝势力」先结算称帝分支。
             for (int i = 0; i < forceList.Count; i++)
             {
-                TitleEventCore(forceList[i], scenario);
+                UpdatePromotionStreak(forceList[i], scenario);
             }
+
+            // 不在正常势力列表里的势力（死亡 / 贼 / 异民族等）清掉旧进度，
+            // 避免以后重新满足条件时把旧月份的达标数带到新爵位上。
+            scenario.forceSet.ForEach(f =>
+            {
+                if (f != null && !forceList.Contains(f))
+                    ResetPromotionStreak(f);
+            });
+        }
+
+        /// <summary>
+        /// 单势力月度累计：城池数达到当前爵位门槛且其余受爵条件成立 → 计数 +1；
+        /// 任一条件不成立 → 清零；连续满 3 个月 → 走晋升结算并清零，下一档重新计。
+        /// </summary>
+        /// <param name="force">势力</param>
+        /// <param name="scenario">当前剧本</param>
+        void UpdatePromotionStreak(Force force, Scenario scenario)
+        {
+            if (force == null)
+                return;
+
+            // 城池门槛与受爵资格都满足才开始/继续累计，否则本月不计。
+            if (!CanReceiveTitle(force, scenario))
+            {
+                ResetPromotionStreak(force);
+                return;
+            }
+
+            int titleId = GetCurrentRank(force);
+            // 爵位变了（被事件改封或刚晋升过）→ 旧进度作废，从本月重新计 1。
+            if (force.TitlePromotionStreakRank != titleId)
+            {
+                force.TitlePromotionStreakRank = titleId;
+                force.TitlePromotionStreak = 0;
+            }
+
+            force.TitlePromotionStreak++;
+            if (force.TitlePromotionStreak < TitlePromotionMonths)
+                return;
+
+            // 满 3 个月：触发原有的晋升分支（改爵位、忠诚/治安副作用、玩家弹框）。
+            TitleEventCore(force, scenario);
+            // 晋升后爵位已变化，计数必须清零；下一档从下个月重新开始累计。
+            ResetPromotionStreak(force);
+        }
+
+        /// <summary>清除该势力的连续达标进度（爵位 Id 归 0 表示尚未开始累计）。</summary>
+        static void ResetPromotionStreak(Force force)
+        {
+            if (force == null)
+                return;
+            force.TitlePromotionStreak = 0;
+            force.TitlePromotionStreakRank = 0;
         }
 
         /// <summary>取当前皇帝武将（无则返回 null）。</summary>
@@ -363,7 +422,7 @@ namespace Sango.Core
 
             // ④ 玩家势力：用演出事件弹框告知（AI 势力保持静默自动晋升）。
             // 必须走 RenderEvent，GameDialog 本身不会暂停回合；直接 Open 会让
-            // 玩家还没看到提示，月结算 / 下一回合已经在后台走完。
+            // 玩家还没看到提示，月度结算 / 下一回合已经在后台走完。
             if (force.IsPlayer && oldTitleId != newTitleId && RenderEvent.Instance != null)
             {
                 TitlePromotionEvent promotionEvent = RenderEvent.Instance.Create<TitlePromotionEvent>();

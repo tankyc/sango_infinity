@@ -14,7 +14,8 @@ namespace Sango.Core.Player
 
         void OnClick(Cell clickCell, Vector3 clickPosition, bool isOverUI)
         {
-            if (clickCell.troop == null) return;
+            // 点击可能来自已销毁的格子 / 场景未就绪，先做空引用防御。
+            if (clickCell == null || clickCell.troop == null) return;
 
             Troop troop = clickCell.troop;
             if (!troop.IsAlive) return;
@@ -24,7 +25,8 @@ namespace Sango.Core.Player
             // 旧代码直接 troop.BelongForce.IsPlayer 会抛空引用，把整个点击流程打断。
             // 无主部队一律走普通信息菜单，不进玩家操作流程。
             Force force = troop.BelongForce;
-            if (force != null && !troop.ActionOver && force.IsPlayer && force == Scenario.Cur.CurRunForce)
+            Scenario scenario = Scenario.Cur;
+            if (scenario != null && force != null && !troop.ActionOver && force.IsPlayer && force == scenario.CurRunForce)
             {
                 ContextMenuData.MenuData.Clear();
                 GameEvent.OnTroopContextMenuShow?.Invoke(ContextMenuData.MenuData, troop);
@@ -36,7 +38,9 @@ namespace Sango.Core.Player
             }
             else
             {
-                GameSystem.GetSystem<TroopMenu>().Start(troop, clickPosition);
+                TroopMenu menu = GameSystem.GetSystem<TroopMenu>();
+                if (menu != null)
+                    menu.Start(troop, clickPosition);
             }
         }
 

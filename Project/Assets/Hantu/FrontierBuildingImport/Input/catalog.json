@@ -1,0 +1,269 @@
+{
+  "assets": [
+    {
+      "key": "Luoyang",
+      "name": "洛阳大城",
+      "modelType": 1,
+      "modelKind": 1,
+      "parts": [
+        "obj_bld_kou_toL_s0_m0.wkm",
+        "obj_bld_kou_tokabeM_s0_m0.wkm"
+      ],
+      "texture": "obj_bld_kou_toL_s0_m0.png",
+      "reference": "p_city_1",
+      "group": "Luoyang",
+      "gate": false,
+      "visible": true,
+      "id": 27,
+      "target": [
+        40.062774658203125,
+        13.684266090393066,
+        44.550392150878906
+      ]
+    },
+    {
+      "key": "LuoyangBrokenL",
+      "name": "洛阳大城破损L",
+      "modelType": 1,
+      "modelKind": 1,
+      "parts": [
+        "obj_bld_kou_toL_s0_m0.wkm",
+        "obj_bld_kou_todeskabeL_s0_m0.wkm"
+      ],
+      "texture": "obj_bld_kou_toL_s0_m0.png",
+      "reference": "p_city_1",
+      "group": "Luoyang",
+      "gate": false,
+      "visible": false,
+      "target": [
+        40.062774658203125,
+        13.684266090393066,
+        44.550392150878906
+      ]
+    },
+    {
+      "key": "LuoyangBrokenS",
+      "name": "洛阳大城破损S",
+      "modelType": 1,
+      "modelKind": 1,
+      "parts": [
+        "obj_bld_kou_toL_s0_m0.wkm",
+        "obj_bld_kou_todeskabeS_s0_m0.wkm"
+      ],
+      "texture": "obj_bld_kou_toL_s0_m0.png",
+      "reference": "p_city_1",
+      "group": "Luoyang",
+      "gate": false,
+      "visible": false,
+      "target": [
+        40.062774658203125,
+        13.684266090393066,
+        44.550392150878906
+      ]
+    },
+    {
+      "key": "Changsha",
+      "name": "长沙大城",
+      "modelType": 1,
+      "modelKind": 1,
+      "parts": [
+        "obj_bld_ka_toL_s0_m0.wkm",
+        "obj_bld_ka_tokabeM_s0_m0.wkm"
+      ],
+      "texture": "obj_bld_ka_toL_s0_m0.png",
+      "reference": "p_city_2",
+      "group": "Changsha",
+      "gate": false,
+      "visible": true,
+      "id": 28,
+      "target": [
+        40.062774658203125,
+        12.205987930297852,
+        44.550392150878906
+      ]
+    },
+    {
+      "key": "ChangshaBrokenL",
+      "name": "长沙大城破损L",
+      "modelType": 1,
+      "modelKind": 1,
+      "parts": [
+        "obj_bld_ka_toL_s0_m0.wkm",
+        "obj_bld_ka_todeskabeL_s0_m0.wkm"
+      ],
+      "texture": "obj_bld_ka_toL_s0_m0.png",
+      "reference": "p_city_2",
+      "group": "Changsha",
+      "gate": false,
+      "visible": false,
+      "target": [
+        40.062774658203125,
+        12.205987930297852,
+        44.550392150878906
+      ]
+    },
+    {
+      "key": "ChangshaBrokenLAlt",
+      "name": "长沙大城破损备用L",
+      "modelType": 1,
+      "modelKind": 1,
+      "parts": [
+        "obj_bld_ka_toL_s0_m0.wkm",
+        "obj_bld_ka_todeskabeL_s0_m1.wkm"
+      ],
+      "texture": "obj_bld_ka_toL_s0_m1.png",
+      "reference": "p_city_2",
+      "group": "Changsha",
+      "gate": false,
+      "visible": false,
+      "target": [
+        40.062774658203125,
+        12.205987930297852,
+        44.550392150878906
+      ]
+    },
+    {
+      "key": "ChangshaBrokenS",
+      "name": "长沙大城破损S",
+      "modelType": 1,
+      "modelKind": 1,
+      "parts": [
+        "obj_bld_ka_toL_s0_m0.wkm",
+        "obj_bld_ka_todeskabeS_s0_m0.wkm"
+      ],
+      "texture": "obj_bld_ka_toL_s0_m0.png",
+      "reference": "p_city_2",
+      "group": "Changsha",
+      "gate": false,
+      "visible": false,
+      "target": [
+        40.062774658203125,
+        12.205987930297852,
+        44.550392150878906
+      ]
+    },
+    {
+      "key": "ChangshaBrokenSAlt",
+      "name": "长沙大城破损备用S",
+      "modelType": 1,
+      "modelKind": 1,
+      "parts": [
+        "obj_bld_ka_toL_s0_m0.wkm",
+        "obj_bld_ka_todeskabeS_s0_m1.wkm"
+      ],
+      "texture": "obj_bld_ka_toL_s0_m1.png",
+      "reference": "p_city_2",
+      "group": "Changsha",
+      "gate": false,
+      "visible": false,
+      "target": [
+        40.062774658203125,
+        12.205987930297852,
+        44.550392150878906
+      ]
+    },
+    {
+      "key": "SmallCity",
+      "name": "金城小城",
+      "modelType": 1,
+      "modelKind": 5,
+      "parts": [
+        "obj_bas_jyou_s0_m0.WKM"
+      ],
+      "texture": "smallcity_4549.png",
+      "reference": "4306",
+      "group": "SmallCity",
+      "gate": false,
+      "visible": true,
+      "id": 29,
+      "target": [
+        19.33736801147461,
+        9.170028686523438,
+        19.546913146972656
+      ]
+    },
+    {
+      "key": "Gate",
+      "name": "石墙关隘",
+      "modelType": 2,
+      "modelKind": 2,
+      "parts": [
+        "obj_oth_seki_s0_m0.wkm"
+      ],
+      "texture": "obj_oth_seki_s0_m0.png",
+      "reference": "p_gate_lv2",
+      "group": "Gate",
+      "gate": true,
+      "visible": true,
+      "id": 30,
+      "target": [
+        11.078176498413086,
+        11.775179862976074,
+        60.00000762939453
+      ]
+    },
+    {
+      "key": "Wall",
+      "name": "长城墙段",
+      "modelType": 7,
+      "modelKind": 0,
+      "parts": [
+        "obj_hid_chojyo_s0_m0.wkm"
+      ],
+      "texture": "greatwall_shared_4493.png",
+      "reference": null,
+      "group": null,
+      "gate": false,
+      "visible": true,
+      "id": 31,
+      "target": null
+    },
+    {
+      "key": "Watchtower",
+      "name": "长城墩台",
+      "modelType": 7,
+      "modelKind": 0,
+      "parts": [
+        "obj_hid_pillar_greatwall_s0_m0.wkm"
+      ],
+      "texture": "greatwall_shared_4493.png",
+      "reference": null,
+      "group": null,
+      "gate": false,
+      "visible": true,
+      "id": 32,
+      "target": null
+    },
+    {
+      "key": "SmallWatchtower",
+      "name": "长城小墩台",
+      "modelType": 7,
+      "modelKind": 0,
+      "parts": [
+        "obj_hid_pillar_greatwall_small_s0_m0.wkm"
+      ],
+      "texture": "greatwall_shared_4493.png",
+      "reference": null,
+      "group": null,
+      "gate": false,
+      "visible": true,
+      "id": 33,
+      "target": null
+    },
+    {
+      "key": "WallAlt",
+      "name": "长城墙段备用",
+      "modelType": 7,
+      "modelKind": 0,
+      "parts": [
+        "obj_hid_chojyo_s0_m1..wkm"
+      ],
+      "texture": "greatwall_shared_4493.png",
+      "reference": null,
+      "group": null,
+      "gate": false,
+      "visible": false,
+      "target": null
+    }
+  ]
+}

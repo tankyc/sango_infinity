@@ -464,32 +464,26 @@ namespace Sango.UI
         }
 
         /// <summary>
-        /// 追加"君主爵位"要求：显示所需爵位名；当前势力爵位不足时标红。
+        /// 追加"君主爵位"要求：与 <see cref="Official.CheckTitle"/> 同口径，
+        /// 按 <c>Title.level &gt;= Official.level</c> 判断，当前爵位等级不足时标红。
         /// </summary>
         static void AppendTitleNeed(System.Text.StringBuilder sb, Official official, Person refPerson)
         {
-            int need = official.RequiredTitleId;
-            if (need <= 0)
+            if (official == null || official.Id == 0)
                 return;
 
+            int needLevel = official.level;
             if (sb.Length > 0)
                 sb.Append("  ");
 
-            string needName = need.ToString();
-            Scenario scenario = Scenario.Cur;
-            if (scenario != null && scenario.CommonData != null && scenario.CommonData.Titles != null)
-            {
-                Title title = scenario.CommonData.Titles.Get(need);
-                if (title != null)
-                    needName = title.Name;
-            }
-
-            int current = refPerson != null && refPerson.BelongForce != null
-                ? (refPerson.BelongForce.TitleId > 0 ? refPerson.BelongForce.TitleId : 1) : 0;
-            if (refPerson == null || current < need)
-                sb.Append($"<color=#ff4040>爵位{needName}</color>");
+            string needText = $"爵位等级≥{needLevel}";
+            Title title = refPerson != null && refPerson.BelongForce != null
+                ? refPerson.BelongForce.Title : null;
+            int currentLevel = title != null ? title.level : int.MaxValue;
+            if (refPerson == null || currentLevel < needLevel)
+                sb.Append($"<color=#ff4040>{needText}</color>");
             else
-                sb.Append($"爵位{needName}");
+                sb.Append(needText);
         }
 
         /// <summary>

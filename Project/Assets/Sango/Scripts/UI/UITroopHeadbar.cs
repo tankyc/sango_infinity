@@ -51,6 +51,8 @@ using Sango.Core; namespace Sango.UI
         /// <param name="spName">图标相对路径键，如 "4846-9/4846-9_20"</param>
         void SetStateSprite(string spName)
         {
+            if (state == null)
+                return;
             if (state.sprite != null && lastStateSpriteKey == spName)
                 return;
 
@@ -71,25 +73,34 @@ using Sango.Core; namespace Sango.UI
             if (force == null) return;
             if (lastForceId == force.Id) return;
             lastForceId = force.Id;
-            bg.color = force.Color;
+            if (bg != null)
+                bg.color = force.Color;
         }
 
         public void Init(Troop troop)
         {
+            // 【空引用修复】池化复用的 headbar 可能来自不同模型的 prefab，
+            // 旧 prefab / 模组 prefab 没绑某些控件时这里会直接抛空引用，
+            // 把 TroopRender.OnModelLoaded 的回调整条打断，后面的 Attach 也执行不到。
+            // 缺控件只影响显示，不再中断部队模型加载。
+            if (troop == null)
+                return;
+
             aniText = null;
             this.troop = troop;
             lastForceId = int.MinValue;
             // headbar 是池化复用的：重置图标键，保证复用后第一次刷新必定写一次图标
             lastStateSpriteKey = null;
-            name.text = troop.Name;
+            if (name != null)
+                name.text = troop.Name ?? string.Empty;
 
-            // 【空引用修复】主将可能为空（主将脱离编制 / 读档残留的无主部队），
-            // 旧代码直接取 troop.Leader.headIconID 会抛空引用，把模型加载回调整个打断
-            // （头名板建不出来，后续 Attach 也不会执行）。主将缺失时头像留空即可。
+            // 主将可能为空（主将脱离编制 / 读档残留的无主部队），头像留空即可。
             Person leader = troop.Leader;
-            headIcon.texture = leader != null ? GameRenderHelper.LoadHeadIcon(leader.headIconID) : null;
+            if (headIcon != null)
+                headIcon.texture = leader != null ? GameRenderHelper.LoadHeadIcon(leader.headIconID) : null;
 
-            skillText.Clear();
+            if (skillText != null)
+                skillText.Clear();
             UpdateState(troop);
             GameEvent.OnForceTurnStart += OnForceStart;
         }
@@ -110,7 +121,7 @@ using Sango.Core; namespace Sango.UI
 
         public void UpdateTroopState()
         {
-            if (troop.BelongForce == null) return;
+            if (troop == null || troop.BelongForce == null || state == null) return;
 
             // 除开自己以外全部不显示
             if (troop.BelongForce.IsPlayer)
@@ -209,44 +220,51 @@ using Sango.Core; namespace Sango.UI
 
         public void UpdateState(Troop troop)
         {
+            if (troop == null)
+                return;
+
             // 先看势力有没有换:换旗后 UI 的归属色与状态图标口径都要跟着变
             UpdateForceColor();
 
             // 原 TODO（拆开刷新）先把"值没变就不写"这一步做掉，收益最直接
             UpdateTroopState();
 
-            if (lastStateMorale != troop.morale)
+            if (energy != null && lastStateMorale != troop.morale)
             {
                 lastStateMorale = troop.morale;
                 energy.fillAmount = (float)troop.morale / troop.MaxMorale;
             }
-            angry.fillAmount = 0;
+            if (angry != null)
+                angry.fillAmount = 0;
 
-            if (lastStateTroops != troop.troops)
+            if (number != null && lastStateTroops != troop.troops)
             {
                 lastStateTroops = troop.troops;
                 number.text = troop.troops.ToString();
             }
 
             bool isWithoutFood = troop.IsWithOutFood() <= 1;
+            if (food == null)
+                return;
             if (!lastStateFoodInited || lastStateFood != isWithoutFood)
             {
                 lastStateFoodInited = true;
                 lastStateFood = isWithoutFood;
                 food.enabled = isWithoutFood;
-                if (isWithoutFood)
+                if (foodAni != null)
                 {
-                    foodAni.Play();
-                }
-                else
-                {
-                    foodAni.Stop();
+                    if (isWithoutFood)
+                        foodAni.Play();
+                    else
+                        foodAni.Stop();
                 }
             }
         }
 
         public void ShowInfo(int damage, int damageType = 0)
         {
+            if (troop == null)
+                return;
             aniText = UIAnimationText.Show(aniText, troop, damage, damageType);
             if (aniText != null)
             {
@@ -256,6 +274,8 @@ using Sango.Core; namespace Sango.UI
 
         public void ShowInfo(int damage, bool isCrit, int damageType = 0)
         {
+            if (troop == null)
+                return;
             aniText = UIAnimationText.Show(aniText, troop, damage, damageType, isCrit);
             if (aniText != null)
             {
@@ -270,6 +290,8 @@ using Sango.Core; namespace Sango.UI
 
         public void ShowSkill(SkillInstance skill, bool isFail, bool isCritical)
         {
+            if (skill == null || skillText == null)
+                return;
             if (isFail)
             {
                 skillText.flipY = true;
