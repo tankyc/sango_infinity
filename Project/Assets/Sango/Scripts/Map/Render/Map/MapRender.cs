@@ -117,6 +117,16 @@ namespace Sango.Render
             return texture;
         }
 
+        /// <summary>
+        /// 加载首层迷雾羊皮纸纹理。独立使用 map_parchment，不再复用 map_bounds；
+        /// CreateTexture 的白色兜底不符合"缺图回退黑色"要求，因此这里显式改成 Texture2D.blackTexture。
+        /// </summary>
+        public static Texture LoadParchmentTex()
+        {
+            Texture texture = Instance.CreateTexture("map_parchment");
+            return texture != null && texture != Texture2D.whiteTexture ? texture : Texture2D.blackTexture;
+        }
+
         public void Init()
         {
             WorkContent = "Default";
@@ -467,6 +477,18 @@ namespace Sango.Render
             {
                 WorkContent = binr.ReadString();
             }
+
+            // 第一层迷雾底图：读取 map_parchment；缺图时回退 Texture2D.blackTexture。
+            // 未探索区域直接显示这张纹理，混合强度恒为 1，不再回退到 ScenarioVariables 的纯色。
+            Texture fogUnexploredTex = LoadParchmentTex();
+            if (fogUnexploredTex != null && fogUnexploredTex != Texture2D.blackTexture)
+            {
+                fogUnexploredTex.wrapMode = TextureWrapMode.Clamp;
+                fogUnexploredTex.filterMode = FilterMode.Bilinear;
+            }
+            Shader.SetGlobalTexture("_FogUnexploredTex",
+                fogUnexploredTex != null ? fogUnexploredTex : Texture2D.blackTexture);
+            Shader.SetGlobalFloat("_FogUnexploredTexBlend", 1f);
 
             if (versionCode <= 2)
             {
@@ -876,6 +898,34 @@ namespace Sango.Render
         public void EndSetDarkMask()
         {
             mapGrid.ApplyDarkMask();
+        }
+
+        /// <summary>供雷达地图读取的圆形软迷雾遮罩（R=已探索软值，G=当前可见软值）。</summary>
+        public Texture2D FogSoftTexture
+        {
+            get { return mapGrid != null ? mapGrid.FogSoftTexture : null; }
+        }
+
+        /// <summary>战争迷雾：切换 shader 全局开关。</summary>
+        public void SetFogEnabled(bool b)
+        {
+            if (mapGrid != null)
+                mapGrid.SetFogEnabled(b);
+        }
+
+        /// <summary>战争迷雾：把迷雾状态整批写入遮罩纹理（含第 5 圈解析 alpha 与 B 通道城池标记）。</summary>
+        public void SetFogMask(System.Collections.BitArray explored, System.Collections.BitArray visible,
+            byte[] softVisible, System.Collections.BitArray landmarks, int width, int height)
+        {
+            if (mapGrid != null)
+                mapGrid.SetFogMask(explored, visible, softVisible, landmarks, width, height);
+        }
+
+        /// <summary>战争迷雾：设置未探索 / 已探索无视野两级遮罩颜色。</summary>
+        public void SetFogColors(UnityEngine.Color unexplored, UnityEngine.Color explored)
+        {
+            if (mapGrid != null)
+                mapGrid.SetFogColors(unexplored, explored);
         }
 
         public void EndSetGridMask()

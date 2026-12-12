@@ -76,6 +76,14 @@ namespace Sango.Core
         /// </summary>
         [JsonProperty(Order = -95)] public ScenarioVariables Variables { internal set; get; }
 
+        /// <summary>
+        /// 战争迷雾的"已探索"记忆（每 32 格压成一个 int 的位图）。
+        /// 只跟随剧本存档序列化，"当前可见"是易失态，读档后由 FogSystem 重新展开。
+        /// 老存档该字段为 null，读档后一切未探索，由玩家重新探索。
+        /// </summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public int[] fogExploredData;
+
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public int? hantuPopulationSeason;
 
@@ -346,7 +354,12 @@ namespace Sango.Core
         /// </summary>
         /// <param name="building">建筑对象</param>
         /// <returns>添加的建筑</returns>
-        public Building Add(Building building) { buildingSet.Add(building); return building; }
+        public Building Add(Building building)
+        {
+            buildingSet.Add(building);
+            GameEvent.OnBuildingCreated?.Invoke(building, this);
+            return building;
+        }
 
         /// <summary>
         /// 添加火焰到剧本
@@ -409,7 +422,12 @@ namespace Sango.Core
         /// </summary>
         /// <param name="building">建筑对象</param>
         /// <returns>移除的建筑</returns>
-        public Building Remove(Building building) { buildingSet.Remove(building); return building; }
+        public Building Remove(Building building)
+        {
+            buildingSet.Remove(building);
+            GameEvent.OnBuildingDestroyed?.Invoke(building, this);
+            return building;
+        }
 
         /// <summary>
         /// 从剧本移除火焰
@@ -1262,6 +1280,11 @@ namespace Sango.Core
             HantuPopulation.Prepare(this, initializeScenario: Info?.isSave == false);
             Sango.Log.Info("世界初始化[3/5] 剧本 Init", Sango.Log.LogType.World);
             this.Init(this);
+            // 战争迷雾：地图、城池、部队都已就绪，按剧本开关初始化并全量重算一次视野。
+            // 放在 Init 之后是为了拿到全部视野源；放在 Start 之前是为了首帧渲染就带正确遮罩。
+            FogSystem fogSystem = FogSystem.Instance;
+            if (fogSystem != null)
+                fogSystem.OnWorldReady(this);
             // 地图与城池都已就绪：优先同步读取 Save/RouteCache 下的预热文件
             RouteCachePersistence.TryLoadSync(this);
             // 【新开局 · 忠诚度自检】只对新开局生效；读档必须保留玩家存档里的真实忠诚，

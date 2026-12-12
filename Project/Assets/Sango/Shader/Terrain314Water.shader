@@ -142,6 +142,14 @@ Shader "Sango/Terrain314Water"
             TEXTURE2D_ARRAY(_BubbleArray);
             SAMPLER(sampler_BubbleArray);
 
+            // 战争迷雾（全局 uniform，与主 shaderLib 同源）
+            TEXTURE2D(_FogMask);
+            SAMPLER(sampler_FogMask);
+            float _FogEnabled;
+            float _MapWidth;
+            float _MapHeight;
+            float _GridSize;
+
             struct VertexInput
             {
                 UNITY_VERTEX_INPUT_INSTANCE_ID
@@ -253,6 +261,17 @@ Shader "Sango/Terrain314Water"
 
             half4 frag(VertexOutput input) : SV_Target
             {
+                // 战争迷雾：未探索 / 黑雾区裁掉水面像素。
+                if (_FogEnabled > 0.5)
+                {
+                    // 硬遮罩按逻辑格平铺；不叠加奇列半格偏移，避免与地形软雾错位。
+                    float2 fogUV = float2(input.positionWS.z / max(_MapWidth, 1.0),
+                                          1 - input.positionWS.x / max(_MapHeight, 1.0));
+                    half3 fog = SAMPLE_TEXTURE2D(_FogMask, sampler_FogMask, fogUV).rgb;
+                    if (fog.r < 0.5 || (fog.g < 0.5 && fog.b < 0.5))
+                        discard;
+                }
+
                 float3 normalWS = normalize(input.normalWS);
 
                 // 314 体积法线：xy 平面按世界 XZ 滚动，w 轴随时间推进（NormalAnimationSpeed）。

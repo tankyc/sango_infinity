@@ -14,6 +14,15 @@ namespace Sango.Render
         UGUIWindow HeadBar { get; set; }
 
         bool isComplate = false;
+
+        /// <summary>
+        /// 黑雾区头顶数据面板的隐藏状态缓存。
+        /// 头顶板由 OnModelLoaded 异步创建，且显隐切换时会回收重建；
+        /// 必须在 render 侧保留状态，重建后才能把 fogHideDetail 重新写回，
+        /// 否则城池进入黑雾后仍会显示耐久 / 兵力等数据。
+        /// </summary>
+        bool fogDetailHidden;
+
         public BuildingBaseRender(BuildingBase building)
         {
             Owener = building;
@@ -86,6 +95,9 @@ namespace Sango.Render
                     if (uITroopHeadbar != null)
                     {
                         uITroopHeadbar.Init(Building);
+                        // 头顶板是异步创建 / 池化复用的：Init 之后必须把 render 侧缓存的迷雾状态写回，
+                        // 否则重建出来的板子会用默认 false，把黑雾区城池的兵力、耐久重新显示出来。
+                        uITroopHeadbar.SetFogDetailHidden(fogDetailHidden);
                     }
                 }
                 // 集中驱动：见 MapHeadbarManager 的类注释
@@ -109,6 +121,19 @@ namespace Sango.Render
                 }
                 return;
             }
+        }
+
+        /// <summary>
+        /// 战争迷雾：切换头顶数据面板（兵力 / 耐久 / 内政详情）的隐藏，仅保留名称与势力色。
+        /// 由 FogSystem 在城池进入/离开黑雾区时调用；空引用安全。
+        /// </summary>
+        public void SetFogDetailHidden(bool hide)
+        {
+            // render 侧永远保留最新值；HeadBar 此刻可能尚未加载或刚被回收。
+            fogDetailHidden = hide;
+            UIBuildingBaseHeadbar headbar = HeadBar as UIBuildingBaseHeadbar;
+            if (headbar != null)
+                headbar.SetFogDetailHidden(hide);
         }
 
         public void UpdateInfo()
@@ -143,6 +168,7 @@ namespace Sango.Render
         public override void Clear()
         {
             BuildingModel = null;
+            fogDetailHidden = false;
             if (HeadBar != null)
             {
                 MapHeadbarManager.Detach(HeadBar.gameObject);

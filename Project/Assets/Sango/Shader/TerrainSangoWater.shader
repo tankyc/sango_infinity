@@ -92,6 +92,14 @@ Shader "Sango/TerrainSangoWater"
             TEXTURE2D(_LayerParams);
             SAMPLER(sampler_LayerParams);
 
+            // 战争迷雾（全局 uniform，与主 shaderLib 同源）
+            TEXTURE2D(_FogMask);
+            SAMPLER(sampler_FogMask);
+            float _FogEnabled;
+            float _MapWidth;
+            float _MapHeight;
+            float _GridSize;
+
             struct Attributes
             {
                 float4 positionOS : POSITION;
@@ -140,6 +148,17 @@ Shader "Sango/TerrainSangoWater"
 
             half4 frag(Varyings input) : SV_Target
             {
+                // 战争迷雾：未探索 / 黑雾区裁掉水面像素。
+                if (_FogEnabled > 0.5)
+                {
+                    // 硬遮罩按逻辑格平铺；不叠加奇列半格偏移，避免与地形软雾错位。
+                    float2 fogUV = float2(input.positionWS.z / max(_MapWidth, 1.0),
+                                          1 - input.positionWS.x / max(_MapHeight, 1.0));
+                    half3 fog = SAMPLE_TEXTURE2D(_FogMask, sampler_FogMask, fogUV).rgb;
+                    if (fog.r < 0.5 || (fog.g < 0.5 && fog.b < 0.5))
+                        discard;
+                }
+
                 clip(input.waterAlpha - 0.001);
 
                 float2 paramUV = float2((_WaterLayerIndex + 0.5) / max(_LayerCount, 1.0), 0.5);

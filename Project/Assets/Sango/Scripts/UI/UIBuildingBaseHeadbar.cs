@@ -13,6 +13,28 @@ using Sango.Core; namespace Sango.UI
 
         GameObject durabilityObj;
 
+        /// <summary>
+        /// 战争迷雾：是否隐藏数据面板（兵力 / 耐久 / 内政详情），仅保留名称。
+        ///
+        /// 【为什么是标记而不是直接 SetActive】UpdateState 每次刷新都会重新写耐久条、
+        /// 兵力等显隐；若只在这里 SetActive(false)，下一次刷新又会被改回可见。
+        /// 因此存一个标记，由 UpdateState（含子类 UICityHeadbar）在写完后统一压制。
+        /// </summary>
+        public bool fogHideDetail;
+
+        /// <summary>
+        /// 由 FogSystem 调用：切换黑雾区的数据面板隐藏状态。
+        /// 只改标记 + 立即重刷一次状态，不改名称 / 边框，城池仍可辨识。
+        /// </summary>
+        public virtual void SetFogDetailHidden(bool hide)
+        {
+            if (fogHideDetail == hide)
+                return;
+            fogHideDetail = hide;
+            if (building != null)
+                UpdateState(building);
+        }
+
         // ---------- 与玩家的同盟 / 停战标记 ----------
 
         /// <summary>同盟标记图标键（4846-9 图集，与部队头顶同一套图）</summary>
@@ -50,7 +72,12 @@ using Sango.Core; namespace Sango.UI
         {
             if (durability == null) return;
             durability.fillAmount = (float)building.durability / building.DurabilityLimit;
-            if(building.IsIntorBuilding())
+            // 黑雾区的城池只显示名称，耐久条作为"数据"一并隐藏。
+            if (fogHideDetail)
+            {
+                durabilityObj.SetActive(false);
+            }
+            else if (building.IsIntorBuilding())
             {
                 durabilityObj.SetActive(durability.fillAmount < 1);
             }

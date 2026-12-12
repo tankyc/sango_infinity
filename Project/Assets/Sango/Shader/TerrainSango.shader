@@ -99,6 +99,21 @@ Shader "Sango/TerrainSango"
             SAMPLER(sampler_RangeMask);
             TEXTURE2D(_DarkMask);
             SAMPLER(sampler_DarkMask);
+            // 战争迷雾：R=已探索，G=当前可见（全局，由 FogSystem 写入）
+            TEXTURE2D(_FogMask);
+            SAMPLER(sampler_FogMask);
+            // CPU 预生成的解析软遮罩：R=已探索，G=当前可见软 alpha（第 5 圈距离衰减）。
+            TEXTURE2D(_FogSoftMask);
+            float _FogEnabled;
+            float4 _FogUnexploredColor;
+            float4 _FogExploredColor;
+            // 第一层迷雾底图：来自 MapRender.LoadParchmentTex 的 map_parchment 纹理。
+            TEXTURE2D(_FogUnexploredTex);
+            SAMPLER(sampler_FogUnexploredTex);
+            float _FogUnexploredTexBlend;
+            // 迷雾边界用线性采样 + 十字模糊；物件裁切仍走 sampler_FogMask 的 point 采样。
+            #define smpFogLinear SamplerState_Linear_Clamp
+            SAMPLER(smpFogLinear);
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseColor;
@@ -276,6 +291,13 @@ Shader "Sango/TerrainSango"
                 return SAMPLE_TEXTURE2D_ARRAY(_LayerAlbedo, sampler_LayerAlbedo, uv0 * layerParam.xy, layer).rgb;
             }
 
+            /// <summary>采样 CPU 预生成的解析软遮罩；平滑形状完全由 C# 距离衰减决定。</summary>
+            half4 SampleFogSoft(float2 uv)
+            {
+                // uv 必须是无奇列半格偏移的逻辑格 UV；地格错列 UV 会把相邻行混成水平带。
+                return SAMPLE_TEXTURE2D(_FogSoftMask, smpFogLinear, uv);
+            }
+
             half4 frag(Varyings input) : SV_Target
             {
                 if (_DebugView > 0.5)
@@ -375,6 +397,26 @@ Shader "Sango/TerrainSango"
                     color = lerp(color, half3(1.0, 0.0, 0.0), flag * gridMask.r);
                     color = lerp(color, color * 0.5, saturate(_DarkFlag * (1.0 - darkMask.a)));
                     color = lerp(color, color * rangeMask.rgb, rangeMask.a);
+                }
+
+                // ---- 战争迷雾双层遮罩（全局开关，关闭时零成本跳过）----
+                // 迷雾 UV 必须与上面地格遮罩 maskUV 用同一套公式（奇数行半格偏移），
+                // 否则迷雾边界会与地格错位半格。这里独立算一份，不依赖 _UseGrid 分支内的局部变量。
+                if (_FogEnabled > 0.5)
+                {
+                    // 软遮罩按逻辑格平铺；直接用 baseUV，不叠加地格奇列半格偏移。
+                    // 偏移会让 bilinear 在相邻行间来回取样，正是水平条纹的来源。
+                    half4 fogMask = SampleFogSoft(baseUV);
+                    half explored = saturate(fogMask.r);
+                    half visibleNow = saturate(fogMask.g);
+
+                    // 第一层：map_parchment 纹理优先，没加载到时 C# 已替换为黑色纹理。
+                    half3 unexploredColor = lerp(
+                        _FogUnexploredColor.rgb,
+                        SAMPLE_TEXTURE2D(_FogUnexploredTex, smpFogLinear, baseUV).rgb,
+                        saturate(_FogUnexploredTexBlend));
+                    color = lerp(color, unexploredColor, (1.0 - explored) * _FogUnexploredColor.a);
+                    color = lerp(color, _FogExploredColor.rgb, explored * (1.0 - visibleNow) * _FogExploredColor.a);
                 }
 
                 return half4(color, 1.0);

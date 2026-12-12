@@ -667,7 +667,9 @@ namespace Sango.Core
                 actionList = null;
             }
 
-            Scenario.Cur.buildingSet.Remove(this);
+            // 统一走 Scenario.Remove：除从 buildingSet 摘除外，还会派发 OnBuildingDestroyed，
+            // 让迷雾等系统及时移除该建筑的视野源（原直接 Remove 会漏掉事件）。
+            Scenario.Cur.Remove(this);
 
 
             if (Builder != null)

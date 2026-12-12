@@ -209,6 +209,9 @@ namespace Sango.Core
 
                 scenario.Remove(alliance);
             }
+
+            // 多势力合纵不走 DiplomacyAction* 的事件出口，这里直接通知迷雾撤销共享视野。
+            FogSystem.Instance?.OnVariablesChanged();
         }
 
         /// <summary>把参战电脑势力登记成一张多势力同盟</summary>
@@ -238,6 +241,9 @@ namespace Sango.Core
                 if (force != null && force.AllianceList != null)
                     force.AllianceList.Add(alliance);
             }
+
+            // 多势力合纵不走 DiplomacyActionAlliance 的事件出口，这里直接通知迷雾重算共享视野。
+            FogSystem.Instance?.OnVariablesChanged();
 
             return alliance;
         }

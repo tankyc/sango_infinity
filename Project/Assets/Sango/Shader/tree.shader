@@ -2,6 +2,7 @@
 Shader "Sango/tree_urp" {
 	Properties{
 		_BaseMap("MainTex", 2D) = "white" {}
+		[HideInInspector] _FogClipDisabled("Fog Clip Disabled", Float) = 0
 		_Color("Color", Color) = (1,1,1,1)
 		_OutlineWidth("width", float) = 3.5
 		_Cutoff("cutoff", float) = 0.5

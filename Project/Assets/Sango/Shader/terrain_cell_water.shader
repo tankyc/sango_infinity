@@ -98,6 +98,14 @@ Shader "Sango/terrain_cell_water"
             // 否则远近视切换时水面会"突然变亮/变灰"。_ShadowColor 由 MapLight 全局写入。
             float4 _ShadowColor;
 
+            // 战争迷雾：水体在迷雾区也要被盖住（与主 shaderLib 同源的全局 uniform）
+            TEXTURE2D(_FogMask);
+            SAMPLER(sampler_FogMask);
+            float _FogEnabled;
+            float _MapWidth;
+            float _MapHeight;
+            float _GridSize;
+
             struct Attributes
             {
                 float4 positionOS : POSITION;
@@ -183,6 +191,17 @@ Shader "Sango/terrain_cell_water"
 
             float4 frag(Varyings i) : SV_TARGET
             {
+                // 战争迷雾：未探索 / 黑雾区裁掉水面像素，露出下方带迷雾的地形。
+                if (_FogEnabled > 0.5)
+                {
+                    // 硬遮罩按逻辑格平铺；不叠加奇列半格偏移，避免与地形软雾错位。
+                    float2 fogUV = float2(i.posWorld.z / max(_MapWidth, 1.0),
+                                          1 - i.posWorld.x / max(_MapHeight, 1.0));
+                    half3 fog = SAMPLE_TEXTURE2D(_FogMask, sampler_FogMask, fogUV).rgb;
+                    if (fog.r < 0.5 || (fog.g < 0.5 && fog.b < 0.5))
+                        discard;
+                }
+
                 // 非水区域剔除：water byte = 0 即陆地（数据口径：water == 0 表示没有水）
                 // 这里用 Point 采样取"像素所属 texel"，保证水域轮廓是逐格精确的。
                 float2 texel = float2(i.posWorld.z, i.posWorld.x) / max(_QuadSize, 1e-4);

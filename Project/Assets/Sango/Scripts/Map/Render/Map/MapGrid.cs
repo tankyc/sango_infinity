@@ -23,6 +23,28 @@ namespace Sango.Render
         public Texture2D RangeMaskTexture;  // a为是否显示r为当前选择地格g为我方范围b为敌方范围
         public Texture2D DarkMaskTexture;  // a为是否显示
 
+        /// <summary>
+        /// 战争迷雾遮罩：R=已探索(0/1)，G=当前可见(0/1)，A=1。
+        /// 与临时压暗用的 DarkMaskTexture 完全独立，避免攻击/建造预览把持久迷雾冲掉。
+        /// </summary>
+        public Texture2D FogMaskTexture;
+
+        /// <summary>
+        /// 解析软迷雾遮罩：R=已探索(0/1)，G=当前可见软 alpha。
+        /// 硬边 FogMaskTexture 继续给物件裁切/水面使用；地形与雷达只采样这张软遮罩。
+        /// G 通道由 FogSystem 按“半径内全亮、半径外一圈按真实世界距离衰减”生成，
+        /// 不再做逐格高斯卷积，因此不会出现六边形错列造成的水平间隔条纹。
+        /// </summary>
+        public Texture2D FogSoftTexture;
+
+        // ---- 软迷雾增量缓存 -------------------------------------------------
+        // 部队每走一格都会 Commit 一次；这里对比新旧通道值，只把发生变化的格写回纹理。
+        Color32[] fogSoftPixels;
+        bool fogSoftInitialized;
+
+        /// <summary>迷雾是否启用（写入 shader 全局 _FogEnabled）</summary>
+        bool fogEnabled;
+
         private GridData[][] gridDatas;
         public enum GridState : int
         {
@@ -185,6 +207,21 @@ namespace Sango.Render
             base.Clear();
             Shader.SetGlobalTexture("_GridMask", null);
             Shader.SetGlobalTexture("_RangeMask", null);
+            Shader.SetGlobalTexture("_FogMask", null);
+            Shader.SetGlobalTexture("_FogSoftMask", null);
+            Shader.SetGlobalFloat("_FogEnabled", 0f);
+            if (FogMaskTexture != null)
+            {
+                GameObject.Destroy(FogMaskTexture);
+                FogMaskTexture = null;
+            }
+            if (FogSoftTexture != null)
+            {
+                GameObject.Destroy(FogSoftTexture);
+                FogSoftTexture = null;
+            }
+            ResetSoftFogCache();
+            fogEnabled = false;
             gridDatas = null;
         }
 
@@ -235,6 +272,23 @@ namespace Sango.Render
             DarkMaskTexture.wrapMode = TextureWrapMode.Clamp;
             DarkMaskTexture.filterMode = FilterMode.Point;
 
+            if (FogMaskTexture != null)
+            {
+                GameObject.Destroy(FogMaskTexture);
+            }
+            FogMaskTexture = new Texture2D(bounds.x, bounds.y, TextureFormat.ARGB32, false);
+            FogMaskTexture.wrapMode = TextureWrapMode.Clamp;
+            FogMaskTexture.filterMode = FilterMode.Point;
+
+            if (FogSoftTexture != null)
+            {
+                GameObject.Destroy(FogSoftTexture);
+            }
+            FogSoftTexture = new Texture2D(bounds.x, bounds.y, TextureFormat.ARGB32, false);
+            FogSoftTexture.wrapMode = TextureWrapMode.Clamp;
+            FogSoftTexture.filterMode = FilterMode.Bilinear;
+            ResetSoftFogCache();
+
             // 【性能】三张蒙版纹理用 SetPixels32 一次性清空，
             // 替代原先逐像素 SetPixel（数十万次原生调用）
             Color32[] clearPixels = new Color32[bounds.x * bounds.y];
@@ -245,10 +299,20 @@ namespace Sango.Render
             RangeMaskTexture.Apply(false);
             DarkMaskTexture.Apply(false);
 
+            // 迷雾纹理初始为全 0（R=0 未探索 / G=0 不可见），shader 开关默认关闭，
+            // 因此不开启迷雾的剧本画面与改动前完全一致。
+            FogMaskTexture.SetPixels32(new Color32[bounds.x * bounds.y]);
+            FogMaskTexture.Apply(false);
+            FogSoftTexture.SetPixels32(new Color32[bounds.x * bounds.y]);
+            FogSoftTexture.Apply(false);
+
             Shader.SetGlobalTexture("_GridMask", GridMaskTexture);
             Shader.SetGlobalTexture("_RangeMask", RangeMaskTexture);
             Shader.SetGlobalTexture("_DarkMask", DarkMaskTexture);
+            Shader.SetGlobalTexture("_FogMask", FogMaskTexture);
+            Shader.SetGlobalTexture("_FogSoftMask", FogSoftTexture);
             Shader.SetGlobalFloat("_GridSize", gridSize);
+            Shader.SetGlobalFloat("_FogEnabled", 0f);
 
 
 
@@ -600,6 +664,178 @@ namespace Sango.Render
         {
             DarkMaskTexture.Apply(false);
         }
+
+        #region 战争迷雾遮罩
+
+        /// <summary>切换迷雾 shader 全局开关。关闭时地形 shader 完全跳过迷雾采样。</summary>
+        public void SetFogEnabled(bool enabled)
+        {
+            fogEnabled = enabled;
+            Shader.SetGlobalFloat("_FogEnabled", enabled ? 1f : 0f);
+        }
+
+        /// <summary>
+        /// 把一份迷雾状态整批写入纹理：R=已探索，G=当前可见，B=城池标记，A=1。
+        ///
+        /// 【三通道语义】
+        ///   · R=0 未探索：地形显示羊皮纸，所有物件（含城池）在 shader 里被裁掉；
+        ///   · R=1,G=1 当前可见：全亮，一切正常显示；
+        ///   · R=1,G=0,B=0 已探索无视野：地形显示黑雾，普通物件被裁掉；
+        ///   · R=1,G=0,B=1 已探索无视野且有城池：城池保留显示（其数据面板另行隐藏）。
+        ///
+        /// 【性能】一次 GetPixels32 + 一次 SetPixels32 + 一次 Apply，
+        /// 避免逐格 SetPixel（大地图有数十万格，逐格调用是原生层瓶颈）。
+        /// 【坐标】与 SetDarkMaskColor 保持一致：纹理 y 轴与逻辑 y 轴相反，需要翻转。
+        /// </summary>
+        /// <param name="explored">已探索位图（扁平下标 x*height+y）</param>
+        /// <param name="visible">当前可见位图</param>
+        /// <param name="softVisible">第 5 圈解析 alpha（0~255，同样按 x*height+y 索引）</param>
+        /// <param name="landmarks">城池所在格位图（黑雾区保留显示的物件）</param>
+        /// <param name="width">逻辑地图宽</param>
+        /// <param name="height">逻辑地图高</param>
+        public void SetFogMask(System.Collections.BitArray explored, System.Collections.BitArray visible,
+            byte[] softVisible, System.Collections.BitArray landmarks, int width, int height)
+        {
+            if (FogMaskTexture == null || FogSoftTexture == null || explored == null || visible == null)
+                return;
+            if (width <= 0 || height <= 0)
+                return;
+
+            int texW = FogMaskTexture.width;
+            int texH = FogMaskTexture.height;
+            Color32[] pixels = FogMaskTexture.GetPixels32();
+            if (pixels == null || pixels.Length != texW * texH)
+                pixels = new Color32[texW * texH];
+            System.Array.Clear(pixels, 0, pixels.Length);
+
+            int maxX = System.Math.Min(width, texW);
+            int maxY = System.Math.Min(height, texH);
+            for (int x = 0; x < maxX; x++)
+            {
+                for (int y = 0; y < maxY; y++)
+                {
+                    int idx = x * height + y;
+                    if (idx >= explored.Length)
+                        break;
+                    byte r = explored[idx] ? (byte)255 : (byte)0;
+                    byte g = visible[idx] ? (byte)255 : (byte)0;
+                    byte b = landmarks != null && idx < landmarks.Length && landmarks[idx] ? (byte)255 : (byte)0;
+                    int py = texH - y - 1;
+                    pixels[py * texW + x] = new Color32(r, g, b, 255);
+                }
+            }
+            FogMaskTexture.SetPixels32(pixels);
+            FogMaskTexture.Apply(false);
+
+            BuildSoftFogMask(explored, visible, softVisible, width, height);
+        }
+
+        /// <summary>清空软遮罩增量缓存：换地图 / 清地图时调用。</summary>
+        void ResetSoftFogCache()
+        {
+            fogSoftPixels = null;
+            fogSoftInitialized = false;
+        }
+
+        /// <summary>
+        /// 增量写入解析软遮罩：R 取硬探索位，G 直接取 FogSystem 算好的第 5 圈 alpha。
+        ///
+        /// 【为什么不再卷积】旧实现把硬可见位图做圆形高斯，六边形错列采样会把相邻行混成水平带；
+        /// 现在 alpha 已由视野源到格中心的真实距离解析求出，纹理只负责保存结果。
+        ///
+        /// 【坐标约定】纹理按逻辑格 x/y 平铺，py = texH - y - 1；shader 必须用无半列偏移的
+        /// 逻辑格 UV 采样这张软遮罩，否则奇偶列会各采到不同行，条纹会重新出现。
+        /// </summary>
+        void BuildSoftFogMask(System.Collections.BitArray explored, System.Collections.BitArray visible,
+            byte[] softVisible, int width, int height)
+        {
+            if (FogSoftTexture == null || explored == null || visible == null)
+                return;
+
+            int texW = FogSoftTexture.width;
+            int texH = FogSoftTexture.height;
+            if (texW <= 0 || texH <= 0)
+                return;
+
+            int pixelCount = texW * texH;
+            if (fogSoftPixels == null || fogSoftPixels.Length != pixelCount)
+            {
+                fogSoftPixels = new Color32[pixelCount];
+                fogSoftInitialized = false;
+            }
+
+            // 第一遍：比较新旧通道值，记录变化格的纹理空间外接矩形。
+            int minX = texW;
+            int minY = texH;
+            int maxX = -1;
+            int maxY = -1;
+            int maxCellsX = System.Math.Min(width, texW);
+            int maxCellsY = System.Math.Min(height, texH);
+            for (int x = 0; x < maxCellsX; x++)
+            {
+                for (int y = 0; y < maxCellsY; y++)
+                {
+                    int idx = x * height + y;
+                    if (idx >= explored.Length || idx >= visible.Length)
+                        break;
+
+                    byte r = explored[idx] ? (byte)255 : (byte)0;
+                    byte g = softVisible != null && idx < softVisible.Length
+                        ? softVisible[idx] : (visible[idx] ? (byte)255 : (byte)0);
+                    // 硬可见格必须完全透明，避免解析 alpha 与物件硬裁切不一致。
+                    if (visible[idx])
+                        g = 255;
+
+                    int py = texH - y - 1;
+                    int texIdx = py * texW + x;
+                    Color32 pixel = new Color32(r, g, 0, 255);
+                    if (fogSoftInitialized && fogSoftPixels[texIdx].r == pixel.r
+                        && fogSoftPixels[texIdx].g == pixel.g)
+                        continue;
+
+                    fogSoftPixels[texIdx] = pixel;
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (py < minY) minY = py;
+                    if (py > maxY) maxY = py;
+                }
+            }
+
+            // 没有通道变化：不碰纹理，避免无谓上传。
+            if (maxX < 0)
+                return;
+
+            // 首次写入必须整张提交，保证之前未上传的全 0 区域也拿到正确 alpha。
+            if (!fogSoftInitialized)
+            {
+                minX = 0;
+                minY = 0;
+                maxX = texW - 1;
+                maxY = texH - 1;
+                fogSoftInitialized = true;
+            }
+
+            int dirtyW = maxX - minX + 1;
+            int dirtyH = maxY - minY + 1;
+            Color32[] dirtyPatch = new Color32[dirtyW * dirtyH];
+            for (int y = minY; y <= maxY; y++)
+            {
+                int src = y * texW + minX;
+                int dst = (y - minY) * dirtyW;
+                System.Array.Copy(fogSoftPixels, src, dirtyPatch, dst, dirtyW);
+            }
+            FogSoftTexture.SetPixels32(minX, minY, dirtyW, dirtyH, dirtyPatch);
+            FogSoftTexture.Apply(false);
+        }
+
+        /// <summary>设置两级遮罩颜色（线性空间 RGB，A 为混合强度）。</summary>
+        public void SetFogColors(Color unexplored, Color explored)
+        {
+            Shader.SetGlobalColor("_FogUnexploredColor", unexplored);
+            Shader.SetGlobalColor("_FogExploredColor", explored);
+        }
+
+        #endregion
 
         /// <summary>
         /// 取地格数据。

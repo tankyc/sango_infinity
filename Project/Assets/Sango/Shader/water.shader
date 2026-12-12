@@ -2,6 +2,7 @@
 Shader "Sango/water_urp" {
 	Properties{
 		_BaseMap("MainTex", 2D) = "white" {}
+		[HideInInspector] _FogClipDisabled("Fog Clip Disabled", Float) = 0
 		_Alpha("alpha", float) = 0.9
 		_HorizontalAmount ("Horizontal Amount", Float) = 8
 		_VerticalAmount("Vertical Amount", Float) = 8

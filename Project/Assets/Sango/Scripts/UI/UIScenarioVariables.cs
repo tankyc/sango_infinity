@@ -353,6 +353,27 @@ namespace Sango.UI
             // 100 = 原样；0 = 全部部队无法移动。改动后需等部队下次属性重算（回合开始 / 换将）才生效。
             AddNumberItem("移动力倍率(百分比,100=不变)", variables.moveAbilityFactor, 0, 500, (v) => { variables.moveAbilityFactor = v; });
 
+            // 战争迷雾：剧本级开关，关闭时保持全图可见（项目原行为），开启后按双层迷雾渲染。
+            // 开关运行时用 GameEvent.OnFogUpdated 广播，FogSystem 收到后重算并刷新地形与对象显隐。
+            AddTitle("战争迷雾");
+            AddToggleItem("启用战争迷雾(未探索/已探索双层)", variables.fogOfWarEnabled, (v) =>
+            {
+                variables.fogOfWarEnabled = v;
+                FogSystem fogSystem = FogSystem.Instance;
+                if (fogSystem != null)
+                    fogSystem.OnVariablesChanged();
+            });
+            AddToggleItem("全图已探索(不显示第一层羊皮纸)", variables.fogAllExplored, (v) =>
+            {
+                variables.fogAllExplored = v;
+                FogSystem fogSystem = FogSystem.Instance;
+                if (fogSystem != null)
+                    fogSystem.OnVariablesChanged();
+            });
+            AddNumberItem("默认视野半径(普通建筑,0=只看见自身)", variables.fogDefaultSight, 0, 10, (v) => { variables.fogDefaultSight = v; });
+            AddNumberItem("部队视野半径", variables.fogTroopSight, 0, 10, (v) => { variables.fogTroopSight = v; });
+            AddNumberItem("城池视野半径", variables.fogCitySight, 0, 10, (v) => { variables.fogCitySight = v; });
+
             // 运输部队携带上限：对齐原版 Database 的 max_unit_transport_*
             //（s11_db.h:200-206，原版默认 兵 60000 / 金 100000 / 粮 500000 / 兵装 100000）。
             // 运输命令据此对装载量做 clamp；配 0 表示不限（取值走 ScenarioVariables.Transport*Limit）。

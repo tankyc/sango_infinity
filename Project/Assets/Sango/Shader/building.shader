@@ -2,6 +2,7 @@
 Shader "Sango/building_urp" {
 	Properties{
 		_BaseMap("MainTex", 2D) = "white" {}
+		[HideInInspector] _FogClipDisabled("Fog Clip Disabled", Float) = 0
 		_OutlineWidth("width", float) = 3.5
 		_BaseColorIntensity("BaseColorFactor", float) = 1
 		_FlashFactor("FlashFactor", float) = 1

@@ -166,6 +166,14 @@ namespace Sango.Core
         [JsonProperty] public int maxRange = 3;
 
         /// <summary>
+        /// 战争迷雾视野半径（hex 环数）。0 或负数时：城池（<see cref="City"/>）回退到
+        /// <c>ScenarioVariables.fogCitySight</c>，普通建筑回退到 <c>ScenarioVariables.fogDefaultSight</c>。
+        ///
+        /// 【原版无对应实现】Open311 Facility 表没有视野字段（全图可见）；本项是本项目战争迷雾的可配置来源。
+        /// </summary>
+        [JsonProperty] public int sightRange;
+
+        /// <summary>
         /// 支援攻击削弱范围（Facility 表的 <c>range_</c>，s11_scen.h:2035 注释即"지원 공격 디버프 범위"）。
         ///
         /// 部队打部队时判定"防守方是否在敌方阵/砦/城塞的削弱范围内"

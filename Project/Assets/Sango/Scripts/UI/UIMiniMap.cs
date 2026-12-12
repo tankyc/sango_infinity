@@ -61,6 +61,9 @@ namespace Sango.UI
                 this.troop = troop;
                 UpdateColor();
                 image.enabled = true;
+                // 对象池复用时可能仍带着上一次"被迷雾隐藏"的失活状态，这里先恢复。
+                if (@object != null)
+                    @object.SetActive(true);
             }
 
             /// <summary>
@@ -95,8 +98,17 @@ namespace Sango.UI
         public GameObject miniCityObj;
         public RectTransform mapBounds;
         public RectTransform mapValidBounds;
+        public RectTransform fogTrans;
 
         public RectTransform[] cameraCorners;
+
+        /// <summary>雷达地图迷雾遮罩层：盖在底图之上、城池/部队圆点之下。</summary>
+        RawImage fogOverlay;
+        /// <summary>按逻辑格生成的两层迷雾纹理（未探索 / 已探索无视野）。</summary>
+        Texture2D fogTexture;
+        /// <summary>首层迷雾可选底图（LoadParchmentTex 的 map_parchment），纹理可读时才参与调色。</summary>
+        Texture2D fogUnexploredSource;
+        bool fogUnexploredSourceChecked;
 
         List<MapCityNodeData> mapCityNodes = new List<MapCityNodeData>();
         List<MapTroopNodeData> mapTroopNodes = new List<MapTroopNodeData>();
@@ -111,8 +123,13 @@ namespace Sango.UI
             GameEvent.OnCityFall += OnCityFall;
             GameEvent.OnCityChangeForce += OnCityChangeForce;
             GameEvent.OnScenarioInit += OnScenarioInit;
+            GameEvent.OnFogUpdated += OnFogUpdated;
             MapRender.Instance.onValueChanged = OnCameraValueChanged;
+            // 遮罩先建再 InitCities，SetAsFirstSibling 后自然位于圆点之下。
+            InitFogOverlay();
             InitCities();
+            RefreshFogOverlay();
+            RefreshFogNodes();
         }
 
         Vector2 WorldPos2MiniMapPos(Vector3 worldPos)
@@ -159,9 +176,229 @@ namespace Sango.UI
             GameEvent.OnCityFall -= OnCityFall;
             GameEvent.OnCityChangeForce -= OnCityChangeForce;
             GameEvent.OnScenarioInit -= OnScenarioInit;
+            GameEvent.OnFogUpdated -= OnFogUpdated;
+
+            if (fogTexture != null)
+            {
+                GameObject.Destroy(fogTexture);
+                fogTexture = null;
+            }
+            if (fogOverlay != null)
+            {
+                GameObject.Destroy(fogOverlay.gameObject);
+                fogOverlay = null;
+            }
 
             MapRender.Instance.onValueChanged = null;
 
+        }
+
+        /// <summary>
+        /// 创建一个纯 UGUI 迷雾遮罩层。挂在城池/部队圆点的共同父节点（bg）下，
+        /// 并置为第一个子节点：这样既在底图之上，又在圆点之下，且跟随 mapBounds 一起旋转。
+        /// </summary>
+        void InitFogOverlay()
+        {
+            if (fogOverlay != null)
+                return;
+
+            RectTransform parent = fogTrans;
+            if (parent == null)
+                return;
+
+            GameObject go = new GameObject("FogMask", typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage));
+            go.transform.SetParent(parent, false);
+            RectTransform rect = go.GetComponent<RectTransform>();
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+
+            fogOverlay = go.GetComponent<RawImage>();
+            fogOverlay.texture = Texture2D.whiteTexture;
+            fogOverlay.color = Color.white;
+            fogOverlay.raycastTarget = false;
+            fogOverlay.enabled = false;
+            go.transform.SetAsFirstSibling();
+        }
+
+        /// <summary>迷雾状态变更时重刷雷达遮罩。</summary>
+        void OnFogUpdated()
+        {
+            RefreshFogOverlay();
+            RefreshFogNodes();
+        }
+
+        /// <summary>
+        /// 把 FogSystem 的两层状态烘焙成雷达纹理：未探索=羊皮纸，已探索无视野=黑雾，当前可见=全透明。
+        /// 边缘用 3x3 加权均值 + SmoothStep，避免格子状锯齿；纹理用双线性过滤进一步柔化。
+        /// </summary>
+        void RefreshFogOverlay()
+        {
+            if (fogOverlay == null)
+                return;
+
+            FogSystem fog = FogSystem.Instance;
+            Scenario scenario = Scenario.Cur;
+            if (fog == null || !fog.IsActive || fog.State == null || scenario == null || scenario.Variables == null)
+            {
+                fogOverlay.enabled = false;
+                return;
+            }
+
+            FogState state = fog.State;
+            int width = state.Width;
+            int height = state.Height;
+            if (width <= 0 || height <= 0 || state.Explored == null || state.Visible == null)
+            {
+                fogOverlay.enabled = false;
+                return;
+            }
+
+            if (fogTexture == null || fogTexture.width != width || fogTexture.height != height)
+            {
+                if (fogTexture != null)
+                    GameObject.Destroy(fogTexture);
+                fogTexture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                fogTexture.wrapMode = TextureWrapMode.Clamp;
+                fogTexture.filterMode = FilterMode.Bilinear;
+                fogOverlay.texture = fogTexture;
+            }
+
+            EnsureFogUnexploredSource();
+
+            Color32[] pixels = fogTexture.GetPixels32();
+            Color32 unexploredBase = FogSystem.ArgbToColor(scenario.Variables.fogUnexploredColor);
+            Color32 exploredBase = FogSystem.ArgbToColor(scenario.Variables.fogExploredColor);
+            // map_parchment 缺失时 LoadParchmentTex 返回 blackTexture：只取黑色 RGB，保留剧本配置的 alpha。
+            if (fogUnexploredSource == Texture2D.blackTexture)
+            {
+                unexploredBase.r = 0;
+                unexploredBase.g = 0;
+                unexploredBase.b = 0;
+            }
+            bool useSource = fogUnexploredSource != null
+                && fogUnexploredSource != Texture2D.blackTexture
+                && fogUnexploredSource.isReadable;
+
+            // 优先用 MapGrid 生成的解析软遮罩（第 5 圈按距离衰减）；没有时才退回本地硬位图。
+            Texture2D softTex = MapRender.Instance != null ? MapRender.Instance.FogSoftTexture : null;
+            Color32[] softPixels = softTex != null && softTex.width == width && softTex.height == height
+                ? softTex.GetPixels32()
+                : null;
+
+            for (int x = 0; x < width; x++)
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    int py = (height - 1 - y) * width + x;
+                    float explored = softPixels != null
+                        ? softPixels[py].r / 255f
+                        : SoftBit(state.Explored, x, y, width, height);
+                    float visible = softPixels != null
+                        ? softPixels[py].g / 255f
+                        : SoftBit(state.Visible, x, y, width, height);
+                    // 与主地形一致：直接使用解析 alpha，不再做陡峭 smoothstep，
+                    // 否则小地图上也会出现同样的间隔条纹。
+                    // 两层 alpha：未探索层与黑雾层；当前可见格两层都为 0。
+                    float unexploredAlpha = (unexploredBase.a / 255f) * (1f - explored);
+                    float exploredAlpha = (exploredBase.a / 255f) * explored * (1f - visible);
+                    float totalAlpha = unexploredAlpha + exploredAlpha;
+
+                    if (totalAlpha < 0.004f)
+                    {
+                        pixels[py] = new Color32(0, 0, 0, 0);
+                        continue;
+                    }
+
+                    Color32 firstColor = unexploredBase;
+                    if (useSource)
+                    {
+                        // 运行时贴图常因压缩不可读；可读时才采样 map_parchment 做首层配色。
+                        Color sampled = fogUnexploredSource.GetPixelBilinear(
+                            (x + 0.5f) / width, (y + 0.5f) / height);
+                        firstColor = Color32.Lerp(unexploredBase, (Color32)sampled, 0.85f);
+                    }
+
+                    Color32 finalColor = Color32.Lerp(firstColor, exploredBase, exploredAlpha / totalAlpha);
+                    finalColor.a = (byte)(Mathf.Clamp01(totalAlpha) * 255f + 0.5f);
+                    pixels[py] = finalColor;
+                }
+            }
+
+            fogTexture.SetPixels32(pixels);
+            fogTexture.Apply(false, false);
+            fogOverlay.enabled = true;
+        }
+
+        /// <summary>
+        /// 雷达圆点也要遵守迷雾：城池按"已探索"显示（黑雾区保留），部队按"当前可见"显示。
+        /// </summary>
+        void RefreshFogNodes()
+        {
+            for (int i = 0; i < mapCityNodes.Count; i++)
+                ApplyCityFog(mapCityNodes[i]);
+            for (int i = 0; i < mapTroopNodes.Count; i++)
+                ApplyTroopFog(mapTroopNodes[i]);
+        }
+
+        void ApplyCityFog(MapCityNodeData data)
+        {
+            if (data == null || data.@object == null)
+                return;
+            FogSystem fog = FogSystem.Instance;
+            bool show = fog == null || !fog.IsActive || fog.State == null
+                || (data.city != null && fog.State.IsExplored(data.city.x, data.city.y));
+            data.@object.SetActive(show);
+        }
+
+        void ApplyTroopFog(MapTroopNodeData data)
+        {
+            if (data == null || data.@object == null)
+                return;
+            FogSystem fog = FogSystem.Instance;
+            bool show = fog == null || !fog.IsActive || fog.State == null
+                || (data.troop != null && fog.State.IsVisible(data.troop.x, data.troop.y));
+            data.@object.SetActive(show);
+        }
+
+        /// <summary>延迟加载一次首层迷雾底图；缺图时 LoadParchmentTex 返回 blackTexture，作为黑色兜底保留。</summary>
+        void EnsureFogUnexploredSource()
+        {
+            if (fogUnexploredSourceChecked)
+                return;
+            fogUnexploredSourceChecked = true;
+
+            Texture source = MapRender.LoadParchmentTex();
+            fogUnexploredSource = source as Texture2D;
+        }
+
+        /// <summary>3x3 加权均值：中心 4、十字 2、斜角 1，得到用于边缘渐变的软位图值。</summary>
+        static float SoftBit(System.Collections.BitArray bits, int x, int y, int width, int height)
+        {
+            if (bits == null)
+                return 0f;
+
+            float sum = 0f;
+            float weightTotal = 0f;
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                int yy = y + dy;
+                if (yy < 0 || yy >= height)
+                    continue;
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int xx = x + dx;
+                    if (xx < 0 || xx >= width)
+                        continue;
+
+                    float weight = dx == 0 && dy == 0 ? 4f : (dx == 0 || dy == 0 ? 2f : 1f);
+                    if (bits[xx * height + yy])
+                        sum += weight;
+                    weightTotal += weight;
+                }
+            }
+            return weightTotal > 0f ? sum / weightTotal : 0f;
         }
 
         void ClearCities()
@@ -182,6 +419,8 @@ namespace Sango.UI
         {
             ClearCities();
             InitCities();
+            RefreshFogOverlay();
+            RefreshFogNodes();
         }
 
         void OnCityFall(City city, Force lastForce, Troop troop)
@@ -238,6 +477,7 @@ namespace Sango.UI
             data.Init(troop);
             data.UpdateCell(troop.cell, mapBounds);
             mapTroopNodes.Add(data);
+            ApplyTroopFog(data);
         }
 
         /// <summary>
@@ -283,6 +523,7 @@ namespace Sango.UI
                 if (data.troop == troop)
                 {
                     data.UpdateCell(destCell, mapBounds);
+                    ApplyTroopFog(data);
                     return;
                 }
             }

@@ -51,6 +51,10 @@ float4 _BaseMap_ST;
 float _OutlineWidth;
 float _Alpha;
 
+// 战争迷雾：是否跳过本材质的逐像素裁切（0=裁切，1=跳过）。
+// 部队由 CPU 的 MapObject.fogHidden 按逻辑格统一隐藏，避免移动插值时被逐像素裁掉。
+float _FogClipDisabled;
+
 // 地形法线贴图参数（仅 SANGO_TERRAIN_LIT 使用）。
 // 本项目是 Gamma 颜色空间（ProjectSettings 的 m_ActiveColorSpace = 0），
 // 运行时纹理不会被 sRGB 解码，采样值就是法线原始编码值，可直接 *2-1；
@@ -95,6 +99,33 @@ float _MapWidth;
 float _MapHeight;
 
 float _GridSize;
+
+// ---- 战争迷雾（全局 uniform，C# 侧 FogSystem 写入）----
+// _FogMask: R=已探索, G=当前可见, B=城池标记；_FogEnabled=0 时整段逻辑跳过。
+TEXTURE2D(_FogMask);
+SAMPLER(sampler_FogMask);
+float _FogEnabled;
+
+/// <summary>
+/// 战争迷雾裁切：按世界坐标采样迷雾纹理，丢弃不该看到的物件像素。
+/// · 未探索(R=0)：全部物件丢弃（地形本身由地形 shader 画羊皮纸）；
+/// · 已探索无视野(R=1,G=0)：丢弃普通物件，仅城池(B=1)保留。
+/// 采样 UV 与地形遮罩（sango_shaderLib 地格段 :373/:431）用同一套 odd-q 半格偏移公式，
+/// 保证物件脚下的格与地形格严格对齐。
+/// </summary>
+void SangoFogClip(float3 worldPos)
+{
+    // 部队模型关闭逐像素裁切：显隐完全交给 CPU 的逻辑格判定。
+    if (_FogEnabled < 0.5 || _FogClipDisabled > 0.5)
+        return;
+    float row = floor(worldPos.z / max(_GridSize, 1.0) % 2);
+    float2 uv = float2(worldPos.z / max(_MapWidth, 1.0),
+                       1 - worldPos.x / max(_MapHeight, 1.0)
+                       + row * 0.5 / max(_MapHeight / max(_GridSize, 1.0), 1.0));
+    half3 fog = SAMPLE_TEXTURE2D(_FogMask, sampler_FogMask, uv).rgb;
+    if (fog.r < 0.5 || (fog.g < 0.5 && fog.b < 0.5))
+        discard;
+}
 
 // 地格显示（全局 uniform，统一用 float）
 #if SANGO_GRID_COLOR
@@ -325,6 +356,12 @@ float3 SangoTerrainNormalWS(SangoVertexOutput i)
 float4 sango_frag(SangoVertexOutput i) : SV_TARGET
 {
 	UNITY_SETUP_INSTANCE_ID(i);
+
+	// 战争迷雾：先裁掉不该看到的物件像素，后续光照 / 采样全部省掉。
+	// 地形本身（SANGO_TERRAIN）不能被裁掉：它要留下显示羊皮纸 / 黑雾底图。
+	#if !SANGO_TERRAIN
+	SangoFogClip(i.posWorld);
+	#endif
 
 	#if SANGO_WATER
 	i.uv = SangoWaterTransofromUV(i);

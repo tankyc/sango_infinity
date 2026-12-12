@@ -75,9 +75,31 @@ namespace Sango.Render
         private bool isLoading = false;
         public bool editorShow = true;		//添加了public
         public bool isStatic { get; set; }
+        /// <summary>
+        /// 战争迷雾隐藏标记。
+        ///
+        /// 【为什么单独一个标记】<c>MapModels.Update</c> 每帧都会按相机视野矩形
+        /// 重写 <see cref="visible"/>；若直接改 visible，下一帧就会被覆盖回来。
+        /// 因此把"是否在相机视野内"（_visible）与"是否因迷雾不可见"（_fogHidden）
+        /// 分开存，对外 visible 取两者的与，任意一个变化都触发显隐刷新。
+        /// </summary>
+        bool _fogHidden = false;
+        public bool fogHidden
+        {
+            get { return _fogHidden; }
+            set
+            {
+                if (value != _fogHidden)
+                {
+                    _fogHidden = value;
+                    OnVisibleChange();
+                }
+            }
+        }
+
         public bool visible
         {
-            get { return _visible; }
+            get { return _visible && !_fogHidden; }
             set
             {
                 if (value != _visible)

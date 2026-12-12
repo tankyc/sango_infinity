@@ -13,6 +13,9 @@ namespace Sango.Render
         UGUIWindow HeadBar { get; set; }
         TroopModel TroopModel { get; set; }
 
+        /// <summary>战争迷雾裁切开关的 Shader 属性 Id。</summary>
+        static readonly int FogClipDisabledId = Shader.PropertyToID("_FogClipDisabled");
+
         bool headbarCreate;
         public TroopRender(Troop troop)
         {
@@ -89,6 +92,9 @@ namespace Sango.Render
             UnityTools.SetLayer(obj, obj.layer);
 
             TroopModel = obj.GetComponent<TroopModel>();
+            // 战争迷雾：部队显隐统一由 CPU 的 MapObject.fogHidden 按逻辑格控制。
+            // 关闭兵模/旗帜的逐像素裁切，避免移动插值跨格时被裁断。
+            SetFogClipDisabled(obj, TroopModel, true);
             if (TroopModel != null)
             {
                 TroopModel.Init(Troop);
@@ -142,6 +148,35 @@ namespace Sango.Render
 
 
 
+        }
+
+        /// <summary>
+        /// 给整个部队模型关闭 shader 迷雾裁切。
+        /// 普通 Renderer 用 MaterialPropertyBlock 逐实例设置；兵模是 TroopsRender 自行 DrawMeshInstanced，
+        /// 需要单独把同一个开关写进它的动画属性块。
+        /// </summary>
+        /// <param name="model">部队模型根节点</param>
+        /// <param name="troopModel">模型上的 TroopModel 组件，可为空</param>
+        /// <param name="disabled">true 跳过逐像素裁切</param>
+        static void SetFogClipDisabled(GameObject model, TroopModel troopModel, bool disabled)
+        {
+            if (model == null)
+                return;
+
+            MaterialPropertyBlock mpb = new MaterialPropertyBlock();
+            Renderer[] renderers = model.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer renderer = renderers[i];
+                if (renderer == null)
+                    continue;
+                renderer.GetPropertyBlock(mpb);
+                mpb.SetFloat(FogClipDisabledId, disabled ? 1f : 0f);
+                renderer.SetPropertyBlock(mpb);
+            }
+
+            if (troopModel != null && troopModel.troopsRender != null)
+                troopModel.troopsRender.SetFogClipDisabled(disabled);
         }
 
         public override void OnModelVisibleChange(MapObject obj)

@@ -2,6 +2,7 @@
 Shader "Sango/building_height_blend" {
 	Properties{
 		_BaseMap("MainTex", 2D) = "white" {}
+		[HideInInspector] _FogClipDisabled("Fog Clip Disabled", Float) = 0
 		_Color("Color", Color) = (1,1,1,1)
 		_BlendHeight("BlendHeight", float) = -0.8
 		_BlendPower("BlendPower", float) = 25

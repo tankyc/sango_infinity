@@ -110,9 +110,25 @@ Shader "Sango/terrain_cell"
             float _GridFlag;
             float _DarkFlag;
 
+            // ---- 战争迷雾（全局，C# 侧 FogSystem → MapGrid → Shader.SetGlobalXXX 维护）----
+            // _FogMask: R=已探索(0/1)，G=当前可见(0/1)
+            TEXTURE2D(_FogMask);
+            // CPU 预生成的解析软遮罩：R=已探索，G=当前可见软 alpha（第 5 圈距离衰减）。
+            TEXTURE2D(_FogSoftMask);
+            float _FogEnabled;
+            float4 _FogUnexploredColor; // 未探索羊皮纸：rgb 颜色，a 混合强度
+            float4 _FogExploredColor;   // 已探索无视野黑雾：rgb 颜色，a 混合强度
+            // 第一层迷雾底图：来自 MapRender.LoadParchmentTex 的 map_parchment 纹理。
+            TEXTURE2D(_FogUnexploredTex);
+            SAMPLER(sampler_FogUnexploredTex);
+            float _FogUnexploredTexBlend;
+
             // 内联采样器（照抄 sango_shaderLib:180-184 的写法：底图线性重复、地格遮罩点采样）
             #define sampler_BaseMap SamplerState_Linear_Repeat
             #define smpPoint SamplerState_Point_Repeat
+            // 迷雾遮罩用线性采样 + 十字均值，柔化格子边缘；物件裁切仍用 point，不受影响。
+            #define smpFogLinear SamplerState_Linear_Clamp
+            SAMPLER(smpFogLinear);
             SAMPLER(sampler_BaseMap);
             SAMPLER(smpPoint);
 
@@ -260,6 +276,13 @@ Shader "Sango/terrain_cell"
                 return SAMPLE_TEXTURE2D_ARRAY(_LayerTexArray, sampler_LayerTexArray, uv0 * layerParam.xy, layer).rgb;
             }
 
+            /// <summary>采样 CPU 预生成的解析软遮罩；平滑形状完全由 C# 距离衰减决定。</summary>
+            half4 SampleFogSoft(float2 uv)
+            {
+                // uv 必须是无奇列半格偏移的逻辑格 UV；地格错列 UV 会把相邻行混成水平带。
+                return SAMPLE_TEXTURE2D(_FogSoftMask, smpFogLinear, uv);
+            }
+
             float4 frag(Varyings i) : SV_TARGET
             {
                 UNITY_SETUP_INSTANCE_ID(i);
@@ -373,6 +396,27 @@ Shader "Sango/terrain_cell"
                 half4 factionMapColor = SAMPLE_TEXTURE2D(_FactionMap, smpPoint, factionUV);
                 half factionAlpha = saturate(factionMapColor.a * _FactionMapAlpha * 0.4);
                 diffuse = lerp(diffuse, factionMapColor.rgb, factionAlpha);
+
+                // ---- 战争迷雾双层遮罩 ----
+                // 关掉时（默认）整段跳过，保证未启用迷雾的剧本画面与改动前逐像素一致。
+                // 第一层 R=0：未探索区域，用羊皮纸色完全覆盖地形。
+                // 第二层 R=1 且 G=0：已探索但当前无视野，用黑色迷雾压暗地形；
+                //   城池等 MapObject 不走本 shader，由 FogSystem 单独按"已探索即可见"处理。
+                if (_FogEnabled > 0.5)
+                {
+                    // 软遮罩按逻辑格平铺；baseUV 无奇列半格偏移，避免 bilinear 把相邻行混成条纹。
+                    half4 fogMask = SampleFogSoft(baseUV);
+                    half explored = saturate(fogMask.r);
+                    half visibleNow = saturate(fogMask.g);
+
+                    // 第一层：map_parchment 纹理优先，没加载到时 C# 已替换为黑色纹理。
+                    half3 unexploredColor = lerp(
+                        _FogUnexploredColor.rgb,
+                        SAMPLE_TEXTURE2D(_FogUnexploredTex, smpFogLinear, baseUV).rgb,
+                        saturate(_FogUnexploredTexBlend));
+                    diffuse = lerp(diffuse, unexploredColor, (1 - explored) * _FogUnexploredColor.a);
+                    diffuse = lerp(diffuse, _FogExploredColor.rgb, explored * (1 - visibleNow) * _FogExploredColor.a);
+                }
 
                 // ---- 输出（alpha 口径照抄 SANGO_TERRAIN 分支；CPU 顶点色恒白 = 全不透明）----
                 float4 finalRGBA = float4(diffuse, _Alpha * saturate(i.vertColor.a));

@@ -1309,12 +1309,16 @@ namespace Sango.Core
             InitTechniquesTree(scenario);
             UpdateTurnInfo(scenario, false);
 
+            // 迷雾模式下“敌军目标为我方城池”的军师提醒改由视野边沿事件驱动。
+            GameEvent.OnEnemyTroopFirstVisible += OnEnemyTroopFirstVisible;
+
             Sango.Log.Info($"{ColorName} CityCount = {CityCount}");
         }
 
         public override void Clear()
         {
             base.Clear();
+            GameEvent.OnEnemyTroopFirstVisible -= OnEnemyTroopFirstVisible;
             mMissionPersons = null;
 
             if (actionList != null)
@@ -2502,65 +2506,46 @@ namespace Sango.Core
 
             UpdateTurnInfo(scenario);
 
-            // 检查敌方新建部队是否有占领我方城池的任务
-            if (IsPlayer)
+            // 检查敌方新建部队是否有占领我方城池的任务。
+            // 迷雾开启时不在这里靠“细作概率”提前全知提醒，改由 FogSystem 在敌军第一次进入视野时派发事件。
+            bool fogActive = FogSystem.Instance != null && FogSystem.Instance.IsActive;
+            if (IsPlayer && !fogActive)
             {
                 List<City> checkedCity = null;
                 foreach (Troop troop in scenario.troopsSet)
                 {
-                    if (troop != null && troop.IsAlive && troop.BelongForce != this && troop.IsNewTroop && troop.missionType == (int)MissionType.TroopOccupyCity)
-                    {
-                        // 检查任务目标是否为我方城池
-                        var targetCity = scenario.GetObject<City>(troop.missionTarget);
-                        if (targetCity != null && targetCity.BelongForce == this)
-                        {
-                            // 根据军师智力计算发现概率
-                            int baseProbability = scenario.Variables.discoverEnemyTroopBaseProbability;
-                            int intelligenceFactor = 0;
-                            if (mCounsellor != null)
-                            {
-                                intelligenceFactor = mCounsellor.Intelligence * scenario.Variables.discoverEnemyTroopIntelligenceFactor;
-                            }
-                            int totalProbability = baseProbability + intelligenceFactor;
+                    if (troop == null || !troop.IsAlive || troop.BelongForce == this || !troop.IsNewTroop
+                        || troop.missionType != (int)MissionType.TroopOccupyCity)
+                        continue;
 
-                            // 概率命中后生成相机移动事件
-                            if (GameRandom.Chance(totalProbability, 10000))
-                            {
-                                // 获取部队所属城市的位置
-                                var troopCity = troop.BelongCity;
-                                if (troopCity != null)
-                                {
-                                    if (checkedCity == null)
-                                        checkedCity = new List<City>();
-                                    else
-                                    {
-                                        if (checkedCity.Contains(troopCity))
-                                            continue;
-                                    }
+                    // 检查任务目标是否为我方城池
+                    City targetCity = scenario.GetObject<City>(troop.missionTarget);
+                    if (targetCity == null || targetCity.BelongForce != this)
+                        continue;
 
-                                    checkedCity.Add(troopCity);
+                    // 根据军师智力计算发现概率
+                    int baseProbability = scenario.Variables.discoverEnemyTroopBaseProbability;
+                    int intelligenceFactor = mCounsellor != null
+                        ? mCounsellor.Intelligence * scenario.Variables.discoverEnemyTroopIntelligenceFactor
+                        : 0;
+                    if (!GameRandom.Chance(baseProbability + intelligenceFactor, 10000))
+                        continue;
 
-                                    // 创建相机移动事件
-                                    CameraMoveEvent cameraMoveEvent = RenderEvent.Instance.Create<CameraMoveEvent>();
-                                    cameraMoveEvent.Init(troop.cell.Position, 0.5f,
-                                        GameDialog.DialogStyle.ClickPersonSay, $"{ColorName}大人，\n我军细作传来消息,有敌军正在往我方{targetCity.ColorName}靠近!!。", mCounsellor, null, null).donotReturn = true;
-                                    RenderEvent.Instance.Add(cameraMoveEvent);
+                    // 每座敌军出发城每回合只提醒一次，保持原版节流口径。
+                    City troopCity = troop.BelongCity;
+                    if (troopCity == null)
+                        continue;
+                    if (checkedCity == null)
+                        checkedCity = new List<City>();
+                    else if (checkedCity.Contains(troopCity))
+                        continue;
+                    checkedCity.Add(troopCity);
 
-                                    // 触发发现敌方部队事件
-                                    GameEvent.OnDiscoverEnemyTroop?.Invoke(this, targetCity, troop, mCounsellor);
-                                }
-                            }
-                        }
-                    }
+                    NotifyDiscoverEnemyTroop(troop, targetCity, troop.cell);
                 }
 
                 if (checkedCity != null)
-                {
-                    CameraMoveEvent cameraMoveEvent = RenderEvent.Instance.Create<CameraMoveEvent>();
-                    cameraMoveEvent.Init(MapRender.Instance.GetCameraPos(), 0.5f);
-                    RenderEvent.Instance.Add(cameraMoveEvent);
-                }
-
+                    AddDiscoverEnemyReturnCamera();
             }
 
             // 【已删除】PrepareCityPersonHole（旧的"缺几人"标量模型）、
@@ -2568,6 +2553,51 @@ namespace Sango.Core
             // 均随人才部署系统移除。人员调动的判定回到原版据点级命令。
 
             return base.OnForceTurnStart(scenario);
+        }
+
+        /// <summary>
+        /// 迷雾模式下敌军第一次进入玩家视野：目标是我方城池时按原军师提醒格式播报。
+        /// 玩家已经亲眼看到敌军，因此这里不再走细作概率。
+        /// </summary>
+        void OnEnemyTroopFirstVisible(Troop troop, Cell visibleCell)
+        {
+            if (!IsPlayer || troop == null || !troop.IsAlive || troop.BelongForce == this)
+                return;
+            // 迷雾模式不再要求 IsNewTroop：首次看见时敌军可能已经出生若干回合。
+            if (troop.missionType != (int)MissionType.TroopOccupyCity)
+                return;
+
+            Scenario scenario = Scenario.Cur;
+            City targetCity = scenario != null ? scenario.GetObject<City>(troop.missionTarget) : null;
+            if (targetCity == null || targetCity.BelongForce != this)
+                return;
+
+            NotifyDiscoverEnemyTroop(troop, targetCity, visibleCell);
+            AddDiscoverEnemyReturnCamera();
+        }
+
+        /// <summary>军师提醒的统一演出与事件派发（迷雾开 / 关共用）。</summary>
+        void NotifyDiscoverEnemyTroop(Troop troop, City targetCity, Cell visibleCell)
+        {
+            if (troop == null || targetCity == null || visibleCell == null)
+                return;
+
+            // 镜头对准事件携带的当前格：敌军刚换格时 troop.cell 仍是旧坐标。
+            CameraMoveEvent cameraMoveEvent = RenderEvent.Instance.Create<CameraMoveEvent>();
+            cameraMoveEvent.Init(visibleCell.Position, 0.5f,
+                GameDialog.DialogStyle.ClickPersonSay, $"{ColorName}大人，\n我军细作传来消息,有敌军正在往我方{targetCity.ColorName}靠近!!。", mCounsellor, null, null).donotReturn = true;
+            RenderEvent.Instance.Add(cameraMoveEvent);
+
+            // 触发发现敌方部队事件，消息栏与剧本事件照旧收到。
+            GameEvent.OnDiscoverEnemyTroop?.Invoke(this, targetCity, troop, mCounsellor);
+        }
+
+        /// <summary>提醒演出结束后把镜头归位。</summary>
+        void AddDiscoverEnemyReturnCamera()
+        {
+            CameraMoveEvent cameraMoveEvent = RenderEvent.Instance.Create<CameraMoveEvent>();
+            cameraMoveEvent.Init(MapRender.Instance.GetCameraPos(), 0.5f);
+            RenderEvent.Instance.Add(cameraMoveEvent);
         }
 
         /// <summary>

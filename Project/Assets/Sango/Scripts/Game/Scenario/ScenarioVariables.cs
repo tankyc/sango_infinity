@@ -519,6 +519,69 @@ namespace Sango.Core
         /// </summary>
         [JsonProperty] public int moveAbilityFactor = 100;
 
+        #region 战争迷雾（本项目新增剧本级开关）
+
+        /// <summary>
+        /// 是否启用战争迷雾。
+        ///
+        /// 【语义】false（默认）= 全图可见，保持项目原有行为；true = 双层迷雾：
+        ///   · 未探索格：羊皮纸遮罩完全覆盖，看不到地形/建筑/部队；
+        ///   · 已探索但当前无视野：黑雾遮罩，只看得到地形与城池，看不到其它建筑和部队；
+        ///   · 当前视野覆盖：完全可见。
+        ///
+        /// 【视野来源】玩家势力（<c>Force.IsPlayer</c>）名下的城池、建筑、部队，
+        /// 视野半径优先取各自配置的 sightRange；sightRange &lt;= 0 时按类型回退：
+        /// 部队用 <see cref="fogTroopSight"/>，城池用 <see cref="fogCitySight"/>，其它建筑用 <see cref="fogDefaultSight"/>。
+        /// AI 势力按项目惯例保持全知（见 AI/StratagemSelector 的既有注释）。
+        ///
+        /// 【原版无对应实现】Open311 为全图可见，没有战争迷雾；本项是本项目新增功能，
+        /// 以《文明6》双层迷雾为参考，仅影响表现与玩家侧信息获取，不改任何战斗/内政数值。
+        /// </summary>
+        [JsonProperty] public bool fogOfWarEnabled = false;
+
+        /// <summary>
+        /// 全图已探索（项目新增的展示 / 调试选项）。
+        /// true = 所有格子都视为"已探索"，因此第一层羊皮纸不再显示；
+        /// 当前视野之外的格子仍保留第二层黑雾与对象隐藏，不会变成全图可见。
+        ///
+        /// 【存档语义】该选项只改变运行态，不写回 <see cref="fogExploredData"/>；
+        /// 取消勾选后恢复勾选前的探索记忆，避免展示选项污染真实进度。
+        /// </summary>
+        [JsonProperty] public bool fogAllExplored = false;
+
+        /// <summary>
+        /// 默认视野半径（hex 环数）。当普通建筑配置的 sightRange &lt;= 0 时用它兜底；
+        /// 部队与城池分别有独立的 fogTroopSight / fogCitySight。
+        /// 0 = 只看见自身格；负数会被系统夹紧到 0。
+        /// </summary>
+        [JsonProperty] public int fogDefaultSight = 4;
+
+        /// <summary>
+        /// 部队视野半径（hex 环数）。部队 <c>TroopType.sightRange</c> 缺省时改用本值。
+        /// 默认 4，与城池默认 6 区分，便于表现“据点比野战部队看得远”。
+        /// </summary>
+        [JsonProperty] public int fogTroopSight = 4;
+
+        /// <summary>
+        /// 城池视野半径（hex 环数）。城池按 <c>BuildingBase</c> 处理，
+        /// 但其 sightRange 缺省时改用本值，让城池天然比普通建筑看得远。
+        /// </summary>
+        [JsonProperty] public int fogCitySight = 6;
+
+        /// <summary>
+        /// 未探索区域的羊皮纸遮罩颜色（ARGB 十六进制，如 -6177820 = 0xFFD9C8A8）。
+        /// Alpha 用于与地形混合的强度，取值 0~255。
+        /// </summary>
+        [JsonProperty] public int fogUnexploredColor = unchecked((int)0xFFD9C8A8);
+
+        /// <summary>
+        /// 已探索但无视野区域的黑色迷雾颜色（ARGB 十六进制，默认约 75% 不透明黑）。
+        /// 该遮罩只压暗地形，城池模型不受影响。
+        /// </summary>
+        [JsonProperty] public int fogExploredColor = unchecked((int)0xBF101018);
+
+        #endregion
+
         /// <summary>
         /// 兵种克制(小数)
         /// </summary>

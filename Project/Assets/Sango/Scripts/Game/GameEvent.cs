@@ -312,6 +312,32 @@ namespace Sango.Core
         public static EventDelegate<Force, City, Troop, Person> OnDiscoverEnemyTroop;
 
         /// <summary>
+        /// 迷雾模式下敌方部队第一次进入玩家视野（每支部队只派发一次）。
+        /// 参数：敌方部队、进入视野时所在格；是否属于“目标为我方城池”的军师提醒由 Force 侧判断。
+        /// </summary>
+        public static EventDelegate<Troop, Cell> OnEnemyTroopFirstVisible;
+
+        /// <summary>
+        /// 战争迷雾状态更新完成（全量或增量重算后由 FogSystem 派发）。
+        /// 渲染层据此把已探索/当前可见写回地形遮罩，UI 也可订阅刷新小地图。
+        /// 无参数：读取 FogSystem.Instance.State 获取当前状态。
+        /// </summary>
+        public static EventDelegate OnFogUpdated;
+
+        /// <summary>
+        /// 建筑对象加入剧本（新建 / 读档生成 / 编辑器放置）。
+        /// 战争迷雾据此在结构性变化后立即重算视野源；未完工建筑由 OnBuildingComplete 再刷一次。
+        /// 参数：建筑、剧本。
+        /// </summary>
+        public static EventDelegate<Building, Scenario> OnBuildingCreated;
+
+        /// <summary>
+        /// 建筑对象从剧本移除（拆除 / 战斗摧毁）。
+        /// 参数：建筑、剧本。建筑可能是未完工状态，订阅方自行判断是否需要刷新。
+        /// </summary>
+        public static EventDelegate<Building, Scenario> OnBuildingDestroyed;
+
+        /// <summary>
         /// 建筑建造完成
         /// </summary>
         public static EventDelegate<Building, SangoObjectList<Person>> OnBuildingComplete;

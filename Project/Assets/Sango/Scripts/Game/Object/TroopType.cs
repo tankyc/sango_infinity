@@ -120,6 +120,14 @@ namespace Sango.Core
         [JsonProperty] public int def;
 
         /// <summary>
+        /// 战争迷雾视野半径（hex 环数）。0 或负数 = 回退到 <c>ScenarioVariables.fogTroopSight</c>。
+        /// 与 <see cref="move"/> 同源放在兵种表，便于区分侦察骑兵 / 普通兵种的视野。
+        ///
+        /// 【原版无对应实现】Open311 兵种表没有视野字段（全图可见）；本项是本项目战争迷雾的可配置来源。
+        /// </summary>
+        [JsonProperty] public int sightRange;
+
+        /// <summary>
         /// 移动力
         /// </summary>
         [JsonProperty] public int move;

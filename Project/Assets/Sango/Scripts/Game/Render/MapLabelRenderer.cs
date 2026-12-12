@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using Sango.Core;
 
 namespace Sango.Render
 {
@@ -86,6 +87,65 @@ namespace Sango.Render
 
         /// <summary>内容（文字 / 颜色 / 字号）是否需要刷新；位置与朝向每帧同步，不依赖此标记。</summary>
         bool dirty = true;
+
+        // ───────────────────────────── 战争迷雾 ─────────────────────────────
+
+        /// <summary>是否已订阅迷雾更新事件（OnEnable/OnDisable 成对维护）。</summary>
+        bool fogSubscribed;
+
+        /// <summary>当前迷雾是否启用；关闭时标签按原逻辑全显。</summary>
+        bool fogEnabled;
+
+        void OnEnable()
+        {
+            GameEvent.OnFogUpdated += OnFogUpdated;
+            fogSubscribed = true;
+            dirty = true;
+        }
+
+        void OnDisable()
+        {
+            if (!fogSubscribed)
+                return;
+            GameEvent.OnFogUpdated -= OnFogUpdated;
+            fogSubscribed = false;
+        }
+
+        /// <summary>迷雾状态变更：重新计算启用标记并强制刷新一次内容显隐。</summary>
+        void OnFogUpdated()
+        {
+            FogSystem fogSystem = FogSystem.Instance;
+            bool enabled = fogSystem != null && fogSystem.IsActive;
+            if (enabled != fogEnabled || enabled)
+            {
+                fogEnabled = enabled;
+                dirty = true;
+            }
+        }
+
+        /// <summary>
+        /// 该标注所在格是否应显示。未探索格隐藏；已探索但无视野格仍显示（属于"地形信息"）。
+        /// 迷雾未启用 / 取不到格子时一律显示，保持原行为。
+        /// </summary>
+        bool CanShowLabelUnderFog(MapLabel label)
+        {
+            if (!fogEnabled)
+                return true;
+
+            FogSystem fogSystem = FogSystem.Instance;
+            if (fogSystem == null || fogSystem.State == null)
+                return true;
+
+            Scenario scenario = Scenario.Cur;
+            if (scenario == null || scenario.Map == null)
+                return true;
+
+            Cell cell = scenario.Map.GetCell(label.transform.position);
+            if (cell == null)
+                return true;
+
+            return fogSystem.State.IsExplored(cell.x, cell.y);
+        }
 
         // ───────────────────────────── billboard 参数（取自 prefab） ─────────────────────────────
 
@@ -242,8 +302,9 @@ namespace Sango.Render
             if (!refreshContent)
                 return;
 
-            // ③ 内容：文字为空或标注不可见时整棵视图关掉（关 GameObject 比关 Text 更彻底）
-            bool show = label.CanRenderLabel;
+            // ③ 内容：文字为空 / 标注不可见 / 位于未探索迷雾区时整棵视图关掉
+            //    （关 GameObject 比关 Text 更彻底）
+            bool show = label.CanRenderLabel && CanShowLabelUnderFog(label);
             if (view.root.activeSelf != show)
                 view.root.SetActive(show);
             if (!show)

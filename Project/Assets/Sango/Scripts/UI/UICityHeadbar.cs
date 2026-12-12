@@ -39,13 +39,24 @@ namespace Sango.UI
             // 与玩家的同盟 / 停战标记：玩家自己的城不显示，判定基准与部队头顶一致
             UpdateAllianceState(state, building);
             food.enabled = false;
-            number.text = city.troops.ToString();
+
+            // 战争迷雾：黑雾区（已探索但当前无视野）的城池只保留名称，隐藏兵力等数据。
+            // fogHideDetail 由 FogSystem 通过 BuildingBaseRender.SetFogDetailHidden 写入。
+            if (number != null)
+            {
+                number.enabled = !fogHideDetail;
+                if (!fogHideDetail)
+                    number.text = city.troops.ToString();
+            }
             if (info != null)
-                info.enabled = showIndo;
-            string cityInfo = $"(人:{city.allPersons.Count}闲:{city.freePersons.Count})俘虏:{city.captiveList.Count},建:{city.GetInteriorCellUsedCount()}/{city.InteriorCellCount}\n[商:{city.commerce},农:{city.agriculture}治:{city.security},训:{city.morale}]\n<金:{city.gold}+{city.totalGainGold}><粮:{city.food}+{city.totalGainFood}>\n枪:{city.itemStore.GetNumber(2)},刀:{city.itemStore.GetNumber(3)}驽:{city.itemStore.GetNumber(4)},马:{city.itemStore.GetNumber(5)}\n船:{city.itemStore.GetNumber(9)},冲车:{city.itemStore.GetNumber(7)}井阑:{city.itemStore.GetNumber(8)}";
-            if (city.IsBorderCity)
-                cityInfo = $"*{cityInfo}";
-            info.text = cityInfo;
+                info.enabled = !fogHideDetail && showIndo;
+            if (!fogHideDetail)
+            {
+                string cityInfo = $"(人:{city.allPersons.Count}闲:{city.freePersons.Count})俘虏:{city.captiveList.Count},建:{city.GetInteriorCellUsedCount()}/{city.InteriorCellCount}\n[商:{city.commerce},农:{city.agriculture}治:{city.security},训:{city.morale}]\n<金:{city.gold}+{city.totalGainGold}><粮:{city.food}+{city.totalGainFood}>\n枪:{city.itemStore.GetNumber(2)},刀:{city.itemStore.GetNumber(3)}驽:{city.itemStore.GetNumber(4)},马:{city.itemStore.GetNumber(5)}\n船:{city.itemStore.GetNumber(9)},冲车:{city.itemStore.GetNumber(7)}井阑:{city.itemStore.GetNumber(8)}";
+                if (city.IsBorderCity)
+                    cityInfo = $"*{cityInfo}";
+                info.text = cityInfo;
+            }
 
             bg.enabled = building.BelongForce != null;
             // 边框：玩家自己的边境城（红） / 同盟·停战势力的城池（蓝）
@@ -56,8 +67,9 @@ namespace Sango.UI
                 bg.color = building.BelongForce.Color;
             }
 
+            // 军团编号与特性图标同属"数据面板"，黑雾区一并隐藏，仅留名称与势力色边框。
             Corps corps = building.BelongCorps;
-            if (corps != null && corps.IsPlayer && corps.Index > 1)
+            if (!fogHideDetail && corps != null && corps.IsPlayer && corps.Index > 1)
             {
                 corpsNode.SetActive(true);
                 corpsImg.color = building.BelongCorps.Color;
@@ -68,7 +80,10 @@ namespace Sango.UI
                 corpsNode.SetActive(false);
             }
 
-            UpdateFeatureIcons(city);
+            if (fogHideDetail)
+                HideFeatureIcons();
+            else
+                UpdateFeatureIcons(city);
         }
 
         /// <summary>
@@ -132,6 +147,23 @@ namespace Sango.UI
         }
 
         /// <summary>
+        /// 黑雾区隐藏全部特性图标，并清掉判重键以便重新进入视野后能正确重建。
+        /// </summary>
+        void HideFeatureIcons()
+        {
+            if (featrueImgs == null)
+                return;
+            for (int i = 0; i < featrueImgs.Length; i++)
+            {
+                Image img = featrueImgs[i];
+                if (img != null && img.gameObject.activeSelf)
+                    img.gameObject.SetActive(false);
+            }
+            System.Array.Clear(lastFeatureIconKeys, 0, lastFeatureIconKeys.Length);
+            System.Array.Clear(lastFeatureIconIds, 0, lastFeatureIconIds.Length);
+        }
+
+        /// <summary>
         /// 刷新城池边框（<see cref="boder"/>）。
         ///
         /// 【口径】
@@ -183,8 +215,9 @@ namespace Sango.UI
 
         void OnCityHeadbarShowInfoChange()
         {
+            // 黑雾区只保留城名：即使外部切换了“显示内政信息”，也不能把详情重新打开。
             if (info != null)
-                info.enabled = showIndo;
+                info.enabled = showIndo && !fogHideDetail;
         }
     }
 }

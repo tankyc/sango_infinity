@@ -49,6 +49,16 @@ namespace Sango
         Matrix4x4[] _matrixes;
         float[] _ani_start_time;
         MaterialPropertyBlock _mpb;
+
+        /// <summary>战争迷雾裁切开关的 Shader 属性 Id。</summary>
+        static readonly int FogClipDisabledId = Shader.PropertyToID("_FogClipDisabled");
+
+        /// <summary>
+        /// 是否跳过逐像素迷雾裁切。部队显隐由 FogSystem 按逻辑格写入 MapObject.fogHidden，
+        /// 移动插值期间不能再用兵模当前像素位置裁切，否则会闪断。
+        /// </summary>
+        bool fogClipDisabled;
+
         private Mesh mesh;
         public Material material;
         public Material[] aniMaterials = new Material[(int)TroopAniType.Max];
@@ -140,6 +150,19 @@ namespace Sango
         {
             material.SetFloat("_Alpha", a);
         }
+
+        /// <summary>
+        /// 设置兵模实例是否跳过迷雾裁切。这里保留原有的动画 MaterialPropertyBlock，
+        /// 只在同一个块里追加开关，不额外增加 draw call。
+        /// </summary>
+        /// <param name="disabled">true 跳过 shader 逐像素裁切，交由 CPU 按逻辑格隐藏</param>
+        public void SetFogClipDisabled(bool disabled)
+        {
+            fogClipDisabled = disabled;
+            if (_mpb != null)
+                _mpb.SetFloat(FogClipDisabledId, disabled ? 1f : 0f);
+        }
+
         public void SetMaskColor(Color c)
         {
             material.SetColor("_MaskColor", c);
@@ -228,6 +251,8 @@ namespace Sango
 
             _mpb = new MaterialPropertyBlock();
             _mpb.SetFloatArray("_StartTime", _ani_start_time);
+            // InitMesh 可能在对象池复用后重新执行，这里按当前开关补写一次。
+            _mpb.SetFloat(FogClipDisabledId, fogClipDisabled ? 1f : 0f);
         }
 
         /// <summary>

@@ -97,6 +97,12 @@ namespace Sango.Core.Event
                 a.AddLike(b, DiplomacyRules.AllianceLikeGain);
 
             Log.Info($"事件：{a.Name} 与 {b.Name} 建立{TypeName(type)}（{duration} 个月）");
+            // 与 DiplomacyActionAlliance / DiplomacyActionTruce 保持同一事件口径；
+            // FogSystem 只订阅 Alliance，不会因 Truce 改共享视野。
+            if (type == AllianceType.Alliance)
+                GameEvent.OnDiplomacyAlliance?.Invoke(a, b, true);
+            else if (type == AllianceType.Truce)
+                GameEvent.OnDiplomacyTruce?.Invoke(a, b, true);
             return true;
         }
 
