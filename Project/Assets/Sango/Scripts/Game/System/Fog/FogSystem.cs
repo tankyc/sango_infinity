@@ -779,6 +779,15 @@ namespace Sango.Core
             return State != null && State.IsVisible(x, y);
         }
 
+        /// <summary>
+        /// UI 查询口径：迷雾关闭或世界尚未就绪时一律视为已探索；
+        /// 迷雾开启时只看探索记忆位，已探索格（即使当前在黑雾中）也允许展示完整地格信息。
+        /// </summary>
+        public bool IsCellExplored(int x, int y)
+        {
+            return !IsActive || State == null || State.IsExplored(x, y);
+        }
+
         /// <summary>清空敌军可见性边沿跟踪；重开 / 读档 / 开关迷雾时静默重建基线。</summary>
         void ResetEnemyVisionTracking()
         {

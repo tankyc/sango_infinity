@@ -129,6 +129,13 @@ namespace Sango.Core
         /// </summary>
         public bool MobileCancel { get; set; } = true;
 
+        /// <summary>
+        /// 地图边缘移动保留范围（单位：格）。
+        /// 相机观察点会被限制在距离地图边缘至少该格数对应的世界距离内，
+        /// 固定为格数换算，不再按地图尺寸比例推导。默认 20 格。
+        /// </summary>
+        public int MapEdgeReserveCells { get; set; } = 20;
+
         #endregion
 
         #region 语言设置
@@ -605,6 +612,9 @@ namespace Sango.Core
             PlayerPrefs.SetFloat("KeyboardMoveSpeed", KeyboardMoveSpeed);
             PlayerPrefs.SetInt("MovementMode", MovementMode);
             PlayerPrefs.SetInt("MobileCancel1", MobileCancel ? 1 : 0);
+            PlayerPrefs.SetInt("MapEdgeReserveCells", MapEdgeReserveCells);
+            // 立即把格数换算并写入当前镜头（进图前 MapRender 为空时由 OnScenarioInit 再补一次）
+            ApplyMapEdgeReserve();
 #if UNITY_ANDROID || UNITY_IPHONE
             if(Window.Instance.IsOpen("window_game"))
             {
@@ -690,6 +700,7 @@ namespace Sango.Core
             KeyboardMoveSpeed = PlayerPrefs.GetFloat("KeyboardMoveSpeed", 300f);
             MovementMode = PlayerPrefs.GetInt("MovementMode", 0);
             MobileCancel = PlayerPrefs.GetInt("MobileCancel1", 1) == 1;
+            MapEdgeReserveCells = PlayerPrefs.GetInt("MapEdgeReserveCells", 20);
             // 语言设置
             Language = PlayerPrefs.GetString("Language", "zh-CN");
 
@@ -732,6 +743,7 @@ namespace Sango.Core
             KeyboardMoveSpeed = 300f;
             MovementMode = 0;
             MobileCancel = true;
+            MapEdgeReserveCells = 20;
 
             // 语言设置
             Language = "zh-CN";
@@ -986,6 +998,13 @@ namespace Sango.Core
             {
                 MovementMode = value;
             });
+
+            // 地图边缘移动保留范围（格）：固定格数换算，不按地图尺寸比例推导
+            setting.AddSliderItem("地图边缘保留范围(格)", MapEdgeReserveCells, 0, 60, (value) =>
+            {
+                MapEdgeReserveCells = value;
+                ApplyControlSettings();
+            });
         }
 
         /// <summary>
@@ -1002,6 +1021,20 @@ namespace Sango.Core
 
             // 同步镜头最远距离到新剧本的 MapCamera
             ApplyCameraDistance();
+
+            // 地图加载完成后再按格数重算边缘保留范围，覆盖地图存档里旧的 safeBoder 比例值
+            ApplyMapEdgeReserve();
+        }
+
+        /// <summary>
+        /// 把"地图边缘保留范围（格）"换算成世界距离并写入当前 MapCamera。
+        /// 每格世界尺寸取渲染网格的 gridSize（缺省 20），因此同一格数在不同尺寸地图上含义一致。
+        /// </summary>
+        public void ApplyMapEdgeReserve()
+        {
+            if (Sango.Render.MapRender.Instance == null)
+                return;
+            Sango.Render.MapRender.Instance.SetMapEdgeReserveCells(MapEdgeReserveCells);
         }
         #endregion
 
@@ -1019,6 +1052,7 @@ namespace Sango.Core
             {
                 Sango.Render.MapRender.Instance.SetKeyBoardMoveSpeed(KeyboardMoveSpeed);
             }
+
         }
         #endregion
 
@@ -1093,6 +1127,7 @@ namespace Sango.Core
             KeyboardMoveSpeed = 300f;
             MobileCancel = true;
             MovementMode = 0;
+            MapEdgeReserveCells = 20;
 
             // 语言设置
             Language = "zh-CN";
@@ -1138,6 +1173,7 @@ namespace Sango.Core
                 IsPostProcessingEnabled = IsPostProcessingEnabled,
                 KeyboardMoveSpeed = KeyboardMoveSpeed,
                 MovementMode = MovementMode,
+                MapEdgeReserveCells = MapEdgeReserveCells,
                 Language = Language,
                 IsLargeFontEnabled = IsLargeFontEnabled,
                 LargeFontScaleFactor = LargeFontScaleFactor,
@@ -1173,6 +1209,7 @@ namespace Sango.Core
             IsPostProcessingEnabled = snapshot.IsPostProcessingEnabled;
             KeyboardMoveSpeed = snapshot.KeyboardMoveSpeed;
             MovementMode = snapshot.MovementMode;
+            MapEdgeReserveCells = snapshot.MapEdgeReserveCells;
             Language = snapshot.Language;
             IsLargeFontEnabled = snapshot.IsLargeFontEnabled;
             LargeFontScaleFactor = snapshot.LargeFontScaleFactor;
@@ -1300,6 +1337,11 @@ namespace Sango.Core
         /// 移动方式（0=自动，1=手动）
         /// </summary>
         public int MovementMode { get; set; }
+
+        /// <summary>
+        /// 地图边缘移动保留范围（格）
+        /// </summary>
+        public int MapEdgeReserveCells { get; set; } = 20;
 
         /// <summary>
         /// 当前语言

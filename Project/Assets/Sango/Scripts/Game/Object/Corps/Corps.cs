@@ -69,25 +69,50 @@ namespace Sango.Core
         };
 
         /// <summary>
-        /// 军团名称
+        /// 军团名称（统一显示格式："编号.君主名字"，整段用军团颜色标注）。
+        ///
+        /// 【显示格式】形如 &lt;color=#RRGGBB&gt;1.曹操&lt;/color&gt;：
+        ///   · 编号取 <see cref="number"/> 的阿拉伯数字（1~50）；
+        ///   · 君主名字取所属势力君主（Force.mGovernor）的名字，不能用它的 ColorName，
+        ///     否则内层 &lt;color&gt; 标签会覆盖外层军团颜色；
+        ///   · 整段用本军团颜色 <see cref="Color"/> 转成 #RRGGBB 后包裹。
         /// </summary>
-        public override string Name
-        {
-            get { return $"{BelongForce?.ColorName}第{numberTxt[number]}军团"; }
-        }
+        public override string Name => BuildColoredName();
 
         /// <summary>
-        /// 军团名称
+        /// 军团番号名（与 <see cref="Name"/> 同格式，供编辑器列表 / 排序列使用）。
         /// </summary>
-        public string ForceNumberName
-        {
-            get { return $"{BelongForce?.ColorName}第{numberTxt[number]}军团"; }
-        }
+        public string ForceNumberName => BuildColoredName();
 
         /// <summary>
-        /// 带颜色的军团名称
+        /// 带军团颜色的名称（与 <see cref="Name"/> 同格式，供对话框 / 消息文本使用）。
         /// </summary>
-        public string ColorName { get { return $"<color=#7CCADB>第{numberTxt[number]}军团</color>"; } }
+        public string ColorName => BuildColoredName();
+
+        /// <summary>
+        /// 生成带军团颜色的军团名："{编号}.{君主名字}"。
+        ///
+        /// 【颜色来源】从 <see cref="colors"/> 按编号取色，经 UnityEngine.ColorUtility.ToHtmlStringRGB
+        /// 转成富文本需要的 #RRGGBB（忽略 Alpha 通道，与项目其它 ColorName 约定一致）。
+        /// 【越界防护】编辑器里可能出现 number 为 0 或超出 1~50 的临时数据，
+        /// 直接索引 colors[number - 1] 会抛异常，这里回退为白色，保证名称始终可读。
+        /// 【空值防护】势力 / 君主尚未解析（OnScenarioPrepare 之前）时君主名为空，
+        /// 只显示"编号."，不抛 NullReferenceException。
+        /// </summary>
+        /// <returns>形如 &lt;color=#00FFFF&gt;1.曹操&lt;/color&gt; 的富文本字符串</returns>
+        string BuildColoredName()
+        {
+            // 取军团颜色对应的 #RRGGBB；编号越界时回退白色
+            int colorIndex = number - 1;
+            UnityEngine.Color corpsColor = colorIndex >= 0 && colorIndex < colors.Length
+                ? colors[colorIndex]
+                : UnityEngine.Color.white;
+            string colorHex = "#" + UnityEngine.ColorUtility.ToHtmlStringRGB(corpsColor);
+
+            // 君主名用纯文本 Name，不能用 ColorName（会嵌套 <color> 覆盖军团色）
+            string governorName = BelongForce?.mGovernor?.Name ?? BelongForce?.Name ?? string.Empty;
+            return $"<color={colorHex}>{number}.{governorName}</color>";
+        }
 
         /// <summary>
         /// 所属势力

@@ -162,6 +162,20 @@ namespace Sango.Core
         public Newtonsoft.Json.Linq.JArray actionEntities;
 
 
+        /// <summary>
+        /// 创建供 UI 临时使用的浅拷贝行。
+        ///
+        /// 【用途】道具选择器需要把“同一件道具 + 不同持有者”展示成不同行，
+        /// 因此必须给每一行一个独立对象；这里复制字段后由调用方改写 <see cref="Id"/>
+        /// 作为行标识。features / actionEntities 等引用型字段与原件共享，
+        /// 只允许读取，不能把返回对象写回剧本数据或在其上做修改。
+        /// </summary>
+        /// <returns>字段值与本对象一致的新实例</returns>
+        public ItemType CreateRuntimeRowCopy()
+        {
+            return (ItemType)MemberwiseClone();
+        }
+
         public bool IsValid(Force force)
         {
             if (validTechId > 0)

@@ -262,7 +262,10 @@ namespace Sango.Tools
         {
             camera.keyBoardMoveSpeed = Tools.EditorUtility.FloatField(camera.keyBoardMoveSpeed, "键盘移动速度");
             camera.limitDistance = Tools.EditorUtility.Vector2Field(camera.limitDistance, "相机距离");
-            camera.safeBoder = Tools.EditorUtility.FloatField(camera.safeBoder, "边界距离");
+            // 地图边缘保留范围改为按"格"配置，内部按每格世界尺寸换算 safeBoder
+            int cells = Tools.EditorUtility.IntField(camera.mapEdgeReserveCells, "边缘保留(格)");
+            if (cells != camera.mapEdgeReserveCells)
+                camera.SetMapEdgeReserveCells(cells);
         }
 
     }

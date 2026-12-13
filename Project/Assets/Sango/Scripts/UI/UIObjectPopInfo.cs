@@ -80,6 +80,14 @@ using Sango.Core; namespace Sango.UI
                 return;
             }
 
+            // 迷雾开启且该格尚未探索：不显示任何建筑 / 城池 / 港口 / 关卡 / 部队详情。
+            // 已探索格即使在黑雾中也照常展示；坐标提示由 UIGame.cellInfoLabel 负责。
+            FogSystem fog = FogSystem.Instance;
+            if (fog != null && !fog.IsCellExplored(cell.x, cell.y))
+            {
+                ResetAllPanel(null);
+                return;
+            }
 
             if (ContextMenu.IsVisible())
             {

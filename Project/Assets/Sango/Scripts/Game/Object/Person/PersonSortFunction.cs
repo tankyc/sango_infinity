@@ -404,15 +404,17 @@ namespace Sango.Core
                     {
                         titleList.Add(SortByName);
                         titleList.Add(SortByState);
-                        //                        titleList.Add(SortByTroopsLimit);//删
                         titleList.Add(SortByCommand);
                         titleList.Add(SortByStrength);
                         titleList.Add(SortByIntelligence);
                         titleList.Add(SortByPolitics);
                         titleList.Add(SortByGlamour);
                         titleList.Add(SortByStamina);
-                        //剧本缺 伤病、道具  保留空位
-                        //                        titleList.Add(SortByFeatureList);//删
+                        titleList.Add(SortByInjury);
+                        titleList.Add(SortByEquippedWeapon);
+                        titleList.Add(SortByEquippedArmor);
+                        titleList.Add(SortByEquippedHorse);
+                        titleList.Add(SortByEquippedTreasure);
                         break;
                     }
                 case PersonSortGroupType.Feature:
@@ -454,7 +456,7 @@ namespace Sango.Core
                         titleList.Add(SortByName);
                         titleList.Add(SortByOfficial);
                         titleList.Add(SortByTroopsLimit);
-                        //剧本缺 俸禄 保留空位
+                        titleList.Add(SortByCost);
                         titleList.Add(SortByPersonality);
                         titleList.Add(SortByAge);
                         titleList.Add(SortBySex);
@@ -2292,6 +2294,20 @@ namespace Sango.Core
             valueStrGetCall = x => x == null || x.EquippedArmor == null ? "—" : x.EquippedArmor.Name,
             valueSortFunc = (a, b) => SangoObject.Compare(a == null ? null : a.EquippedArmor, b == null ? null : b.EquippedArmor),
             valueObjGet = x => x == null ? null : x.EquippedArmor,
+            valueObjSet = null,
+        };
+
+        /// <summary>
+        /// 宝物排序标题（显示装备的宝物名，装备修改方式未定，暂不支持编辑）。
+        /// 与武器 / 铠甲 / 马匹列同一套口径，只读展示，不参与编辑。
+        /// </summary>
+        public static SortTitle SortByEquippedTreasure = new SortTitle()
+        {
+            name = "宝物",
+            width = 4.00f,
+            valueStrGetCall = x => x == null || x.EquippedTreasure == null ? "—" : x.EquippedTreasure.Name,
+            valueSortFunc = (a, b) => SangoObject.Compare(a == null ? null : a.EquippedTreasure, b == null ? null : b.EquippedTreasure),
+            valueObjGet = x => x == null ? null : x.EquippedTreasure,
             valueObjSet = null,
         };
 

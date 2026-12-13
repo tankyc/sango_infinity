@@ -164,13 +164,23 @@ namespace Sango.Core
         public static SortTitle SortByName = new SortTitle()
         {
             // 名字列：宽度按剧本参数"名字最大支持字数"计算(1.05×字数)；
-            // 军团名显示为"第N军团"，需额外预留 4 个字
+            // 军团名现显示为"编号.君主名"，额外预留 4 字作为富文本标签/长君主名的宽度余量（沿用旧值，避免列宽突变）
             isNameColumn = true,
             nameExtraChars = 4,
             name = "名字",
             width = 7.00f,
             valueStrGetCall = x => x.ForceNumberName,
-            valueSortFunc = (a, b) => a.ForceNumberName.CompareTo(b.ForceNumberName),
+            // 名称现在带军团颜色标签（<color=#RRGGBB>编号.君主名</color>），
+            // 直接比较整串会先按颜色十六进制排序，看起来像乱序；改为按"编号→君主名"排序
+            valueSortFunc = (a, b) =>
+            {
+                int byNumber = a.number.CompareTo(b.number);
+                if (byNumber != 0) return byNumber;
+                return string.Compare(
+                    a.BelongForce?.mGovernor?.Name ?? a.BelongForce?.Name ?? "",
+                    b.BelongForce?.mGovernor?.Name ?? b.BelongForce?.Name ?? "",
+                    System.StringComparison.Ordinal);
+            },
             valueObjGet = x => x.ForceNumberName,
         };
 
@@ -182,7 +192,7 @@ namespace Sango.Core
         {
             name = "军团",
             width = 5.00f,
-            valueStrGetCall = x => $"{x.BelongForce.ColorName}第{x.number}军团",
+            valueStrGetCall = x => x.ColorName,
             valueSortFunc = (a, b) => a.number.CompareTo(b.number),
             valueObjGet = x => x.number,
             valueObjSet = (x, v) => x.number = (int)v,

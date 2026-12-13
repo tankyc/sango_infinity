@@ -46,7 +46,48 @@ namespace Sango.Render
         public float keyBoardMoveSpeed = 300f;
         public float rotSpeed = 0.1f;
 
+        /// <summary>
+        /// 地图边缘移动保留距离（世界单位）。
+        /// 该值不再按地图尺寸比例推导，而是由 <see cref="mapEdgeReserveCells"/> 按每格世界尺寸换算得到。
+        /// </summary>
         public float safeBoder = 560f;
+
+        /// <summary>
+        /// 地图边缘移动保留范围（格）。固定格数，跨地图含义一致；默认 20 格。
+        /// </summary>
+        public int mapEdgeReserveCells = 20;
+
+        /// <summary>
+        /// 当前地图每格对应的世界单位数，用于把"格"换算为边界距离。
+        /// 优先取渲染网格尺寸（随地图二进制加载），非法时回退 20。
+        /// </summary>
+        private float CellWorldSize
+        {
+            get
+            {
+                float size = (map != null && map.mapGrid != null) ? map.mapGrid.gridSize : 0f;
+                return size > 0f ? size : 20f;
+            }
+        }
+
+        /// <summary>
+        /// 设置地图边缘保留范围（格）：按当前格宽换算为世界距离并立即重新钳制观察点。
+        /// </summary>
+        /// <param name="cells">保留格数，负数按 0 处理，上限 120 格</param>
+        public void SetMapEdgeReserveCells(int cells)
+        {
+            if (cells < 0)
+                cells = 0;
+            else if (cells > 120)
+                cells = 120;
+
+            mapEdgeReserveCells = cells;
+            safeBoder = cells * CellWorldSize;
+
+            // 立即生效：用当前观察点重走一次 setter 的边界钳制逻辑
+            if (map != null && map.mapData != null)
+                position = look_position;
+        }
 
         bool changed = false;
 
@@ -262,7 +303,11 @@ namespace Sango.Render
 
             if (versionCode >= 9)
             {
-                safeBoder = reader.ReadSingle();
+                // 旧格式存的是世界距离；折算回格数，使"格"成为唯一口径（游戏内会由设置再覆盖）。
+                float legacyBorder = reader.ReadSingle();
+                float cellSize = CellWorldSize;
+                mapEdgeReserveCells = Mathf.Clamp(Mathf.RoundToInt(legacyBorder / cellSize), 0, 120);
+                safeBoder = mapEdgeReserveCells * cellSize;
             }
 
             //fov = reader.ReadSingle();

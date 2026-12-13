@@ -1214,6 +1214,16 @@ namespace Sango.Render
         }
 
         /// <summary>
+        /// 设置地图边缘移动保留范围（格），由 MapCamera 按每格世界尺寸换算为边界距离。
+        /// </summary>
+        /// <param name="cells">保留格数</param>
+        public void SetMapEdgeReserveCells(int cells)
+        {
+            if (mapCamera == null) return;
+            mapCamera.SetMapEdgeReserveCells(cells);
+        }
+
+        /// <summary>
         /// 设置最大视野
         /// </summary>
         /// <param name="m"></param>

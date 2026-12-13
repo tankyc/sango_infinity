@@ -134,6 +134,16 @@ namespace Sango.UI
                 cellInfoLabel.text = "";
                 return;
             }
+
+            // 迷雾开启且该格尚未探索：只暴露坐标，不显示地形 / 归属 / 可建性等信息。
+            // 已探索格即使在黑雾中也展示完整信息。
+            FogSystem fog = FogSystem.Instance;
+            if (fog != null && !fog.IsCellExplored(cell.x, cell.y))
+            {
+                cellInfoLabel.text = $"坐标: ({cell.x}, {cell.y}) (不可见)";
+                return;
+            }
+
             if (cell.moveAble)
             {
                 string cityName = cell.BelongCity != null ? cell.BelongCity.Name : "--";

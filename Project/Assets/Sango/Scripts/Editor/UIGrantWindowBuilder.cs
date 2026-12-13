@@ -44,7 +44,7 @@ namespace Sango.EditorTools
         static UnityEngine.Sprite bgSprite;
         static UnityEngine.Sprite labelSprite;
 
-        [MenuItem("SangoTools/构建授予宝物窗口")]
+        [MenuItem("SangoTools/构建授予没收窗口")]
         public static void Build()
         {
             uiFont = AssetDatabase.LoadAssetAtPath<Font>(FontPath);
@@ -113,7 +113,7 @@ namespace Sango.EditorTools
             RectTransform leftRect = TopLeft(leftCol, 0f, 0f, 300f, colHeight);
             AddPanelBg(leftCol, null);
 
-            Text leftTitle = AddText(leftCol, "list_title", "珍品", 24, TextAnchor.MiddleLeft, Color.white);
+            Text leftTitle = AddText(leftCol, "list_title", "全势力宝物", 24, TextAnchor.MiddleLeft, Color.white);
             TopLeft(leftTitle.gameObject, 12f, 6f, 276f, 28f);
 
             GameObject scroll = NewUI("itemScroll", leftCol.transform);
@@ -234,7 +234,7 @@ namespace Sango.EditorTools
             Stretch(actionLabel.GetComponent<RectTransform>(), 0f, 0f, 0f, 0f);
             actionField.label = actionLabel;
 
-            Text actionTitle = AddText(panel, "action_title", "技巧点", 22, TextAnchor.MiddleRight, new Color(1f, 1f, 1f, 0.8f));
+            Text actionTitle = AddText(panel, "action_title", "行动力", 22, TextAnchor.MiddleRight, new Color(1f, 1f, 1f, 0.8f));
             RectTransform actionTitleRect = TopLeft(actionTitle.gameObject, 0f, 0f, 90f, 26f);
             actionTitleRect.anchorMin = new Vector2(1f, 0f);
             actionTitleRect.anchorMax = new Vector2(1f, 0f);
@@ -263,9 +263,10 @@ namespace Sango.EditorTools
             window.hintLabel = hintLabel;
             window.sureButton = okButton;
             window.cancelButton = cancelButton;
+            window.actionTitleLabel = actionTitle;
 
             if (title != null)
-                title.text = "授予宝物";
+                title.text = "授予没收";
 
             // ============ 保存 ============
             System.IO.Directory.CreateDirectory(PrefabDir);

@@ -166,6 +166,23 @@ namespace Sango.Core
         }
 
         /// <summary>
+        /// 是否为本势力在职武将（不要求"在当前城 / 未出征"）。
+        /// 用于跨城没收原持有人：宝物列表要覆盖全势力，原持有人可能在别的城或随军出征。
+        /// 在野 / 俘虏 / 死亡一律不算，避免把道具从不可用对象身上取走。
+        /// </summary>
+        /// <param name="person">待判定武将</param>
+        /// <param name="force">势力</param>
+        /// <returns>本势力在职武将返回 true</returns>
+        public static bool IsForceMember(Person person, Force force)
+        {
+            if (person == null || force == null)
+                return false;
+            if (!person.IsAlive || person.IsDead || person.IsWild || person.IsPrisoner)
+                return false;
+            return person.BelongForce == force;
+        }
+
+        /// <summary>
         /// 装备变更的技巧点成本（授予或没收**一件**珍品）。
         /// 口径取自剧本设置 <see cref="ScenarioVariables.itemChangeTechniqueCost"/>，默认 50；
         /// 配 0 = 免费。所有调用方都从这里取值，禁止硬编码（与规则 32 的"数值走配置"一致）。
@@ -307,13 +324,19 @@ namespace Sango.Core
         /// 因为它是先取出再放回被替换的旧件，净占位不增加）。
         /// 国库容量 v1 暂不设上限（策划案 4.2，<see cref="Force.TreasuryLimit"/> 为 0 即不限），
         /// 此时 <see cref="Force.CanAddTreasury"/> 恒为 true，<see cref="ReasonTreasuryFull"/> 不会触发。
+        ///
+        /// 【跨城没收】<paramref name="checkInCity"/> = false 时只要求"本势力在职武将"
+        /// （<see cref="IsForceMember"/>），不再要求正好站在执行城市。宝库/授予没收界面要
+        /// 列出全势力宝物并把外城武将身上的宝物转授他人，需要先从原持有者身上取回，
+        /// 因此必须放开城市限制；玩家侧新目标武将仍走默认的"本城"口径。
         /// </summary>
         /// <param name="city">执行操作的城市</param>
         /// <param name="person">目标武将</param>
         /// <param name="item">待没收珍品</param>
         /// <param name="reason">不通过时的中文原因（通过时为空串）</param>
+        /// <param name="checkInCity">true = 沿用"本城武将"口径；false = 允许本势力任意城武将</param>
         /// <returns>可没收返回 true</returns>
-        public static bool CanConfiscate(City city, Person person, ItemType item, out string reason)
+        public static bool CanConfiscate(City city, Person person, ItemType item, out string reason, bool checkInCity = true)
         {
             if (item == null || !item.IsRareItem())
             {
@@ -321,7 +344,9 @@ namespace Sango.Core
                 return false;
             }
 
-            if (!IsGrantTarget(person, city))
+            bool validPerson = checkInCity ? IsGrantTarget(person, city)
+                : (city != null && person != null && IsForceMember(person, city.BelongForce));
+            if (!validPerson)
             {
                 reason = person != null && city != null && person.BelongCity != city
                     ? ReasonNotInCity : ReasonNotBelong;
@@ -422,10 +447,11 @@ namespace Sango.Core
         /// <param name="person">目标武将</param>
         /// <param name="item">待没收珍品</param>
         /// <param name="reason">不通过时的中文原因（通过时为空串）</param>
+        /// <param name="checkInCity">true = 只没收本城武将；false = 可没收本势力任意城武将</param>
         /// <returns>被没收的珍品；未执行返回 null</returns>
-        public static ItemType Confiscate(City city, Person person, ItemType item, out string reason)
+        public static ItemType Confiscate(City city, Person person, ItemType item, out string reason, bool checkInCity = true)
         {
-            if (!CanConfiscate(city, person, item, out reason))
+            if (!CanConfiscate(city, person, item, out reason, checkInCity))
                 return null;
 
             Force force = city.BelongForce;
