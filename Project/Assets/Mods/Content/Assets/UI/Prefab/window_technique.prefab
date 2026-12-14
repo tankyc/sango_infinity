@@ -113,8 +113,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: 1.7586975, y: 114.085175}
-  m_SizeDelta: {x: -76.9766, y: -439.2638}
+  m_AnchoredPosition: {x: 1.7586975, y: 110}
+  m_SizeDelta: {x: -76.9766, y: -456.44}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &5634252309697450823
 MonoBehaviour:
@@ -158,7 +158,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3312d7739989d2b4e91e6319e9a96d76, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  m_Padding: {x: -20, y: 0, z: 0, w: 0}
+  m_Padding: {x: -20, y: 0, z: 0, w: -10}
   m_Softness: {x: 10, y: 10}
 --- !u!222 &7720593596719666615
 CanvasRenderer:
@@ -651,6 +651,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   scaleable: 0
+  scaleable_new: 0
 --- !u!1001 &93894256882157861
 PrefabInstance:
   m_ObjectHideFlags: 0

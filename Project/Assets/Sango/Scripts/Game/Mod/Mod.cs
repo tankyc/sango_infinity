@@ -199,13 +199,21 @@ namespace Sango.Mod
                 // Add 在文件不存在 / 读取失败时返回 null，直接取 Info 会抛空引用
                 if (shortScenario == null || shortScenario.Info == null)
                     return;
-                shortScenario.Info.id = count + shortScenario.Info.id;
+
+                // 声明了 overrides 的剧本是"覆盖既有剧本"，其 id 已在 AddWithOverride 中沿用目标值，
+                // 不能再叠加 count 偏移，否则后续模组无法按同一个 tag:id 继续覆盖（链式覆盖）
+                string overrideTag;
+                int overrideId;
+                bool isOverride = Scenario.TryParseOverride(shortScenario.Info.overrides, out overrideTag, out overrideId);
+                if (!isOverride)
+                    shortScenario.Info.id = count + shortScenario.Info.id;
                 shortScenario.ModName = Name;
-               
+
                 Scenario scenario = Scenario.Add(file);
                 if (scenario == null || scenario.Info == null)
                     return;
-                scenario.Info.id = count + scenario.Info.id;
+                if (!isOverride)
+                    scenario.Info.id = count + scenario.Info.id;
             });
         }
         public string GetFullPath(string path)

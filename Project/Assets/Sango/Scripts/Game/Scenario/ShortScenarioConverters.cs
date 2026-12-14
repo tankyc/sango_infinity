@@ -82,10 +82,64 @@ namespace Sango.Core
             return force;
         }
 
+        /// <summary>
+        /// 写出"预览缓存"用的精简势力数据（见 <see cref="ShortScenarioCache"/>）。
+        ///
+        /// 【口径】只写 ReadJson 会读回的那些键，值为默认值时整键省略（数值 0、字符串 null），
+        /// 保证缓存体积最小；Id 例外——对象集合靠 Id 落位（SangoObjectSet.Add），必须写。
+        /// 字符串只按 null 判定、不按空串判定：源文件里写成 "" 与缺省（null）是两种状态，
+        /// 缓存必须原样还原，否则"源文件加载"与"缓存加载"会差出字段值。
+        /// 写出格式与读回严格对称，缓存往返不会丢字段，也不会多出源文件里的其它字段。
+        /// </summary>
         public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
         {
-            // 该转换器仅用于反序列化，写出由默认序列化器处理
-            throw new NotSupportedException("ShortForceConverter 只支持反序列化。");
+            ShortForce force = value as ShortForce;
+            if (force == null)
+            {
+                writer.WriteNull();
+                return;
+            }
+
+            writer.WriteStartObject();
+            // Id 必须写：SangoObjectSet.Add 按 Id 决定存放下标
+            writer.WritePropertyName("Id");
+            writer.WriteValue(force.Id);
+            if (force.Name != null)
+            {
+                writer.WritePropertyName("Name");
+                writer.WriteValue(force.Name);
+            }
+            if (force.Governor != 0)
+            {
+                writer.WritePropertyName("Governor");
+                writer.WriteValue(force.Governor);
+            }
+            if (force.Counsellor != 0)
+            {
+                writer.WritePropertyName("Counsellor");
+                writer.WriteValue(force.Counsellor);
+            }
+            if (force.Flag != 0)
+            {
+                writer.WritePropertyName("Flag");
+                writer.WriteValue(force.Flag);
+            }
+            if (force.Nation != 0)
+            {
+                writer.WritePropertyName("Nation");
+                writer.WriteValue(force.Nation);
+            }
+            if (force.TitleId != 0)
+            {
+                writer.WritePropertyName("Title");
+                writer.WriteValue(force.TitleId);
+            }
+            if (force.desc != null)
+            {
+                writer.WritePropertyName("desc");
+                writer.WriteValue(force.desc);
+            }
+            writer.WriteEndObject();
         }
     }
 
@@ -147,9 +201,50 @@ namespace Sango.Core
             return person;
         }
 
+        /// <summary>
+        /// 写出"预览缓存"用的精简武将数据（见 <see cref="ShortScenarioCache"/>）。
+        ///
+        /// 【口径】只写 ReadJson 会读回的键，默认值省略；Id 必须写（集合按 Id 落位）。
+        /// 说明：ShortPerson.PersonLib / state 是运行时字段（不进 JSON），缓存同样不写。
+        /// </summary>
         public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
         {
-            throw new NotSupportedException("ShortPersonConverter 只支持反序列化。");
+            ShortPerson person = value as ShortPerson;
+            if (person == null)
+            {
+                writer.WriteNull();
+                return;
+            }
+
+            writer.WriteStartObject();
+            writer.WritePropertyName("Id");
+            writer.WriteValue(person.Id);
+            if (person.Name != null)
+            {
+                writer.WritePropertyName("Name");
+                writer.WriteValue(person.Name);
+            }
+            if (person.BelongForceId != 0)
+            {
+                writer.WritePropertyName("BelongForce");
+                writer.WriteValue(person.BelongForceId);
+            }
+            if (person.BelongCityId != 0)
+            {
+                writer.WritePropertyName("BelongCity");
+                writer.WriteValue(person.BelongCityId);
+            }
+            if (person.headIconID != 0)
+            {
+                writer.WritePropertyName("headIconID");
+                writer.WriteValue(person.headIconID);
+            }
+            if (person.imageID != null)
+            {
+                writer.WritePropertyName("imageID");
+                writer.WriteValue(person.imageID);
+            }
+            writer.WriteEndObject();
         }
     }
 
@@ -223,9 +318,74 @@ namespace Sango.Core
             return city;
         }
 
+        /// <summary>
+        /// 写出"预览缓存"用的精简城池数据（见 <see cref="ShortScenarioCache"/>）。
+        ///
+        /// 【口径】只写 ReadJson 会读回的键（含 featureIds），默认值省略；Id 必须写。
+        /// 注意不含 BelongCorps：读回端本来就不解析它（预览不显示军团归属），
+        /// 写进来只会白占体积、还会让"缓存加载"与"源文件加载"出现字段差异。
+        /// </summary>
         public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
         {
-            throw new NotSupportedException("ShortCityConverter 只支持反序列化。");
+            ShortCity city = value as ShortCity;
+            if (city == null)
+            {
+                writer.WriteNull();
+                return;
+            }
+
+            writer.WriteStartObject();
+            writer.WritePropertyName("Id");
+            writer.WriteValue(city.Id);
+            if (city.Name != null)
+            {
+                writer.WritePropertyName("Name");
+                writer.WriteValue(city.Name);
+            }
+            if (city.BelongForceId != 0)
+            {
+                writer.WritePropertyName("BelongForce");
+                writer.WriteValue(city.BelongForceId);
+            }
+            if (city.BuildingType != 0)
+            {
+                writer.WritePropertyName("BuildingType");
+                writer.WriteValue(city.BuildingType);
+            }
+            if (city.x != 0)
+            {
+                writer.WritePropertyName("x");
+                writer.WriteValue(city.x);
+            }
+            if (city.y != 0)
+            {
+                writer.WritePropertyName("y");
+                writer.WriteValue(city.y);
+            }
+            if (city.troops != 0)
+            {
+                writer.WritePropertyName("troops");
+                writer.WriteValue(city.troops);
+            }
+            if (city.gold != 0)
+            {
+                writer.WritePropertyName("gold");
+                writer.WriteValue(city.gold);
+            }
+            if (city.food != 0)
+            {
+                writer.WritePropertyName("food");
+                writer.WriteValue(city.food);
+            }
+            if (city.featureIds != null && city.featureIds.Length > 0)
+            {
+                writer.WritePropertyName("featureIds");
+                writer.WriteStartArray();
+                for (int i = 0; i < city.featureIds.Length; i++)
+                    writer.WriteValue(city.featureIds[i]);
+                writer.WriteEndArray();
+            }
+            writer.WriteEndObject();
         }
     }
 

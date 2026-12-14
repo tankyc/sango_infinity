@@ -907,13 +907,94 @@ namespace Sango.Core
             //}
             return null;
         }
+        /// <summary>
+        /// 解析剧本覆盖声明 "tag:id"。
+        /// </summary>
+        /// <param name="overrides">覆盖声明字符串，例如 "汉土:1001"</param>
+        /// <param name="tag">解析出的目标 tag</param>
+        /// <param name="id">解析出的目标 id</param>
+        /// <returns>格式合法返回 true；空串 / 无冒号 / id 不是整数返回 false</returns>
+        internal static bool TryParseOverride(string overrides, out string tag, out int id)
+        {
+            tag = null;
+            id = 0;
+            if (string.IsNullOrEmpty(overrides))
+                return false;
+
+            // 用最后一个 ':' 分割，允许 tag 本身包含 ':'
+            int colon = overrides.LastIndexOf(':');
+            if (colon <= 0 || colon >= overrides.Length - 1)
+                return false;
+
+            tag = overrides.Substring(0, colon);
+            return int.TryParse(overrides.Substring(colon + 1), out id);
+        }
+
+        /// <summary>
+        /// 把一个剧本对象登记进列表：声明了 overrides 时替换 tag/id 匹配的已有条目（后加载者胜），否则追加。
+        /// </summary>
+        /// <typeparam name="T">Scenario 或 ShortScenario</typeparam>
+        /// <param name="list">登记列表</param>
+        /// <param name="getInfo">从列表元素取 ScenarioInfo 的委托</param>
+        /// <param name="item">新登记的剧本对象</param>
+        /// <param name="info">新剧本的 Info（覆盖成功后 tag/id 会被改写成目标值）</param>
+        /// <returns>发生覆盖返回 true；否则返回 false</returns>
+        internal static bool AddWithOverride<T>(List<T> list, System.Func<T, ScenarioInfo> getInfo, T item, ScenarioInfo info)
+        {
+            string tag;
+            int id;
+            // 存档也放在 Scenario 目录且会继承来源剧本的 overrides，但存档只是快照，
+            // 绝不能反过来覆盖剧本本体（否则禁用模组后存档会顶掉原剧本）
+            if (info == null || info.isSave || !TryParseOverride(info.overrides, out tag, out id))
+            {
+                list.Add(item);
+                return false;
+            }
+
+            // 查找目标：用 tag + JSON 原始 id 匹配（不能用改写后的 Info.id，模组剧本会被 count 偏移）。
+            // sourceId <= 0 的是老存档 / 非 LoadInfo 路径创建的条目，回退用 Info.id 匹配。
+            // 此时新剧本尚未入列表，不会匹配到自己。
+            int index = -1;
+            for (int i = 0; i < list.Count; i++)
+            {
+                ScenarioInfo existing = getInfo(list[i]);
+                if (existing == null || existing.tag != tag)
+                    continue;
+                int matchId = existing.sourceId > 0 ? existing.sourceId : existing.id;
+                if (matchId == id)
+                {
+                    index = i;
+                    break;
+                }
+            }
+
+            if (index < 0)
+            {
+                Sango.Log.Warning($"[剧本覆盖] 未找到目标 {tag}:{id}，剧本[{info.name}]按独立新剧本加入");
+                list.Add(item);
+                return false;
+            }
+
+            ScenarioInfo oldInfo = getInfo(list[index]);
+            // 身份沿用目标 tag/id：保证后续模组还能按同一个 "tag:id" 继续覆盖（链式覆盖）。
+            // 注意 sourceId 也要对齐——覆盖者自身 JSON 的原始 id 可能与被覆盖者不同（如本例 1002 覆盖 1001），
+            // 若沿用覆盖者的 sourceId，下游再按 1001 覆盖时就匹配不到了。
+            info.tag = tag;
+            info.id = id;
+            info.sourceId = id;
+            list[index] = item;
+            string modsText = info.mods == null ? "未知" : string.Join(",", info.mods);
+            Sango.Log.Info($"[剧本覆盖] {tag}:{id} 已被剧本[{info.name}]覆盖（原剧本：{oldInfo?.name ?? "未知"}，来源：{modsText}）");
+            return true;
+        }
+
         public static Scenario Add(string path)
         {
             if (!File.Exists(path))
                 return null;
 
             Scenario scenario = new Scenario(path);
-            all_scenario_list.Add(scenario);
+            AddWithOverride(all_scenario_list, s => s == null ? null : s.Info, scenario, scenario.Info);
             return scenario;
         }
         public void LoadInfo()
@@ -934,6 +1015,9 @@ namespace Sango.Core
                         if (!string.IsNullOrEmpty(reader.Path) && reader.Path == "Info")
                         {
                             Info = JsonSerializer.CreateDefault().Deserialize<ScenarioInfo>(reader); // Deserialize the object.
+                            // 回填 JSON 原始 id，供 overrides 覆盖匹配使用（Info.id 之后可能被模组偏移）
+                            if (Info != null)
+                                Info.sourceId = Info.id;
                             Name = Info.name;
                             return;
                         }

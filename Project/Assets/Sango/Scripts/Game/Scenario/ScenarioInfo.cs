@@ -15,6 +15,35 @@ namespace Sango.Core
         public int type;
         [JsonProperty]
         public string tag;
+
+        /// <summary>
+        /// 剧本覆盖声明，格式为 "tag:id"（例如 "汉土:1001"），留空/null 表示不覆盖。
+        ///
+        /// 【语义】声明了本字段的剧本在启动登记阶段会替换掉 tag/id 匹配的已有剧本：
+        /// 被替换者从剧本列表中移除，列表里只保留本剧本（其 FilePath 决定真正加载哪份剧本 JSON）。
+        /// 由于模组按 modList.txt 顺序加载，后加载的模组自然覆盖先加载的，
+        /// 即"同 tag 同 id，最后起效的模组为有效剧本"。
+        ///
+        /// 【为何用显式声明而非隐式 (tag,id) 去重】多个模组可能共用同一个 tag（如"汉土"），
+        /// 若按 (tag,id) 自动去重会把毫无关系的剧本错误合并；显式 overrides 由模组作者明确指定目标。
+        ///
+        /// 【身份沿用】覆盖成功后，本剧本的 Info.tag / Info.id 会被改写成目标值，
+        /// 保证后续模组仍能按同一个 "tag:id" 继续覆盖（链式覆盖）。
+        /// </summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public string overrides;
+
+        /// <summary>
+        /// 剧本 JSON 中 Info.id 的原始值（运行时字段，不参与序列化）。
+        ///
+        /// 【为什么需要】模组剧本登记时，Mod.LoadScenario 会把 Info.id 改写成 count + id 以避免跨模组冲突，
+        /// 而 overrides="tag:id" 里的 id 是模组作者按 JSON 原始 id 写的。
+        /// 覆盖匹配若用改写后的 Info.id 就会错位（例如原始 1001 被改成 1002，
+        /// 声明覆盖 1001 的剧本会错配到原始 id=1002 的剧本）。因此匹配统一用本字段。
+        /// 在 Scenario.LoadInfo / ShortScenario.LoadInfo 反序列化 Info 后立即回填为当时的 Info.id。
+        /// </summary>
+        public int sourceId;
+
         [JsonProperty]
         public string description;
         [JsonProperty]

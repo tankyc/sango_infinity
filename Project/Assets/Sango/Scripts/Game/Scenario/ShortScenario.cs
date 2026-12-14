@@ -419,7 +419,9 @@ namespace Sango.Core
 
             ShortScenario scenario = new ShortScenario(path);
 
-            all_scenario_info_list.Add(scenario);
+            // 与 Scenario.Add 共用同一套覆盖逻辑：声明了 overrides 时替换同 tag/id 的已有摘要，
+            // 保证剧本选择界面看到的 FilePath 就是最终生效（最后加载模组）的那份 JSON
+            Scenario.AddWithOverride(all_scenario_info_list, s => s == null ? null : s.Info, scenario, scenario.Info);
             return scenario;
         }
 
@@ -625,6 +627,9 @@ namespace Sango.Core
                             if (!string.IsNullOrEmpty(reader.Path) && reader.Path == "Info")
                             {
                                 Info = JsonSerializer.CreateDefault().Deserialize<ScenarioInfo>(reader); // Deserialize the object.
+                                // 回填 JSON 原始 id，供 overrides 覆盖匹配使用（Info.id 之后可能被模组偏移）
+                                if (Info != null)
+                                    Info.sourceId = Info.id;
                                 Name = Info != null ? Info.name : null;
                                 RefreshModsState();
                                 return;
@@ -683,6 +688,95 @@ namespace Sango.Core
             //if (Variables == null)
             //    Variables = new ScenarioVariables();
 
+            // ---------------- 预览缓存（参考地图路线多路缓存）----------------
+            // 第一次解析源文件后把"预览真正需要的字段"落盘（ShortScenarioCache），
+            // 之后同一文件（长度 + 修改时间不变）优先读缓存，跳过整份 JSON 的 token 扫描。
+            // 缓存不可用 / 失效 / 内容残缺时静默退回下面的源文件解析，并在那里重新生成。
+            System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            bool fromCache = ShortScenarioCache.TryLoad(path,
+                out SangoObjectSet<ShortForce> cachedForceSet,
+                out SangoObjectSet<ShortPerson> cachedPersonSet,
+                out SangoObjectSet<ShortCity> cachedCitySet);
+            if (fromCache)
+            {
+                forceSet = cachedForceSet;
+                personSet = cachedPersonSet;
+                citySet = cachedCitySet;
+            }
+
+            if (!fromCache)
+            {
+                // 缓存不可用：退回源文件解析（第一次走的就是这里，解析成功后落缓存）
+                if (!LoadContentFromSource(path))
+                    return;
+            }
+
+            //JsonConvert.PopulateObject(File.ReadAllText(FilePath), this);
+
+            // 玩家确定
+            if (Info.playerForceList != null && Info.playerForceList.Length > 0)
+            {
+                for (int m = 0; m < forceSet.Count; m++)
+                {
+                    ShortForce force = forceSet[m];
+                    if (force != null)
+                    {
+                        for (int k = 0; k < Info.playerForceList.Length; k++)
+                        {
+                            if (Info.playerForceList[k] == force.Id)
+                            {
+                                force.IsPlayer = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            ShortMap targetMap = ShortMap.GetMap(Info.mapType);
+            if (targetMap == null)
+            {
+                Map = new ShortMap();
+                Map.Init(this);
+                ShortMap.all_map_info_list.Add(Map);
+            }
+            else
+                Map = targetMap;
+
+            loadOK = true;
+
+            // 第一次从源文件解析成功：把这份预览摘要落成缓存，下次同一文件直接读缓存。
+            // 从缓存加载的场景不再回写（无意义 IO）；数据不全 / 已扩容成全量武将时
+            // CreateSnapshot 会返回 null（见 ShortScenarioCache），保存随即被忽略。
+            if (!fromCache)
+                ShortScenarioCache.SaveAsync(ShortScenarioCache.CreateSnapshot(this, path));
+
+            stopwatch.Stop();
+            Sango.Log.Info($"[剧本预览] {Name} 来源={(fromCache ? "缓存" : "源文件")} 用时="
+                + stopwatch.Elapsed.TotalMilliseconds.ToString("F1") + "ms | 势力=" + forceSet.DataCount
+                + " 武将=" + personSet.DataCount + " 城池=" + citySet.DataCount,
+                Sango.Log.LogType.World);
+        }
+
+        /// <summary>
+        /// 从源文件（剧本 / 存档 JSON）解析预览摘要：势力、主公军师、城池。
+        ///
+        /// 【为什么要单独成方法】LoadContent 现在有"缓存 / 源文件"两条来源，
+        /// 解析口径必须与缓存内容（ShortScenarioCache 的快照）严格一致 ——
+        /// 抽出来才能保证两条路径写读的是同一份字段集合，也便于对照排查。
+        ///
+        /// 【口径】
+        ///   · 使用自定义 JsonConverter&lt;T&gt; 实现的零反射、最高速反序列化路径
+        ///     （ShortScenarioConverters.cs），不依赖反射 / JObject / Populate；
+        ///   · 只需手动流式扫描顶级属性名（forceSet / personSet / citySet），
+        ///     其余字段由 reader.Skip() 一次性跳过；
+        ///   · forceSet 加载完毕后收集所有势力的 Governor/Counsellor ID，
+        ///     personSet 仅解析这些主公/军师，其余 entry 通过 reader.Skip() 零开销跳过。
+        /// </summary>
+        /// <param name="path">源文件路径（仅用于日志）</param>
+        /// <returns>true = 解析完成；false = 文件损坏（已置 loadFailed，调用方须中止）</returns>
+        bool LoadContentFromSource(string path)
+        {
             // =====================================================================
             //  使用自定义 JsonConverter<T> 实现的零反射、最高速反序列化路径。
             //  - ShortForce / ShortPerson / ShortCity 均通过手写 token 解析完成
@@ -773,43 +867,10 @@ namespace Sango.Core
                 loadOK = false;
                 Sango.Log.Error($"存档预览解析失败(文件可能已损坏): {path}\n{e.GetType().Name}: {e.Message}",
                     Sango.Log.LogType.World);
-                return;
+                return false;
             }
 
-
-            //JsonConvert.PopulateObject(File.ReadAllText(FilePath), this);
-
-            // 玩家确定
-            if (Info.playerForceList != null && Info.playerForceList.Length > 0)
-            {
-                for (int m = 0; m < forceSet.Count; m++)
-                {
-                    ShortForce force = forceSet[m];
-                    if (force != null)
-                    {
-                        for (int k = 0; k < Info.playerForceList.Length; k++)
-                        {
-                            if (Info.playerForceList[k] == force.Id)
-                            {
-                                force.IsPlayer = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-
-            ShortMap targetMap = ShortMap.GetMap(Info.mapType);
-            if (targetMap == null)
-            {
-                Map = new ShortMap();
-                Map.Init(this);
-                ShortMap.all_map_info_list.Add(Map);
-            }
-            else
-                Map = targetMap;
-
-            loadOK = true;
+            return true;
         }
 
         public void LoadFullPersonContent()
