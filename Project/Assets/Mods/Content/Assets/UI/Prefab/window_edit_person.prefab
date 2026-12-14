@@ -7077,7 +7077,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 1300206916860926844, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_SizeDelta.y
-      value: 520.16
+      value: 493.13
       objectReference: {fileID: 0}
     - target: {fileID: 1300206916860926844, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_AnchoredPosition.x
@@ -7085,7 +7085,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 1300206916860926844, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_AnchoredPosition.y
-      value: -260.08026
+      value: -273.59
       objectReference: {fileID: 0}
     - target: {fileID: 1371701271638375250, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_AnchoredPosition.x
@@ -7797,7 +7797,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6118451680107317337, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: uIObjectListItems.Array.size
-      value: 23
+      value: 22
       objectReference: {fileID: 0}
     - target: {fileID: 6187212507076538808, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_AnchoredPosition.x
@@ -8038,6 +8038,10 @@ PrefabInstance:
     - target: {fileID: 7831954599934695109, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_AnchoredPosition.x
       value: -1.9999695
+      objectReference: {fileID: 0}
+    - target: {fileID: 7832269827816827834, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
+      propertyPath: m_IsActive
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7889572761091867435, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_AnchoredPosition.x

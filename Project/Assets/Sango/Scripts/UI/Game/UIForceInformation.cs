@@ -522,5 +522,29 @@ namespace Sango.UI
                 return;
             GameSystem.GetSystem<ForceAbilityInformation>().Start(Target);
         }
+
+        /// <summary>
+        /// 打开势力编辑（window_edit_force）。
+        ///
+        /// 编辑窗口自带左侧势力列表，因此这里只把"当前查看的势力"作为默认选中项传过去；
+        /// 系统栈会把本窗口 OnExit 隐藏，编辑窗口返回时再 OnBack 恢复。
+        /// </summary>
+        public void OnEdit()
+        {
+            if (Target == null)
+            {
+                Log.Warning("势力情报：目标势力为空，无法打开编辑");
+                return;
+            }
+
+            ForceEdit edit = GameSystem.GetSystem<ForceEdit>();
+            if (edit == null)
+            {
+                Log.Warning("势力情报：ForceEdit 系统不存在，无法打开编辑");
+                return;
+            }
+
+            edit.Start(Target);
+        }
     }
 }

@@ -1716,12 +1716,16 @@ PrefabInstance:
       value: -1.9999695
       objectReference: {fileID: 0}
     - target: {fileID: 1300206916860926844, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
+      propertyPath: m_SizeDelta.y
+      value: 526.08
+      objectReference: {fileID: 0}
+    - target: {fileID: 1300206916860926844, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_AnchoredPosition.x
       value: 85.254
       objectReference: {fileID: 0}
     - target: {fileID: 1300206916860926844, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_AnchoredPosition.y
-      value: -282.18
+      value: -290.07
       objectReference: {fileID: 0}
     - target: {fileID: 1371701271638375250, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_AnchoredPosition.x

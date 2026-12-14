@@ -4797,7 +4797,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 1300206916860926844, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_SizeDelta.y
-      value: 480.068
+      value: 453.05
       objectReference: {fileID: 0}
     - target: {fileID: 1300206916860926844, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_AnchoredPosition.x
@@ -4805,7 +4805,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 1300206916860926844, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_AnchoredPosition.y
-      value: -240.03902
+      value: -253.55006
       objectReference: {fileID: 0}
     - target: {fileID: 1526150779380475593, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_FontData.m_FontSize
@@ -5059,6 +5059,10 @@ PrefabInstance:
       propertyPath: m_IsActive
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 4213685990922778945, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 4407810939325318550, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: m_IsActive
       value: 0
@@ -5193,7 +5197,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6118451680107317337, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: uIObjectListItems.Array.size
-      value: 21
+      value: 20
       objectReference: {fileID: 0}
     - target: {fileID: 6118451680107317337, guid: 7f65bf3d5cf10f549b998d64b9844f07, type: 3}
       propertyPath: uIObjectListItems.Array.data[20]

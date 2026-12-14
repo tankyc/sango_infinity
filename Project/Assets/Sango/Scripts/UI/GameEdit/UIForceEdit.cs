@@ -1,5 +1,6 @@
 using Sango.Core;
 using Sango.Core.Player;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -7,432 +8,482 @@ using UnityEngine.UI;
 namespace Sango.UI
 {
     /// <summary>
-    /// 势力编辑窗口 - 编辑势力的属性
-    /// 可编辑属性: 势力颜色(旗帜)、势力城市(添加/移除)
-    /// 关联窗口: window_edit_force
-    /// 使用快照模式: 旗帜颜色修改仅作用于快照,确认时才写入Target
-    /// 城市添加/移除属于结构性操作,即时生效
+    /// 势力编辑窗口（window_edit_force）- 编辑器里修改势力的爵位 / 国号 / 技巧点数 / 已掌握技巧。
+    ///
+    /// 【与势力情报窗口的关系】prefab 是 window_information_force 的同构排版：
+    /// 左侧势力列表 + 右侧爵位 / 国号 / 技巧点数 / 现役 / 军团 / 都市等字段。
+    /// 区别是这里点「爵位」「技巧P」「技巧」三个按钮会进入对应的子界面。
+    ///
+    /// 【改动的落地时机】爵位 / 国号 / 技巧点数 / 技巧全部**即时生效**：
+    ///   · 爵位、国号直接写 <see cref="Force.Title"/> / <see cref="Force.Nation"/>；
+    ///   · 技巧点数走 <see cref="Force.SetTechniquePointForEditor"/>（原样落值，不减半）；
+    ///   · 技巧走 <see cref="Force.GainTechnique"/> / <see cref="Force.RemoveTechnique"/>
+    ///     （会同步运行期列表、存档字段与被动效果）。
+    /// 本窗口只做"查看 + 入口"，没有快照与确认提交，因此「确定」=「返回」。
+    ///
+    /// 【为什么引用用路径解析】window_edit_force 上的实例名是固定的（见 prefab），
+    /// 直接按路径取组件可以避免 prefab 里漏绑字段就整窗 NPE；解析失败只记一条警告。
     /// </summary>
     public class UIForceEdit : UGUIWindow
     {
         #region UI组件引用
-        /// <summary>
-        /// 势力名称标签
-        /// </summary>
-        public Text forceNameText;
+        /// <summary>左侧势力列表</summary>
+        public UIObjectList objectList;
 
-        /// <summary>
-        /// 君主名称标签
-        /// </summary>
-        public Text governorNameText;
+        /// <summary>势力名（势力名即君主名）</summary>
+        public UITextField forceName;
 
-        /// <summary>
-        /// 势力颜色显示
-        /// </summary>
-        public Image flagImage;
+        /// <summary>爵位数值</summary>
+        public UITextField dukeLabel;
 
-        /// <summary>
-        /// 切换势力颜色按钮
-        /// </summary>
-        public Button changeFlagButton;
+        /// <summary>国号数值</summary>
+        public UITextField nationLabel;
 
-        /// <summary>
-        /// 势力城市列表
-        /// </summary>
-        public UIObjectList cityList;
+        /// <summary>技巧点数数值</summary>
+        public UITextField techniquePointLabel;
 
-        /// <summary>
-        /// 添加城市选择下拉框(候选为无势力城市)
-        /// </summary>
-        public Dropdown assignCityDropdown;
+        /// <summary>汉帝（本工程尚未实现拥立皇帝，固定显示 --）</summary>
+        public UITextField hanLabel;
 
-        /// <summary>
-        /// 添加城市按钮
-        /// </summary>
-        public Button assignCityButton;
+        /// <summary>现役武将数</summary>
+        public UITextField personCountLabel;
 
-        /// <summary>
-        /// 移除选中城市按钮
-        /// </summary>
-        public Button removeCityButton;
+        /// <summary>军团数</summary>
+        public UITextField corpsCountLabel;
 
-        /// <summary>
-        /// 确认按钮 - 保存修改
-        /// </summary>
+        /// <summary>都市数</summary>
+        public UITextField cityCountLabel;
+
+        /// <summary>爵位按钮 - 打开爵位选择器</summary>
+        public Button dukeButton;
+
+        /// <summary>技巧点数按钮 - 打开数值输入器</summary>
+        public Button techniquePointButton;
+
+        /// <summary>技巧按钮 - 打开技巧编辑窗口</summary>
+        public Button techniqueButton;
+
+        /// <summary>确定按钮（win_frame/button_ok）- 改动已即时生效，等同返回</summary>
         public Button confirmButton;
 
-        /// <summary>
-        /// 取消按钮 - 放弃修改
-        /// </summary>
+        /// <summary>取消按钮（win_frame/button_cancel）- 返回上层</summary>
         public Button cancelButton;
         #endregion
 
-        /// <summary>
-        /// 目标势力(原始对象,仅在确认时写入)
-        /// </summary>
-        public Force Target { get; private set; }
+        public Image forceImg;
+        public UIStatusItem statusItem;
+        public UIPersonItem personItem;
 
-        /// <summary>
-        /// 旗帜快照 - 界面操作仅修改快照值
-        /// </summary>
-        private Flag snapshotFlag;
+        /// <summary>当前势力编辑系统（窗口数据源：all_objects + Target）</summary>
+        private ForceEdit currentSystem;
 
-        /// <summary>
-        /// 触发刷新时的标识 - 防止OnValueChanged循环触发
-        /// </summary>
-        private bool refreshing;
+        /// <summary>是否已经绑定过固定按钮（窗口实例会复用，只绑一次）</summary>
+        private bool eventsBinded;
 
-        /// <summary>
-        /// 势力城市列表数据
-        /// </summary>
-        private List<SangoObject> cityDatas;
-
-        /// <summary>
-        /// 旗帜候选列表(未被其他势力使用的旗帜)
-        /// </summary>
-        private List<Flag> flagCandidates;
-
-        /// <summary>
-        /// 无势力城市候选列表(用于添加城市)
-        /// </summary>
-        private List<City> freeCities;
-
-        /// <summary>
-        /// 当前选中的城市
-        /// </summary>
-        private City selectedCity;
 
         #region 窗口生命周期
         /// <summary>
-        /// 窗口打开 - 接收目标势力并创建编辑快照
+        /// 初始化 - 解析 prefab 里的组件引用并绑定固定按钮。
+        /// 窗口实例由窗口池复用，Awake 只执行一次，因此事件绑定放在这里。
         /// </summary>
-        /// <param name="objects">参数列表 - objects[0] 为 Force</param>
+        protected override void Awake()
+        {
+            base.Awake();
+            ResolveReferences();
+            BindFixedEvents();
+        }
+
+        /// <summary>
+        /// 按路径解析 prefab 引用。
+        /// 只有为空时才解析，方便在 Inspector 里手工绑定时覆盖。
+        /// </summary>
+        private void ResolveReferences()
+        {
+            if (objectList == null) objectList = GetComponent<UIObjectList>("root/object_list");
+            if (forceName == null) forceName = GetComponent<UITextField>("root/forceName");
+            if (dukeLabel == null) dukeLabel = GetComponent<UITextField>("root/duke");
+            if (nationLabel == null) nationLabel = GetComponent<UITextField>("root/guohao");
+            if (techniquePointLabel == null) techniquePointLabel = GetComponent<UITextField>("root/tp");
+
+            // 汉帝 / 现役 / 军团 / 都市 在右侧 status_edit 面板里
+            if (hanLabel == null) hanLabel = GetComponent<UITextField>("root/status_edit/han");
+            if (personCountLabel == null) personCountLabel = GetComponent<UITextField>("root/status_edit/person_count");
+            if (corpsCountLabel == null) corpsCountLabel = GetComponent<UITextField>("root/status_edit/corps");
+            if (cityCountLabel == null) cityCountLabel = GetComponent<UITextField>("root/status_edit/city");
+
+            if (dukeButton == null) dukeButton = GetComponent<Button>("root/duke_btn");
+            if (techniquePointButton == null) techniquePointButton = GetComponent<Button>("root/technique_point_btn");
+            if (techniqueButton == null) techniqueButton = GetComponent<Button>("root/technique_btn");
+
+            // 窗口边框上的确定 / 取消
+            if (confirmButton == null) confirmButton = GetComponent<Button>("root/win_frame/button_ok");
+            if (cancelButton == null) cancelButton = GetComponent<Button>("root/win_frame/button_cancel");
+        }
+
+        /// <summary>
+        /// 绑定固定按钮（三个入口 + 确定 / 取消）。
+        /// </summary>
+        private void BindFixedEvents()
+        {
+            if (eventsBinded)
+                return;
+            eventsBinded = true;
+
+            if (dukeButton != null) dukeButton.onClick.AddListener(OnDukeButton);
+            if (techniquePointButton != null) techniquePointButton.onClick.AddListener(OnTechniquePointButton);
+            if (techniqueButton != null) techniqueButton.onClick.AddListener(OnTechniqueButton);
+            if (confirmButton != null) confirmButton.onClick.AddListener(OnBackButton);
+            if (cancelButton != null) cancelButton.onClick.AddListener(OnBackButton);
+        }
+
+        /// <summary>
+        /// 窗口打开 - 接收 <see cref="ForceEdit"/> 系统并初始化左侧势力列表。
+        /// </summary>
+        /// <param name="objects">参数列表 - objects[0] 为 ForceEdit</param>
         public override void OnOpen(params object[] objects)
         {
-            if (objects == null || objects.Length == 0 || !(objects[0] is Force))
+            currentSystem = objects != null && objects.Length > 0 ? objects[0] as ForceEdit : null;
+            if (currentSystem == null)
             {
-                Log.Error("UIForceEdit.OnOpen 传入的对象不是 Force 类型");
+                Log.Error("UIForceEdit.OnOpen 传入的对象不是 ForceEdit");
                 return;
             }
-            Target = objects[0] as Force;
 
-            // 创建旗帜快照
-            snapshotFlag = Target.mFlag;
-            flagCandidates = BuildFlagCandidates();
-
-            // 势力城市列表
-            cityDatas = new List<SangoObject>();
-            RefreshCityDatas();
-            if (cityDatas.Count > 0)
+            if (objectList != null)
             {
-                cityList.Init(cityDatas, CitySortFunction.SortByName, OnSelectCity);
-                cityList.SelectDefaultObject(cityDatas[0]);
-            }
-            else
-            {
-                cityList.Init(cityDatas, CitySortFunction.SortByName, OnSelectCity);
+                objectList.Init(currentSystem.all_objects, ForceSortFunction.SortByName, OnObjectSelected);
+                if (currentSystem.Target != null)
+                    objectList.SelectDefaultObject(currentSystem.Target);
             }
 
-            BindEvents();
             Refresh();
         }
 
-        /// <summary>
-        /// 窗口关闭 - 清理监听器和引用
-        /// </summary>
+        /// <summary>窗口关闭 - 释放系统引用</summary>
         public override void OnClose()
         {
             base.OnClose();
-            RemoveListeners();
-            Target = null;
-            selectedCity = null;
-            cityDatas = null;
-            flagCandidates = null;
-            freeCities = null;
-        }
-        #endregion
-
-        #region 数据构建
-        /// <summary>
-        /// 构建旗帜候选列表 - 未被其他势力使用的旗帜(包含当前势力的旗帜)
-        /// </summary>
-        /// <returns>旗帜候选列表</returns>
-        private List<Flag> BuildFlagCandidates()
-        {
-            List<Flag> candidates = new List<Flag>();
-            ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            Scenario scenario = edit != null ? edit.Scenario : null;
-            if (scenario == null || scenario.CommonData == null || scenario.CommonData.Flags == null)
-            {
-                return candidates;
-            }
-
-            List<Flag> usedFlags = new List<Flag>();
-            scenario.forceSet.ForEach(force =>
-            {
-                if (force != null && force != Target && force.mFlag != null)
-                {
-                    usedFlags.Add(force.mFlag);
-                }
-            });
-
-            scenario.CommonData.Flags.ForEach(flag =>
-            {
-                if (flag != null && (!usedFlags.Contains(flag) || flag == Target.mFlag))
-                {
-                    candidates.Add(flag);
-                }
-            });
-            return candidates;
-        }
-
-        /// <summary>
-        /// 刷新势力城市列表数据 - 从剧本实时读取
-        /// </summary>
-        private void RefreshCityDatas()
-        {
-            if (cityDatas == null)
-            {
-                return;
-            }
-            cityDatas.Clear();
-            ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            Scenario scenario = edit != null ? edit.Scenario : null;
-            if (scenario == null || scenario.citySet == null)
-            {
-                return;
-            }
-            scenario.citySet.ForEach(city =>
-            {
-                if (city != null && city.BelongForce == Target)
-                {
-                    cityDatas.Add(city);
-                }
-            });
-        }
-        #endregion
-
-        #region 事件绑定
-        /// <summary>
-        /// 绑定UI事件
-        /// </summary>
-        private void BindEvents()
-        {
-            if (changeFlagButton != null) changeFlagButton.onClick.AddListener(OnChangeFlagClick);
-            if (assignCityButton != null) assignCityButton.onClick.AddListener(OnAssignCityClick);
-            if (removeCityButton != null) removeCityButton.onClick.AddListener(OnRemoveCityClick);
-            if (confirmButton != null) confirmButton.onClick.AddListener(OnConfirmClick);
-            if (cancelButton != null) cancelButton.onClick.AddListener(OnCancelClick);
-        }
-
-        /// <summary>
-        /// 清理所有按钮监听器
-        /// </summary>
-        private void RemoveListeners()
-        {
-            if (changeFlagButton != null) changeFlagButton.onClick.RemoveListener(OnChangeFlagClick);
-            if (assignCityButton != null) assignCityButton.onClick.RemoveListener(OnAssignCityClick);
-            if (removeCityButton != null) removeCityButton.onClick.RemoveListener(OnRemoveCityClick);
-            if (confirmButton != null) confirmButton.onClick.RemoveListener(OnConfirmClick);
-            if (cancelButton != null) cancelButton.onClick.RemoveListener(OnCancelClick);
-        }
-
-        /// <summary>
-        /// 城市列表选中回调
-        /// </summary>
-        /// <param name="index">选中索引</param>
-        private void OnSelectCity(int index)
-        {
-            if (cityDatas == null || index < 0 || index >= cityDatas.Count)
-            {
-                selectedCity = null;
-                return;
-            }
-            selectedCity = cityDatas[index] as City;
+            currentSystem = null;
         }
         #endregion
 
         #region UI刷新
         /// <summary>
-        /// 刷新窗口 - 将快照当前值同步到UI
+        /// 刷新窗口：把当前编辑势力的数据同步到各字段。
+        /// 子界面（爵位 / 国号 / 技巧）返回后由 <see cref="ForceEdit.OnBack"/> 调用。
         /// </summary>
         public override void OnRefresh()
         {
-            if (Target == null)
-            {
+            Force force = currentSystem != null ? currentSystem.Target : null;
+            if (force == null)
                 return;
-            }
 
-            refreshing = true;
-            try
-            {
-                // 势力名称 - 势力名为君主名
-                if (forceNameText != null) forceNameText.text = Target.Name;
-                if (governorNameText != null)
-                {
-                    governorNameText.text = Target.mGovernor != null ? Target.mGovernor.Name : "无";
-                }
+            forceImg.color = force.Color;
+            statusItem.SetPerson(force.mGovernor);
+            personItem.SetPerson(force.mGovernor);
 
-                // 势力颜色
-                RefreshFlag();
+            if (forceName != null) forceName.text = force.Name;
 
-                // 城市列表
-                RefreshCityDatas();
-                cityList.Init(cityDatas, CitySortFunction.SortByName, OnSelectCity);
-                if (selectedCity != null)
-                {
-                    cityList.SelectDefaultObject(selectedCity);
-                }
+            // 爵位：Titles.json 的 Id 1 就是「无」，取不到时显示「无」
+            if (dukeLabel != null)
+                dukeLabel.text = force.Title != null ? force.Title.Name : "无";
 
-                // 添加城市下拉
-                RefreshAssignCityDropdown();
-            }
-            finally
-            {
-                refreshing = false;
-            }
+            // 国号：未设国号显示 --
+            if (nationLabel != null)
+                nationLabel.text = force.Nation != null ? force.Nation.Name : "--";
+
+            if (techniquePointLabel != null)
+                techniquePointLabel.text = force.TechniquePoint.ToString();
+
+            // 汉帝：本工程没有「拥立皇帝」系统（与 UIForceInformation 同口径）
+            if (hanLabel != null)
+                hanLabel.text = "--";
+
+            RefreshCounts(force);
         }
 
         /// <summary>
-        /// 刷新势力颜色显示
+        /// 刷新都市 / 现役 / 军团三项计数。
+        /// 口径与势力情报窗口一致：按剧本集合统计归该势力的对象。
         /// </summary>
-        private void RefreshFlag()
+        /// <param name="force">当前编辑势力</param>
+        private void RefreshCounts(Force force)
         {
-            if (flagImage == null)
-            {
+            Scenario scenario = GetScenario();
+            if (scenario == null)
                 return;
+
+            int cityCount = 0;
+            if (scenario.citySet != null)
+            {
+                scenario.citySet.ForEach(city =>
+                {
+                    // 情报窗口只把「都市」计入 cityCount，港口 / 关隘另计；此处只显示都市
+                    if (city != null && city.BelongForce == force && city.IsCity())
+                        cityCount++;
+                });
             }
-            flagImage.color = snapshotFlag != null ? snapshotFlag.color : new Color(0.5f, 0.5f, 0.5f, 1f);
+
+            int personCount = 0;
+            if (scenario.personSet != null)
+            {
+                scenario.personSet.ForEach(person =>
+                {
+                    if (person != null && person.BelongForce == force)
+                        personCount++;
+                });
+            }
+
+            int corpsCount = 0;
+            if (scenario.corpsSet != null)
+            {
+                scenario.corpsSet.ForEach(corps =>
+                {
+                    if (corps != null && corps.BelongForce == force)
+                        corpsCount++;
+                });
+            }
+
+            if (cityCountLabel != null) cityCountLabel.text = cityCount.ToString();
+            if (personCountLabel != null) personCountLabel.text = personCount.ToString();
+            if (corpsCountLabel != null) corpsCountLabel.text = corpsCount.ToString();
         }
 
-        /// <summary>
-        /// 刷新添加城市下拉框 - 候选为无势力城市
-        /// </summary>
-        private void RefreshAssignCityDropdown()
+        /// <summary>取当前剧本（编辑器里优先用 ScenarioEdit 正在编辑的剧本）</summary>
+        private Scenario GetScenario()
         {
-            if (assignCityDropdown == null)
-            {
-                return;
-            }
-            refreshing = true;
-            freeCities = new List<City>();
             ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            if (edit != null)
-            {
-                freeCities = edit.GetFreeCities();
-            }
-
-            assignCityDropdown.ClearOptions();
-            if (freeCities == null || freeCities.Count == 0)
-            {
-                assignCityDropdown.options.Add(new Dropdown.OptionData("无可用城市"));
-            }
-            else
-            {
-                for (int i = 0; i < freeCities.Count; i++)
-                {
-                    assignCityDropdown.options.Add(new Dropdown.OptionData(freeCities[i].Name));
-                }
-            }
-            assignCityDropdown.value = 0;
-            assignCityDropdown.RefreshShownValue();
-            refreshing = false;
+            if (edit != null && edit.Scenario != null)
+                return edit.Scenario;
+            return Scenario.Cur;
         }
         #endregion
 
-        #region 事件处理
+        #region 左侧列表
         /// <summary>
-        /// 切换势力颜色按钮 - 循环切换到下一个可用旗帜
+        /// 左侧势力列表选择回调 - 切换当前编辑目标并刷新。
         /// </summary>
-        private void OnChangeFlagClick()
+        /// <param name="index">选中索引</param>
+        private void OnObjectSelected(int index)
         {
-            if (flagCandidates == null || flagCandidates.Count == 0)
+            if (currentSystem == null || index < 0 || index >= currentSystem.all_objects.Count)
+                return;
+
+            Force force = currentSystem.all_objects[index] as Force;
+            if (force == null)
+                return;
+
+            currentSystem.SetTarget(force);
+            Refresh();
+        }
+        #endregion
+
+        #region 按钮处理
+        /// <summary>
+        /// 爵位按钮 - 打开爵位选择器；选到「王 / 皇帝」后继续打开国号选择器。
+        ///
+        /// 【为什么只有王 / 皇帝能设国号】对齐 Open311：国号对话框
+        /// <c>force_select_kokugou_id</c> 只在 zenjou / kouteijishou / sandatsu 三条称爵路径上调用，
+        /// 而 s11_eve_hanran.cpp:24 用 <c>get_title_id() > TitleId_King</c> 判断，
+        /// 说明只有 王（本项目 Titles.json Id 9）与 皇帝（Id 10）可立国号。
+        /// </summary>
+        private void OnDukeButton()
+        {
+            Force force = currentSystem != null ? currentSystem.Target : null;
+            if (force == null)
+                return;
+
+            Scenario scenario = GetScenario();
+            if (scenario == null || scenario.CommonData == null || scenario.CommonData.Titles == null)
             {
-                Log.Warning("没有可用的旗帜");
+                Log.Warning("势力编辑：剧本里没有爵位数据，无法选择爵位");
                 return;
             }
-            int currentIndex = -1;
-            for (int i = 0; i < flagCandidates.Count; i++)
+
+            TitleSelectSystem selectSystem = GameSystem.GetSystem<TitleSelectSystem>();
+            if (selectSystem == null)
             {
-                if (flagCandidates[i] == snapshotFlag)
+                Log.Warning("势力编辑：TitleSelectSystem 未注册，无法选择爵位");
+                return;
+            }
+
+            List<Title> candidates = new List<Title>();
+            scenario.CommonData.Titles.ForEach(title =>
+            {
+                if (title != null)
+                    candidates.Add(title);
+            });
+
+            List<Title> selected = new List<Title>();
+            if (force.Title != null)
+                selected.Add(force.Title);
+
+            selectSystem.Start(candidates, selected, 1, OnTitleSelected, null, "选择爵位", 1);
+        }
+
+        /// <summary>
+        /// 爵位选择回调 - 写入势力并刷新；若该爵位允许设国号则继续弹国号选择。
+        /// </summary>
+        /// <param name="titles">选中的爵位（单选，取第一个）</param>
+        private void OnTitleSelected(List<Title> titles)
+        {
+            Force force = currentSystem != null ? currentSystem.Target : null;
+            if (force == null || titles == null || titles.Count == 0)
+                return;
+
+            Title title = titles[0];
+            if (title == null)
+                return;
+
+            force.Title = title;
+            Refresh();
+
+            if (CanSetNation(title))
+            {
+                // 【为什么不在这里直接 Push 国号选择器】
+                // 爵位选择器与国号选择器共用 window_object_selector，而爵位选择的流程是
+                // 「OnSure → 回调本方法 → Back() 退栈」，退栈时 TitleSelectSystem.OnDestroy
+                // 会 Window.Close(window_object_selector)。若在这里立刻 Push，刚打开的窗口
+                // 会被紧接着的 Close 关掉。
+                // 因此这里只打一个标记，由 ForceEdit.OnBack（爵位选择器真正退栈之后）去开。
+                currentSystem.RequestNationSelect();
+            }
+        }
+
+        /// <summary>
+        /// 该爵位是否允许设置国号（王 / 皇帝）。
+        /// </summary>
+        /// <param name="title">爵位</param>
+        /// <returns>true = 可以立国号</returns>
+        private static bool CanSetNation(Title title)
+        {
+            // Titles.json：Id 9 = 王，Id 10 = 皇帝（Id 1「无」..8 为各级爵位）
+            return title != null && title.Id >= 9;
+        }
+
+        /// <summary>
+        /// 打开国号选择器。
+        ///
+        /// 注：爵位降级时不主动清空国号 —— 编辑器里"降爵顺便删国号"是不可逆操作，
+        /// 由使用者自己决定是否再选一次国号。
+        /// </summary>
+        /// <param name="force">目标势力</param>
+        private void OpenNationSelect(Force force)
+        {
+            Scenario scenario = GetScenario();
+            if (scenario == null || scenario.CommonData == null || scenario.CommonData.Nations == null)
+            {
+                Log.Warning("势力编辑：剧本里没有国号数据，无法选择国号");
+                return;
+            }
+
+            NationSelectSystem selectSystem = GameSystem.GetSystem<NationSelectSystem>();
+            if (selectSystem == null)
+            {
+                Log.Warning("势力编辑：NationSelectSystem 未注册，无法选择国号");
+                return;
+            }
+
+            List<Nation> candidates = new List<Nation>();
+            scenario.CommonData.Nations.ForEach(nation =>
+            {
+                if (nation != null)
+                    candidates.Add(nation);
+            });
+
+            List<Nation> selected = new List<Nation>();
+            if (force.Nation != null)
+                selected.Add(force.Nation);
+
+            selectSystem.Start(candidates, selected, 1, OnNationSelected, null, "选择国号", 0);
+        }
+
+        /// <summary>
+        /// 为当前编辑势力打开国号选择器（由 <see cref="ForceEdit.OnBack"/> 在爵位选择器退栈后调用）。
+        /// </summary>
+        public void OpenNationSelectForCurrentTarget()
+        {
+            Force force = currentSystem != null ? currentSystem.Target : null;
+            if (force == null)
+                return;
+            OpenNationSelect(force);
+        }
+
+        /// <summary>
+        /// 国号选择回调 - 写入势力并刷新。
+        /// </summary>
+        /// <param name="nations">选中的国号（单选，取第一个）</param>
+        private void OnNationSelected(List<Nation> nations)
+        {
+            Force force = currentSystem != null ? currentSystem.Target : null;
+            if (force == null || nations == null || nations.Count == 0)
+                return;
+
+            Nation nation = nations[0];
+            if (nation == null)
+                return;
+
+            force.Nation = nation;
+            Refresh();
+        }
+
+        /// <summary>
+        /// 技巧点数按钮 - 打开通用数值输入器，精确设置技巧点数。
+        ///
+        /// 【为什么不用 GainTechniquePoint】它把正数减半并乘剧本倍率（游戏内获取口径），
+        /// 编辑器里输入 8000 必须原样落 8000，因此走 SetTechniquePointForEditor。
+        /// </summary>
+        private void OnTechniquePointButton()
+        {
+            Force force = currentSystem != null ? currentSystem.Target : null;
+            if (force == null)
+                return;
+
+            int max = 10000;
+            Scenario scenario = GetScenario();
+            if (scenario != null && scenario.Variables != null)
+                max = scenario.Variables.maxForceTechniquePoint;
+            if (max <= 0)
+                max = int.MaxValue;
+
+            int current = force.TechniquePoint;
+            if (current > max)
+                current = max;
+
+            Window.Instance.Open("window_calculator", "技巧点数", current, 0, max,
+                (Action<int>)((value) =>
                 {
-                    currentIndex = i;
-                    break;
-                }
-            }
-            int nextIndex = (currentIndex + 1) % flagCandidates.Count;
-            snapshotFlag = flagCandidates[nextIndex];
-            RefreshFlag();
+                    Force target = currentSystem != null ? currentSystem.Target : null;
+                    if (target == null)
+                        return;
+                    target.SetTechniquePointForEditor(value);
+                    Refresh();
+                }),
+                null);
         }
 
-        /// <summary>
-        /// 添加城市按钮 - 将下拉框中选中的无势力城市分配给势力
-        /// </summary>
-        private void OnAssignCityClick()
+        /// <summary>技巧按钮 - 打开技巧编辑窗口（toggle 网格）</summary>
+        private void OnTechniqueButton()
         {
-            if (freeCities == null || freeCities.Count == 0)
+            Force force = currentSystem != null ? currentSystem.Target : null;
+            if (force == null)
+                return;
+
+            ForceTechniqueEdit edit = GameSystem.GetSystem<ForceTechniqueEdit>();
+            if (edit == null)
             {
-                Log.Warning("没有可分配的城市");
+                Log.Warning("势力编辑：ForceTechniqueEdit 系统不存在，无法打开技巧编辑");
                 return;
             }
-            int index = assignCityDropdown.value;
-            if (index < 0 || index >= freeCities.Count)
-            {
-                return;
-            }
-            ForceEdit edit = GameSystem.GetSystem<ForceEdit>();
-            if (edit != null)
-            {
-                edit.AssignCity(freeCities[index]);
-            }
-            Refresh();
+
+            edit.Start(force);
         }
 
-        /// <summary>
-        /// 移除城市按钮 - 将选中的城市从势力移除
-        /// </summary>
-        private void OnRemoveCityClick()
+        /// <summary>确定 / 取消 - 改动已即时生效，直接返回上一层</summary>
+        private void OnBackButton()
         {
-            if (selectedCity == null)
-            {
-                Log.Warning("请先在列表中选中要移除的城市");
-                return;
-            }
-            ForceEdit edit = GameSystem.GetSystem<ForceEdit>();
-            if (edit != null)
-            {
-                edit.RemoveCity(selectedCity);
-            }
-            selectedCity = null;
-            Refresh();
-        }
-
-        /// <summary>
-        /// 确认按钮 - 将旗帜快照写入Target并关闭窗口
-        /// </summary>
-        private void OnConfirmClick()
-        {
-            if (Target == null)
-            {
-                return;
-            }
-            ForceEdit edit = GameSystem.GetSystem<ForceEdit>();
-            if (edit != null && snapshotFlag != null && snapshotFlag != Target.mFlag)
-            {
-                edit.SetFlag(snapshotFlag);
-            }
-            Log.Info("保存势力编辑: " + Target.Name);
-            GameSystem.GetSystem<ForceEdit>()?.Back();
-        }
-
-        /// <summary>
-        /// 取消按钮 - 放弃旗帜修改,直接关闭窗口
-        /// 注: 城市添加/移除操作已即时生效
-        /// </summary>
-        private void OnCancelClick()
-        {
-            Log.Info("取消势力编辑: " + (Target != null ? Target.Name : ""));
-            GameSystem.GetSystem<ForceEdit>()?.Back();
+            if (currentSystem != null)
+                currentSystem.Back();
         }
         #endregion
     }

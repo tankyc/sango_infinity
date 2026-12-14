@@ -1464,6 +1464,73 @@ namespace Sango.Core
         }
 
         /// <summary>
+        /// 移除一项已掌握的技巧（**编辑器 / 调试专用**）。
+        ///
+        /// 【为什么需要单独实现】<see cref="GainTechnique"/> 的注释里说明了技巧必须同步
+        /// Techniques 运行期列表、Techniques_list 存档字段、被动 action 注册与派生数据；
+        /// 移除方向同样要处理这四件事，而 Open311 没有提供"撤销技巧"的接口
+        /// （见 EventEffectsDiplomacy 的"明确不支持 ForceRemoveTechnique"说明）。
+        ///
+        /// 【被动 action 的处理】InitActions 注册进 actionList 的实例没有"来源技巧"标记，
+        /// 无法精确摘除某一条，因此这里按当前 Techniques 全量重建：
+        /// 先 Clear 旧实例，再按 Init 的同序重新注册。重建后剩余技巧的效果与读档后一致。
+        /// </summary>
+        /// <param name="technique">要移除的技巧</param>
+        /// <returns>true = 本次确实移除；false = 参数为空或本势力未掌握</returns>
+        public bool RemoveTechnique(Technique technique)
+        {
+            if (technique == null)
+                return false;
+            if (Techniques == null || !Techniques.Contains(technique.Id))
+                return false;
+
+            Techniques.Remove(technique);
+            // 存档字段同步（OnScenarioSave 也会同步，这里立刻刷一遍便于中途存档）
+            Techniques_list = Techniques.ToArray();
+
+            RebuildTechniqueActionList();
+
+            // 技巧树只由 InitTechniques（各系根节点）决定，与"已掌握列表"无关，无需重建；
+            // 但"可建造建筑 / 可生产道具 / 城池与部队属性"依赖已掌握技巧，必须刷新。
+            UpdateCanBuildBuildingTypes();
+            UpdateValidCreatedItemTypes();
+
+            ForEachCityBase(x => x.UpdateCalculate());
+            ForEachTroop(x => x.CalculateAttribute(Scenario.Cur));
+            return true;
+        }
+
+        /// <summary>
+        /// 按当前 <see cref="Techniques"/> 重建被动 action 列表。
+        ///
+        /// 顺序与 <see cref="Init"/> 保持一致（倒序遍历、逐个 InitActions），
+        /// 否则被动效果的结算次序会与读档后不同，可能造成战斗结果差异。
+        /// </summary>
+        void RebuildTechniqueActionList()
+        {
+            if (actionList == null)
+            {
+                actionList = new List<ActionBase>();
+            }
+            else
+            {
+                for (int i = 0; i < actionList.Count; i++)
+                {
+                    if (actionList[i] != null)
+                        actionList[i].Clear();
+                }
+                actionList.Clear();
+            }
+
+            for (int i = Techniques.Count - 1; i >= 0; i--)
+            {
+                Technique equipped = Techniques[i];
+                if (equipped != null)
+                    equipped.InitActions(actionList, this);
+            }
+        }
+
+        /// <summary>
         /// 让本势力灭亡（供剧本事件调用）。
         ///
         /// 【安全前置】要求本势力**已经没有任何城池**，否则直接拒绝。
@@ -3379,6 +3446,31 @@ namespace Sango.Core
             // 事件传"实际变化量"，监听方（左上角数值刷新等）才能和真实值对上
             GameEvent.OnForceGainTechniquePoint?.Invoke(this, diff);
             return diff;
+        }
+
+        /// <summary>
+        /// 直接设置技巧点数（**编辑器 / 调试专用**）。
+        ///
+        /// 【为什么不能复用 GainTechniquePoint】它把正数减半、再乘剧本获取倍率 ——
+        /// 那是"游戏内获得技巧点"的口径。编辑器里输入"把技巧点设为 8000"必须原样落值，
+        /// 否则玩家输入 10000 实际只会得到 5000（或再被倍率缩放）。
+        /// 本方法只做 0..上限 的夹取，并照常抛出变化事件，让左上角数值同步刷新。
+        /// </summary>
+        /// <param name="value">目标技巧点数</param>
+        public void SetTechniquePointForEditor(int value)
+        {
+            Scenario scenario = Scenario.Cur;
+            int max = scenario != null && scenario.Variables != null
+                ? scenario.Variables.maxForceTechniquePoint
+                : 10000;
+            if (max <= 0)
+                max = int.MaxValue;
+
+            int oldValue = TechniquePoint;
+            TechniquePoint = System.Math.Clamp(value, 0, max);
+            int diff = TechniquePoint - oldValue;
+            if (diff != 0)
+                GameEvent.OnForceGainTechniquePoint?.Invoke(this, diff);
         }
 
         /// <summary>

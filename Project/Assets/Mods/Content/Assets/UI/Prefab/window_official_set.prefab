@@ -1018,9 +1018,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 6987267330713985307}
-  overImg: {fileID: 4071584447881449174}
-  pressImg: {fileID: 5090499471597032776}
   disableImg: {fileID: 4208015608881193955}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 3197398675287264364}
   - {fileID: 9072280725223578984}
@@ -1028,6 +1027,7 @@ MonoBehaviour:
   - {fileID: 5536586585955585399}
   - {fileID: 4252578647816991520}
   - {fileID: 1741062083303205320}
+  isSelectPanel: 0
 --- !u!1 &738795992773246784
 GameObject:
   m_ObjectHideFlags: 0
@@ -1493,9 +1493,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 8101717388395811038}
-  overImg: {fileID: 4430181869946348460}
-  pressImg: {fileID: 4625799209816743511}
   disableImg: {fileID: 0}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 3194782393091415852}
   - {fileID: 4157669629372947361}
@@ -1504,6 +1503,7 @@ MonoBehaviour:
   - {fileID: 2321462043908496817}
   - {fileID: 2858065248686702342}
   - {fileID: 2853504011316293405}
+  isSelectPanel: 0
 --- !u!1 &962753476132930196
 GameObject:
   m_ObjectHideFlags: 0
@@ -2154,9 +2154,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 6631520919416605100}
-  overImg: {fileID: 7115774012216038715}
-  pressImg: {fileID: 9205942058491297769}
   disableImg: {fileID: 8393120646915775825}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 9206875213124899577}
   - {fileID: 5104741740445125484}
@@ -2164,6 +2163,7 @@ MonoBehaviour:
   - {fileID: 1597216798368778311}
   - {fileID: 7803854991970609150}
   - {fileID: 4578965900870738829}
+  isSelectPanel: 0
 --- !u!1 &1251367406288566601
 GameObject:
   m_ObjectHideFlags: 0
@@ -2415,9 +2415,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 5224683892232029536}
-  overImg: {fileID: 2867522365429294169}
-  pressImg: {fileID: 730662902814458341}
   disableImg: {fileID: 3869060769293131635}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 7304543012068849463}
   - {fileID: 5418842752542816456}
@@ -2425,6 +2424,7 @@ MonoBehaviour:
   - {fileID: 6688146176621526747}
   - {fileID: 5291525460165207414}
   - {fileID: 2362367803621811542}
+  isSelectPanel: 0
 --- !u!1 &1400972379960355093
 GameObject:
   m_ObjectHideFlags: 0
@@ -5003,9 +5003,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 7693952303154862212}
-  overImg: {fileID: 2934463442235611038}
-  pressImg: {fileID: 5671949756811867259}
   disableImg: {fileID: 0}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 762079217108057833}
   - {fileID: 8315257639001489685}
@@ -5014,6 +5013,7 @@ MonoBehaviour:
   - {fileID: 4702628848472916690}
   - {fileID: 6503845472656395780}
   - {fileID: 7980623596566296902}
+  isSelectPanel: 0
 --- !u!1 &2670820595027683860
 GameObject:
   m_ObjectHideFlags: 0
@@ -5256,9 +5256,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 4257668064818637002}
-  overImg: {fileID: 172892521679011398}
-  pressImg: {fileID: 3460456064465538631}
   disableImg: {fileID: 0}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 3906630658013842870}
   - {fileID: 1098297357137297398}
@@ -5267,6 +5266,7 @@ MonoBehaviour:
   - {fileID: 8144171641598012107}
   - {fileID: 4057975289581250825}
   - {fileID: 3968736021807110865}
+  isSelectPanel: 0
 --- !u!1 &2815410748371347413
 GameObject:
   m_ObjectHideFlags: 0
@@ -5445,9 +5445,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 5823846421012490974}
-  overImg: {fileID: 2589495770511825415}
-  pressImg: {fileID: 8886859790488699657}
   disableImg: {fileID: 2979223262524062691}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 1802978146896305196}
   - {fileID: 5921572950706525372}
@@ -5455,6 +5454,7 @@ MonoBehaviour:
   - {fileID: 4295585955306328035}
   - {fileID: 6871185540014385817}
   - {fileID: 1669384702344354729}
+  isSelectPanel: 0
 --- !u!1 &2894192938994707797
 GameObject:
   m_ObjectHideFlags: 0
@@ -5663,9 +5663,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 5871410309224720274}
-  overImg: {fileID: 5112962576125184688}
-  pressImg: {fileID: 1729736084703646238}
   disableImg: {fileID: 0}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 2688168727876516340}
   - {fileID: 334255213899627912}
@@ -5674,6 +5673,7 @@ MonoBehaviour:
   - {fileID: 2153600479008620547}
   - {fileID: 2293795974710456239}
   - {fileID: 7198294655116191909}
+  isSelectPanel: 0
 --- !u!1 &3113065491753154032
 GameObject:
   m_ObjectHideFlags: 0
@@ -7189,9 +7189,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 5876273203965772727}
-  overImg: {fileID: 5126746192702603936}
-  pressImg: {fileID: 2900159569961664598}
   disableImg: {fileID: 3608912690773722182}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 6524842321575669218}
   - {fileID: 2781523253854299567}
@@ -7199,6 +7198,7 @@ MonoBehaviour:
   - {fileID: 3658449908494351062}
   - {fileID: 5203268513085555245}
   - {fileID: 2422519400319912082}
+  isSelectPanel: 0
 --- !u!1 &4252397133041251930
 GameObject:
   m_ObjectHideFlags: 0
@@ -8503,9 +8503,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 1349670901378245737}
-  overImg: {fileID: 4651763537574309719}
-  pressImg: {fileID: 1334222904420691582}
   disableImg: {fileID: 0}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 8312057060954599150}
   - {fileID: 639124798932454400}
@@ -8514,6 +8513,7 @@ MonoBehaviour:
   - {fileID: 7375041816999918126}
   - {fileID: 844321305665684746}
   - {fileID: 8528183547643216079}
+  isSelectPanel: 0
 --- !u!1 &5033069457951902444
 GameObject:
   m_ObjectHideFlags: 0
@@ -8989,9 +8989,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 8264411492656422873}
-  overImg: {fileID: 6678874178254155697}
-  pressImg: {fileID: 5303368683879989356}
   disableImg: {fileID: 0}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 2088615934869647486}
   - {fileID: 7886232813302560486}
@@ -9000,6 +8999,7 @@ MonoBehaviour:
   - {fileID: 154504759407471539}
   - {fileID: 8400315681653030498}
   - {fileID: 3625994422017343472}
+  isSelectPanel: 0
 --- !u!1 &5358991475310715997
 GameObject:
   m_ObjectHideFlags: 0
@@ -9145,9 +9145,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 6974701591444700701}
-  overImg: {fileID: 2591756692173998095}
-  pressImg: {fileID: 2380416749375070331}
   disableImg: {fileID: 0}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 9079290754771974001}
   - {fileID: 7921397425724910583}
@@ -9156,6 +9155,7 @@ MonoBehaviour:
   - {fileID: 4154851747787461603}
   - {fileID: 3865203609861591898}
   - {fileID: 6713291072022158616}
+  isSelectPanel: 0
 --- !u!1 &5449989727528147371
 GameObject:
   m_ObjectHideFlags: 0
@@ -11775,9 +11775,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 4589175557725202375}
-  overImg: {fileID: 4797234836801563769}
-  pressImg: {fileID: 340756341351176732}
   disableImg: {fileID: 4120389077822013816}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 7800161817855462518}
   - {fileID: 5374205618418428470}
@@ -11785,6 +11784,7 @@ MonoBehaviour:
   - {fileID: 2752490857586959426}
   - {fileID: 2205056269542499771}
   - {fileID: 1043955344729356945}
+  isSelectPanel: 0
 --- !u!1 &7560835388604800269
 GameObject:
   m_ObjectHideFlags: 0
@@ -12739,9 +12739,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 4419987993007441343}
-  overImg: {fileID: 2808400320913702233}
-  pressImg: {fileID: 5164649461005913427}
   disableImg: {fileID: 3479606439371560799}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 7364685794478367222}
   - {fileID: 2833078438671351964}
@@ -12749,6 +12748,7 @@ MonoBehaviour:
   - {fileID: 3086185701728976479}
   - {fileID: 6596301957120858010}
   - {fileID: 6396191663732998621}
+  isSelectPanel: 0
 --- !u!1 &8136270931572313016
 GameObject:
   m_ObjectHideFlags: 0
@@ -13012,9 +13012,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 6851270629051014786}
-  overImg: {fileID: 94847547115204727}
-  pressImg: {fileID: 6384506119655053272}
   disableImg: {fileID: 1264797702676644129}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 4387820792973168916}
   - {fileID: 6101469095068657732}
@@ -13022,6 +13021,7 @@ MonoBehaviour:
   - {fileID: 2207095116422916730}
   - {fileID: 3725196850849780770}
   - {fileID: 3154449554744479010}
+  isSelectPanel: 0
 --- !u!1 &8174791397494295964
 GameObject:
   m_ObjectHideFlags: 0
@@ -13491,9 +13491,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 1240111138311945080}
-  overImg: {fileID: 7197181943442833605}
-  pressImg: {fileID: 1274619002639244400}
   disableImg: {fileID: 8018182455988798715}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 7028197275154687446}
   - {fileID: 5481651428676169735}
@@ -13501,6 +13500,7 @@ MonoBehaviour:
   - {fileID: 7855301268819558399}
   - {fileID: 7203397490159048663}
   - {fileID: 7798034185700074281}
+  isSelectPanel: 0
 --- !u!1 &8250324897970213706
 GameObject:
   m_ObjectHideFlags: 0
@@ -14323,9 +14323,8 @@ MonoBehaviour:
   index: 0
   contentRect: {fileID: 0}
   selectImg: {fileID: 5021691684251995891}
-  overImg: {fileID: 7271324686901290659}
-  pressImg: {fileID: 5722119900499043897}
   disableImg: {fileID: 0}
+  stateImg: {fileID: 0}
   uITextItems:
   - {fileID: 7712066535655299322}
   - {fileID: 7050676543735173453}
@@ -14334,6 +14333,7 @@ MonoBehaviour:
   - {fileID: 5427964694826375159}
   - {fileID: 8630354928415825909}
   - {fileID: 4629626545769944735}
+  isSelectPanel: 0
 --- !u!1 &8759532060459106420
 GameObject:
   m_ObjectHideFlags: 0
@@ -15305,6 +15305,9 @@ MonoBehaviour:
   select_official_scrollbar: {fileID: 3305445475119117105}
   select_official_sureButton: {fileID: 8136686760917175834}
   limitText: {fileID: 3447710441482597760}
+  officialEffectText: {fileID: 0}
+  officialNeedText: {fileID: 0}
+  dragTextItem: {fileID: 0}
 --- !u!1 &9167501678661684136
 GameObject:
   m_ObjectHideFlags: 0
@@ -18241,7 +18244,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 2070.5906
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.y
@@ -20008,7 +20011,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 2070.5906
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.y
@@ -22440,7 +22443,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 2070.5906
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.y
@@ -22845,7 +22848,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 2070.5906
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.y
@@ -28962,7 +28965,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 2070.5906
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.y
@@ -31662,7 +31665,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 2070.5906
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.y
@@ -32868,7 +32871,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 2070.5906
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.y
@@ -34844,7 +34847,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 2070.5906
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.y
@@ -36318,7 +36321,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 2070.5906
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.y
@@ -36844,7 +36847,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 2070.5906
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.y
@@ -38168,7 +38171,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 2070.5906
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.y
@@ -39185,7 +39188,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 2070.5906
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7238759536132244769, guid: 9fc3912d6be841b45a3507e4fad5fa90, type: 3}
       propertyPath: m_SizeDelta.y
