@@ -4963,6 +4963,9 @@ namespace Sango.Core
             // 【出门定路线】目标城任务在此刻从路线缓存取一条固定走廊，之后只前进不重算。
             TroopRoutePlanService.OnMissionChanged(this, missionType, missionTarget);
             NeedPrepareMission();
+
+            // 任务变更通知（界面可据此按需刷新「委任部队行动」等按钮状态）
+            GameEvent.OnTroopMissionChanged?.Invoke(this);
         }
 
 
@@ -4978,6 +4981,9 @@ namespace Sango.Core
             this.chasePathCache = null;
             // 驻防标记随任务一起清：任务没了就不存在"驻防到期返程"
             this.garrisonLastBattleTurn = 0;
+
+            // 任务清空通知（同 SetMission）
+            GameEvent.OnTroopMissionChanged?.Invoke(this);
         }
 
         /// <summary>

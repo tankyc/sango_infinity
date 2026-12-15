@@ -55,7 +55,14 @@ namespace Sango.UI
         public GameObject resumeObj;
 
         public Button endTurnButton;
-        //public Button endTurnButton2;
+        public Button autoRunButton;
+
+        /// <summary>
+        /// 「委任部队行动」按钮是否需要重新判定可用性。
+        /// 由部队任务 / 行动状态 / 势力与剧本切换等事件置脏，
+        /// 仅在 Update 中按脏标记做一次刷新，避免每帧遍历所有部队。
+        /// </summary>
+        bool autoRunButtonDirty = true;
 
         public GameObject[] fpaObj;
 
@@ -103,6 +110,15 @@ namespace Sango.UI
             GameEvent.OnCorpsActionPointChange += OnCorpsActionPointChange;
             GameEvent.OnScenarioStart += OnScenarioStart;
             GameEvent.OnPlayerEndTurn += OnPlayerEndTurn;
+            GameEvent.OnForceTurnEnd += OnForceTurnEnd;
+            GameEvent.OnTroopActionOver += OnTroopActionOver;
+            GameEvent.OnTroopMissionChanged += OnTroopMissionChanged;
+            GameEvent.OnTroopCreated += OnTroopLifecycleChanged;
+            GameEvent.OnTroopClear += OnTroopLifecycleChanged;
+            GameEvent.OnTroopDestroyed += OnTroopDestroyed;
+            GameEvent.OnTroopChangeForce += OnTroopChangeForce;
+            GameEvent.OnScenarioLoadEnd += OnScenarioLoadEnd;
+            GameEvent.OnScenarioEnd += OnScenarioEnd;
             GameSystem.GetSystem<PlayerMessage>().onVisibleChange += OnMessagePlaneVisible;
         }
 
@@ -116,9 +132,66 @@ namespace Sango.UI
             GameEvent.OnCorpsActionPointChange -= OnCorpsActionPointChange;
             GameEvent.OnScenarioStart -= OnScenarioStart;
             GameEvent.OnPlayerEndTurn -= OnPlayerEndTurn;
+            GameEvent.OnForceTurnEnd -= OnForceTurnEnd;
+            GameEvent.OnTroopActionOver -= OnTroopActionOver;
+            GameEvent.OnTroopMissionChanged -= OnTroopMissionChanged;
+            GameEvent.OnTroopCreated -= OnTroopLifecycleChanged;
+            GameEvent.OnTroopClear -= OnTroopLifecycleChanged;
+            GameEvent.OnTroopDestroyed -= OnTroopDestroyed;
+            GameEvent.OnTroopChangeForce -= OnTroopChangeForce;
+            GameEvent.OnScenarioLoadEnd -= OnScenarioLoadEnd;
+            GameEvent.OnScenarioEnd -= OnScenarioEnd;
             GameSystem.GetSystem<PlayerMessage>().onVisibleChange -= OnMessagePlaneVisible;
             GameController.Instance.onCellOverEnter -= OnCellOverEnter;
             GameController.Instance.onCellOverExit -= OnCellOverExit;
+        }
+
+        /// <summary>部队行动结束状态变化 → 标记委任部队按钮待刷新</summary>
+        void OnTroopActionOver(Troop troop)
+        {
+            autoRunButtonDirty = true;
+        }
+
+        /// <summary>部队任务设置 / 清空 → 标记委任部队按钮待刷新</summary>
+        void OnTroopMissionChanged(Troop troop)
+        {
+            autoRunButtonDirty = true;
+        }
+
+        /// <summary>部队创建 / 清理 → 标记委任部队按钮待刷新</summary>
+        void OnTroopLifecycleChanged(Troop troop, Scenario scenario)
+        {
+            autoRunButtonDirty = true;
+        }
+
+        /// <summary>部队溃灭 → 标记委任部队按钮待刷新</summary>
+        void OnTroopDestroyed(Troop troop, SangoObject atk, AttackBackInfo atkBack, Scenario scenario)
+        {
+            autoRunButtonDirty = true;
+        }
+
+        /// <summary>部队更换所属势力 → 标记委任部队按钮待刷新</summary>
+        void OnTroopChangeForce(Troop troop, Force lastForce, Force newForce)
+        {
+            autoRunButtonDirty = true;
+        }
+
+        /// <summary>当前势力回合结束 → 标记委任部队按钮待刷新</summary>
+        void OnForceTurnEnd(Force force, Scenario scenario)
+        {
+            autoRunButtonDirty = true;
+        }
+
+        /// <summary>剧本载入完成 → 标记委任部队按钮待刷新</summary>
+        void OnScenarioLoadEnd(Scenario scenario)
+        {
+            autoRunButtonDirty = true;
+        }
+
+        /// <summary>剧本结束 → 标记委任部队按钮待刷新</summary>
+        void OnScenarioEnd(Scenario scenario)
+        {
+            autoRunButtonDirty = true;
         }
 
         public override void OnClose()
@@ -223,6 +296,7 @@ namespace Sango.UI
 
         void OnScenarioStart(Scenario scenario)
         {
+            autoRunButtonDirty = true;
             OnForceStart(Scenario.Cur.CurRunForce, Scenario.Cur);
             OnDayUpdate(Scenario.Cur);
             OnSeasonUpdate(Scenario.Cur);
@@ -274,6 +348,7 @@ namespace Sango.UI
 
         public void OnForceStart(Force force, Scenario scenario)
         {
+            autoRunButtonDirty = true;
             if (force == null)
             {
                 forceText.text = "";
@@ -633,6 +708,13 @@ namespace Sango.UI
 
             deltaTime += (Time.unscaledDeltaTime - deltaTime) * 0.1f;
 
+            // 委任部队行动按钮仅在事件置脏后刷新，不在 Update 中每帧遍历部队判定
+            if (autoRunButtonDirty)
+            {
+                autoRunButtonDirty = false;
+                UpdateAutoRunButton();
+            }
+
             //if (!troopListShow) return;
 
             //if (needUpdateItem)
@@ -771,6 +853,46 @@ namespace Sango.UI
             {
                 GameSystem.GetSystem<ForceTechniqueInformation>().Start(Scenario.Cur.CurRunForce);
             }
+        }
+
+        public void OnPlayerDoTroopAI()
+        {
+            // 与其它界面按钮一致：先收起可能误留的设置类界面
+            GameSystem.GetSystem<GameSettingInScenario>().Back();
+            GameSystem.GetSystem<GameInformationSystem>().Back();
+
+            // 已有命令正在执行（部队选中、菜单操作等）时不叠加新命令
+            if (GameSystemManager.Instance.CurrentCommand != null)
+                return;
+
+            Scenario scenario = Scenario.Cur;
+            if (scenario == null || scenario.CurRunForce == null || !scenario.CurRunForce.IsPlayer)
+                return;
+
+            ContextMenu.CloseAll();
+
+            // 启动「委任部队行动」系统：由 PlayerDoTroopAI 依次驱动
+            // 当前玩家势力下所有未行动且带有任务（missionType > 0）的部队执行任务
+            PlayerDoTroopAI doTroopAI = GameSystem.GetSystem<PlayerDoTroopAI>();
+            if (doTroopAI != null && doTroopAI.IsValid)
+                doTroopAI.Push();
+        }
+
+        /// <summary>
+        /// 刷新右上角「委任部队行动」按钮的可交互状态。
+        /// 判定直接复用 <see cref="PlayerDoTroopAI.IsValid"/>，确保按钮与右键菜单项
+        /// 「委任部队行动」的启用条件完全一致；仅在状态变化时写入 Button，
+        /// 避免每帧触发不必要的 UI 刷新。
+        /// </summary>
+        void UpdateAutoRunButton()
+        {
+            if (autoRunButton == null)
+                return;
+
+            PlayerDoTroopAI doTroopAI = GameSystem.GetSystem<PlayerDoTroopAI>();
+            bool valid = doTroopAI != null && doTroopAI.IsValid;
+            if (autoRunButton.interactable != valid)
+                autoRunButton.interactable = valid;
         }
     }
 }

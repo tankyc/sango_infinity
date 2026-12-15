@@ -627,13 +627,53 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 授宝：把国库里的珍品授予"性格喜爱它"的武将。
+        /// 势力内部表示"宝物栏"的槽位值（EquipmentKind 只定义了武器 0 / 铠甲 1 / 马匹 2）。
+        /// </summary>
+        const int EquipSlotTreasure = 3;
+
+        /// <summary>
+        /// 授宝与 AI 自动换装（势力级，每季度评估一次并按势力 Id 错峰）。
         ///
         /// 对齐出处：s11_game_ai_force_cmd.cpp:414-431 force_reward 与 :433-461 need_reward。
         /// 原版靠写死的 <c>ItemOwnerPreset</c>（武将-宝物对）决定"谁该拿什么"；
         /// 本项目改成读 <see cref="Personality.favoriteItemIds"/>（性格内嵌属性），
         /// 于是"关羽喜欢青龙偃月刀"只需给关羽那条性格数据填宝物 Id，无需改代码。
-        /// 门槛照搬：回合 ≥36、每季度一次、君主在城内且空闲、势力技巧点足够。
+        ///
+        /// <para>
+        /// 【门槛】回合 ≥36、君主存活且空闲（<see cref="Person.IsFree"/>）、
+        /// 按 <see cref="AIConfig.aiEquipStaggerPeriod"/> 以 <c>force.Id % period</c> 错峰评估，
+        /// 避免所有 AI 势力在同一回合一起做授宝扫描而掉帧。
+        /// <see cref="AIConfig.useAutoEquip"/> 关闭时退回原版"季度同一个回合"节拍，
+        /// 且只做性格喜好授予，便于与旧行为做 A/B 对比。
+        /// </para>
+        /// <para>
+        /// 【性格喜好优先】国库里凡被本势力任一存活武将的性格喜好的道具，都被视为
+        /// "喜好保留"：只授予合法城内的喜好者（按国库列表顺序 → 人物表顺序查找），
+        /// 通用自动换装不得把这类道具抢给非喜好者；若喜好者不在城 / 随军出征而不合法，
+        /// 道具继续留在国库等待后续评估。
+        /// </para>
+        /// <para>
+        /// 【自动换装】在性格喜好之后，对"本势力各城合法武将 × 国库非保留珍品"做
+        /// 整数评分，选择正收益最高的一对调用 <see cref="ItemGrantRules.Grant"/>：
+        ///   · 评分含五维加成权重、品级权重、性格喜好保护、装备特技差异、
+        ///     有效兵种适配；权重来自 <see cref="AIConfig"/>；
+        ///   · 收益 = 候选评分 − 当前同槽装备评分，必须 ≥ <see cref="AIConfig.aiEquipMinGain"/>；
+        ///   · 淘汰科技未解锁、带 <c>actionEntities</c> 无法估值的道具，以及带特殊效果的当前装备；
+        ///   · 每次成功授予消耗技巧点（规则仍由 <see cref="ItemGrantRules"/> 统一收口），
+        ///     单次评估最多成功授予 <see cref="AIConfig.aiEquipMaxChangesPerReward"/> 件；
+        ///   · 被替换的旧装备自动退回国库，因此下一轮评估可直接参与升级链。
+        /// </para>
+        /// <para>
+        /// 【性能】只有通过错峰周期的那一回合才进入本方法的重逻辑；国库为空、
+        /// 技巧点不足都会早退；全程不使用 LINQ，且通过预算限制单次评估的枚举次数，
+        /// 保证不会出现某一个 AI 势力在回合内长时间卡住主线程。
+        /// </para>
+        /// <para>
+        /// 【授予范围】候选武将与玩家授予完全一致：一律走
+        /// <see cref="ItemGrantRules.IsGrantTarget"/> / <see cref="ItemGrantRules.Grant"/>
+        /// 的资格校验，只处理城内在职（非在野、非俘虏、未随军出征）武将。
+        /// 玩家势力默认不做自动换装（<see cref="AIConfig.useAutoEquipPlayerCorps"/> = false）。
+        /// </para>
         /// </summary>
         /// <param name="force">当前势力</param>
         /// <param name="scenario">场景对象</param>
@@ -643,12 +683,37 @@ namespace Sango.Core
             if (force == null || scenario == null)
                 return true;
 
+            AIConfig config = AIConfig.Instance;
+            if (config == null)
+                return true;
+
+            // 玩家势力默认不参与 AI 自动换装（当前入口只在非玩家势力的 AIPrepare 中；
+            // 这里显式再挡一道，避免将来事件或其他入口误触玩家势力）
+            if (force.IsPlayer && !config.useAutoEquipPlayerCorps)
+                return true;
+
             // 开局 36 回合内不授宝 —— :416-417
             if (scenario.TurnCount < 36)
                 return true;
-            // 每季度一次（一年 36 回合 → 季度 9 回合）—— :418-419
-            if (scenario.TurnCount % 9 != 0)
-                return true;
+
+            bool enableAutoEquip = config.useAutoEquip;
+            if (enableAutoEquip)
+            {
+                // 【错峰】每 period 回合评估一次，但按 force.Id 决定相位：
+                // 同一回合只有 (force.Id % period) 相同的势力会进入，避免全势力挤在一起。
+                int period = config.aiEquipStaggerPeriod;
+                if (period < 1)
+                    period = 1;
+                int phase = ((force.Id % period) + period) % period;
+                if (scenario.TurnCount % period != phase)
+                    return true;
+            }
+            else
+            {
+                // 关闭自动换装时保留原版全局季度节拍（与原实现完全一致，便于 A/B 对比）
+                if (scenario.TurnCount % 9 != 0)
+                    return true;
+            }
 
             Person governor = force.mGovernor;
             if (governor == null || !governor.IsAlive)
@@ -657,42 +722,503 @@ namespace Sango.Core
             if (!governor.IsFree)
                 return true;
 
-            // 国库可授的珍品 —— :440-451
-            List<ItemType> items = new List<ItemType>();
-            ItemGrantRules.GetGrantItemList(force, items);
-            if (items.Count == 0)
+            // 单次评估的成功授予次数上限：关闭自动换装时退回原版"每次只授一件喜好道具"
+            int maxChanges = enableAutoEquip ? config.aiEquipMaxChangesPerReward : 1;
+            if (maxChanges <= 0)
                 return true;
 
-            for (int i = 0; i < items.Count; i++)
+            // 【喜好保留集合】一次评估内本势力存活武将的性格喜好道具 Id 集合。
+            // 用局部集合（不跨调用复用），避免授予事件重入时污染外部状态。
+            HashSet<int> favoriteItemIds = new HashSet<int>();
+            for (int i = 0; i < scenario.personSet.Count; i++)
             {
-                ItemType item = items[i];
-                if (item == null)
+                Person person = scenario.personSet[i];
+                if (person == null || !person.IsAlive || person.BelongForce != force)
                     continue;
 
-                // 找"性格喜爱这件宝物、且还没有它"的本势力武将 —— :442-458
-                for (int p = 0; p < scenario.personSet.Count; p++)
+                Personality personality = person.mPersonality;
+                if (personality == null || personality.favoriteItemIds == null)
+                    continue;
+
+                List<int> favoriteList = personality.favoriteItemIds;
+                for (int f = 0; f < favoriteList.Count; f++)
                 {
-                    Person person = scenario.personSet[p];
-                    if (person == null || !person.IsAlive || person.BelongForce != force)
-                        continue;
-                    if (person.mPersonality == null || !person.mPersonality.IsFavoriteItem(item.Id))
-                        continue;
-                    // 已经持有同类道具 → 不重复授
-                    if (person.itemStore != null && person.itemStore.GetNumber(item.storeKind) > 0)
-                        continue;
-
-                    City building = person.BelongCity ?? person.CurrentCity;
-                    if (building == null)
-                        continue;
-
-                    string reason;
-                    if (ItemGrantRules.Grant(building, person, item, out reason) == null)
-                        continue;
-
-                    Sango.Log.Info($"*[势力AI]{force.Name} 将 {item.Name} 授予 {person.Name}（性格喜爱）");
-                    return true;
+                    int favoriteId = favoriteList[f];
+                    if (favoriteId > 0)
+                        favoriteItemIds.Add(favoriteId);
                 }
             }
+
+            List<ItemType> items = new List<ItemType>();
+            int changes = 0;
+            while (changes < maxChanges)
+            {
+                // 每轮重新取国库：上一件授予替换下来的旧装备会退回国库，可继续参与升级链
+                ItemGrantRules.GetGrantItemList(force, items);
+                if (items.Count == 0)
+                    break;
+
+                // 每次授予扣技巧点，技巧点不足时本回合无法再做任何变更 —— 先早退避免无谓枚举
+                if (!ItemGrantRules.CanPayTechnique(force))
+                    break;
+
+                // ---------- ① 性格喜好优先授予 ----------
+                bool grantedFavorite = false;
+                for (int i = 0; i < items.Count && !grantedFavorite; i++)
+                {
+                    ItemType item = items[i];
+                    if (item == null)
+                        continue;
+                    // 只用喜好集合快速过滤：不是任何武将喜好的道具留给通用换装阶段
+                    if (!favoriteItemIds.Contains(item.Id))
+                        continue;
+
+                    for (int p = 0; p < scenario.personSet.Count; p++)
+                    {
+                        Person person = scenario.personSet[p];
+                        if (person == null || !person.IsAlive || person.BelongForce != force)
+                            continue;
+                        if (person.mPersonality == null || !person.mPersonality.IsFavoriteItem(item.Id))
+                            continue;
+                        // 已经持有同类道具 → 不重复授（沿用原逻辑）
+                        if (person.itemStore != null && person.itemStore.GetNumber(item.storeKind) > 0)
+                            continue;
+
+                        City city = person.BelongCity ?? person.CurrentCity;
+                        if (city == null || city.BelongForce != force)
+                            continue;
+                        // 与玩家授予同一口径：只允许在城的在职武将
+                        if (!ItemGrantRules.IsGrantTarget(person, city))
+                            continue;
+
+                        string reason;
+                        ItemGrantRules.Grant(city, person, item, out reason);
+                        // 【不能以返回 null 判失败】Grant 替换空槽成功时返回的旧道具就是 null，
+                        // 成功与否统一看 reason 是否为 ReasonNone。
+                        if (reason != ItemGrantRules.ReasonNone)
+                            continue;
+
+                        Sango.Log.Info($"*[势力AI]{force.Name} 将 {item.Name} 授予 {person.Name}（性格喜爱）");
+                        changes++;
+                        grantedFavorite = true;
+                        break;
+                    }
+                }
+                if (grantedFavorite)
+                    continue;
+
+                // ---------- ② 通用自动换装：选全局正收益最高的一对 ----------
+                if (!enableAutoEquip)
+                    break;
+
+                int minGain = config.aiEquipMinGain;
+                if (minGain < 1)
+                    minGain = 1;
+
+                Person bestPerson = null;
+                City bestCity = null;
+                ItemType bestItem = null;
+                ItemType bestCurrent = null;
+                int bestSlot = -1;
+                int bestGain = int.MinValue;
+                int bestMilitary = 0;
+                int bestCurrentGrade = 0;
+
+                for (int ci = 0; ci < scenario.citySet.Count; ci++)
+                {
+                    City city = scenario.citySet[ci];
+                    if (city == null || city.BelongForce != force || city.allPersons == null)
+                        continue;
+
+                    for (int pi = 0; pi < city.allPersons.Count; pi++)
+                    {
+                        Person person = city.allPersons[pi];
+                        if (!ItemGrantRules.IsGrantTarget(person, city))
+                            continue;
+
+                        for (int ii = 0; ii < items.Count; ii++)
+                        {
+                            ItemType item = items[ii];
+                            if (!EquipAutoIsCandidate(item, force))
+                                continue;
+                            // 性格喜好保留的道具不进入通用池，避免抢给非喜好者
+                            if (favoriteItemIds.Contains(item.Id))
+                                continue;
+                            // 已持有该件道具（背包账本）→ 不重复授予
+                            if (person.itemStore != null && person.itemStore.GetNumber(item.storeKind) > 0)
+                                continue;
+
+                            int slot = EquipAutoResolveSlot(item);
+                            if (slot < 0)
+                                continue;
+
+                            ItemType current = EquipAutoGetCurrent(person, slot);
+                            if (current == item)
+                                continue;
+                            // 当前装备带无法估值的特殊效果（actionEntities）时保持不动，避免换丢特殊效果
+                            if (current != null && current.actionEntities != null && current.actionEntities.Count > 0)
+                                continue;
+
+                            int gain = EquipAutoCalcGain(person, current, item, slot, force, scenario, config);
+                            if (gain < minGain)
+                                continue;
+
+                            // 与当前最优候选比较（同分按确定顺序破平，保证结果可复现）
+                            bool better;
+                            if (bestPerson == null)
+                            {
+                                better = true;
+                            }
+                            else if (gain != bestGain)
+                            {
+                                better = gain > bestGain;
+                            }
+                            else
+                            {
+                                bool emptySlot = current == null;
+                                bool bestEmptySlot = bestCurrent == null;
+                                if (emptySlot != bestEmptySlot)
+                                {
+                                    better = emptySlot;
+                                }
+                                else
+                                {
+                                    int currentGrade = current != null ? current.grade : 0;
+                                    if (currentGrade != bestCurrentGrade)
+                                    {
+                                        better = currentGrade < bestCurrentGrade;
+                                    }
+                                    else
+                                    {
+                                        int military = person.MilitaryAbility;
+                                        if (military != bestMilitary)
+                                        {
+                                            better = military > bestMilitary;
+                                        }
+                                        else if (person.Id != bestPerson.Id)
+                                        {
+                                            better = person.Id < bestPerson.Id;
+                                        }
+                                        else if (item.Id != bestItem.Id)
+                                        {
+                                            better = item.Id < bestItem.Id;
+                                        }
+                                        else
+                                        {
+                                            better = false;
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (!better)
+                                continue;
+
+                            bestPerson = person;
+                            bestCity = city;
+                            bestItem = item;
+                            bestCurrent = current;
+                            bestSlot = slot;
+                            bestGain = gain;
+                            bestCurrentGrade = current != null ? current.grade : 0;
+                            bestMilitary = person.MilitaryAbility;
+                        }
+                    }
+                }
+
+                if (bestPerson == null)
+                    break;
+
+                string grantReason;
+                ItemGrantRules.Grant(bestCity, bestPerson, bestItem, out grantReason);
+                if (grantReason != ItemGrantRules.ReasonNone)
+                    break;
+
+                changes++;
+                Sango.Log.Info($"*[势力AI]{force.Name} 自动换装：将 {bestItem.Name} 授予 {bestPerson.Name}" +
+                               $"（{EquipAutoSlotName(bestSlot)}评分提升 {bestGain}）");
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 自动换装候选道具过滤：只处理可估值、当前确实能装备且科技已解锁的珍品。
+        /// </summary>
+        /// <param name="item">国库中的珍品</param>
+        /// <param name="force">判定科技解锁的势力</param>
+        /// <returns>可进入自动换装候选池返回 true</returns>
+        static bool EquipAutoIsCandidate(ItemType item, Force force)
+        {
+            if (item == null || !item.IsRareItem())
+                return false;
+            if (EquipAutoResolveSlot(item) < 0)
+                return false;
+            if (!item.IsValid(force))
+                return false;
+            // 带动作特效的珍品效果无法通过数值评分准确估值，统一跳过，宁可不换
+            if (item.actionEntities != null && item.actionEntities.Count > 0)
+                return false;
+            return true;
+        }
+
+        /// <summary>
+        /// 解析珍品应进入的槽位：0/1/2 对应武器/铠甲/马匹，3 为随身宝物栏。
+        /// </summary>
+        /// <param name="item">珍品</param>
+        /// <returns>槽位（0~3）；非法道具返回 -1</returns>
+        static int EquipAutoResolveSlot(ItemType item)
+        {
+            if (item == null || !item.IsRareItem())
+                return -1;
+
+            int slot = item.GetEquipSlot();
+            if (slot >= 0)
+                return slot;
+
+            // 宝物（非宝剑 / 名马类）进入宝物栏；装备类若 subKind 非法则 EquipTreasure 也会失败，直接淘汰
+            if (item.IsTreasure())
+                return EquipSlotTreasure;
+
+            return -1;
+        }
+
+        /// <summary>
+        /// 取武将指定槽位当前装备的道具。
+        /// </summary>
+        /// <param name="person">武将</param>
+        /// <param name="slot">槽位（0~3）</param>
+        /// <returns>当前装备；空槽返回 null</returns>
+        static ItemType EquipAutoGetCurrent(Person person, int slot)
+        {
+            if (person == null)
+                return null;
+
+            switch (slot)
+            {
+                case (int)EquipmentKind.Weapon:
+                    return person.EquippedWeapon;
+                case (int)EquipmentKind.Armor:
+                    return person.EquippedArmor;
+                case (int)EquipmentKind.Horse:
+                    return person.EquippedHorse;
+                default:
+                    return person.EquippedTreasure;
+            }
+        }
+
+        /// <summary>
+        /// 槽位中文名（仅用于自动换装日志）。
+        /// </summary>
+        /// <param name="slot">槽位（0~3）</param>
+        /// <returns>中文名称</returns>
+        static string EquipAutoSlotName(int slot)
+        {
+            switch (slot)
+            {
+                case (int)EquipmentKind.Weapon:
+                    return "武器";
+                case (int)EquipmentKind.Armor:
+                    return "铠甲";
+                case (int)EquipmentKind.Horse:
+                    return "马匹";
+                default:
+                    return "宝物";
+            }
+        }
+
+        /// <summary>
+        /// 计算把 <paramref name="candidate"/> 装入 <paramref name="slot"/> 替换
+        /// <paramref name="current"/> 的整数评分收益。
+        ///
+        /// 【为什么用整数】评分需要跨场 / 多势力可复现，全部权重与加成均为整数，
+        /// 不含浮点舍入；所有配置权重来自 <see cref="AIConfig"/>，不在此硬编码。
+        /// </summary>
+        /// <param name="person">目标武将</param>
+        /// <param name="current">当前同槽装备（可为 null）</param>
+        /// <param name="candidate">候选珍品</param>
+        /// <param name="slot">槽位</param>
+        /// <param name="force">势力</param>
+        /// <param name="scenario">场景</param>
+        /// <param name="config">AI 配置</param>
+        /// <returns>评分收益（可为负）</returns>
+        static int EquipAutoCalcGain(Person person, ItemType current, ItemType candidate, int slot,
+            Force force, Scenario scenario, AIConfig config)
+        {
+            int gain = 0;
+
+            int curCommand = current != null ? current.commandBonus : 0;
+            int curStrength = current != null ? current.strengthBonus : 0;
+            int curIntelligence = current != null ? current.intelligenceBonus : 0;
+            int curPolitics = current != null ? current.politicsBonus : 0;
+            int curGlamour = current != null ? current.glamourBonus : 0;
+            int curGrade = current != null ? current.grade : 0;
+
+            gain += (candidate.commandBonus - curCommand) * config.aiEquipCommandWeight;
+            gain += (candidate.strengthBonus - curStrength) * config.aiEquipStrengthWeight;
+            gain += (candidate.intelligenceBonus - curIntelligence) * config.aiEquipIntelligenceWeight;
+            gain += (candidate.politicsBonus - curPolitics) * config.aiEquipPoliticsWeight;
+            gain += (candidate.glamourBonus - curGlamour) * config.aiEquipGlamourWeight;
+            gain += (candidate.grade - curGrade) * config.aiEquipGradeWeight;
+
+            // 性格喜好：候选是喜好的加分，当前是喜好的减分（防止把喜好装备换走）
+            if (config.aiEquipFavoriteBonus != 0 && person != null && person.mPersonality != null)
+            {
+                bool candidateFavorite = person.mPersonality.IsFavoriteItem(candidate.Id);
+                bool currentFavorite = current != null && person.mPersonality.IsFavoriteItem(current.Id);
+                if (candidateFavorite && !currentFavorite)
+                    gain += config.aiEquipFavoriteBonus;
+                else if (!candidateFavorite && currentFavorite)
+                    gain -= config.aiEquipFavoriteBonus;
+            }
+
+            // 附加特技：只比较候选与当前件的差异集合
+            gain += EquipAutoCalcFeatureGain(candidate, current, person, config.aiEquipFeatureBonus);
+
+            // 装备兵种：只统计真正生效的适配（高优先级栏位已有兵种时低优先级栏位不生效）
+            if (config.aiEquipTroopTypeBonus != 0)
+            {
+                bool candidateTroop = EquipAutoEffectiveTroopType(person, slot, candidate, force, scenario);
+                bool currentTroop = EquipAutoEffectiveTroopType(person, slot, current, force, scenario);
+                if (candidateTroop && !currentTroop)
+                    gain += config.aiEquipTroopTypeBonus;
+                else if (!candidateTroop && currentTroop)
+                    gain -= config.aiEquipTroopTypeBonus;
+            }
+
+            return gain;
+        }
+
+        /// <summary>
+        /// 计算候选与当前同槽装备在"附加特技"上的评分差。
+        ///
+        /// 口径：
+        ///   · 候选与当前都提供的同一特技视为不变（替换后仍拥有）；
+        ///   · 候选独有、且武将自身 / 其他来源尚未拥有 → 新增价值（+每项权重）；
+        ///   · 当前独有、且武将当前确实拥有 → 卸下会损失（−每项权重）；
+        ///   · 同组重复 Id 只计一次；自身已拥有的候选特技不重复计分。
+        /// 这样可避免因当前装备自身已把特技注入 <see cref="Person.HasFeature"/>
+        /// 导致"当前装备价值被低估、候选被误换"。
+        /// </summary>
+        /// <param name="candidate">候选珍品</param>
+        /// <param name="current">当前同槽装备（可为 null）</param>
+        /// <param name="person">目标武将</param>
+        /// <param name="perFeatureBonus">每个有效特技的评分权重</param>
+        /// <returns>特技评分差</returns>
+        static int EquipAutoCalcFeatureGain(ItemType candidate, ItemType current, Person person, int perFeatureBonus)
+        {
+            if (perFeatureBonus == 0 || person == null)
+                return 0;
+
+            int delta = 0;
+
+            if (candidate != null && candidate.features_list != null)
+            {
+                int[] candidateFeatures = candidate.features_list;
+                for (int i = 0; i < candidateFeatures.Length; i++)
+                {
+                    int featureId = candidateFeatures[i];
+                    if (featureId <= 0)
+                        continue;
+                    // 候选列表内重复 Id 去重
+                    if (ContainsFeatureId(candidateFeatures, i, featureId))
+                        continue;
+                    // 当前同槽已提供同一特技 → 换装后依然拥有，价值不变
+                    if (current != null && ContainsFeatureId(current.features_list, featureId))
+                        continue;
+                    // 武将自身或其他装备已拥有 → 不产生新增价值
+                    if (person.HasFeature(featureId))
+                        continue;
+                    delta += perFeatureBonus;
+                }
+            }
+
+            if (current != null && current.features_list != null)
+            {
+                int[] currentFeatures = current.features_list;
+                for (int i = 0; i < currentFeatures.Length; i++)
+                {
+                    int featureId = currentFeatures[i];
+                    if (featureId <= 0)
+                        continue;
+                    if (ContainsFeatureId(currentFeatures, i, featureId))
+                        continue;
+                    // 候选也提供同一特技 → 不因替换而损失
+                    if (candidate != null && ContainsFeatureId(candidate.features_list, featureId))
+                        continue;
+                    // 只有当前确实在生效（拥有）的特技，卸下才计入损失
+                    if (!person.HasFeature(featureId))
+                        continue;
+                    delta -= perFeatureBonus;
+                }
+            }
+
+            return delta;
+        }
+
+        /// <summary>
+        /// 判断特技 Id 是否在数组中、且是否出现在 <paramref name="beforeIndex"/> 之前。
+        /// </summary>
+        /// <param name="features">特技 Id 数组（可为 null）</param>
+        /// <param name="beforeIndex">检查的下标上界（不含）</param>
+        /// <param name="featureId">待检查的特技 Id</param>
+        /// <returns>在此前出现过返回 true</returns>
+        static bool ContainsFeatureId(int[] features, int beforeIndex, int featureId)
+        {
+            if (features == null)
+                return false;
+            int limit = beforeIndex < features.Length ? beforeIndex : features.Length;
+            for (int i = 0; i < limit; i++)
+            {
+                if (features[i] == featureId)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 判断特技 Id 是否出现在数组中（不限制下标）。
+        /// </summary>
+        /// <param name="features">特技 Id 数组（可为 null）</param>
+        /// <param name="featureId">待检查的特技 Id</param>
+        /// <returns>存在返回 true</returns>
+        static bool ContainsFeatureId(int[] features, int featureId)
+        {
+            return ContainsFeatureId(features, features != null ? features.Length : 0, featureId);
+        }
+
+        /// <summary>
+        /// 该件装备的 <see cref="ItemType.troopTypeId"/> 是否真正为武将提供可生效兵种。
+        ///
+        /// 判定顺序与 <see cref="TroopTypeResolver.GetEquipTroopTypeId"/> 一致：
+        /// 武器 &gt; 铠甲 &gt; 马匹 &gt; 宝物，只取第一个 <c>troopTypeId &gt; 0</c> 的栏位；
+        /// 因此低优先级栏位的兵种在高优先级栏位已有兵种时不生效。
+        /// 同时要求兵种存在且科技条件满足（<see cref="TroopType.IsValid"/>）。
+        /// </summary>
+        /// <param name="person">武将</param>
+        /// <param name="slot">当前评估的槽位</param>
+        /// <param name="item">待评估装备（可为 null）</param>
+        /// <param name="force">势力</param>
+        /// <param name="scenario">场景</param>
+        /// <returns>兵种真正生效返回 true</returns>
+        static bool EquipAutoEffectiveTroopType(Person person, int slot, ItemType item, Force force, Scenario scenario)
+        {
+            if (person == null || item == null || item.troopTypeId <= 0)
+                return false;
+            if (scenario == null || scenario.CommonData == null || scenario.CommonData.TroopTypes == null)
+                return false;
+
+            TroopType troopType = scenario.CommonData.TroopTypes.Get(item.troopTypeId);
+            if (troopType == null || !troopType.IsValid(force))
+                return false;
+
+            for (int higherSlot = 0; higherSlot < slot; higherSlot++)
+            {
+                ItemType higher = EquipAutoGetCurrent(person, higherSlot);
+                if (higher != null && higher.troopTypeId > 0)
+                    return false;
+            }
+
             return true;
         }
 

@@ -16,11 +16,25 @@ namespace Sango.Core.Player
             GameEvent.OnRightMouseButtonContextMenuShow -= OnRightMouseButtonContextMenuShow;
         }
 
-        bool IsValid {
+        /// <summary>
+        /// 是否存在可执行的委任部队：
+        /// 当前行动势力下存在存活、未行动且带有任务（missionType > 0）的部队。
+        ///
+        /// 该属性同时用于右键菜单项「委任部队行动」与界面 autoRunButton 的可用状态，
+        /// 两者保持同一判定口径。
+        /// </summary>
+        public bool IsValid
+        {
             get
             {
-                Force force = Scenario.Cur.CurRunForce;
                 Scenario scenario = Scenario.Cur;
+                if (scenario == null || scenario.troopsSet == null)
+                    return false;
+
+                Force force = scenario.CurRunForce;
+                if (force == null)
+                    return false;
+
                 for (int i = 0; i < scenario.troopsSet.Count; ++i)
                 {
                     var c = scenario.troopsSet[i];
@@ -31,7 +45,6 @@ namespace Sango.Core.Player
                 }
                 return false;
             }
-        
         }
 
         protected virtual void OnRightMouseButtonContextMenuShow(IContextMenuData menuData)

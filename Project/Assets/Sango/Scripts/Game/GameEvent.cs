@@ -934,6 +934,12 @@ namespace Sango.Core
         public static EventDelegate<Troop> OnTroopActionOver;
 
         /// <summary>
+        /// 当部队任务发生变更时（SetMission / ClearMission）。
+        /// 供界面按事件刷新可用状态，避免在 Update 中每帧轮询部队列表。
+        /// </summary>
+        public static EventDelegate<Troop> OnTroopMissionChanged;
+
+        /// <summary>
         /// 技能实例计算属性时
         /// </summary>
         public static EventDelegate<Troop, SkillInstance> OnSkillCalculateAttribute;

@@ -814,5 +814,20 @@
   "stratagemMaxActive": 2,
   "stratagemCooldownTurns": 6,
   "stratagemHorizonTurns": 3,
-  "stratagemTargetBias": 1.25
+  "stratagemTargetBias": 1.25,
+  // 势力 AI 授宝 / 自动换装（AIForceReward）
+  "useAutoEquip": true,
+  "useAutoEquipPlayerCorps": false,
+  "aiEquipStaggerPeriod": 9,
+  "aiEquipMaxChangesPerReward": 4,
+  "aiEquipCommandWeight": 2,
+  "aiEquipStrengthWeight": 3,
+  "aiEquipIntelligenceWeight": 3,
+  "aiEquipPoliticsWeight": 1,
+  "aiEquipGlamourWeight": 1,
+  "aiEquipGradeWeight": 2,
+  "aiEquipFavoriteBonus": 4,
+  "aiEquipFeatureBonus": 3,
+  "aiEquipTroopTypeBonus": 2,
+  "aiEquipMinGain": 1
 }

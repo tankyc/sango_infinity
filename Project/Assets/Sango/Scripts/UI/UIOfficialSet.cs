@@ -465,25 +465,30 @@ namespace Sango.UI
 
         /// <summary>
         /// 追加"君主爵位"要求：与 <see cref="Official.CheckTitle"/> 同口径，
-        /// 按 <c>Title.level &gt;= Official.level</c> 判断，当前爵位等级不足时标红。
+        /// 由 <see cref="Official.GetRequiredTitle"/> 取实际要求的最低爵位，直接显示爵位名
+        /// （如「爵位 州刺史」）；当前爵位不足时标红。
         /// </summary>
         static void AppendTitleNeed(System.Text.StringBuilder sb, Official official, Person refPerson)
         {
             if (official == null || official.Id == 0)
                 return;
 
-            int needLevel = official.level;
+            Title needTitle = official.GetRequiredTitle();
+            if (needTitle == null)
+                return;   // 无爵位要求 / 爵位表未就绪
+
             if (sb.Length > 0)
                 sb.Append("  ");
 
-            string needText = $"爵位等级≥{needLevel}";
-            Title title = refPerson != null && refPerson.BelongForce != null
-                ? refPerson.BelongForce.Title : null;
-            int currentLevel = title != null ? title.level : int.MaxValue;
-            if (refPerson == null || currentLevel < needLevel)
-                sb.Append($"<color=#ff4040>{needText}</color>");
-            else
+            string needName = !string.IsNullOrEmpty(needTitle.Name) ? needTitle.Name : needTitle.Id.ToString();
+            string needText = $"爵位 {needName}";
+
+            // 与任职判定同源：有参照武将且君主爵位不达标时标红
+            bool satisfied = refPerson != null && official.CheckTitle(refPerson.BelongForce);
+            if (satisfied)
                 sb.Append(needText);
+            else
+                sb.Append($"<color=#ff4040>{needText}</color>");
         }
 
         /// <summary>

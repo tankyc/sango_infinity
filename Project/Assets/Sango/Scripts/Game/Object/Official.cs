@@ -218,47 +218,95 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 担任该官职所需的**势力爵位** Id（0 = 按等级自动推导；1=无 … 10=皇帝）。
+        /// 担任该官职所需的**势力爵位** Id（0 = 按品级自动推导；1=无 … 10=皇帝）。
         ///
         /// 【需求】官职系统必须受君主爵位限制：只有君主达到对应爵位后，才能任命该官职。
-        /// 数据里可以显式填写 requiredTitleId 覆盖；未填写时按品级自动推导：
-        /// level 9（最低）→ 1，level 0（最高）→ 9，保证低阶官职随爵位逐级开放。
+        /// 数据里可以显式填写 requiredTitleId 覆盖；未填写时按 <see cref="level"/> 自动推导。
         ///
-        /// 【原版对应】Open311 的官职表有 required_title_id，门槛值由
-        /// <c>max(4000 * (TitleId_None - required_title_id), 0)</c> 换算成功绩；
-        /// 本项目已把功绩门槛独立成 <see cref="meritNeeds"/>，这里只补爵位条件，
-        /// 两者同时满足才能任职。
+        /// 【原版对应】Open311 的官职表有 required_title_id（s11_db.cpp:787-793 用其换算功绩门槛）。
+        /// 项目爵位表 Titles.json 的 level 已调整为 0=皇帝（最高）… 9=无（最低），
+        /// 与 <see cref="level"/>（0=最高官职 … 9=最低官职）同尺度且方向一致，故可直接按品级推导。
         /// </summary>
         [JsonProperty] public int requiredTitleId;
 
         /// <summary>
-        /// 旧版爵位门槛（仅保留给存档 / 老界面兼容，已不参与任职判定）。
-        /// 现行判定见 <see cref="CheckTitle"/>：直接比较 <c>Title.level &gt;= Official.level</c>。
+        /// 取本官职要求的最低爵位（Title 对象）；返回 null 表示没有爵位要求或数据未就绪。
+        ///
+        /// 【口径】爵位表 level 越小爵位越高：满足任职的爵位必须满足 <c>Title.level &lt;= Official.level</c>，
+        /// 其中“最低要求”= 所有达标爵位里 level 最大的那一档（最弱的要求）。
+        /// 例：武卫校尉 level 9 → 无（level 9）；level 8 → 州刺史；level 0（丞相）→ 皇帝。
+        /// 若数据显式填写 requiredTitleId（&gt;0），直接按该爵位 Id 取，不再按品级推导。
+        /// </summary>
+        public Title GetRequiredTitle()
+        {
+            Scenario scenario = Scenario.Cur;
+            if (scenario == null || scenario.CommonData == null || scenario.CommonData.Titles == null)
+                return null;
+
+            SangoObjectSet<Title> titles = scenario.CommonData.Titles;
+
+            // 显式覆盖：数据指定了爵位 Id
+            if (requiredTitleId > 0)
+                return titles.Get(requiredTitleId);
+
+            int officialLevel = level;
+            Title best = null;
+            Title[] titleArray = titles.objects;
+            for (int i = 1; i < titleArray.Length; i++)
+            {
+                Title t = titleArray[i];
+                if (t == null)
+                    continue;
+                if (t.level > officialLevel)
+                    continue;   // 爵位不够高，不能满足该官职的任职条件
+                if (best == null || t.level > best.level)
+                    best = t;   // 取 level 最大 = 最低的达标爵位
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// 担任该官职所需的爵位 Id（来自 <see cref="GetRequiredTitle"/>；0 = 无要求 / 未就绪）。
+        /// 仅作兼容属性保留，判定与显示请走 <see cref="GetRequiredTitle"/>。
         /// </summary>
         public int RequiredTitleId
         {
             get
             {
-                if (requiredTitleId > 0)
-                    return requiredTitleId;
-                if (level >= 10)
-                    return 0;
-                int need = 9 - level;
-                if (need < 1) need = 1;
-                if (need > 9) need = 9;
-                return need;
+                Title title = GetRequiredTitle();
+                return title != null ? title.Id : 0;
             }
+        }
+
+        /// <summary>
+        /// 取爵位表中 level 最大的一档（即最低爵位「无」）的 level；
+        /// 爵位表缺失时返回 int.MaxValue（按无爵位处理，不锁死最低官职）。
+        /// </summary>
+        static int GetLowestTitleLevel()
+        {
+            Scenario scenario = Scenario.Cur;
+            if (scenario == null || scenario.CommonData == null || scenario.CommonData.Titles == null)
+                return int.MaxValue;
+
+            int lowest = int.MinValue;
+            Title[] titleArray = scenario.CommonData.Titles.objects;
+            for (int i = 1; i < titleArray.Length; i++)
+            {
+                Title t = titleArray[i];
+                if (t != null && t.level > lowest)
+                    lowest = t.level;
+            }
+            return lowest == int.MinValue ? int.MaxValue : lowest;
         }
 
         /// <summary>
         /// 当前势力爵位是否足以担任本官职。
         ///
-        /// 【新口径】不再用 TitleId 与 9 级公式换算门槛，直接比较两张表的等级字段：
-        /// <c>Title.level &gt;= Official.level</c> 即允许任命 / 晋升。
-        /// 这样 12 档爵位表无需改数据即可全部参与判定，也不依赖 Id 的连续性与上限。
+        /// 【口径】爵位表 level 越小爵位越高（皇帝 0 … 无 9）：爵位足够高 ⇔
+        /// <c>force.Title.level &lt;= GetRequiredTitle().level</c>。
+        /// 爵位对象缺失（未授爵）按最低爵位「无」处理，仅最低阶官职可任。
         ///
-        /// force 为空（编辑器数据）时不拦截；爵位对象缺失（未授爵 / 数据未就绪）时按最低爵位
-        /// （等级视为无穷大）处理，保持旧版「无爵位不锁死最低官职」的行为。
+        /// force 为空（编辑器数据）时不拦截。
         /// </summary>
         /// <param name="force">人物所属势力</param>
         /// <returns>满足爵位条件返回 true</returns>
@@ -266,9 +314,18 @@ namespace Sango.Core
         {
             if (force == null)
                 return true;
+
+            Title needTitle = GetRequiredTitle();
+            if (needTitle == null)
+                return true;   // 无爵位要求 / 爵位表未就绪：不拦截
+
             Title title = force.Title;
-            int currentLevel = title != null ? title.level : int.MaxValue;
-            return currentLevel >= level;
+            if (title == null)
+            {
+                // 未授爵等同最低爵位「无」，与已授爵势力同一口径比较
+                return GetLowestTitleLevel() <= needTitle.level;
+            }
+            return title.level <= needTitle.level;
         }
 
         public bool CheckPerson(Person person)

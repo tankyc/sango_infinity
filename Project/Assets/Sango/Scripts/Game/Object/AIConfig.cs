@@ -1416,6 +1416,61 @@ namespace Sango.Core
 
         #endregion
 
+        #region 势力 AI 授宝 / 自动换装
+
+        /// <summary>
+        /// 是否启用 AI 自动换装（<see cref="ForceAI.AIForceReward"/> 的通用评分阶段）。
+        /// false 时只保留原有"性格喜好授宝"并退回原版季度全局节拍，便于与旧行为做 A/B 对比。
+        /// </summary>
+        public bool useAutoEquip = true;
+
+        /// <summary>
+        /// 玩家势力是否也允许自动换装（默认 false）。
+        /// 当前入口只在非玩家势力的 AIPrepare 中，默认保持玩家手动管理装备。
+        /// </summary>
+        public bool useAutoEquipPlayerCorps = false;
+
+        /// <summary>
+        /// 自动换装的错峰周期（回合）：仅当 <c>TurnCount % period == force.Id % period</c> 时评估。
+        /// 默认 9 与"每季度一次"同频，但按势力 Id 打散相位，避免所有 AI 势力挤同一回合扫描掉帧。
+        /// </summary>
+        public int aiEquipStaggerPeriod = 9;
+
+        /// <summary>单次评估最多成功授予 / 换装的件数（预算上限，防止单次评估过重，默认 4）。</summary>
+        public int aiEquipMaxChangesPerReward = 4;
+
+        /// <summary>自动换装评分：统率加成权重（整数，避免浮点不确定性）。</summary>
+        public int aiEquipCommandWeight = 2;
+
+        /// <summary>自动换装评分：武力加成权重。</summary>
+        public int aiEquipStrengthWeight = 3;
+
+        /// <summary>自动换装评分：智力加成权重。</summary>
+        public int aiEquipIntelligenceWeight = 3;
+
+        /// <summary>自动换装评分：政治加成权重。</summary>
+        public int aiEquipPoliticsWeight = 1;
+
+        /// <summary>自动换装评分：魅力加成权重。</summary>
+        public int aiEquipGlamourWeight = 1;
+
+        /// <summary>自动换装评分：每 1 品级权重。</summary>
+        public int aiEquipGradeWeight = 2;
+
+        /// <summary>自动换装评分：候选是武将性格喜好（且当前不是喜好）的加分。</summary>
+        public int aiEquipFavoriteBonus = 4;
+
+        /// <summary>自动换装评分：每个新增 / 失去的附加特技权重（按差异集合计算）。</summary>
+        public int aiEquipFeatureBonus = 3;
+
+        /// <summary>自动换装评分：装备兵种真正生效时的加分。</summary>
+        public int aiEquipTroopTypeBonus = 2;
+
+        /// <summary>自动换装最低正收益门槛：评分收益低于该值不换（默认 1，必须为正整数才执行）。</summary>
+        public int aiEquipMinGain = 1;
+
+        #endregion
+
         /// <summary>
         /// 取得指定态势档位的权重集合。
         /// </summary>
