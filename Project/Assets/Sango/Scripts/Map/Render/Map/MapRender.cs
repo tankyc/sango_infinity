@@ -906,6 +906,26 @@ namespace Sango.Render
             get { return mapGrid != null ? mapGrid.FogSoftTexture : null; }
         }
 
+        /// <summary>
+        /// 供雷达地图直接复用的软遮罩像素缓存，避免每次刷新再 GetPixels32 读回整张纹理。
+        /// </summary>
+        public Color32[] FogSoftPixels
+        {
+            get { return mapGrid != null ? mapGrid.FogSoftPixels : null; }
+        }
+
+        /// <summary>取最近一次软遮罩更新的纹理脏矩形；无变化返回 false（雷达地图增量刷新用）。</summary>
+        public bool TryGetFogSoftDirtyRect(out int minX, out int minY, out int maxX, out int maxY)
+        {
+            if (mapGrid != null)
+                return mapGrid.TryGetFogSoftDirtyRect(out minX, out minY, out maxX, out maxY);
+            minX = 0;
+            minY = 0;
+            maxX = 0;
+            maxY = 0;
+            return false;
+        }
+
         /// <summary>战争迷雾：切换 shader 全局开关。</summary>
         public void SetFogEnabled(bool b)
         {

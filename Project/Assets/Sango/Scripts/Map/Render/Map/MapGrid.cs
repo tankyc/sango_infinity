@@ -37,10 +37,34 @@ namespace Sango.Render
         /// </summary>
         public Texture2D FogSoftTexture;
 
-        // ---- 软迷雾增量缓存 -------------------------------------------------
-        // 部队每走一格都会 Commit 一次；这里对比新旧通道值，只把发生变化的格写回纹理。
+        // ---- 迷雾增量缓存 ---------------------------------------------------
+        // 部队每走一格都会 Commit 一次；硬遮罩和软遮罩都只把发生变化的格写回纹理，
+        // 避免移动端每次 Commit 都全图 GetPixels32 + SetPixels32 + Apply 造成同步 GPU 停顿。
+        Color32[] fogMaskPixels;
+        bool fogMaskInitialized;
         Color32[] fogSoftPixels;
         bool fogSoftInitialized;
+        // 最近一次软遮罩更新的脏矩形（纹理坐标）：雷达地图据此只重算、上传变化区。
+        int fogSoftDirtyMinX;
+        int fogSoftDirtyMinY;
+        int fogSoftDirtyMaxX;
+        int fogSoftDirtyMaxY;
+        bool fogSoftHasDirty;
+        // 遮罩脏矩形上传复用的像素块缓冲（硬 / 软遮罩按 set→apply 顺序复用同一块）。
+        Color32[] fogDirtyPatch;
+
+        /// <summary>供雷达地图复用的软遮罩像素缓存（与 FogSoftTexture 同序）。</summary>
+        internal Color32[] FogSoftPixels { get { return fogSoftPixels; } }
+
+        /// <summary>取最近一次软遮罩更新的纹理像素脏矩形；本次无变化时返回 false。</summary>
+        internal bool TryGetFogSoftDirtyRect(out int minX, out int minY, out int maxX, out int maxY)
+        {
+            minX = fogSoftDirtyMinX;
+            minY = fogSoftDirtyMinY;
+            maxX = fogSoftDirtyMaxX;
+            maxY = fogSoftDirtyMaxY;
+            return fogSoftHasDirty;
+        }
 
         /// <summary>迷雾是否启用（写入 shader 全局 _FogEnabled）</summary>
         bool fogEnabled;
@@ -683,8 +707,8 @@ namespace Sango.Render
         ///   · R=1,G=0,B=0 已探索无视野：地形显示黑雾，普通物件被裁掉；
         ///   · R=1,G=0,B=1 已探索无视野且有城池：城池保留显示（其数据面板另行隐藏）。
         ///
-        /// 【性能】一次 GetPixels32 + 一次 SetPixels32 + 一次 Apply，
-        /// 避免逐格 SetPixel（大地图有数十万格，逐格调用是原生层瓶颈）。
+        /// 【性能】缓存上一帧像素，只把发生变化的格按脏矩形写回纹理；
+        /// 不再每次 Commit 都全图 GetPixels32 + Clear + SetPixels32 + Apply。
         /// 【坐标】与 SetDarkMaskColor 保持一致：纹理 y 轴与逻辑 y 轴相反，需要翻转。
         /// </summary>
         /// <param name="explored">已探索位图（扁平下标 x*height+y）</param>
@@ -703,16 +727,23 @@ namespace Sango.Render
 
             int texW = FogMaskTexture.width;
             int texH = FogMaskTexture.height;
-            Color32[] pixels = FogMaskTexture.GetPixels32();
-            if (pixels == null || pixels.Length != texW * texH)
-                pixels = new Color32[texW * texH];
-            System.Array.Clear(pixels, 0, pixels.Length);
-
-            int maxX = System.Math.Min(width, texW);
-            int maxY = System.Math.Min(height, texH);
-            for (int x = 0; x < maxX; x++)
+            int pixelCount = texW * texH;
+            if (fogMaskPixels == null || fogMaskPixels.Length != pixelCount)
             {
-                for (int y = 0; y < maxY; y++)
+                fogMaskPixels = new Color32[pixelCount];
+                fogMaskInitialized = false;
+            }
+
+            // 第一遍：与缓存逐格比较，记录真正变化格的最小外接矩形。
+            int minX = texW;
+            int minY = texH;
+            int maxX = -1;
+            int maxY = -1;
+            int maxCellsX = System.Math.Min(width, texW);
+            int maxCellsY = System.Math.Min(height, texH);
+            for (int x = 0; x < maxCellsX; x++)
+            {
+                for (int y = 0; y < maxCellsY; y++)
                 {
                     int idx = x * height + y;
                     if (idx >= explored.Length)
@@ -721,27 +752,75 @@ namespace Sango.Render
                     byte g = visible[idx] ? (byte)255 : (byte)0;
                     byte b = landmarks != null && idx < landmarks.Length && landmarks[idx] ? (byte)255 : (byte)0;
                     int py = texH - y - 1;
-                    pixels[py * texW + x] = new Color32(r, g, b, 255);
+                    int texIdx = py * texW + x;
+                    Color32 pixel = new Color32(r, g, b, 255);
+                    Color32 old = fogMaskPixels[texIdx];
+                    if (fogMaskInitialized && old.r == pixel.r && old.g == pixel.g
+                        && old.b == pixel.b && old.a == pixel.a)
+                        continue;
+
+                    fogMaskPixels[texIdx] = pixel;
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (py < minY) minY = py;
+                    if (py > maxY) maxY = py;
                 }
             }
-            FogMaskTexture.SetPixels32(pixels);
-            FogMaskTexture.Apply(false);
+
+            // 硬遮罩有变化才上传；无变化时完全不碰 GPU。
+            if (maxX >= 0)
+            {
+                if (!fogMaskInitialized)
+                {
+                    minX = 0;
+                    minY = 0;
+                    maxX = texW - 1;
+                    maxY = texH - 1;
+                    fogMaskInitialized = true;
+                }
+
+                int dirtyW = maxX - minX + 1;
+                int dirtyH = maxY - minY + 1;
+                Color32[] dirtyPatch = EnsureFogDirtyPatch(dirtyW * dirtyH);
+                for (int y = minY; y <= maxY; y++)
+                {
+                    int src = y * texW + minX;
+                    int dst = (y - minY) * dirtyW;
+                    System.Array.Copy(fogMaskPixels, src, dirtyPatch, dst, dirtyW);
+                }
+                FogMaskTexture.SetPixels32(minX, minY, dirtyW, dirtyH, dirtyPatch);
+                FogMaskTexture.Apply(false);
+            }
 
             BuildSoftFogMask(explored, visible, softVisible, width, height);
         }
 
-        /// <summary>清空软遮罩增量缓存：换地图 / 清地图时调用。</summary>
+        /// <summary>取足够容纳 count 个像素的复用脏矩形上传缓冲。</summary>
+        Color32[] EnsureFogDirtyPatch(int count)
+        {
+            if (fogDirtyPatch == null || fogDirtyPatch.Length < count)
+                fogDirtyPatch = new Color32[count];
+            return fogDirtyPatch;
+        }
+
+        /// <summary>清空硬 / 软遮罩增量缓存：换地图 / 清地图时调用。</summary>
         void ResetSoftFogCache()
         {
+            fogMaskPixels = null;
+            fogMaskInitialized = false;
             fogSoftPixels = null;
             fogSoftInitialized = false;
+            fogSoftHasDirty = false;
+            fogSoftDirtyMinX = 0;
+            fogSoftDirtyMinY = 0;
+            fogSoftDirtyMaxX = 0;
+            fogSoftDirtyMaxY = 0;
+            fogDirtyPatch = null;
         }
 
         /// <summary>
-        /// 增量写入解析软遮罩：R 取硬探索位，G 直接取 FogSystem 算好的第 5 圈 alpha。
-        ///
-        /// 【为什么不再卷积】旧实现把硬可见位图做圆形高斯，六边形错列采样会把相邻行混成水平带；
-        /// 现在 alpha 已由视野源到格中心的真实距离解析求出，纹理只负责保存结果。
+        /// 增量写入软遮罩：R=已探索位，G=当前可见位，均与第一层同样靠双线性采样做柔边。
+        /// 第二层迷雾直接使用 G 的插值结果（explored * (1 - visibleNow)），与第一层柔边口径一致。
         ///
         /// 【坐标约定】纹理按逻辑格 x/y 平铺，py = texH - y - 1；shader 必须用无半列偏移的
         /// 逻辑格 UV 采样这张软遮罩，否则奇偶列会各采到不同行，条纹会重新出现。
@@ -779,12 +858,9 @@ namespace Sango.Render
                     if (idx >= explored.Length || idx >= visible.Length)
                         break;
 
+                    // 第二层与第一层使用同一套柔边：写入硬位图，由纹理双线性采样插值出边缘渐变。
                     byte r = explored[idx] ? (byte)255 : (byte)0;
-                    byte g = softVisible != null && idx < softVisible.Length
-                        ? softVisible[idx] : (visible[idx] ? (byte)255 : (byte)0);
-                    // 硬可见格必须完全透明，避免解析 alpha 与物件硬裁切不一致。
-                    if (visible[idx])
-                        g = 255;
+                    byte g = visible[idx] ? (byte)255 : (byte)0;
 
                     int py = texH - y - 1;
                     int texIdx = py * texW + x;
@@ -803,7 +879,10 @@ namespace Sango.Render
 
             // 没有通道变化：不碰纹理，避免无谓上传。
             if (maxX < 0)
+            {
+                fogSoftHasDirty = false;
                 return;
+            }
 
             // 首次写入必须整张提交，保证之前未上传的全 0 区域也拿到正确 alpha。
             if (!fogSoftInitialized)
@@ -815,9 +894,19 @@ namespace Sango.Render
                 fogSoftInitialized = true;
             }
 
+            if (minX < 0) minX = 0;
+            if (minY < 0) minY = 0;
+            if (maxX >= texW) maxX = texW - 1;
+            if (maxY >= texH) maxY = texH - 1;
+            fogSoftDirtyMinX = minX;
+            fogSoftDirtyMinY = minY;
+            fogSoftDirtyMaxX = maxX;
+            fogSoftDirtyMaxY = maxY;
+            fogSoftHasDirty = maxX >= minX && maxY >= minY;
+
             int dirtyW = maxX - minX + 1;
             int dirtyH = maxY - minY + 1;
-            Color32[] dirtyPatch = new Color32[dirtyW * dirtyH];
+            Color32[] dirtyPatch = EnsureFogDirtyPatch(dirtyW * dirtyH);
             for (int y = minY; y <= maxY; y++)
             {
                 int src = y * texW + minX;
