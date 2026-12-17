@@ -12,7 +12,6 @@
 /Project/Packages/packages-lock.json
 /Project/ProjectSettings
 /Project/ProjectSettings/PackageManagerSettings.asset
-/Project/ProjectSettings/ProjectVersion.txt
 /Project/UserSettings
 /Project/Project.sln
 /Project/HSVPicker.Editors.csproj
@@ -185,3 +184,4 @@ Tools/**/__pycache__/
 /Build/无限三国志_BackUpThisFolder_ButDontShipItWithYourGame
 /Build/无限三国志_BurstDebugInformation_DoNotShip/Data/Plugins/x86_64
 /Build/无限三国志_Data
+/Project/Assets/HybridCLR
