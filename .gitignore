@@ -185,3 +185,5 @@ Tools/**/__pycache__/
 /Build/无限三国志_BurstDebugInformation_DoNotShip/Data/Plugins/x86_64
 /Build/无限三国志_Data
 /Project/Assets/HybridCLR
+/.codebuddy
+/.dsh-plugins
