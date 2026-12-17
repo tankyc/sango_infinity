@@ -334,11 +334,11 @@ namespace Sango.Render.Terrain314
             // Texture.masterTextureLimit 是 static（等同 QualitySettings 的同名项），
             // 导入的贴图跟随它，而运行时 new 出来的 Texture2DArray 固定按 0 记录。
             // 该值无法按纹理单独设置，只能在整个构建期间把全局限制临时降到 0，构建完还原。
-            int previousLimit = QualitySettings.masterTextureLimit;
+            int previousLimit = QualitySettings.globalTextureMipmapLimit;
             Texture2DArray array;
             try
             {
-                if (previousLimit != 0) QualitySettings.masterTextureLimit = 0;
+                if (previousLimit != 0) QualitySettings.globalTextureMipmapLimit = 0;
 
                 array = new Texture2DArray(first.width, first.height, layers.Length,
                     first.graphicsFormat, flags)
@@ -370,7 +370,7 @@ namespace Sango.Render.Terrain314
             }
             finally
             {
-                if (previousLimit != 0) QualitySettings.masterTextureLimit = previousLimit;
+                if (previousLimit != 0) QualitySettings.globalTextureMipmapLimit = previousLimit;
             }
             return array;
         }

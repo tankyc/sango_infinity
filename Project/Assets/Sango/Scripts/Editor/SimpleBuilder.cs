@@ -162,8 +162,11 @@ public class SimpleBuilder
             .Select(scene => scene.path)
             .ToArray();
 
-        if(isDevelopment)
-            PlayerSettings.SetAdditionalIl2CppArgs("--linker-flags=\"-Wl,--stub-group-size=115343360\"");
+        if (isDevelopment)
+        {
+            //PlayerSettings.SetAdditionalIl2CppArgs("--linker-flags=\"-Wl,--stub-group-size=115343360\"");
+            PlayerSettings.SetAdditionalIl2CppArgs("");
+        }
         else
             PlayerSettings.SetAdditionalIl2CppArgs("");
 
