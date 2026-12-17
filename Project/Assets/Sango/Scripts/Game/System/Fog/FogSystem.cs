@@ -274,6 +274,25 @@ namespace Sango.Core
         int[] compareBitsBufferA;
         int[] compareBitsBufferB;
 
+        /// <summary>
+        /// 剧本是否正处于收尾清场阶段（见 <see cref="BeginScenarioShutdown"/>）。
+        ///
+        /// 【为什么需要】<see cref="Scenario.Clear"/> 会逐个清理剧本里的势力 / 城池 / 建筑 / 部队：
+        ///   · <see cref="Building.Clear"/> → <see cref="Scenario.Remove(Building)"/> →
+        ///     OnBuildingDestroyed，对每座玩家侧完工建筑触发一次本系统的整图重算；
+        ///   · <see cref="Troop.Clear"/> → OnTroopClear，对每支玩家侧部队再触发一次。
+        /// 每触发一次都要清空整图位图、展开全部视野源、重建软遮罩并上传遮罩纹理，还要刷新小地图；
+        /// 手机端退出剧本返回主菜单时一次清场会连续触发几十到几百次，主线程因此卡住几十秒。
+        /// 收尾后迷雾状态与渲染层马上都会被丢弃，这些重算没有任何消费方，故收尾期间统一屏蔽。
+        /// </summary>
+        bool scenarioShuttingDown;
+
+        /// <summary>标记剧本进入收尾清场阶段：屏蔽对象清理事件引发的整图迷雾重算与提交。</summary>
+        public void BeginScenarioShutdown()
+        {
+            scenarioShuttingDown = true;
+        }
+
         /// <summary>迷雾当前是否生效（剧本开关 + 世界就绪）。</summary>
         public bool IsActive
         {
@@ -328,6 +347,9 @@ namespace Sango.Core
             worldReady = false;
             exploredBackupBeforeAll = null;
             allExploredApplied = false;
+            // 收尾屏蔽只在当前剧本清场期间有效：系统注册表里的迷雾系统是跨剧本常驻的，
+            // 上一个剧本置位后必须在这里复位，否则下一次开局迷雾永远不会刷新。
+            scenarioShuttingDown = false;
         }
 
         /// <summary>
@@ -341,6 +363,8 @@ namespace Sango.Core
             worldReady = false;
             exploredBackupBeforeAll = null;
             allExploredApplied = false;
+            // 新剧本世界就绪即恢复正常刷新（与 Clear 中复位保持一致）。
+            scenarioShuttingDown = false;
             if (scenario == null || scenario.Map == null)
                 return;
 
@@ -753,6 +777,9 @@ namespace Sango.Core
         /// </summary>
         public void RefreshAll(bool writeBackSave)
         {
+            // 剧本收尾清场期间不再整图重算：此时对象正在被逐个清理，结果马上会被丢弃。
+            if (scenarioShuttingDown)
+                return;
             if (!IsActive || State == null)
             {
                 ApplyDisabled();
@@ -958,7 +985,8 @@ namespace Sango.Core
         /// <summary>把当前状态推给渲染层，并在需要时写回存档字段。</summary>
         public void Commit(bool writeBackSave)
         {
-            if (!IsActive || State == null)
+            // 收尾清场期间不再提交：避免上传遮罩纹理与派发 OnFogUpdated 引发小地图整图刷新。
+            if (scenarioShuttingDown || !IsActive || State == null)
                 return;
 
             Scenario scenario = Scenario.Cur;
@@ -1250,6 +1278,9 @@ namespace Sango.Core
         /// </summary>
         void RefreshAllForStructuralChange()
         {
+            // 收尾清场期间的结构变化（批量销毁建筑 / 清理部队）不触发整图重算。
+            if (scenarioShuttingDown)
+                return;
             // 迷雾关闭时视野状态不参与渲染，结构变化无需整图重算；重新开启时 OnVariablesChanged 会全量重建。
             if (!IsActive)
                 return;

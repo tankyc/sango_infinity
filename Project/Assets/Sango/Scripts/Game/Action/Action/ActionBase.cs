@@ -101,6 +101,14 @@ namespace Sango.Core.Action
             Register("ForcePersonLoyaltyChange", CraeteHandle<ForcePersonLoyaltyChange>);
             // 军制改革：拥有该研究的势力，所有部队的兵力上限增加 3000。
             Register("ForceTroopMaxTroop", CraeteHandle<ForceTroopMaxTroop>);
+            // 【势力加成新体系】以下 Action 不直接改 Troop/City 字段，而是写入 Force.Bonus，
+            // 由 Person.TroopsLimit / Troop.CalculateAttribute / City.CalculateMaxMorale 统一读取。
+            // 数值全部来自 JSON 的 value / kinds，Init 加、Clear 减，支持运行时增删技巧即时生效。
+            Register("ForceChangeTroopsLimit", CraeteHandle<ForceChangeTroopsLimit>);
+            Register("ForceChangeMoraleLimit", CraeteHandle<ForceChangeMoraleLimit>);
+            Register("ForceChangeTroopAttack", CraeteHandle<ForceChangeTroopAttack>);
+            Register("ForceChangeTroopDefence", CraeteHandle<ForceChangeTroopDefence>);
+            Register("ForceChangeTroopMoveAbility", CraeteHandle<ForceChangeTroopMoveAbility>);
             // 势力能力标记：给掌握该技巧的势力打上 ForceAbilityFlags 的位
             // （如神火计 = DivineFire，业务侧据此判断"会不会这招"，而不是反查技巧列表）。
             Register("ForceAddAbilityFlag", CraeteHandle<ForceAddAbilityFlag>);

@@ -126,21 +126,21 @@
           ]
         },
         {
-          "class": "TroopAddAttack",
+          "class": "ForceChangeTroopAttack",
           "value": 10,
           "kinds": [
             2
           ]
         },
         {
-          "class": "TroopAddDefence",
+          "class": "ForceChangeTroopDefence",
           "value": 10,
           "kinds": [
             2
           ]
         },
         {
-          "class": "TroopAddMoveAbility",
+          "class": "ForceChangeTroopMoveAbility",
           "value": 6,
           "kinds": [
             2
@@ -279,21 +279,21 @@
           ]
         },
         {
-          "class": "TroopAddAttack",
+          "class": "ForceChangeTroopAttack",
           "value": 10,
           "kinds": [
             3
           ]
         },
         {
-          "class": "TroopAddDefence",
+          "class": "ForceChangeTroopDefence",
           "value": 10,
           "kinds": [
             3
           ]
         },
         {
-          "class": "TroopAddMoveAbility",
+          "class": "ForceChangeTroopMoveAbility",
           "value": 6,
           "kinds": [
             3
@@ -425,21 +425,21 @@
           ]
         },
         {
-          "class": "TroopAddAttack",
+          "class": "ForceChangeTroopAttack",
           "value": 10,
           "kinds": [
             4
           ]
         },
         {
-          "class": "TroopAddDefence",
+          "class": "ForceChangeTroopDefence",
           "value": 10,
           "kinds": [
             4
           ]
         },
         {
-          "class": "TroopAddMoveAbility",
+          "class": "ForceChangeTroopMoveAbility",
           "value": 6,
           "kinds": [
             4
@@ -494,7 +494,7 @@
       "needTech": 13,
       "effects": [
         {
-          "class": "TroopAddMoveAbility",
+          "class": "ForceChangeTroopMoveAbility",
           "value": 4,
           "kinds": [
             5
@@ -557,21 +557,21 @@
           ]
         },
         {
-          "class": "TroopAddAttack",
+          "class": "ForceChangeTroopAttack",
           "value": 10,
           "kinds": [
             5
           ]
         },
         {
-          "class": "TroopAddDefence",
+          "class": "ForceChangeTroopDefence",
           "value": 10,
           "kinds": [
             5
           ]
         },
         {
-          "class": "TroopAddMoveAbility",
+          "class": "ForceChangeTroopMoveAbility",
           "value": 2,
           "kinds": [
             5
@@ -598,7 +598,7 @@
       "counter": 3,
       "effects": [
         {
-          "class": "ForceCityMaxMorale",
+          "class": "ForceChangeMoraleLimit",
           "value": 20
         }
       ]
@@ -649,7 +649,7 @@
       "needTech": 18,
       "effects": [
         {
-          "class": "ForceTroopMaxTroop",
+          "class": "ForceChangeTroopsLimit",
           "value": 3000
         }
       ]
@@ -736,7 +736,7 @@
       "counter": 3,
       "effects": [
         {
-          "class": "TroopAddMoveAbility",
+          "class": "ForceChangeTroopMoveAbility",
           "value": 4,
           "kinds": [
             8,
@@ -1035,7 +1035,7 @@
       "counter": 4,
       "effects": [
         {
-          "class": "TroopAddMoveAbility",
+          "class": "ForceChangeTroopMoveAbility",
           "value": 3,
           "kinds": [
             7

@@ -7808,7 +7808,9 @@ namespace Sango.Core
         /// </summary>
         public void CalculateMaxMorale()
         {
-            int max = 100;
+            // 先放入势力士气加成（熟练兵等），再让特技/建筑类事件继续叠加。
+            // 这里只在一处读取 Force.Bonus，城内部队通过 Troop.MaxMorale 派生获得同一份加成。
+            int max = 100 + (BelongForce != null ? BelongForce.Bonus.MoraleLimit : 0);
             Tools.OverrideData<int> overrideData = Tools.OverrideData<int>.Create(max);
             GameEvent.OnCityCalculateMaxMorale?.Invoke(this, overrideData);
             MaxMorale = overrideData.ValueAndRecycle;

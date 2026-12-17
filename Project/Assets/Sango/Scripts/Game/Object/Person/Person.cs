@@ -1417,18 +1417,39 @@ namespace Sango.Core
         public int troopsLimitExtra = 0;
 
         /// <summary>
-        /// 带兵上限,根据官职和国家科技决定ui 
+        /// 带兵上限（指挥）。
+        /// <para>对齐原版 System.person_get_base_command / person_get_command
+        /// （s11_sys_scen_person.cpp:1126-1170）：
+        /// ① 君主按所属势力的**爵位**（Title.troopsLimit）取基础值，普通武将才按**官职**（Official.troopsLimit）；
+        ///    原版是二选一，不再用 Math.Max 把两者混在一起；
+        /// ② 军制改革等势力兵力加成由 Force.Bonus.TroopsLimit 以加算方式接入，
+        ///    与"守军指挥力 = min(守军兵力, 太守.TroopsLimit)"等读取点自动一致。</para>
+        /// 等级带兵（Level.troops）与道具等额外加成（troopsLimitExtra）沿用本项目既有规则。
+        /// Official / Level / BelongForce 都是"读档后解析引用"的对象，引用缺失时为 null，
+        /// 直接取子属性会在排序/列表刷新时抛空引用，因此全部做空指针保护。
         /// </summary>
         public int TroopsLimit
         {
-            //TODO: 增加国家科技加持
-            // Official / Level 都是"读档后解析引用"的对象，引用缺失时为 null；
-            // 直接取子属性会在排序/列表刷新时抛空引用（实战崩栈：Person.get_TroopsLimit）。
             get
             {
-                int officialLimit = Official != null ? Official.troopsLimit : 0;
+                Force force = BelongForce;
+
+                int baseLimit;
+                if (IsGovernor && force != null && force.Title != null)
+                {
+                    // 君主：按势力爵位（无=10000 … 皇帝=15000），爵位晋升才真正影响带兵数
+                    baseLimit = force.Title.troopsLimit;
+                }
+                else
+                {
+                    // 普通武将（以及爵位引用缺失时的兜底）：按官职
+                    baseLimit = Official != null ? Official.troopsLimit : 0;
+                }
+
                 int levelTroops = Level != null ? Level.troops : 0;
-                return Math.Max(IsGovernor ? 15000 : 0, officialLimit) + levelTroops + troopsLimitExtra;
+                int forceBonus = force != null ? force.Bonus.TroopsLimit : 0;
+
+                return baseLimit + levelTroops + troopsLimitExtra + forceBonus;
             }
         }
 

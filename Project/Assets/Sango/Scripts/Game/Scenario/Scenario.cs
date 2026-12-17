@@ -2112,6 +2112,13 @@ namespace Sango.Core
 
         public override void Clear()
         {
+            // 【退出卡顿修复】清场会逐个 Clear 建筑 / 部队，触发 OnBuildingDestroyed / OnTroopClear。
+            // 迷雾系统若在每个事件里都做一次整图重算并上传遮罩/刷新小地图，玩家侧几十到几百个对象
+            // 就要连续全图重建几十到几百次，手机端退出剧本返回主菜单会卡住几十秒。
+            // 必须在下面的 prepareList 循环之前置位，本次剧本清场期间不再响应这些结构变化事件；
+            // 下一次剧本世界就绪（FogSystem.OnWorldReady）会自动复位。
+            FogSystem.Instance?.BeginScenarioShutdown();
+
             for (int i = 0; i < prepareList.Count; ++i)
             {
                 prepareList[i].ForEach(o => { o.Clear(); });

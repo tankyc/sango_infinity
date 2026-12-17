@@ -497,46 +497,46 @@ namespace Sango.Core
         /// </summary>
         public static void ApplyImgCameraStackCompatibility()
         {
-            if (!IsImgPowerVRDevice())
-                return;
+            //if (!IsImgPowerVRDevice())
+            //    return;
 
-            Camera worldCamera = Camera.main;
-            if (worldCamera == null)
-                return;
+            //Camera worldCamera = Camera.main;
+            //if (worldCamera == null)
+            //    return;
 
-            UniversalAdditionalCameraData worldData = worldCamera.GetUniversalAdditionalCameraData();
-            if (worldData == null || worldData.cameraStack == null || worldData.cameraStack.Count == 0)
-                return;
+            //UniversalAdditionalCameraData worldData = worldCamera.GetUniversalAdditionalCameraData();
+            //if (worldData == null || worldData.cameraStack == null || worldData.cameraStack.Count == 0)
+            //    return;
 
-            Camera[] overlayCameras = worldData.cameraStack.ToArray();
-            for (int i = 0; i < overlayCameras.Length; i++)
-            {
-                Camera overlayCamera = overlayCameras[i];
-                if (overlayCamera == null)
-                    continue;
+            //Camera[] overlayCameras = worldData.cameraStack.ToArray();
+            //for (int i = 0; i < overlayCameras.Length; i++)
+            //{
+            //    Camera overlayCamera = overlayCameras[i];
+            //    if (overlayCamera == null)
+            //        continue;
 
-                UniversalAdditionalCameraData overlayData = overlayCamera.GetUniversalAdditionalCameraData();
-                if (overlayData != null)
-                {
-                    overlayData.renderType = CameraRenderType.Base;
-                    overlayData.requiresDepthTexture = false;
-                    overlayData.requiresColorTexture = false;
-                    // UI 相机不需要后处理/阴影，避免它变成 Base 后重复渲染阴影图
-                    overlayData.renderPostProcessing = false;
-                    overlayData.renderShadows = false;
-                }
+            //    UniversalAdditionalCameraData overlayData = overlayCamera.GetUniversalAdditionalCameraData();
+            //    if (overlayData != null)
+            //    {
+            //        overlayData.renderType = CameraRenderType.Base;
+            //        overlayData.requiresDepthTexture = false;
+            //        overlayData.requiresColorTexture = false;
+            //        // UI 相机不需要后处理/阴影，避免它变成 Base 后重复渲染阴影图
+            //        overlayData.renderPostProcessing = false;
+            //        overlayData.renderShadows = false;
+            //    }
 
-                // 只清深度、不清颜色：URP 对 Nothing 的处理是 ClearFlag.DepthStencil
-                overlayCamera.clearFlags = CameraClearFlags.Nothing;
-                if (overlayCamera.depth <= worldCamera.depth)
-                    overlayCamera.depth = worldCamera.depth + 1;
-                overlayCamera.nearClipPlane = 0.3f;
-                overlayCamera.farClipPlane = 1000f;
+            //    // 只清深度、不清颜色：URP 对 Nothing 的处理是 ClearFlag.DepthStencil
+            //    overlayCamera.clearFlags = CameraClearFlags.Nothing;
+            //    if (overlayCamera.depth <= worldCamera.depth)
+            //        overlayCamera.depth = worldCamera.depth + 1;
+            //    overlayCamera.nearClipPlane = 0.3f;
+            //    overlayCamera.farClipPlane = 1000f;
 
-                Sango.Log.Warning($"[兼容] {SystemInfo.graphicsDeviceName} 拆分相机堆叠：{overlayCamera.name} → 独立 Base 相机（只清深度）");
-            }
+            //    Sango.Log.Warning($"[兼容] {SystemInfo.graphicsDeviceName} 拆分相机堆叠：{overlayCamera.name} → 独立 Base 相机（只清深度）");
+            //}
 
-            worldData.cameraStack.Clear();
+            //worldData.cameraStack.Clear();
         }
 
         /// <summary>

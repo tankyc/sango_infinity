@@ -113,23 +113,50 @@ namespace Sango.Core
             return new int[] { baseValue, changeType.Id, valueExp, valueFacter, _value };
         }
 
+        /// <summary>
+        /// 按"不启用年龄加成"的口径重算派生值：保留能力经验带来的提升（<see cref="valueExp"/>），
+        /// 仅把年龄项按 0 计。读档（<c>Person.OnScenarioPrepare</c>）在剧本关闭年龄 / 年龄能力加成时
+        /// 走这里；旧实现直接令 <c>_value = baseValue</c>，会把培养、战斗、内政累计的属性经验加成
+        /// 在重新读档后从当前值里抹掉，表现为"培养获得的属性加成读档后丢失"。
+        /// </summary>
         public void UpdateNoAge()
         {
-            Update(0, null);
+            Update(0, Scenario.Cur);
         }
 
+        /// <summary>
+        /// 按指定年龄重算派生值。
+        /// <paramref name="age"/> &gt; 0 且剧本对象可用时同时计入经验项与年龄项；
+        /// 否则只计入经验项（年龄项按 0），避免读档时丢失 <see cref="valueExp"/> 的贡献。
+        /// </summary>
+        /// <param name="age">武将年龄；&lt;= 0 表示不计年龄加成</param>
+        /// <param name="scenario">剧本对象；为空时回退到 <see cref="Scenario.Cur"/></param>
         public void Update(int age, Scenario scenario)
         {
-            if(age > 0)
+            if (scenario == null)
+                scenario = Scenario.Cur;
+
+            int need = scenario != null && scenario.Variables != null
+                ? scenario.Variables.AttributeExpLevelNeed : 0;
+            int maxGet = scenario != null && scenario.Variables != null
+                ? scenario.Variables.MaxAttributeGet : 0;
+
+            // 经验项：每 AttributeExpLevelNeed 点经验提升 1 点能力，封顶 MaxAttributeGet。
+            // 配置缺失（剧本未就绪 / 门槛为 0）时按 0 计，避免除零，同时不引入不确定结果。
+            expAddValue = need > 0
+                ? System.Math.Min(maxGet, valueExp / need)
+                : 0;
+
+            if (age > 0 && scenario != null && scenario.Variables != null)
             {
-                expAddValue = Math.Min(scenario.Variables.MaxAttributeGet, (valueExp / scenario.Variables.AttributeExpLevelNeed));
                 ageAddValue = changeType.GetAgeFactor(age) / 10000;
-                Update();
             }
             else
             {
-                _value = baseValue;
+                // 不计年龄时显式清零，防止启用/关闭切换后残留上一年龄段的加成
+                ageAddValue = 0;
             }
+            Update();
         }
 
         void UpdateExpValue(Scenario scenario)

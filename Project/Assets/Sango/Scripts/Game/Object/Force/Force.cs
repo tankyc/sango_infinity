@@ -1051,6 +1051,19 @@ namespace Sango.Core
         public List<ActionBase> actionList;
 
         /// <summary>
+        /// 势力的可配置加成数据（带兵上限 / 士气上限 / 兵种攻防移动）。
+        /// <para>基础值写在剧本或存档 JSON 中；修改型 Action 只改运行时增量（不入档），
+        /// 由 <see cref="Bonus"/> 对外提供合并后的只读视图。</para>
+        /// </summary>
+        [JsonProperty]
+        ForceBonusData bonus = new ForceBonusData();
+
+        /// <summary>
+        /// 势力加成数据，保证非 null（兼容旧存档里缺少 Bonus 字段的情况）。
+        /// </summary>
+        public ForceBonusData Bonus { get { return bonus ?? (bonus = new ForceBonusData()); } }
+
+        /// <summary>
         /// 外交失败次数记录 (key: 目标势力ID, value: 失败次数)
         /// </summary>
         [JsonProperty]
@@ -1296,6 +1309,10 @@ namespace Sango.Core
                 return;
             }
 
+            // 重建被动 Action 前先清空上局残留的运行时增量（配置值 bonus 本身保留）。
+            // 增量不入档，若不在这里归零，同一进程内重复 Init 会叠加副本。
+            Bonus.ResetDeltas();
+
             actionList = new List<ActionBase>();
             // 【性能】原 Techniques.ForEach(x => …) 的 lambda 捕获 this，每次调用分配闭包 + 委托。
             // SangoObjectList.ForEach 是**倒序**遍历（Count-1 → 0），这里保持倒序，
@@ -1528,6 +1545,19 @@ namespace Sango.Core
                 if (equipped != null)
                     equipped.InitActions(actionList, this);
             }
+        }
+
+        /// <summary>
+        /// 势力加成被运行时改动后，刷新受影响的据点与部队属性。
+        /// <para>技巧增减（AddTechnique / GainTechnique / RemoveTechnique）内部已经会刷新，
+        /// 本方法供"脚本/调试直接改 Force.Bonus 或外部挂载修改型 Action"的场景调用，
+        /// 保证改动当回合生效而不用等到下一次全量属性重算。</para>
+        /// </summary>
+        public void RefreshBonusEffects(Scenario scenario)
+        {
+            Scenario s = scenario != null ? scenario : Scenario.Cur;
+            ForEachCityBase(x => x.UpdateCalculate());
+            ForEachTroop(x => x.CalculateAttribute(s));
         }
 
         /// <summary>

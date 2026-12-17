@@ -358,9 +358,20 @@ namespace Sango.Core
         public int morale;
 
         /// <summary>
-        /// 最大士气（含特技光环提供的气力上限加成）
+        /// 最大士气（含特技光环提供的气力上限加成）。
+        /// <para>城池的 MaxMorale 已由 City.CalculateMaxMorale 加上势力士气加成，
+        /// 这里只对"不在城中"的部队兜底补上，避免重复计算。</para>
         /// </summary>
-        public int MaxMorale => (BelongCity?.MaxMorale ?? 100) + auraMaxMorale;
+        public int MaxMorale
+        {
+            get
+            {
+                int cityMorale = BelongCity != null
+                    ? BelongCity.MaxMorale
+                    : 100 + (BelongForce != null ? BelongForce.Bonus.MoraleLimit : 0);
+                return cityMorale + auraMaxMorale;
+            }
+        }
 
         /// <summary>
         /// 上次因"兄弟同心"推满气力的**季节编号**（见 <see cref="Scenario.SeasonStamp"/>）。
@@ -2265,6 +2276,23 @@ namespace Sango.Core
             GameEvent.OnTroopBeforeCalculateAttribute?.Invoke(this, scenario);
             GameEvent.OnTroopCalculateAttribute?.Invoke(this, scenario);
             GameEvent.OnTroopAfterCalculateAttribute?.Invoke(this, scenario);
+
+            // 【势力加成】统一在这里读取 Force.Bonus 的聚合值，而不是让每条科技 Action
+            // 各自订阅事件加值：这样多个来源的同类加成只会在数据结构里累加一次，
+            // 调整 / 移除技巧时也不会有事件退订遗漏导致的残留。
+            // 口径与原版一致：按兵种 kind 分别加到陆上/水上属性上（精锐枪戟弩骑、
+            // 出产良马、强化车轴、木牛流马均按兵种判定）。
+            Force bonusForce = BelongForce;
+            if (bonusForce != null)
+            {
+                ForceBonusData bonus = bonusForce.Bonus;
+                landAttack += bonus.GetTroopAttack(LandTroopType.kind);
+                waterAttack += bonus.GetTroopAttack(WaterTroopType.kind);
+                landDefence += bonus.GetTroopDefence(LandTroopType.kind);
+                waterDefence += bonus.GetTroopDefence(WaterTroopType.kind);
+                landMoveAbility += bonus.GetTroopMoveAbility(LandTroopType.kind);
+                waterMoveAbility += bonus.GetTroopMoveAbility(WaterTroopType.kind);
+            }
 
             // 【剧本参数】移动力统一倍率。
             //

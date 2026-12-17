@@ -19,6 +19,12 @@ namespace Sango.Core.Player
     /// 【自动映射】<see cref="Troop.SetMission"/> 会在部队属于玩家第一军团时
     /// 自动把 TroopMovetoCity 映射为 PlayerTroopMovetoCity，
     /// 因此这里无需关心委任部队与普通部队的差异。
+    ///
+    /// 【二次确认】点击「撤退」菜单项后不会立刻清空任务或开始移动，
+    /// 由重写的 <see cref="Start"/> 先弹出确认对话框：
+    ///   · 点「确定」并通过再次校验 → 才真正启动命令、设置撤退任务；
+    ///   · 点「取消」或外部关闭对话框 → 不改变部队原任务，不消耗行动，
+    ///     也不会进入命令链，避免命令挂在等待确认的状态上。
     /// </summary>
     [GameSystem]
     public class TroopActionRetreat : TroopActionBase
@@ -59,11 +65,63 @@ namespace Sango.Core.Player
         }
 
         /// <summary>
+        /// 启动撤退命令（带二次确认）。
+        ///
+        /// 【流程】
+        ///   1. 立即关闭右键菜单；
+        ///   2. 校验部队与所属城市仍然有效；
+        ///   3. 弹出 <see cref="GameDialog.DialogStyle.Normal"/> 确认框；
+        ///   4. 玩家点「确定」后再次校验，确认有效才调用
+        ///      <see cref="TroopActionBase.Start"/> 进入原有命令流程。
+        ///
+        /// 【为什么不在 OnEnter 里弹确认】
+        /// 基类 Start 会在推送命令前调用 <c>troop.ClearMission()</c>，
+        /// 若先 Start 再在 OnEnter 里等待确认，玩家取消时原任务已被清空；
+        /// 而且命令一旦进入 GameSystem 栈，若确认窗口创建失败导致回调丢失，
+        /// 命令会一直停在等待确认状态无法退出。把确认放在 Start 最前面，
+        /// 取消或窗口异常时都不会改变部队状态，也不会留下卡住的命令。
+        ///
+        /// 【防御】
+        /// 弹窗显示期间部队可能阵亡、所属城可能易主或被读档替换，
+        /// 因此确认回调内会再校验一次，失效时直接放弃执行。
+        /// </summary>
+        public override void Start(Troop troop, Cell actionCell)
+        {
+            // 关闭右键菜单：菜单项点击后不会自动隐藏
+            ContextMenu.CloseAll();
+
+            // 菜单弹出到点击之间可能发生状态变化，先做一次与 IsValid 相同的校验
+            City belongCity = troop != null ? troop.BelongCity : null;
+            if (troop == null || !troop.IsAlive || belongCity == null || !belongCity.IsSameForce(troop))
+                return;
+
+            // 确认文案沿用部队交互命令的中文风格：包含部队名与目标城市名
+            string content = string.Format("确定让{0}撤退回{1}吗？", troop.ColorName, belongCity.ColorName);
+
+            GameDialog.Instance.Open(
+                GameDialog.DialogStyle.Normal,
+                content,
+                () =>
+                {
+                    // 弹窗期间状态可能已失效，确认时重新校验部队与所属城归属
+                    City city = troop != null ? troop.BelongCity : null;
+                    if (troop == null || !troop.IsAlive || city == null || !city.IsSameForce(troop))
+                        return;
+
+                    // 走基类 Start 进入原有执行流程：
+                    // 这里特意调用 base.Start 而不是本重写，避免再次弹出确认框
+                    base.Start(troop, actionCell);
+                },
+                cancelAction: null);
+        }
+
+        /// <summary>
         /// 进入撤退命令：关闭上下文菜单，并对部队设置
         /// 「移动到所属城市」的移动任务。
         ///
         /// 注意：这里只负责设置任务，具体执行放在 <see cref="Update"/> 中，
         /// 与其它行动命令保持一致，避免在 Push 的 OnEnter 阶段同步调用 Done。
+        /// 本方法只会在 <see cref="Start"/> 的确认回调通过后被调用。
         /// </summary>
         public override void OnEnter()
         {
