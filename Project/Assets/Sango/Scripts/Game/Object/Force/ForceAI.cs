@@ -1248,43 +1248,6 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 挑"援军该去打哪座城"（原版 `self->dest` 的 AI 侧选法）。
-        ///
-        /// 【语义】`unit_reinforce` 下的是 `UnitOrderId_Attack`（`s11_sys_scen_unit.cpp:1362`），
-        /// 所以 `dest` 必须是**敌方据点**，不是"要守的自己城"。
-        /// 这里取请求方**相邻敌城**里守军最少的一座 —— 打得下、赔得少。
-        /// 返回 null 表示周边没有可攻击目标（此时不该请求援军）。
-        /// </summary>
-        static City PickAttackTarget(Force force)
-        {
-            if (force == null) return null;
-
-            City best = null;
-            int bestTroops = int.MaxValue;
-
-            force.ForEachCity(c =>
-            {
-                if (c == null || !c.IsAlive || c.NeighborList == null) return;
-
-                for (int i = 0; i < c.NeighborList.Count; i++)
-                {
-                    City nb = c.NeighborList[i];
-                    if (nb == null || !nb.IsAlive || nb.BelongForce == null) continue;
-                    if (nb.BelongForce == force) continue;
-                    if (force.IsAlliance(nb.BelongForce)) continue;
-
-                    if (nb.troops < bestTroops)
-                    {
-                        bestTroops = nb.troops;
-                        best = nb;
-                    }
-                }
-            });
-
-            return best;
-        }
-
-        /// <summary>
         /// AI 俘虏交换 —— 原版 `force_exchange`（`:684-775`）。
         /// 本项目的"赎回自家俘虏"已经由 <see cref="AICaptives"/> 走 Exchange 的只索要模式，
         /// 这里不再重复实现"双方换俘"，直接让位，避免同一回合两处派使者。
@@ -1324,11 +1287,10 @@ namespace Sango.Core
                         DiplomacyActionType.Reinforce, force, ally, diplomat, 1000);
                     if (action == null || !action.CanPerform()) continue;
 
-                    // 攻击目标：原版 `self->dest` 是**敌方据点**（谈成后援军下 Attack 令去打它），
-                    // 不是"要守的自己城"。AI 侧挑相邻敌城里守军最少的。
-                    DiplomacyActionReinforce reinforce = action as DiplomacyActionReinforce;
-                    if (reinforce != null)
-                        reinforce.ReinforceCity = PickAttackTarget(force);
+                    City target = ReinforcementDispatcher.FindAttackTarget(force, ally);
+                    if (target == null) continue;
+                    if (action is DiplomacyActionReinforce reinforce)
+                        reinforce.ReinforceCity = target;
 
                     dm.DispatchDiplomat(action);
                     Sango.Log.Info($"@外交AI@{force.Name} 派遣 {diplomat.Name} 向盟友 {ally.Name} 请求援军");

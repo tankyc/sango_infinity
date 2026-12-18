@@ -9,10 +9,10 @@ namespace Sango.Core
     ///   · `unit_reinforce`（`s11_sys_scen_unit.cpp:1355-1370`）
     ///
     /// 【原版口径】
-    ///   1. 出兵据点 = 同盟的 `src`（本项目取同盟首都）；
+    ///   1. 出兵据点须与攻击目标直接相邻，优先同盟首都；
     ///   2. 主将 = 据点空闲武将里「统率+武力+智力」均值最接近据点平均值的那个，
     ///      排除君主、排除守将（guard）；
-    ///   3. 兵力 `n = min(守军/2 - 5000, 主将统率, 兵装库存)`，再向下取整到 **1000**，
+    ///   3. 兵力 `n = min(守军/2 - 5000, 编制上限, 兵装可供人数)`，再向下取整到 **1000**，
     ///      `troops <= 0` 直接失败；
     ///   4. 粮草 `n/1000 * 3000`，夹在据点存粮之间，为 0 也失败；
     ///   5. **`dest` 是"要攻击的敌方据点"**，不是"要守的城"——
@@ -41,110 +41,36 @@ namespace Sango.Core
         /// <returns>是否真的派出了部队</returns>
         public static bool TryDispatch(Force ally, Force requester, City attackTarget)
         {
-            if (ally == null || requester == null)
+            if (ally == null || requester == null || !requester.IsAlliance(ally))
                 return false;
 
             Scenario scenario = Scenario.Cur;
             if (scenario == null)
                 return false;
 
-            City src = ally.CapitalCity;
-            if (src == null || src.freePersons == null || src.freePersons.Count == 0)
-                return false;
-
-            // 【禁止增援】该城所属军团被设为禁止增援：不从它的城抽兵替盟友出战。
-            if (CityAI.IsReinforceForbidden(src))
-            {
-                Sango.Log.Info($"@外交@{ally.Name} 无力派出援军：{src.Name} 所属军团已禁止增援");
-                return false;
-            }
-
             // 攻击目标：原版由请求方在提案时指定（`self->dest`）；未指定则挑一个相邻敌城
             City dest = attackTarget != null ? attackTarget : FindAttackTarget(requester, ally);
-            if (dest == null)
+            if (!IsSharedEnemy(dest, requester, ally))
             {
                 Sango.Log.Info($"@外交@{ally.Name} 无法派出援军：{requester.Name} 周边没有可攻击的目标");
                 return false;
             }
 
-            Person leader = PickLeader(src, ally);
-            if (leader == null)
-                return false;
-
-            // 兵装：枪/戟/弩/马里数量最多的那一类（原版 `:229-239`）；
-            // 一类都没有则直接失败 —— 原版不允许"空手出征"。
-            int bestKind = -1;
-            int bestQuantity = 0;
-
-            if (src.itemStore != null)
+            // 使者在途时城池可能易主，履约时重新检查实际出兵城。
+            City src = FindSource(ally, dest);
+            if (src == null)
             {
-                for (int kind = (int)ItemStoreKindType.Spear; kind <= (int)ItemStoreKindType.Horse; kind++)
-                {
-                    int q = src.itemStore.GetNumber(kind);
-                    if (q > bestQuantity)
-                    {
-                        bestQuantity = q;
-                        bestKind = kind;
-                    }
-                }
-            }
-
-            if (bestKind < 0 || bestQuantity <= 0)
-            {
-                Sango.Log.Info($"@外交@{ally.Name} 无力派出援军：{src.Name} 没有可用兵装");
+                Sango.Log.Info($"@外交@{ally.Name} 无法派出援军：{dest.Name} 没有可出兵的邻城");
                 return false;
             }
 
-            // 兵力：min(守军/2 - 5000, 主将统率, 兵装库存)，向下取整到千
-            int n = src.troops / 2 - TroopsReserve;
-            if (leader.Command < n) n = leader.Command;
-            if (bestQuantity < n) n = bestQuantity;
-
-            int troops = n / TroopsUnit * TroopsUnit;
-            if (troops <= 0)
-            {
-                Sango.Log.Info($"@外交@{ally.Name} 无力派出援军：{src.Name} 守军 {src.troops}，" +
-                               $"扣除 {TroopsReserve} 保留后不足千人");
-                return false;
-            }
-
-            // 粮草：n/1000 * 3000，夹在据点存粮内
-            int food = n / TroopsUnit * FoodPerThousand;
-            if (src.food < food) food = src.food;
-            if (food <= 0)
-            {
-                Sango.Log.Info($"@外交@{ally.Name} 无力派出援军：{src.Name} 存粮不足");
-                return false;
-            }
-
-            // 兵种：统一走 TroopTypeResolver，与出征界面 / AI 同一口径
-            List<Person> members = new List<Person> { leader };
-            TroopType land = TroopTypeResolver.Resolve(members, leader.BelongForce, 0, false,
-                TroopTypeResolver.GetEquipTroopTypeId(leader));
-            if (land == null)
+            Troop troop = PrepareReinforcement(src, scenario);
+            if (troop == null)
                 return false;
 
-            Troop troop = new Troop();
-            troop.Leader = leader;
-            troop.LandTroopType = land;
-            troop.WaterTroopType = land;
-            troop.troops = troops;
-            troop.morale = src.morale;
-            troop.energy = src.energy;
-            troop.IsAlive = true;
-            troop.ActionOver = false;
-
-            // 入城完成初始化（Render / 战法 / 名单 / 属性都在 Init 里做）
-            src.EnsureTroop(troop, scenario);
-
-            // 编制上限要等 Init 里的 CalculateAttribute 之后才有效
-            if (troop.MaxTroops > 0 && troop.troops > troop.MaxTroops)
-                troop.troops = troop.MaxTroops;
-
-            // 扣粮 + 扣兵装（原版由 deploy 参数带走：`equipment_quantity[0] = troops`）
-            src.food -= food;
-            if (src.itemStore != null && bestKind >= 0)
-                src.itemStore.Remove(bestKind, troops);
+            CityTroopFactory.EmitTroop(src, troop, scenario);
+            troop.deployType = (int)TroopDeployType.Attack;
+            troop.deployTarget = dest.Id;
 
             // 【下令】原版 `unit_reinforce`：记 request_force_id + `UnitOrderId_Attack` + run_order。
             // 部队在出兵城组建后**自己行军**过去 —— 不能用 UpdateCell 瞬移到目标城，
@@ -165,9 +91,61 @@ namespace Sango.Core
                 return false;
             }
 
-            Sango.Log.Info($"@外交@{ally.Name} 履约派出援军：{leader.Name} 率 {troop.troops} 兵" +
-                           $"（粮 {food}）自 {src.Name} 出击 {dest.Name}（受援方 {requester.Name}）");
+            Sango.Log.Info($"@外交@{ally.Name} 履约派出援军：{troop.Leader.Name} 率 {troop.troops} 兵" +
+                           $"（粮 {troop.food}）自 {src.Name} 出击 {dest.Name}（受援方 {requester.Name}）");
             return true;
+        }
+
+        // 先完成编成检查，再一次性划拨兵粮。出城失败时由 CityTroopFactory 通过 EnterCity 退回。
+        static Troop PrepareReinforcement(City src, Scenario scenario)
+        {
+            Person leader = PickLeader(src, src.BelongForce);
+            int available = src.troops / 2 - TroopsReserve;
+            if (leader == null || available < TroopsUnit || src.food <= 0 || src.itemStore == null)
+                return null;
+
+            // 按实际兵装消耗选可装备人数最多的枪、戟、弩、骑兵。水战用不额外耗船的基础兵种。
+            var landTypes = new List<TroopType>();
+            var waterTypes = new List<TroopType>();
+            TroopTypeResolver.BuildActiveTypes(new List<Person> { leader }, landTypes, waterTypes);
+            TroopType water = waterTypes.Find(t => t.costItems == null || t.costItems.Length == 0);
+            TroopType land = null;
+            int equipped = 0;
+            foreach (TroopType type in landTypes)
+            {
+                int[] cost = type.costItems;
+                if (cost == null || cost.Length != 2 || cost[1] <= 0
+                    || cost[0] < (int)ItemStoreKindType.Spear || cost[0] > (int)ItemStoreKindType.Horse)
+                    continue;
+                int capacity = src.itemStore.CheckCostMin(cost, int.MaxValue);
+                if (capacity > equipped)
+                {
+                    equipped = capacity;
+                    land = type;
+                }
+            }
+            if (water == null || land == null || equipped < TroopsUnit)
+                return null;
+
+            Troop troop = scenario.CreateTroop();
+            troop.Leader = leader;
+            troop.LandTroopType = land;
+            troop.WaterTroopType = water;
+            // Command 是统率属性，实际带兵上限与普通出征一样从编制计算。
+            troop.CalculateMaxTroops(scenario);
+            int count = System.Math.Min(available, System.Math.Min(troop.MaxTroops, equipped)) / TroopsUnit;
+            if (count == 0)
+                return null;
+            troop.troops = count * TroopsUnit;
+            troop.food = (int)System.Math.Min(src.food, (long)count * FoodPerThousand);
+            troop.morale = src.morale;
+            troop.energy = src.energy;
+            troop.IsAlive = true;
+            src.troops -= troop.troops;
+            src.food -= troop.food;
+            src.itemStore.Cost(troop.LandCostItems, troop.troops);
+            src.freePersons.Remove(leader);
+            return troop;
         }
 
         /// <summary>
@@ -202,13 +180,50 @@ namespace Sango.Core
             }
         }
 
-        /// <summary>
-        /// 自动挑攻击目标（对应原版请求方在提案时指定的 `self->dest`）：
-        /// 从请求方各城的**相邻敌城**里取守军最少的 —— 援军打成算帮忙，打不下也不至于赔光。
-        /// </summary>
-        static City FindAttackTarget(Force requester, Force ally)
+        // 首都无法响应时，从目标的其他相邻都市中选兵力最多的一座。
+        static City FindSource(Force ally, City dest)
         {
-            if (requester == null) return null;
+            if (dest == null || !dest.IsAlive || dest.BelongForce == ally)
+                return null;
+
+            bool CanRespond(City src)
+            {
+                if (src == null || !src.IsAlive || src.BelongForce != ally || !src.IsNeighborKyoten(dest)
+                    || CityAI.IsReinforceForbidden(src) || src.freePersons == null || src.freePersons.Count == 0
+                    || src.troops / 2 - TroopsReserve < TroopsUnit || src.food <= 0 || src.itemStore == null)
+                    return false;
+
+                // 不能让只有君主、守将或没有兵装的首都挡住另一座可出兵的邻城。
+                for (int kind = (int)ItemStoreKindType.Spear; kind <= (int)ItemStoreKindType.Horse; kind++)
+                    if (src.itemStore.GetNumber(kind) >= TroopsUnit)
+                        return PickLeader(src, ally) != null;
+                return false;
+            }
+
+            City capital = ally.CapitalCity;
+            if (CanRespond(capital))
+                return capital;
+
+            City best = null;
+            ally.ForEachCity(src =>
+            {
+                if (CanRespond(src) && (best == null || src.troops > best.troops))
+                    best = src;
+            });
+            return best;
+        }
+
+        // 目标可能在使者抵达前易主、停战或结盟。选目标和履约时均须检查。
+        static bool IsSharedEnemy(City target, Force requester, Force ally)
+        {
+            Force owner = target?.BelongForce;
+            return owner != null && target.IsAlive && requester.IsEnemy(owner) && ally.IsEnemy(owner);
+        }
+
+        /// <summary>从请求方与援军出发城共同邻接的敌城中，选守军最少的一座。</summary>
+        internal static City FindAttackTarget(Force requester, Force ally)
+        {
+            if (requester == null || ally == null) return null;
 
             City best = null;
             int bestTroops = int.MaxValue;
@@ -220,12 +235,9 @@ namespace Sango.Core
                 for (int i = 0; i < c.NeighborList.Count; i++)
                 {
                     City nb = c.NeighborList[i];
-                    if (nb == null || !nb.IsAlive || nb.BelongForce == null) continue;
-                    if (nb.BelongForce == requester) continue;
-                    if (ally != null && nb.BelongForce == ally) continue;
-                    if (requester.IsAlliance(nb.BelongForce)) continue;
+                    if (!IsSharedEnemy(nb, requester, ally)) continue;
 
-                    if (nb.troops < bestTroops)
+                    if (nb.troops < bestTroops && FindSource(ally, nb) != null)
                     {
                         bestTroops = nb.troops;
                         best = nb;
@@ -265,7 +277,7 @@ namespace Sango.Core
                 if (p == null || !p.IsAlive) continue;
 
                 // 原版 `can_receive_order`：带兵 / 在途任务 / 被俘 都不能接令
-                if (!p.IsFree) continue;
+                if (!p.IsFree || p.BelongCity != src || p.BelongForce != ally) continue;
 
                 if (ally != null && p == ally.mGovernor) continue;   // 君主不外出
                 if (p.Id == src.guardId) continue;                   // 守将不抽走（原版 :214-217）

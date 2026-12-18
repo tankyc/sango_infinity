@@ -133,7 +133,7 @@ namespace Sango.Core
 
             // ---------- 二点四、响应同势力的驱逐求援 ----------
             // 有些城兵力不足，明明看着敌人拆内政地却打不动（见 DispatchDriveOutTroop 的兵力比门槛），
-            // 它们会向势力层登记求援。本城此刻无军事任务，距离够近、兵力够宽裕就接单出兵。
+            // 只有直接相邻且无军事任务的城，距离、兵力达标后才响应。
             //
             // 【为什么放在二点五 / 二点六之前】那两条是"向外用兵"的门槛（内政设施最低配置、
             // 玩家子军团只有出击据点能开战），而援助驱逐属防御性用兵 —— 与
@@ -236,7 +236,7 @@ namespace Sango.Core
                     break;
 
                 case MissionType.TroopDestroyTroop:
-                    // 目标已被歼灭,任务结束
+                    // 目标已被歼灭或离开本城及邻城辖区，结束派兵。
                     if (!DispatchDriveOutTroop(city, scenario, out _))
                     {
                         city.TroopMissionType = MissionType.None;
@@ -807,15 +807,17 @@ namespace Sango.Core
         /// <param name="city">城市对象</param>
         /// <param name="scenario">场景对象</param>
         /// <param name="dispatched">本次调用是否**真的派出了**驱逐部队（暂缓 / 目标已死均为 false）</param>
-        /// <returns>任务是否仍然有效（false 表示目标已被歼灭）</returns>
+        /// <returns>目标仍存活且位于可驱逐的辖区时，任务有效。</returns>
         static bool DispatchDriveOutTroop(City city, Scenario scenario, out bool dispatched)
         {
             dispatched = false;
 
             Troop threatTroop = scenario.troopsSet.Get(city.TroopMissionTargetId);
-            if (threatTroop == null || !threatTroop.IsAlive)
+            // 续派时也要复查，避免追着移动的目标跨城增兵。
+            City owner = threatTroop?.cell?.BelongCity;
+            if (threatTroop == null || !threatTroop.IsAlive || !CanDriveOutAt(city, owner)
+                || !threatTroop.IsEnemy(city))
             {
-                // 目标没了，本城这条求援也就没有意义了
                 city.BelongForce?.ClearDriveOutAid(city.Id);
                 return false;
             }
@@ -846,9 +848,8 @@ namespace Sango.Core
             if (!CanDriveOutByForce(ownTroops, enemyTroops, cfg, out string weakReason))
             {
                 LogAttack(city, $"驱逐[{threatTroop.Name}]暂缓：{weakReason}");
-                // 【求援】本城打不动 ≠ 全势力打不动：登记一条，让兵力充裕的邻城来接单
-                // （见 TryAidDriveOut）。未开启求援时这里保持旧行为：只挂着任务等兵。
-                if (cfg.useDriveOutAid)
+                // 只由受威胁的属地登记求援，避免邻城再转发给下一个城市。
+                if (cfg.useDriveOutAid && owner == city)
                     city.BelongForce?.RequestDriveOutAid(city.Id, threatTroop.Id);
                 return true;
             }
@@ -913,58 +914,28 @@ namespace Sango.Core
             return true;
         }
 
-        /// <summary>
-        /// 响应同势力的"驱逐求援"：本城无军事任务时，挑一个距离合适、本城打得动的威胁，
-        /// 派兵过去协助歼灭。
-        ///
-        /// 【为什么要这一步】兵力不足的城只能干看着敌人拆内政地（见
-        /// <see cref="DispatchDriveOutTroop"/> 的兵力比门槛）。有了求援登记，
-        /// 同势力里兵力充裕的城会主动接单，而不是各城"各扫门前雪"。
-        ///
-        /// 【与 FindThreatTroopInRange 的区别】后者要求威胁站在**本城**
-        /// <see cref="AIConfig.driveOutThreatRange"/> 格内，属"自家领地自家管"；
-        /// 本方法允许跨到 <see cref="AIConfig.driveOutAidRange"/> 格，但**只响应别人主动登记的求援**，
-        /// 不会出现"所有城都往一个方向扑"的连锁反应。
-        ///
-        /// 【原版无对应实现】原版没有据点级驱逐命令，更没有这套求援登记（见
-        /// s11_game_ai_unit.cpp:185-198，原版由部队级 AI 自行迎击）。
-        /// </summary>
-        /// <param name="city">本城</param>
-        /// <param name="scenario">场景对象</param>
-        /// <returns>是否已接下一条求援并出兵</returns>
-        static bool TryAidDriveOut(City city, Scenario scenario)
+        /// <summary>只在直接邻城的求援中，选择格距范围内最近的有效威胁。</summary>
+        static Troop FindDriveOutAidTarget(City city, Scenario scenario, int range, out int bestDistance)
         {
-            AIConfig cfg = AIConfig.Instance;
-            if (!cfg.useDriveOutAid)
-                return false;
+            bestDistance = int.MaxValue;
+            var requests = city.BelongForce?.driveOutAidRequests;
+            if (requests == null || requests.Count == 0 || city.NeighborList == null)
+                return null;
 
-            Force force = city.BelongForce;
-            if (force == null || force.driveOutAidRequests == null || force.driveOutAidRequests.Count == 0)
-                return false;
-
-            if (IsReinforceForbidden(city) || scenario.IsPeacePeriod)
-                return false;
-
-            // 只在无军事任务时接单；已有任务交给 ContinueMilitaryMission
-            if (city.TroopMissionType != MissionType.None)
-                return false;
-
-            int range = cfg.driveOutAidRange;
-
-            // 先挑"距离本城最近"的一条，避免为远处目标长途奔袭
             Troop bestThreat = null;
-            int bestDistance = int.MaxValue;
-            foreach (KeyValuePair<int, int> kv in force.driveOutAidRequests)
+            for (int i = 0; i < city.NeighborList.Count; i++)
             {
-                if (kv.Key == city.Id)
-                    continue;                       // 自己登记的，由 AIAttack 的常规驱逐分支处理
+                City requester = city.NeighborList[i];
+                if (requester == null || requester == city || !requester.IsAlive
+                    || requester.BelongForce != city.BelongForce || !requests.TryGetValue(requester.Id, out int threatId))
+                    continue;
 
-                Troop threat = scenario.troopsSet.Get(kv.Value);
+                Troop threat = scenario.troopsSet.Get(threatId);
                 if (threat == null || !threat.IsAlive)
                     continue;                       // 失效条目由 Force.CleanupThreatTroops 统一清
                 if (!threat.IsEnemy(city))
                     continue;                       // 已换旗 / 已停战，不能打
-                if (threat.cell == null)
+                if (threat.cell?.BelongCity != requester)
                     continue;
 
                 int distance = scenario.Map.Distance(city.CenterCell, threat.cell);
@@ -978,6 +949,19 @@ namespace Sango.Core
                 }
             }
 
+            return bestThreat;
+        }
+
+        /// <summary>本城空闲且兵力充足时，响应同势力邻城的驱逐求援。</summary>
+        static bool TryAidDriveOut(City city, Scenario scenario)
+        {
+            AIConfig cfg = AIConfig.Instance;
+            if (!cfg.useDriveOutAid || IsReinforceForbidden(city) || scenario.IsPeacePeriod
+                || city.TroopMissionType != MissionType.None)
+                return false;
+
+            Force force = city.BelongForce;
+            Troop bestThreat = FindDriveOutAidTarget(city, scenario, cfg.driveOutAidRange, out int bestDistance);
             if (bestThreat == null)
                 return false;
 
@@ -1677,10 +1661,17 @@ namespace Sango.Core
             return city.areaCellList.Contains(site);
         }
 
+        // 主动驱逐和后续增兵也要受邻接限制，防止绕过求援筛选。
+        static bool CanDriveOutAt(City city, City owner)
+        {
+            return owner != null && owner.IsAlive && owner.BelongForce == city.BelongForce
+                && (owner == city || city.IsNeighborKyoten(owner));
+        }
+
         /// <summary>
         /// 【新增】查找需要驱逐的威胁部队。
         /// 威胁部队 = 曾攻击本势力(城池 / 建筑 / 部队)的敌方部队;
-        /// 只要其仍存活、位于本势力领地内、且靠近本城,就需要派兵歼灭。
+        /// 只处理本城或同势力直接邻城辖区内的近距离威胁。
         /// </summary>
         /// <param name="city">本城</param>
         /// <param name="scenario">场景对象</param>
@@ -1709,9 +1700,7 @@ namespace Sango.Core
                 if (troopCell == null)
                     continue;
 
-                // 只处理位于本势力领地内的敌军
-                City ownerCity = troopCell.BelongCity;
-                if (ownerCity == null || ownerCity.BelongForce != force)
+                if (!CanDriveOutAt(city, troopCell.BelongCity))
                     continue;
 
                 // 领地归属是"地"的数据,判断不了这支部队现在是谁的人:
@@ -1848,7 +1837,7 @@ namespace Sango.Core
             //   约定：Force.requestForceId = 我向谁求援（见 Force.requestForceId 注释）。
             //   所以"谁向我方求援"= 遍历势力表找 requestForceId == 我方 Id。
             //   原版对应 try_reinforce 成功后同盟需在约定回合内出兵（s11_game_week.cpp:292-311）。
-            if (scenario.forceSet != null && scenario.citySet != null)
+            if (scenario.forceSet != null)
             {
                 for (int fi = 0; fi < scenario.forceSet.Count; fi++)
                 {
@@ -1857,9 +1846,9 @@ namespace Sango.Core
                     if (ally.requestForceId != city.BelongForce.Id) continue;   // 不是向我方求援
                     if (!ally.IsAlliance(city.BelongForce)) continue;           // 关系已破裂，不派
 
-                    for (int ci = 0; ci < scenario.citySet.Count; ci++)
+                    for (int ci = 0; ci < city.NeighborList.Count; ci++)
                     {
-                        City allyCity = scenario.citySet[ci];
+                        City allyCity = city.NeighborList[ci];
                         if (allyCity == null || !allyCity.IsAlive) continue;
                         if (allyCity.BelongForce != ally) continue;
                         if (!allyCity.CheckEnemiesIfAlive()) continue;

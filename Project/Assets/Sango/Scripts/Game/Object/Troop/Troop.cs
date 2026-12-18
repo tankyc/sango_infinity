@@ -474,8 +474,7 @@ namespace Sango.Core
 
                         // 【可再移动】只退还移动权，不提供额外行动（isExtraAction 保持 false）。
                         // 与"再行动"的区别：再行动可以接着攻击，再移动只能继续走；
-                        // 两者用独立计数器，互不吞噬。移动范围清空后会由
-                        // TroopActionMove 里的 `if (MoveRange.Count == 0) map.GetMoveRange(...)` 重建。
+                        // 两者用独立计数器，互不吞噬。再次选中部队时重建移动范围。
                         if (MoveRefundCount > 0)
                         {
                             MoveRefundCount--;
@@ -529,7 +528,7 @@ namespace Sango.Core
         public bool moveOnly;
 
         /// <summary>
-        /// 玩家部队本回合行动前已消耗的移动力（用于行为前多次移动累计扣减；AI 部队恒为 0）。
+        /// 迷雾步进已消耗的移动力。受阻后重新下令时只允许使用剩余移动力。
         /// </summary>
         [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
         public int moveCostUsedThisTurn;

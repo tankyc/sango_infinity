@@ -13,6 +13,8 @@ namespace Sango.Tests.EditMode
         Scenario previousScenario;
         float previousVolume;
         Corps corps;
+        FogSystem fog;
+        GameSystem previousFog;
 
         [SetUp]
         public void SetUp()
@@ -22,16 +24,26 @@ namespace Sango.Tests.EditMode
             AudioManager.Instance.SfxVolume = 0;
             var scenario = new Scenario();
             var map = new Sango.Core.Map();
-            map.Create(6, 3, 20);
+            map.Create(6, 5, 20);
             typeof(Scenario).GetProperty(nameof(Scenario.Map)).SetValue(scenario, map);
             typeof(Scenario).GetProperty(nameof(Scenario.Variables)).SetValue(scenario, new ScenarioVariables());
             typeof(Scenario).GetProperty(nameof(Scenario.Cur)).SetValue(null, scenario);
-            corps = new Corps { number = 1, BelongForce = new Force { IsPlayer = true } };
+            corps = new Corps { number = 1, BelongForce = new Force { Id = 1, IsAlive = true, IsPlayer = true } };
         }
 
         [TearDown]
         public void TearDown()
         {
+            if (fog != null)
+            {
+                fog.Clear();
+                fog = null;
+                var systems = GameSystemManager.Instance.systemMap;
+                if (previousFog == null)
+                    systems.Remove(nameof(FogSystem));
+                else
+                    systems[nameof(FogSystem)] = previousFog;
+            }
             typeof(Scenario).GetProperty(nameof(Scenario.Cur)).SetValue(null, previousScenario);
             AudioManager.Instance.SfxVolume = previousVolume;
         }
@@ -48,14 +60,14 @@ namespace Sango.Tests.EditMode
         {
             return cell.troop = new Troop
             {
-                IsAlive = true, Leader = new Person { BelongCorps = corps }, cell = cell,
+                IsAlive = true, Leader = new Person { IsAlive = true, BelongCorps = corps }, cell = cell,
                 troops = 1000, food = 1000, landMoveAbility = 10,
                 LandTroopType = new TroopType { moveCost = new[] { 1 } },
                 landSkills = new List<SkillInstance>(), waterSkills = new List<SkillInstance>()
             };
         }
 
-        static bool Move(Troop mover, Cell dest, bool enterCity = false)
+        static bool Move(Troop mover, Cell dest, bool enterCity = false, int? expectedQueued = null)
         {
             var path = new List<Cell>();
             mover.MoveRange.Clear();
@@ -63,16 +75,211 @@ namespace Sango.Tests.EditMode
             Assert.Contains(dest, mover.MoveRange);
             Scenario.Cur.Map.GetMovePath(mover, dest, path);
             Assert.Greater(path.Count, 1);
+            return RunPath(mover, path, enterCity, expectedQueued);
+        }
 
-            // 无场景模型，走不可见部队的即时演出分支，仍实际执行逐格事件和 UpdateCell。
+        static bool RunPath(Troop mover, List<Cell> path, bool enterCity = false, int? expectedQueued = null)
+        {
+            // 无场景模型，走不可见部队的即时演出分支，仍实际执行移动事件和 UpdateCell。
             var render = (TroopRender)FormatterServices.GetUninitializedObject(typeof(TroopRender));
             typeof(Troop).GetProperty(nameof(Troop.Render)).SetValue(mover, render);
             bool? reached = null;
+            int callbacks = 0;
             Assert.Zero(RenderEvent.Instance.EventCount);
-            PlayerTroopMoveRunner.StartMove(mover, path, result => reached = result, enterCity);
+            PlayerTroopMoveRunner.StartMove(mover, path, result =>
+            {
+                callbacks++;
+                reached = result;
+            }, enterCity);
+            int queued = RenderEvent.Instance.EventCount;
             RenderEvent.Instance.Update(Scenario.Cur, 0);
+            if (expectedQueued.HasValue)
+                Assert.AreEqual(expectedQueued.Value, queued);
+            Assert.AreEqual(1, callbacks);
             Assert.IsNotNull(reached);
             return reached.Value;
+        }
+
+        Troop HideEnemy(Troop mover, Cell cell)
+        {
+            var scenario = Scenario.Cur;
+            scenario.Variables.fogOfWarEnabled = true;
+            mover.LandTroopType.sightRange = 2;
+            var enemy = Place(cell);
+            enemy.Leader.BelongCorps = new Corps { BelongForce = new Force { Id = 2, IsAlive = true } };
+            mover.BelongForce.mGovernor = mover.Leader;
+            enemy.BelongForce.mGovernor = enemy.Leader;
+            scenario.Add(mover.BelongForce);
+            scenario.Add(enemy.BelongForce);
+            mover.Id = 1;
+            enemy.Id = 2;
+            scenario.Add(mover);
+            scenario.Add(enemy);
+            var systems = GameSystemManager.Instance.systemMap;
+            systems.TryGetValue(nameof(FogSystem), out previousFog);
+            fog = new FogSystem();
+            systems[nameof(FogSystem)] = fog;
+            fog.Init();
+            fog.OnWorldReady(scenario);
+            Assert.IsTrue(fog.State.IsVisible(mover.x, mover.y));
+            Assert.IsFalse(FogIntel.CanSeeTroop(enemy));
+            return enemy;
+        }
+
+        [TestCase(3, 2, 0)]
+        [TestCase(4, 1, 3)]
+        public void RevealingEnemyDoesNotInterruptMovementOrArrival(int destX, int queued, int spent)
+        {
+            var mover = Place(Plain(1));
+            Plain(2);
+            Plain(3);
+            var dest = Plain(destX);
+            var enemy = HideEnemy(mover, Scenario.Cur.Map.GetCell(4, 3));
+            Assert.AreEqual(destX == 3, fog.State.IsVisible(dest.x, dest.y));
+            int discoveries = 0;
+            void OnDiscovered(Troop troop, Cell cell)
+            {
+                if (troop == enemy)
+                    discoveries++;
+            }
+            GameEvent.OnEnemyTroopFirstVisible += OnDiscovered;
+            try
+            {
+                Assert.IsTrue(Move(mover, dest, expectedQueued: queued));
+            }
+            finally
+            {
+                GameEvent.OnEnemyTroopFirstVisible -= OnDiscovered;
+            }
+            Assert.AreEqual(1, discoveries);
+            Assert.IsTrue(FogIntel.CanSeeTroop(enemy));
+            Assert.AreSame(dest, mover.cell);
+            Assert.AreEqual(spent, mover.moveCostUsedThisTurn);
+        }
+
+        [Test]
+        public void FailedOrStalePathDoesNotCountAsArrival()
+        {
+            var start = Plain(1);
+            var mover = Place(start);
+            Assert.IsFalse(RunPath(mover, new List<Cell>(), expectedQueued: 0));
+            Assert.IsFalse(RunPath(mover, new List<Cell> { Plain(2), Plain(3) }, expectedQueued: 0));
+            Assert.IsTrue(RunPath(mover, new List<Cell> { start }, expectedQueued: 0));
+            Assert.AreSame(start, mover.cell);
+            Assert.IsFalse(mover.ActionOver);
+            Assert.Zero(mover.moveCostUsedThisTurn);
+        }
+
+        [Test]
+        public void VisibleMoveOnlyCommitsOccupancyOnArrival()
+        {
+            var start = Plain(1);
+            var mover = Place(start);
+            Plain(2);
+            Plain(3);
+            var dest = Plain(4);
+            var positions = new List<Cell>();
+            void OnEnter(Troop troop, Cell next, Cell previous)
+            {
+                if (troop == mover)
+                    positions.Add(troop.cell);
+            }
+
+            GameEvent.OnTroopEnterCell += OnEnter;
+            try
+            {
+                Assert.IsTrue(Move(mover, dest, expectedQueued: 3));
+            }
+            finally
+            {
+                GameEvent.OnTroopEnterCell -= OnEnter;
+            }
+            // 进入格事件先于占位更新，整段移动期间逻辑站位应始终是起点。
+            CollectionAssert.AreEqual(new[] { start, start, start }, positions);
+            Assert.AreSame(dest, mover.cell);
+            Assert.Zero(mover.moveCostUsedThisTurn);
+        }
+
+        [Test]
+        public void ExploredButCurrentlyHiddenDestinationUsesSteps()
+        {
+            var mover = Place(Plain(1));
+            Plain(2);
+            Plain(3);
+            var dest = Plain(4);
+            HideEnemy(mover, Scenario.Cur.Map.GetCell(5, 3));
+            fog.State.AddVisible(dest.x, dest.y);
+            fog.State.RemoveVisible(dest.x, dest.y);
+            Assert.AreEqual(FogVisibility.Explored, FogIntel.GetCellVisibility(dest.x, dest.y));
+            Assert.IsTrue(Move(mover, dest, expectedQueued: 1));
+            Assert.AreEqual(3, mover.moveCostUsedThisTurn);
+        }
+
+        [Test]
+        public void VisibleDestinationAcrossFogStillChecksHiddenBlocker()
+        {
+            var mover = Place(Plain(1));
+            mover.auraIgnoreZOC = true;
+            Plain(2);
+            var stop = Plain(3);
+            var blocker = HideEnemy(mover, Plain(4));
+            var dest = Plain(5);
+            fog.State.AddVisible(dest.x, dest.y);
+            Assert.IsFalse(Move(mover, dest, expectedQueued: 1));
+            Assert.AreSame(stop, mover.cell);
+            Assert.AreSame(blocker, blocker.cell.troop);
+        }
+
+        [TestCase(true, 2)]
+        [TestCase(false, 10)]
+        public void HiddenEnemyOnRouteStopsMovementAtLastReachableCell(bool ignoreZoc, int spent)
+        {
+            var mover = Place(Plain(1));
+            mover.auraIgnoreZOC = ignoreZoc;
+            Plain(2);
+            var stop = Plain(3);
+            var enemy = HideEnemy(mover, Plain(4));
+            Assert.IsFalse(Move(mover, Plain(5)));
+            Assert.AreSame(stop, mover.cell);
+            Assert.AreSame(enemy, enemy.cell.troop);
+            Assert.AreEqual(spent, mover.moveCostUsedThisTurn);
+            Assert.IsFalse(mover.ActionOver);
+        }
+
+        [TestCase(1, 1, 0)]
+        [TestCase(2, 2, 2)]
+        [TestCase(4, 2, 2)]
+        [TestCase(5, 4, 5)]
+        public void ChecksCostBeforeFirstStepAndBeforeCrossingFriendlyTroop(int remaining, int expectedX, int spent)
+        {
+            var start = Plain(1);
+            var mover = Place(start);
+            mover.LandTroopType.moveCost = new[] { 1, 2 };
+            mover.moveCostUsedThisTurn = 10 - remaining;
+            var stop = Plain(2);
+            stop.TerrainType.Id = 1;
+            var friend = Place(Plain(3));
+            var end = Plain(4);
+            end.TerrainType.Id = 1;
+            HideEnemy(mover, Scenario.Cur.Map.GetCell(5, 3));
+            Assert.AreEqual(expectedX == 4, RunPath(mover, new List<Cell> { start, stop, friend.cell, end }));
+            Assert.AreEqual(expectedX, mover.x);
+            Assert.AreEqual(10 - remaining + spent, mover.moveCostUsedThisTurn);
+            Assert.AreSame(friend, friend.cell.troop);
+        }
+
+        [Test]
+        public void ImpassableTerrainCannotBeUsedAsTransit()
+        {
+            var start = Plain(1);
+            var mover = Place(start);
+            var stop = Plain(2);
+            var blocked = Plain(3);
+            blocked.TerrainType.moveable = false;
+            HideEnemy(mover, Scenario.Cur.Map.GetCell(5, 3));
+            Assert.IsFalse(RunPath(mover, new List<Cell> { start, stop, blocked, Plain(4) }));
+            Assert.AreSame(stop, mover.cell);
+            Assert.AreEqual(1, mover.moveCostUsedThisTurn);
         }
 
         [Test]
@@ -87,12 +294,12 @@ namespace Sango.Tests.EditMode
             var second = Place(b);
             first.ActionOver = true;
 
-            Assert.IsTrue(Move(mover, end));
+            Assert.IsTrue(Move(mover, end, expectedQueued: 3));
             Assert.AreSame(first, a.troop);
             Assert.AreSame(second, b.troop);
             Assert.IsNull(start.troop);
             Assert.AreSame(mover, end.troop);
-            Assert.AreEqual(3, mover.moveCostUsedThisTurn);
+            Assert.Zero(mover.moveCostUsedThisTurn);
             Assert.AreEqual(3, mover.moveDistanceThisTurn);
 
             first.OnForceTurnStart(Scenario.Cur);
@@ -138,6 +345,7 @@ namespace Sango.Tests.EditMode
             var stop = Plain(2);
             var friend = Place(Plain(3));
             var owner = Place(Plain(4));
+            HideEnemy(mover, Scenario.Cur.Map.GetCell(5, 3));
             Assert.IsFalse(Move(mover, owner.cell));
             Assert.AreSame(mover, stop.troop);
             Assert.AreEqual(1, mover.moveCostUsedThisTurn);
@@ -156,7 +364,7 @@ namespace Sango.Tests.EditMode
                 BuildingType = new BuildingType { kind = (int)BuildingKindType.City },
                 BelongCorps = corps
             };
-            Assert.IsTrue(Move(mover, dest, true));
+            Assert.IsTrue(Move(mover, dest, true, expectedQueued: 2));
             Assert.AreSame(mover, dest.troop);
             Assert.AreSame(friend, friend.cell.troop);
         }

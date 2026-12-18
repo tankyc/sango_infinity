@@ -26,7 +26,7 @@ namespace Sango.Core.Player
         ///
         /// <para>
         /// 默认 false：攻击 / 战法 / 计略 / 单挑 / 建造 / 修补 / 补给全部禁止，
-        /// 只保留"移动"（点格子直接走，不走菜单）、"待命"与"取消"。
+        /// 只保留"待命"与"取消"，选择落脚格后待命即可完成再移动。
         /// <see cref="TroopActionStay"/> 与 <see cref="TroopActionReturn"/> 覆写为 true。
         /// </para>
         /// <para>

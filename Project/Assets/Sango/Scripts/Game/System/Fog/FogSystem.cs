@@ -243,12 +243,6 @@ namespace Sango.Core
         bool knownForcesDirty;
 
         /// <summary>
-        /// 最近一次玩家侧部队换格时，是否新发现了此前处于视野外的敌方部队或敌方设施。
-        /// 供 PlayerTroopMoveRunner 在单步移动落地后判定是否立即中断后续移动。
-        /// </summary>
-        public bool LastStepDiscoveredHiddenEnemy { get; private set; }
-
-        /// <summary>
         /// 剧本是否正处于收尾清场阶段（见 <see cref="BeginScenarioShutdown"/>）。
         ///
         /// 【为什么需要】<see cref="Scenario.Clear"/> 会逐个清理剧本里的势力 / 城池 / 建筑 / 部队：
@@ -323,7 +317,6 @@ namespace Sango.Core
             InvalidatePlayerSideCache();
             knownForceIds.Clear();
             knownForcesDirty = false;
-            LastStepDiscoveredHiddenEnemy = false;
             worldReady = false;
             exploredBackupBeforeAll = null;
             allExploredApplied = false;
@@ -343,7 +336,6 @@ namespace Sango.Core
             InvalidatePlayerSideCache();
             knownForceIds.Clear();
             knownForcesDirty = false;
-            LastStepDiscoveredHiddenEnemy = false;
             worldReady = false;
             exploredBackupBeforeAll = null;
             allExploredApplied = false;
@@ -791,7 +783,6 @@ namespace Sango.Core
         /// </summary>
         void OnTroopEnterCell(Troop troop, Cell dest, Cell last)
         {
-            LastStepDiscoveredHiddenEnemy = false;
             if (!IsActive || State == null || troop == null)
                 return;
 
@@ -822,29 +813,6 @@ namespace Sango.Core
 
             ScenarioVariables variables = Scenario.Cur.Variables;
             int sight = SightOf(troop, variables);
-
-            // 在修改视野位图之前，检查目标格新视野范围内是否存在此前不可见的敌军或敌方设施。
-            if (dest != null && Scenario.Cur != null && Scenario.Cur.Map != null)
-            {
-                FillSpiralCells(Scenario.Cur.Map, dest, sight);
-                for (int i = 0; i < spiralCache.Count; i++)
-                {
-                    Cell c = spiralCache[i];
-                    if (c == null || State.IsVisible(c.x, c.y))
-                        continue;
-                    if (c.troop != null && c.troop.IsAlive && !IsPlayerSide(c.troop.BelongForce))
-                    {
-                        LastStepDiscoveredHiddenEnemy = true;
-                        break;
-                    }
-                    if (c.building != null && !c.building.IsCityBase()
-                        && c.building.BelongForce != null && !IsPlayerSide(c.building.BelongForce))
-                    {
-                        LastStepDiscoveredHiddenEnemy = true;
-                        break;
-                    }
-                }
-            }
 
             if (last != null)
                 RemoveSource(State, last, sight);

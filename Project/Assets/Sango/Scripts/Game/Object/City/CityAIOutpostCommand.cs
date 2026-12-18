@@ -418,8 +418,8 @@ namespace Sango.Core
 
             if (isPlayer)
             {
-                // 玩家：本军团辖区内的子据点 —— :575-592
-                List<City> destList = GetReachableOutpost(city, 3);
+                // 武将调动保留原范围，支援港关只派往直接相邻的子据点。
+                List<City> destList = GetReachableOutpost(city, move ? 3 : 1);
                 for (int i = 0; i < destList.Count; i++)
                 {
                     City dest = destList[i];
@@ -516,7 +516,9 @@ namespace Sango.Core
         /// </summary>
         /// <param name="city">起点据点</param>
         /// <returns>最近的己方都市；没有返回 null</returns>
-        public static City GetNearestCityBuilding(City city)
+        public static City GetNearestCityBuilding(City city) => GetNearestCityBuilding(city, neighborsOnly: false);
+
+        static City GetNearestCityBuilding(City city, bool neighborsOnly)
         {
             Scenario scenario = Scenario.Cur;
             if (city == null || scenario == null)
@@ -534,6 +536,8 @@ namespace Sango.Core
                 if (c.BelongForce != city.BelongForce)
                     continue;
                 if (isPlayer && c.BelongCorps != city.BelongCorps)
+                    continue;
+                if (neighborsOnly && !city.IsNeighborKyoten(c))
                     continue;
 
                 int distance = GetCityDistance(city, c);
@@ -841,7 +845,7 @@ namespace Sango.Core
             }
             else
             {
-                target = GetTransportDest(city, scenario);
+                target = GetTransportDest(city);
             }
             if (target == null)
                 return Skip(isPlayerTransportSrc ? "玩家指定的运输终点无效（不存在 / 已易主 / 就是本城）" : "找不到可达的运输目标据点");
@@ -958,16 +962,15 @@ namespace Sango.Core
         ///       不能已经在运输中；多个候选取"邻接敌据点最多"的那个。
         /// </summary>
         /// <param name="city">出发据点</param>
-        /// <param name="scenario">场景对象</param>
         /// <returns>目标据点；没有返回 null</returns>
-        static City GetTransportDest(City city, Scenario scenario)
+        static City GetTransportDest(City city)
         {
             OutpostInfo srcInfo = OutpostRuntime.Get(city.Id);
             // 前线不运输 —— :215-217
             if (srcInfo.state == OutpostState.Front)
                 return null;
 
-            List<City> destList = GetTransportDestBuildingList(city, scenario);
+            List<City> destList = GetTransportDestBuildingList(city, support: false);
             if (destList.Count == 0)
                 return null;
 
@@ -1009,23 +1012,22 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 候选运输目标（距离 3 跳以内）。
+        /// 候选运输目标（普通运输最多三跳，支援只限一跳）。
         ///
         /// 对齐出处：s11_game_ai_kyoten_cmd_mil_transport.cpp:257-386 get_transport_dest_building_list。
         /// 三类分支：源是前线都市 / 源是后方都市 / 源是港关。
         /// </summary>
         /// <param name="src">出发据点</param>
-        /// <param name="scenario">场景对象</param>
+        /// <param name="support">是否为支援指令</param>
         /// <returns>候选目标列表</returns>
-        static List<City> GetTransportDestBuildingList(City src, Scenario scenario)
+        static List<City> GetTransportDestBuildingList(City src, bool support)
         {
             List<City> result = new List<City>();
             OutpostInfo srcInfo = OutpostRuntime.Get(src.Id);
             if (srcInfo.state == OutpostState.Battle)
                 return result;
 
-            // 可达据点（≤3 跳）—— 对应 ai_table_get_transport_dest_building_list(src, 3, true)
-            List<City> reachable = GetReachableOutpost(src, 3);
+            List<City> reachable = GetReachableOutpost(src, support ? 1 : 3);
             if (reachable.Count == 0)
                 return result;
 
@@ -1956,7 +1958,7 @@ namespace Sango.Core
                 keepFood = 0;
             }
 
-            City target = GetNearestCityBuilding(city);
+            City target = GetNearestCityBuilding(city, neighborsOnly: true);
             if (target == null)
                 return false;
             if (IsTransporting(target))
@@ -2018,7 +2020,7 @@ namespace Sango.Core
             OutpostInfo info = OutpostRuntime.Get(city.Id);
 
             // 可送达的据点 —— :389-392
-            List<City> destList = GetTransportDestBuildingList(city, scenario);
+            List<City> destList = GetTransportDestBuildingList(city, support: true);
             if (destList.Count == 0)
                 return false;
 

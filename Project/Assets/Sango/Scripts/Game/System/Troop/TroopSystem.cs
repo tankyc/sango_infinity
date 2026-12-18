@@ -52,7 +52,7 @@ namespace Sango.Core.Player
         ///
         /// 【为什么不能直接用 TargetTroop.MoveRange 清】
         /// "行动完再移动"时 <see cref="Troop.ActionOver"/> 会先执行 MoveRange.Clear()，
-        /// 之后 TroopActionMove 才重建 MoveRange；旧实现 ClearShowMoveRange 里
+        /// 之后再次选中部队才重建 MoveRange；旧实现 ClearShowMoveRange 里
         /// `if (TargetTroop.MoveRange.Count == 0) return;` 会直接跳过，
         /// 旧范围的绿色就永远留在格子上（再移动后新旧范围叠加）。
         /// 这里单独记录"实际涂过哪些格"，清色只按这份快照。
@@ -215,11 +215,17 @@ namespace Sango.Core.Player
                             return;
                         }
 
-                        // 排除出征城市,出征城市无法原地进行行为
-                        if ((cell == TargetTroop.cell && cell.building == null) || cell.IsEmpty())
+                        // 范围内寻路失败时不能进入命令菜单，否则空路径会被当成原地待命或已到达城门。
+                        movePath.Clear();
+                        Scenario.Cur.Map.GetMovePath(TargetTroop, cell, movePath);
+                        if (movePath.Count == 0)
+                            return;
+
+                        // 迷雾中未看到的占位不能提前改变菜单，实际阻挡由步进时判断。
+                        if ((cell == TargetTroop.cell && cell.building == null) || cell.IsEmpty()
+                            || (FogIntel.GetCellVisibility(cell.x, cell.y) < FogVisibility.Visible
+                                && !FogIntel.CanSeeTroop(cell.troop) && !FogIntel.CanSeeBuilding(cell.building)))
                         {
-                            movePath.Clear();
-                            Scenario.Cur.Map.GetMovePath(TargetTroop, cell, movePath);
                             GameSystem.GetSystem<TroopActionMenu>().Start(TargetTroop, cell, clickPosition);
                             return;
                         }
@@ -228,8 +234,6 @@ namespace Sango.Core.Player
                         if (TargetTroop.cell.building == TargetTroop.BelongCity && cell.building == TargetTroop.BelongCity)
                             return;
 
-                        movePath.Clear();
-                        Scenario.Cur.Map.GetMovePath(TargetTroop, cell, movePath);
                         // 进入
                         GameSystem.GetSystem<TroopInteractiveDialog>().Start(TargetTroop, cell, clickPosition);
 
