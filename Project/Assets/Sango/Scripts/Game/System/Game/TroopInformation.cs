@@ -69,7 +69,8 @@ namespace Sango.Core
             {
                 scenario.troopsSet.ForEach(troop =>
                 {
-                    default_objects.Add(troop);
+                    if (!FogIntel.IsActive || FogIntel.CanSeeTroop(troop))
+                        default_objects.Add(troop);
                 });
             }
 
@@ -82,7 +83,7 @@ namespace Sango.Core
             // 避免玩家点了没反应、又不知道是当前真的没有部队
             menuData.Add("全部队", 300, null, OnClickMenuItem,
                 default_objects.Count > 0,
-                default_objects.Count > 0 ? null : "当前没有部队");
+                default_objects.Count > 0 ? null : FogIntel.IsActive ? "当前视野内没有部队" : "当前没有部队");
         }
 
         protected virtual void OnTroopRightMouseButtonContextMenuShow(IContextMenuData menuData, Troop troop)

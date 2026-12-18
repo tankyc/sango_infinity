@@ -71,11 +71,19 @@ namespace Sango.Core
 
             public override string GetValueStr(SangoObject obj)
             {
+                if (hideInFog && FogIntel.IsActive && !FogIntel.CanSeeCityDetail((City)obj))
+                    return FogIntel.Unknown;
                 return valueStrGetCall.Invoke((City)obj);
             }
 
             public override int Sort(SangoObject a, SangoObject b)
             {
+                if (hideInFog && FogIntel.IsActive)
+                {
+                    bool visibleA = FogIntel.CanSeeCityDetail((City)a);
+                    bool visibleB = FogIntel.CanSeeCityDetail((City)b);
+                    if (!visibleA || !visibleB) return visibleA.CompareTo(visibleB);
+                }
                 return valueSortFunc.Invoke((City)a, (City)b);
             }
 
@@ -83,6 +91,7 @@ namespace Sango.Core
             {
                 return new SortTitle
                 {
+                    hideInFog = hideInFog,
                     name = name,
                     alignment = alignment,
                     width = width,
@@ -243,6 +252,7 @@ namespace Sango.Core
         public static SortTitle SortByLeader = new SortTitle()
         {
             isNameColumn = true,        // 名字列：显示太守名，宽度按剧本参数"名字最大支持字数"计算(1.05×字数)
+            hideInFog = true,
             name = "太守",
             width = 4.00f,
             valueStrGetCall = x => x.Leader?.Name ?? "---",
@@ -253,6 +263,7 @@ namespace Sango.Core
 
         public static SortTitle SortByPersonCount = new SortTitle()
         {
+            hideInFog = true,
             name = "现役",
             width = 2.40f,
             valueStrGetCall = x => x.allPersons.Count.ToString(),
@@ -268,6 +279,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByPopulation = new SortTitle()
         {
+            hideInFog = true,
             name = "人口",
             width = 4.00f,
             valueStrGetCall = x => x.population.ToString(),
@@ -280,6 +292,7 @@ namespace Sango.Core
 
         public static SortTitle SortByTroops = new SortTitle()
         {
+            hideInFog = true,
             name = "士兵",
             width = 4.00f,
             valueStrGetCall = x => x.troops.ToString(),
@@ -292,6 +305,7 @@ namespace Sango.Core
 
         public static SortTitle SortByBaseTroopsLimit = new SortTitle()
         {
+            hideInFog = true,
             name = "士兵上限",
             width = 4.00f,
             valueStrGetCall = x => x.troopsLimit.ToString(),
@@ -304,6 +318,7 @@ namespace Sango.Core
 
         public static SortTitle SortByTroopsLimit = new SortTitle()
         {
+            hideInFog = true,
             name = "士兵上限",
             width = 4.00f,
             valueStrGetCall = x => x.TroopsLimit.ToString(),
@@ -314,6 +329,7 @@ namespace Sango.Core
 
         public static SortTitle SortByGold = new SortTitle()
         {
+            hideInFog = true,
             name = "资金",
             width = 4.00f,
             valueStrGetCall = x => x.gold.ToString(),
@@ -326,6 +342,7 @@ namespace Sango.Core
 
         public static SortTitle SortByGoldLimit = new SortTitle()
         {
+            hideInFog = true,
             name = "资金上限",
             width = 4.00f,
             valueStrGetCall = x => x.GoldLimit.ToString(),
@@ -341,6 +358,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByBaseGoldLimit = new SortTitle()
         {
+            hideInFog = true,
             name = "资金上限",
             width = 4.00f,
             valueStrGetCall = x => x.goldLimit.ToString(),
@@ -353,6 +371,7 @@ namespace Sango.Core
 
         public static SortTitle SortByFood = new SortTitle()
         {
+            hideInFog = true,
             name = "兵粮",
             width = 4.00f,
             valueStrGetCall = x => x.food.ToString(),
@@ -365,6 +384,7 @@ namespace Sango.Core
 
         public static SortTitle SortByFoodLimit = new SortTitle()
         {
+            hideInFog = true,
             name = "兵粮上限",
             width = 4.00f,
             valueStrGetCall = x => x.FoodLimit.ToString(),
@@ -380,6 +400,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByBaseFoodLimit = new SortTitle()
         {
+            hideInFog = true,
             name = "兵粮上限",
             width = 4.00f,
             valueStrGetCall = x => x.foodLimit.ToString(),
@@ -396,6 +417,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByStoreLimit = new SortTitle()
         {
+            hideInFog = true,
             name = "仓库上限",
             width = 4.00f,
             valueStrGetCall = x => x.StoreLimit.ToString(),
@@ -411,6 +433,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByBaseStoreLimit = new SortTitle()
         {
+            hideInFog = true,
             name = "仓库上限",
             width = 4.00f,
             valueStrGetCall = x => x.storeLimit.ToString(),
@@ -433,6 +456,7 @@ namespace Sango.Core
 
         public static SortTitle SortByIsFree = new SortTitle()
         {
+            hideInFog = true,
             name = "空闲",
             width = 2.40f,
             valueStrGetCall = x => x.freePersons.Count.ToString(),
@@ -443,6 +467,7 @@ namespace Sango.Core
 
         public static SortTitle SortByCaptiveCount = new SortTitle()
         {
+            hideInFog = true,
             name = "俘虏",
             width = 2.40f,
             valueStrGetCall = x => x.captiveList.Count.ToString(),
@@ -453,6 +478,7 @@ namespace Sango.Core
 
         public static SortTitle SortByWildCount = new SortTitle()
         {
+            hideInFog = true,
             name = "在野",
             width = 2.40f,
             valueStrGetCall = x => x.wildPersons.Count.ToString(),
@@ -475,6 +501,7 @@ namespace Sango.Core
 
         public static SortTitle SortByBelongCorps = new SortTitle()
         {
+            hideInFog = true,
             name = "军团",
             width = 4.00f,
             valueStrGetCall = x => x.BelongCorps?.Name ?? "无",
@@ -533,6 +560,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByPopularSupport = new SortTitle()
         {
+            hideInFog = true,
             name = "民心",
             width = 2.40f,
             valueStrGetCall = x => x.popularSupport.ToString(),
@@ -546,6 +574,7 @@ namespace Sango.Core
 
         public static SortTitle SortBySecurity = new SortTitle()
         {
+            hideInFog = true,
             name = "治安",
             width = 2.40f,
             valueStrGetCall = x => x.security.ToString(),
@@ -559,6 +588,7 @@ namespace Sango.Core
 
         public static SortTitle SortBySecurity_SecurityLimit = new SortTitle()
         {
+            hideInFog = true,
             name = "治安",
             width = 2.40f,
             valueStrGetCall = x => $"{x.security}/100",
@@ -570,6 +600,7 @@ namespace Sango.Core
 
         public static SortTitle SortByDurability = new SortTitle()
         {
+            hideInFog = true,
             name = "耐久",
             width = 2.40f,
             valueStrGetCall = x => x.durability.ToString(),
@@ -582,6 +613,7 @@ namespace Sango.Core
 
         public static SortTitle SortByDurability_DurabilityLimit = new SortTitle()
         {
+            hideInFog = true,
             name = "耐久",
             width = 2.40f,
             valueStrGetCall = x => $"{x.durability}/{x.DurabilityLimit}",
@@ -597,6 +629,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByBaseDurabilityLimit = new SortTitle()
         {
+            hideInFog = true,
             name = "耐久上限",
             width = 4.00f,
             valueStrGetCall = x => x.durabilityLimit.ToString(),
@@ -609,6 +642,7 @@ namespace Sango.Core
 
         public static SortTitle SortByAllPersonCountInfo = new SortTitle()
         {
+            hideInFog = true,
             name = "现役",
             width = 2.40f,
             valueStrGetCall = x => $"{x.freePersons.Count}/{x.allPersons.Count}",
@@ -619,6 +653,7 @@ namespace Sango.Core
 
         public static SortTitle SortByBuildingBuildCount_TotalCount = new SortTitle()
         {
+            hideInFog = true,
             name = "设施",
             width = 4.00f,
             valueStrGetCall = x => $"{x.GetInteriorCellUsedCount()}/{x.InteriorCellCount}",
@@ -629,6 +664,7 @@ namespace Sango.Core
 
         public static SortTitle SortByMorale_MoraleLimit = new SortTitle()
         {
+            hideInFog = true,
             name = "气力",
             width = 2.40f,
             valueStrGetCall = x => $"{x.morale}/{x.MaxMorale}",
@@ -639,6 +675,7 @@ namespace Sango.Core
 
         public static SortTitle SortByMorale = new SortTitle()
         {
+            hideInFog = true,
             name = "气力",
             width = 2.40f,
             valueStrGetCall = x => x.morale.ToString(),
@@ -659,6 +696,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByItemStroe = new SortTitle()
         {
+            hideInFog = true,
             name = "库存",
             width = 3.20f,
             alignment = (int)UnityEngine.TextAnchor.MiddleRight,
@@ -674,6 +712,7 @@ namespace Sango.Core
             ItemType itemType = Scenario.Cur.GetObject<ItemType>(id);
             return new SortTitle()
             {
+                hideInFog = true,
                 name = itemType.Name,
                 width = 2.00f,
                 valueStrGetCall = x => x.itemStore.GetNumber(itemType).ToString(),
@@ -696,6 +735,7 @@ namespace Sango.Core
             }
             return new SortTitle()
             {
+                hideInFog = true,
                 name = itemType.Name,
                 width = 2.00f,
                 valueStrGetCall = x => x.itemStore.GetNumber(itemType).ToString(),
@@ -707,6 +747,7 @@ namespace Sango.Core
 
         public static SortTitle SortByTotalGainGold = new SortTitle()
         {
+            hideInFog = true,
             name = "资金收入",
             width = 2.40f,
             valueStrGetCall = x => x.totalGainGold.ToString(),
@@ -719,6 +760,7 @@ namespace Sango.Core
 
         public static SortTitle SortByTotalGainFood = new SortTitle()
         {
+            hideInFog = true,
             name = "兵粮收入",
             width = 2.40f,
             valueStrGetCall = x => x.totalGainFood.ToString(),
@@ -731,6 +773,7 @@ namespace Sango.Core
 
         public static SortTitle SortByHasBusiness = new SortTitle()
         {
+            hideInFog = true,
             name = "市价",
             width = 2.40f,
             valueStrGetCall = x => x.hasBusiness > 0 ? $"兵粮{x.hasBusiness}=资金1" : "无商人",
@@ -751,6 +794,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByWarState = new SortTitle()
         {
+            hideInFog = true,
             name = "交战",
             width = 2.00f,
             alignment = (int)UnityEngine.TextAnchor.MiddleCenter,
@@ -767,6 +811,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByFightPower = new SortTitle()
         {
+            hideInFog = true,
             name = "战力",
             width = 3.20f,
             alignment = (int)UnityEngine.TextAnchor.MiddleRight,
@@ -782,6 +827,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByWoundedTroops = new SortTitle()
         {
+            hideInFog = true,
             name = "伤兵",
             width = 2.40f,
             alignment = (int)UnityEngine.TextAnchor.MiddleRight,
@@ -797,6 +843,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByGoldCost = new SortTitle()
         {
+            hideInFog = true,
             name = "资金支出",
             width = 2.40f,
             alignment = (int)UnityEngine.TextAnchor.MiddleRight,
@@ -812,6 +859,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByGoldBalance = new SortTitle()
         {
+            hideInFog = true,
             name = "资金结余",
             width = 2.40f,
             alignment = (int)UnityEngine.TextAnchor.MiddleRight,
@@ -827,6 +875,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByFoodCost = new SortTitle()
         {
+            hideInFog = true,
             name = "兵粮支出",
             width = 2.40f,
             alignment = (int)UnityEngine.TextAnchor.MiddleRight,
@@ -842,6 +891,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByFoodBalance = new SortTitle()
         {
+            hideInFog = true,
             name = "兵粮结余",
             width = 2.40f,
             alignment = (int)UnityEngine.TextAnchor.MiddleRight,
@@ -858,6 +908,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByRate = new SortTitle()
         {
+            hideInFog = true,
             name = "粮价",
             width = 7.60f,
             alignment = (int)UnityEngine.TextAnchor.MiddleLeft,
@@ -873,6 +924,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByDisaster = new SortTitle()
         {
+            hideInFog = true,
             name = "当前灾害",
             width = 4.50f,
             alignment = (int)UnityEngine.TextAnchor.MiddleLeft,
@@ -888,6 +940,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByNextDisaster = new SortTitle()
         {
+            hideInFog = true,
             name = "下月预报",
             width = 4.50f,
             alignment = (int)UnityEngine.TextAnchor.MiddleLeft,
@@ -904,6 +957,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByFireCount = new SortTitle()
         {
+            hideInFog = true,
             name = "火场",
             width = 2.00f,
             alignment = (int)UnityEngine.TextAnchor.MiddleRight,
@@ -920,6 +974,7 @@ namespace Sango.Core
         /// </summary>
         public static SortTitle SortByDisasterRateReduce = new SortTitle()
         {
+            hideInFog = true,
             name = "灾害减免",
             width = 3.20f,
             alignment = (int)UnityEngine.TextAnchor.MiddleRight,
@@ -985,6 +1040,7 @@ namespace Sango.Core
                 int storeKind = itemType.storeKind;
                 columns.Add(new SortTitle()
                 {
+                    hideInFog = true,
                     name = itemType.Name,
                     width = 2.60f,
                     alignment = (int)UnityEngine.TextAnchor.MiddleRight,

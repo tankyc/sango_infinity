@@ -171,9 +171,7 @@ float _TerrainOverlayShowFlag;
 #endif
 
 #define smp_clamp SamplerState_Linear_Clamp
-#define smp_point_clamp SamplerState_Point_Clamp
 SAMPLER(smp_clamp);
-SAMPLER(smp_point_clamp);
 #endif
 
 
@@ -210,9 +208,14 @@ SAMPLER(sampler_CameraDepthTexture);
 //为了方便操作 定义预定义
 #define sampler_BaseMap SamplerState_Linear_Repeat
 #define smpPoint SamplerState_Point_Repeat
+#define smp_point_clamp SamplerState_Point_Clamp
 // SAMPLER(sampler_BaseMap); 默认采样器
 SAMPLER(sampler_BaseMap);
 SAMPLER(smpPoint);
+SAMPLER(smp_point_clamp);
+#if SANGO_FACTION_MAP
+#include "strategy_overlay.hlsl"
+#endif
 
 struct SangoVertexInput
 {
@@ -488,17 +491,19 @@ float4 sango_frag(SangoVertexOutput i) : SV_TARGET
 #endif
 
 #if SANGO_FACTION_MAP
-	// 战略地图：按地格采样势力归属贴图。
-	// 采样公式与 _GridMask 完全一致（odd-q 半格偏移 + 归一化 UV + 垂直翻转），
-	// 因此贴图里一个地格占用的像素块恰好对齐到对应的六边形地格。
-	float factionRow = floor(i.posWorld.z / (_GridSize) % 2);
-	float2 factionBaseUV = float2(i.posWorld.z / (_MapWidth), 1 - i.posWorld.x / (_MapHeight));
-	float2 factionUV = float2(factionBaseUV.x, factionBaseUV.y + factionRow * 0.5 / (_MapHeight / _GridSize));
-	half4 factionMapColor = SAMPLE_TEXTURE2D(_FactionMap, smpPoint, factionUV);
-	half factionAlpha = saturate(factionMapColor.a * _FactionMapAlpha * 0.4);
-	// 颜色（势力色 / 白色兜底 / 黑色地域边界）全部由 CPU 逐格写入贴图，
-	// 这里不再做任何加工，只按 alpha 原样混合，保证边界就是纯黑
-	diffuse = lerp(diffuse, factionMapColor.rgb, factionAlpha);
+	// 战略地图：关闭时（_FactionMapAlpha == 0）跳过采样与混合；
+	// 开启时优先复用 SANGO_GRID_COLOR 已计算的 gridMaskUV，避免重复除法与取模。
+	UNITY_BRANCH if (_FactionMapAlpha > 0.001)
+	{
+	#if SANGO_GRID_COLOR
+		float2 factionUV = gridMaskUV;
+	#else
+		float factionRow = floor(i.posWorld.z / (_GridSize) % 2);
+		float2 factionBaseUV = float2(i.posWorld.z / (_MapWidth), 1 - i.posWorld.x / (_MapHeight));
+		float2 factionUV = float2(factionBaseUV.x, factionBaseUV.y + factionRow * 0.5 / (_MapHeight / _GridSize));
+	#endif
+		diffuse = SangoEvalFactionOverlay(i.posWorld.xz, factionUV, diffuse);
+	}
 #endif
 
 	#if SANGO_BRUSH

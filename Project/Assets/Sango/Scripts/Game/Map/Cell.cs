@@ -175,11 +175,20 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 检查部队是否可以通过该单元格
+        /// 检查部队是否可以通过该单元格（AI 与真实碰撞检测用，忽略迷雾）。
         /// </summary>
         /// <param name="troops">部队</param>
         /// <returns>是否可以通过</returns>
         public bool CanPassThrough(Troop troops)
+        {
+            return CanPassThrough(troops, false);
+        }
+
+        /// <summary>
+        /// 检查部队是否可以通过该单元格。
+        /// <paramref name="respectFog"/> 为 true 时（仅玩家寻路用），对当前迷雾不可见的部队与非城池建筑视作不阻挡。
+        /// </summary>
+        public bool CanPassThrough(Troop troops, bool respectFog)
         {
             // 无势力参照：不做拦截，与旧实现的宽松语义保持一致
             if (troops == null || troops.BelongForce == null)
@@ -193,6 +202,7 @@ namespace Sango.Core
             // （Map.GetMoveRange 用它做展开条件）的墙 —— 部队会永远停在它前一格。
             // 实测反馈：委任军团回城路线被盟友关隘挡住，整支部队原地打转。
             if (this.troop != null
+                && (!respectFog || FogIntel.CanSeeTroop(this.troop))
                 && this.troop.BelongForce != self
                 && !self.IsAlliance(this.troop.BelongForce))
                 return false;
@@ -206,6 +216,7 @@ namespace Sango.Core
             // 一颗火球就能截断整条移动范围，部队绕不过也走不过。
             // "不能站立"仍由 CanStay 的"建筑格不可停留"把关，不受本处放行影响。
             if (this.building != null
+                && (!respectFog || FogIntel.CanSeeBuilding(this.building))
                 && this.building.BelongForce != self
                 && !self.IsAlliance(this.building.BelongForce)
                 && !(this.building.BuildingType != null && this.building.BuildingType.IsPassableTrap))

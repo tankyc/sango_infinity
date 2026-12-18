@@ -131,6 +131,10 @@ Shader "Sango/terrain_cell"
             SAMPLER(smpFogLinear);
             SAMPLER(sampler_BaseMap);
             SAMPLER(smpPoint);
+            SamplerState SamplerState_Point_Clamp;
+#if SANGO_FACTION_MAP
+#include "strategy_overlay.hlsl"
+#endif
 
             #if defined(SANGO_EDITOR)
             // 笔刷（全局，TerrainBrush 设置）
@@ -140,7 +144,6 @@ Shader "Sango/terrain_cell"
             float _BrushSize;
             float4 _BrushColor;
             TEXTURE2D(_BrushTex);
-            SamplerState SamplerState_Point_Clamp;
             // 地格信息显示（GridBrush 设置）
             float _terrainTypeMaskCol;
             float _terrainTypeMaskRow;
@@ -389,13 +392,11 @@ Shader "Sango/terrain_cell"
                 diffuse = lerp(diffuse, diffuse * half3(0.5, 0.5, 0.5), saturate(_DarkFlag * (1 - darkMaskColor.a)));
                 diffuse = lerp(diffuse, diffuse * rangeMaskColor.rgb, rangeMaskColor.a);
 
-                // ---- 势力图（sango_shaderLib:453-465）----
-                float factionRow = floor(i.posWorld.z / (_GridSize) % 2);
-                float2 factionBaseUV = float2(i.posWorld.z / (_MapWidth), 1 - i.posWorld.x / (_MapHeight));
-                float2 factionUV = float2(factionBaseUV.x, factionBaseUV.y + factionRow * 0.5 / (_MapHeight / _GridSize));
-                half4 factionMapColor = SAMPLE_TEXTURE2D(_FactionMap, smpPoint, factionUV);
-                half factionAlpha = saturate(factionMapColor.a * _FactionMapAlpha * 0.4);
-                diffuse = lerp(diffuse, factionMapColor.rgb, factionAlpha);
+                // ---- 势力图（关闭时零采样跳过；开启时复用 gridMaskUV 并使用 Clamp 采样防止边界回绕）----
+                UNITY_BRANCH if (_FactionMapAlpha > 0.001)
+                {
+                    diffuse = SangoEvalFactionOverlay(i.posWorld.xz, gridMaskUV, diffuse);
+                }
 
                 // ---- 战争迷雾双层遮罩 ----
                 // 关掉时（默认）整段跳过，保证未启用迷雾的剧本画面与改动前逐像素一致。

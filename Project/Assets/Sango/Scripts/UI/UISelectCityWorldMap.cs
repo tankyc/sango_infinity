@@ -68,6 +68,7 @@ namespace Sango.UI
             for (int kk = 0; kk < scenario.citySet.Count; kk++)
             {
                 City city = scenario.citySet[kk];
+                if (scenario == Scenario.Cur && FogIntel.IsActive && FogIntel.GetCityVisibility(city) == FogVisibility.Unexplored) continue;
                 if (city == null) continue;
                 if (city.BuildingType.Id > 1) continue;
                 if (city.Id == 0) continue;

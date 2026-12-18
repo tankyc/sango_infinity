@@ -151,21 +151,22 @@ namespace Sango.UI
         {
             if (state_inited) return;
             state_inited = true;
+            bool hideRealtime = !FogIntel.CanSeePersonRealtime(Target);
             forceNameLabel.text = PersonSortFunction.SortByBelongForce.GetValueStr(Target);
-            corpsNameLabel.text = PersonSortFunction.SortByBelongCorps.GetValueStr(Target);
-            belongCityLabel.text = PersonSortFunction.SortByBelongCity.GetValueStr(Target);
-            whereLabel.text = PersonSortFunction.SortByCurrentCity.GetValueStr(Target);
-            stateLabel.text = PersonSortFunction.SortByState.GetValueStr(Target);
-            loyaltyLabel.text = PersonSortFunction.SortByLoyalty.GetValueStr(Target);
+            corpsNameLabel.text = hideRealtime ? FogIntel.Unknown : PersonSortFunction.SortByBelongCorps.GetValueStr(Target);
+            belongCityLabel.text = hideRealtime ? FogIntel.Unknown : PersonSortFunction.SortByBelongCity.GetValueStr(Target);
+            whereLabel.text = hideRealtime ? FogIntel.Unknown : PersonSortFunction.SortByCurrentCity.GetValueStr(Target);
+            stateLabel.text = hideRealtime ? FogIntel.Unknown : PersonSortFunction.SortByState.GetValueStr(Target);
+            loyaltyLabel.text = hideRealtime ? FogIntel.Unknown : PersonSortFunction.SortByLoyalty.GetValueStr(Target);
             meritLabel.text = PersonSortFunction.SortByMerit.GetValueStr(Target);
             officialLabel.text = PersonSortFunction.SortByOfficial.GetValueStr(Target);
             troopsLimitLabel.text = PersonSortFunction.SortByTroopsLimit.GetValueStr(Target);
-            costLabel.text = PersonSortFunction.SortByBelongCity.GetValueStr(Target);
-            missionLabel.text = PersonSortFunction.SortByMissionType.GetValueStr(Target);
-            missionTargetLabel.text = PersonSortFunction.SortByMissionTarget.GetValueStr(Target);
+            costLabel.text = hideRealtime ? FogIntel.Unknown : PersonSortFunction.SortByBelongCity.GetValueStr(Target);
+            missionLabel.text = hideRealtime ? FogIntel.Unknown : PersonSortFunction.SortByMissionType.GetValueStr(Target);
+            missionTargetLabel.text = hideRealtime ? FogIntel.Unknown : PersonSortFunction.SortByMissionTarget.GetValueStr(Target);
             // 在途武将显示剩余天数（按当前图距现算），无任务时为 "—"
-            dayLabel.text = PersonSortFunction.SortByRemainDays.GetValueStr(Target);
-            actionoverLabel.text = PersonSortFunction.SortByAction.GetValueStr(Target);
+            dayLabel.text = hideRealtime ? FogIntel.Unknown : PersonSortFunction.SortByRemainDays.GetValueStr(Target);
+            actionoverLabel.text = hideRealtime ? FogIntel.Unknown : PersonSortFunction.SortByAction.GetValueStr(Target);
             levelLabel.text = PersonSortFunction.SortByLevel.GetValueStr(Target);
             expLabel.text = PersonSortFunction.SortByExp.GetValueStr(Target);
         }

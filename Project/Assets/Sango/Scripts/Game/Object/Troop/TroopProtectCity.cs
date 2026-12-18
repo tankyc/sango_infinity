@@ -26,6 +26,19 @@ namespace Sango.Core
             if (Troop != troop) Troop = troop;
             if (TargetCity == null || TargetCity.Id != troop.missionTarget) TargetCity = scenario.citySet.Get(Troop.missionTarget);
 
+            // 【禁止增援 · 兜底】跨城协防（目标不是本城）在军团被设为禁止增援时立即取消并返城。
+            if (TargetCity != null && TargetCity != troop.BelongCity && TroopAIUtility.IsReinforceForbidden(troop))
+            {
+                Sango.Log.Info($"{troop.Name} 所属军团已禁止增援，取消协防{TargetCity.Name}，返回所属城");
+                troop.garrisonLastBattleTurn = 0;
+                if (troop.BelongCity != null)
+                    troop.SetMission(MissionType.TroopReturnCity, troop.BelongCity.Id);
+                else
+                    troop.ClearMission();
+                troop.NeedPrepareMission();
+                return;
+            }
+
             EnemyInfo enemyInfo;
             isNoEnemyAlive = !TargetCity.CheckEnemiesIfAlive(out enemyInfo);
 
@@ -186,6 +199,8 @@ namespace Sango.Core
             {
                 Troop enemy = cell.troop;
                 if (enemy == null || !enemy.IsAlive || !self.IsEnemy(enemy))
+                    return;
+                if (city == self.BelongCity && !CityAI.IsThreatToOwnCorps(city, enemy))
                     return;
 
                 int distance = city.CenterCell.Distance(cell);

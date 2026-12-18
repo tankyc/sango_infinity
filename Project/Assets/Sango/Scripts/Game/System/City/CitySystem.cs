@@ -56,6 +56,7 @@ namespace Sango.Core.Player
             BuildingBase building = clickCell.building;
             if (!building.IsCityBase()) return;
             City city = (City)building;
+            if (FogIntel.GetCityVisibility(city) == FogVisibility.Unexplored) return;
             ContextMenuData.MenuData.Clear();
             GameEvent.OnCityContextMenuShow?.Invoke(ContextMenuData.MenuData, city);
             if (!ContextMenuData.MenuData.IsEmpty())

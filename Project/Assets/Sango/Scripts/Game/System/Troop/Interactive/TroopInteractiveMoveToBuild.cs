@@ -24,6 +24,7 @@ namespace Sango.Core.Player
 
         protected override bool Check(Troop troop, Cell actionCell)
         {
+            if (!FogIntel.CanSeeBuilding(actionCell.building)) return false;
             if (actionCell.building == null || !actionCell.building.IsCityBase()) return false;
 
             if (actionCell.building.BelongForce != troop.BelongForce) return false;

@@ -102,6 +102,14 @@ namespace Sango.Core
                 for (int i = 0; i < demands.Count && moved < maxMoves; i++)
                 {
                     City to = demands[i].City;
+                    if (force.IsPlayer)
+                    {
+                        Corps toCorps = to.BelongCorps;
+                        if (toCorps == null || toCorps.IsCaptainCorps
+                            || toCorps.GetAppointValue(Corps.AppointContentType.Person) == 1
+                            || (!to.IsCity() && toCorps.GetAppointValue(Corps.AppointContentType.PortGateGarrison) == 1))
+                            continue;
+                    }
                     Person best = null;
                     City bestFrom = null;
                     float bestScore = 0;
@@ -110,6 +118,8 @@ namespace Sango.Core
                     {
                         City from = cities[c];
                         if (from == null || !from.IsAlive || from == to)
+                            continue;
+                        if (force.IsPlayer && from.BelongCorps != to.BelongCorps)
                             continue;
                         if (usedFrom.Contains(from.Id))
                             continue;
@@ -211,6 +221,17 @@ namespace Sango.Core
                 return false;
             if (dest == null || !dest.IsAlive || dest == city)
                 return false;
+            if (dest.BelongForce != city.BelongForce)
+                return false;
+            if (city.BelongForce.IsPlayer)
+            {
+                Corps corps = city.BelongCorps;
+                if (corps == null || corps.IsCaptainCorps
+                    || dest.BelongCorps != corps
+                    || corps.GetAppointValue(Corps.AppointContentType.Person) == 1
+                    || (!dest.IsCity() && corps.GetAppointValue(Corps.AppointContentType.PortGateGarrison) == 1))
+                    return false;
+            }
 
             actorBuffer.Clear();
             actorBuffer.Add(person);

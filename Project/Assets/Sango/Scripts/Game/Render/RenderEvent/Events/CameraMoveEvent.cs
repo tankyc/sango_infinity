@@ -115,6 +115,9 @@ namespace Sango.Render
             GameController.Instance.DragMoveViewEnabled = false;
             GameController.Instance.Enabled = false;
             startPosition = MapRender.Instance.GetCameraPos();
+            savedRotation = MapRender.Instance.mapCamera.lookRotate;
+            savedDistance = MapRender.Instance.mapCamera.distance;
+            savedPitch = MapRender.Instance.mapTopView.UserPitch;
             MapRender.Instance.MoveCameraTo(targetPosition, moveDuration);
             if (!string.IsNullOrEmpty(content))
             {
@@ -131,6 +134,9 @@ namespace Sango.Render
                }, person);
             }
         }
+
+        Vector3 savedRotation;
+        float savedDistance, savedPitch;
 
         public override bool Update(Scenario scenario, float deltaTime)
         {
@@ -160,7 +166,12 @@ namespace Sango.Render
             GameController.Instance.DragMoveViewEnabled = true;
             GameController.Instance.Enabled = true;
             if (!donotReturn)
-                MapRender.Instance.MoveCameraTo(startPosition, moveDuration);
+            {
+                var map = MapRender.Instance;
+                if (savedDistance > map.mapCamera.limitDistance.y)
+                    map.SetCamera(startPosition, savedRotation, savedDistance, -1, savedPitch);
+                else map.MoveCameraTo(startPosition, moveDuration);
+            }
         }
 
     }

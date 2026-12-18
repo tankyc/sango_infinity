@@ -5,6 +5,14 @@ namespace Sango.Core
 {
     public abstract class ObjectSortTitle
     {
+        public bool hideInFog;
+
+        public ObjectSortTitle SetHideInFog(bool hide = true)
+        {
+            this.hideInFog = hide;
+            return this;
+        }
+
         public string name;
         public float width;
         public int alignment = 4;

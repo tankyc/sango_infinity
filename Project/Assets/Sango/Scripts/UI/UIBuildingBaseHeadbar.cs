@@ -61,6 +61,7 @@ using Sango.Core; namespace Sango.UI
         {
             aniText = null;
             this.building = building;
+            fogHideDetail = false;
             // 池化复用：重置判重键，保证复用后的第一次刷新必定写一次图标
             lastAllianceStateKey = null;
             if (name != null)

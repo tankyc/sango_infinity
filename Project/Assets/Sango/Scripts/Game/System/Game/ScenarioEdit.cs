@@ -16,6 +16,7 @@ namespace Sango.Core
     [GameSystem]
     public class ScenarioEdit : GameSystem
     {
+        bool previousFogBypass;
         /// <summary>
         /// 当前编辑的剧本
         /// </summary>
@@ -47,7 +48,17 @@ namespace Sango.Core
         /// </summary>
         public override void OnEnter()
         {
-            Window.Instance.Open(windowName);
+            previousFogBypass = FogIntel.IsEditorBypass;
+            FogIntel.IsEditorBypass = true;
+            try
+            {
+                Window.Instance.Open(windowName);
+            }
+            catch
+            {
+                FogIntel.IsEditorBypass = previousFogBypass;
+                throw;
+            }
         }
 
         /// <summary>
@@ -72,6 +83,7 @@ namespace Sango.Core
         /// </summary>
         public override void OnDestroy()
         {
+            FogIntel.IsEditorBypass = previousFogBypass;
             Window.Instance.Close(windowName);
         }
 

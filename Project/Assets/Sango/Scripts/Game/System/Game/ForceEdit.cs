@@ -22,6 +22,7 @@ namespace Sango.Core
     [GameSystem]
     public class ForceEdit : GameSystem
     {
+        bool previousFogBypass;
         /// <summary>
         /// 目标势力（可在左侧列表切换）
         /// </summary>
@@ -112,7 +113,17 @@ namespace Sango.Core
         public override void OnEnter()
         {
             // 传系统本身：窗口需要 all_objects（左侧列表）与 Target（当前编辑对象）
-            Window.Instance.Open(windowName, this);
+            previousFogBypass = FogIntel.IsEditorBypass;
+            FogIntel.IsEditorBypass = true;
+            try
+            {
+                Window.Instance.Open(windowName, this);
+            }
+            catch
+            {
+                FogIntel.IsEditorBypass = previousFogBypass;
+                throw;
+            }
         }
 
         /// <summary>
@@ -151,6 +162,7 @@ namespace Sango.Core
         /// </summary>
         public override void OnDestroy()
         {
+            FogIntel.IsEditorBypass = previousFogBypass;
             Window.Instance.Close(windowName);
         }
 

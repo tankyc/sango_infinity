@@ -115,26 +115,27 @@ namespace Sango.UI
         public void Show(City city)
         {
             Target = city;
+            bool hideDetail = !FogIntel.CanSeeCityDetail(city);
             state_inited = false;
             items_inited = false;
             buildings_inited = false;
             feature_inited = false;
 
             cityNameLabel.text = city.Name;
-            cityLeaderPersonItems.SetPerson(city.Leader);
-            cityLeaderStatusItem.SetPerson(city.Leader);
+            cityLeaderPersonItems.SetPerson(hideDetail ? null : city.Leader);
+            cityLeaderStatusItem.SetPerson(hideDetail ? null : city.Leader);
 
             forceNameLabel.text = CitySortFunction.SortByBelongForce.GetValueStr(city);
-            cityPersonCountLabel.text = CitySortFunction.SortByAllPersonCountInfo.GetValueStr(city);
-            corpsNameLabel.text = CitySortFunction.SortByBelongCorps.GetValueStr(city);
-            captiveCountLabel.text = CitySortFunction.SortByCaptiveCount.GetValueStr(city);
+            cityPersonCountLabel.text = hideDetail ? FogIntel.Unknown : CitySortFunction.SortByAllPersonCountInfo.GetValueStr(city);
+            corpsNameLabel.text = hideDetail ? FogIntel.Unknown : CitySortFunction.SortByBelongCorps.GetValueStr(city);
+            captiveCountLabel.text = hideDetail ? FogIntel.Unknown : CitySortFunction.SortByCaptiveCount.GetValueStr(city);
             if (city.IsCity())
-                wildCountLabel.text = CitySortFunction.SortByWildCount.GetValueStr(city);
+                wildCountLabel.text = hideDetail ? FogIntel.Unknown : CitySortFunction.SortByWildCount.GetValueStr(city);
 
-            port_gate_btn.interactable = (city.portList.Count + city.gateList.Count) > 0;
-            troop_btn.interactable = city.allTroops.Count > 0;
-            person_btn.interactable = city.allPersons.Count > 0;
-            captive_btn.interactable = city.captiveList.Count > 0;
+            port_gate_btn.interactable = GetExploredPortGates().Count > 0;
+            troop_btn.interactable = !hideDetail && city.allTroops.Count > 0;
+            person_btn.interactable = !hideDetail && city.allPersons.Count > 0;
+            captive_btn.interactable = !hideDetail && city.captiveList.Count > 0;
 
             if (city.IsCity())
             {
@@ -170,6 +171,15 @@ namespace Sango.UI
             City city = Target;
             Scenario scenario = Scenario.Cur;
             scenarioCityMap.Show(scenario, city);
+            if (!FogIntel.CanSeeCityDetail(city))
+            {
+                goldLabel.text = foodLabel.text = troopsLabel.text = FogIntel.Unknown;
+                gold_costLabel.text = food_costLabel.text = gold_gainLabel.text = food_gainLabel.text = FogIntel.Unknown;
+                gold_wonderLabel.text = food_wonderLabel.text = gold_enoughLabel.text = food_enoughLabel.text = FogIntel.Unknown;
+                moraleLabel.text = warLabel.text = durabilityLabel.text = FogIntel.Unknown;
+                empty_fieldLabel.text = securityLabel.text = bussinessLabel.text = FogIntel.Unknown;
+                return;
+            }
             goldLabel.text = $"{city.gold}/{city.GoldLimit}";
             foodLabel.text = $"{city.food}/{city.FoodLimit}";
             troopsLabel.text = $"{city.troops}/{city.TroopsLimit}";
@@ -199,6 +209,9 @@ namespace Sango.UI
             if (items_inited || itemPool == null || Target.BelongForce == null) return;
             items_inited = true;
             itemPool.Reset();
+            bool hideDetail = !FogIntel.CanSeeCityDetail(Target);
+            boatItem?.gameObject.SetActive(!hideDetail);
+            if (hideDetail) return;
             List<ItemType> ItemTypes = Target.BelongForce.createdItemTypes;
             int len = ItemTypes.Count;
             for (int i = 0; i < len; i++)
@@ -223,6 +236,11 @@ namespace Sango.UI
             buildings_inited = true;
             City city = Target;
             buildingPool.Reset();
+            if (!FogIntel.CanSeeCityDetail(Target))
+            {
+                buildingNumLabel.text = FogIntel.Unknown;
+                return;
+            }
             buildingNumLabel.text = $"{city.InteriorCellCount - city.GetInteriorCellUsedCount()}/{city.InteriorCellCount}";
             List<BuildingType> canBuildBuildingType = new List<BuildingType>();
             Scenario.Cur.CommonData.BuildingTypes.ForEach(x =>
@@ -359,11 +377,18 @@ namespace Sango.UI
             }
         }
 
+        List<City> GetExploredPortGates()
+        {
+            var results = new List<City>();
+            results.AddRange(Target.portList);
+            results.AddRange(Target.gateList);
+            results.RemoveAll(pg => FogIntel.GetCityVisibility(pg) == FogVisibility.Unexplored);
+            return results;
+        }
+
         public void OnPortGateButton()
         {
-            List<City> port_gate_list = new List<City>();
-            port_gate_list.AddRange(Target.portList);
-            port_gate_list.AddRange(Target.gateList);
+            List<City> port_gate_list = GetExploredPortGates();
 
             if (port_gate_list.Count == 0) return;
 
@@ -379,8 +404,7 @@ namespace Sango.UI
         {
             if (port_gate.Count == 0) return;
             List<SangoObject> port_gate_list = new List<SangoObject>();
-            port_gate_list.AddRange(Target.portList);
-            port_gate_list.AddRange(Target.gateList);
+            port_gate_list.AddRange(GetExploredPortGates());
             GameSystem.GetSystem<PortGateInformation>().Start(port_gate[0], port_gate_list);
         }
 
@@ -388,6 +412,8 @@ namespace Sango.UI
         {
             troopList.Clear();
             troopList.AddRange(Target.allTroops);
+            troopList.RemoveAll(t => !FogIntel.CanSeeTroop(t));
+            if (troopList.Count == 0) return;
             List<Troop> result_list = new List<Troop>();
             TroopSelectSystem troopSelectSystem = GameSystem.GetSystem<TroopSelectSystem>();
             troopSelectSystem.Start(

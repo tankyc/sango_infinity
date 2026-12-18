@@ -32,7 +32,7 @@ namespace Sango.Core.Player
                     return false;
 
                 Force force = scenario.CurRunForce;
-                if (force == null)
+                if (force == null || !force.IsPlayer)
                     return false;
 
                 for (int i = 0; i < scenario.troopsSet.Count; ++i)

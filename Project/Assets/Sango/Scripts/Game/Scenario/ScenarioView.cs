@@ -15,5 +15,7 @@ namespace Sango.Core
         public Vector3 cameraRotation;
         [JsonProperty]
         public float cameraDistance;
+        [JsonProperty] public float cameraZoomLevel = -1;
+        [JsonProperty] public float cameraUserPitch = -1;
     }
 }

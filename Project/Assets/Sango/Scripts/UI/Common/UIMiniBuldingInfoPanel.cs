@@ -50,6 +50,7 @@ using Sango.Core; namespace Sango.UI
             }
             else if (delayOneFrame == 0)
             {
+                delayOneFrame = -1;
                 LayoutRebuilder.ForceRebuildLayoutImmediate(GetComponent<RectTransform>());
             }
         }

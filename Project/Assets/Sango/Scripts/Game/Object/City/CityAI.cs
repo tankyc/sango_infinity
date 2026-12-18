@@ -57,6 +57,10 @@ namespace Sango.Core
                 RecallOffensiveTroops(city, scenario);
             }
 
+            bool reinforceForbidden = IsReinforceForbidden(city) || scenario.IsPeacePeriod;
+            if (reinforceForbidden)
+                RecallReinforceTroops(city, scenario);
+
             // ---------- 一、防守优先 ----------
             // 【修复】本城受到直接威胁时,无论当前是否正在进攻他城,都必须优先转为防守。
             // 原逻辑仅在 TroopMissionType == None 时才检查防守,导致"正在进攻他城"的城市
@@ -938,6 +942,9 @@ namespace Sango.Core
             if (force == null || force.driveOutAidRequests == null || force.driveOutAidRequests.Count == 0)
                 return false;
 
+            if (IsReinforceForbidden(city) || scenario.IsPeacePeriod)
+                return false;
+
             // 只在无军事任务时接单；已有任务交给 ContinueMilitaryMission
             if (city.TroopMissionType != MissionType.None)
                 return false;
@@ -1562,8 +1569,73 @@ namespace Sango.Core
         }
 
         /// <summary>
+        /// 【军团委任 · 禁止增援】召回本城正在执行增援/跨城支援任务的部队回城待命。
+        /// 涵盖：支援据点（TroopSupportCity）、跨城协防（TroopProtectCity 且目标不是本城）、
+        /// 跨军团驱逐求援（TroopDestroyTroop 且目标所在领地不属于本军团）。
+        /// </summary>
+        /// <param name="city">本城</param>
+        /// <param name="scenario">场景对象</param>
+        static void RecallReinforceTroops(City city, Scenario scenario)
+        {
+            if (scenario == null || scenario.troopsSet == null)
+                return;
+
+            for (int i = 0; i < scenario.troopsSet.Count; ++i)
+            {
+                Troop troop = scenario.troopsSet[i];
+                if (troop == null || !troop.IsAlive)
+                    continue;
+                if (troop.BelongCity != city)
+                    continue;
+                if (!IsReinforceExpedition(city, troop, scenario))
+                    continue;
+
+                troop.garrisonLastBattleTurn = 0;
+                troop.deployType = (int)TroopDeployType.Defense;
+                troop.deployTarget = city.Id;
+                troop.SetMission(MissionType.TroopProtectCity, city.Id);
+                troop.NeedPrepareMission();
+                Sango.Log.Info($"{scenario.GetDateStr()}{city.Name}：军团委任已禁止增援，召回{troop.Leader?.Name}的部队回城待命!");
+            }
+        }
+
+        /// <summary>
+        /// 该部队当前是否在执行"增援"类任务（禁止增援时需要召回的口径）。
+        /// </summary>
+        static bool IsReinforceExpedition(City city, Troop troop, Scenario scenario)
+        {
+            switch ((MissionType)troop.missionType)
+            {
+                case MissionType.TroopSupportCity:
+                    return true;
+
+                case MissionType.TroopProtectCity:
+                    // 协防目标不是本城 = 跨城支援（召回）；目标就是本城 = 守城（保留）
+                    return troop.missionTarget != city.Id;
+
+                case MissionType.TroopDestroyTroop:
+                    {
+                        Troop targetTroop = scenario != null && scenario.troopsSet != null
+                            ? scenario.troopsSet.Get(troop.missionTarget)
+                            : null;
+                        if (targetTroop != null && targetTroop.IsAlive && targetTroop.cell != null)
+                        {
+                            City ownerCity = targetTroop.cell.BelongCity;
+                            if (ownerCity == null || ownerCity.BelongCorps != city.BelongCorps)
+                                return true;
+                        }
+                        return false;
+                    }
+
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
         /// 该部队当前是否在"向外用兵"（禁止攻击时需要召回的口径）。
-        /// 防御性任务（守本城、驱逐侵入领地的敌军）不算；辖区内的本地建造工程队也不算。
+        /// 防御性任务（守本城、驱逐侵入领地的敌军）及增援类任务（由 Reinforce 独立负责）不算；
+        /// 辖区内的本地建造工程队也不算。
         /// </summary>
         /// <param name="city">本城（部队的归属城）</param>
         /// <param name="troop">部队</param>
@@ -1575,10 +1647,6 @@ namespace Sango.Core
                 case MissionType.TroopOccupyCity:
                     return true;
 
-                case MissionType.TroopProtectCity:
-                    // 协防目标不是本城 = 跨城支援（召回）；目标就是本城 = 守城（保留）
-                    return troop.missionTarget != city.Id;
-
                 case MissionType.TroopSupplyTroop:
                     return true;
 
@@ -1589,7 +1657,7 @@ namespace Sango.Core
                     return !IsBuildSiteInOwnArea(city, troop);
 
                 default:
-                    // 驱逐侵入领地的敌军、返城、待命等一律不动
+                    // 驱逐侵入领地的敌军、跨城增援、返城、待命等一律不由禁止攻击召回
                     return false;
             }
         }
@@ -1727,9 +1795,9 @@ namespace Sango.Core
             if (city.BelongForce == null)
                 return true;
 
-            // 军团委任 · 禁止攻击 / 全局和平期:跨城支援属"向外用兵",一并禁止。
+            // 军团委任 · 禁止增援 / 全局和平期:跨城支援属"增援"行动,由 Reinforce 开关独立控制。
             // 注意本城自己挨打时的守城不在这里 —— 那由 AIAttack 的"防守优先"分支负责,不受影响。
-            if (IsAttackForbidden(city) || scenario.IsPeacePeriod)
+            if (IsReinforceForbidden(city) || scenario.IsPeacePeriod)
                 return true;
 
             // 本城自身已处于军事任务中(进攻或防守),不对外支援
@@ -3396,10 +3464,10 @@ namespace Sango.Core
         /// （CityAIOutpostCommand.cs:1598 / 1927 / 2079），两条口径互相矛盾；
         /// 玩家看到的正是"我明明把委任攻击设成了禁止，三个委任军团全冲过来了"。
         ///
-        /// 【口径】对"玩家势力 + 已禁止攻击"的军团，只承认**本军团据点领地内**的敌军是威胁：
+        /// 【口径】对"玩家势力 + 已禁止增援"的军团，只承认**本军团据点领地内**的敌军是威胁：
         ///   · 敌军踩在本军团（含本城）的领地格上 → 是威胁，照常出城；
         ///   · 敌军踩在别的军团 / 别的势力的领地格上 → 与本城无关，不出兵。
-        /// 非玩家势力、以及未开启禁攻的军团一律返回 true，行为完全不变。
+        /// 非玩家势力、以及未开启禁援的军团一律返回 true，行为完全不变。
         ///
         /// 【原版对照】Open311 没有跨军团支援这一层（district 即出兵据点所属军团），
         /// 也就不存在"替别的 district 出兵防守"的场景，本方法是补充该边界。
@@ -3407,13 +3475,13 @@ namespace Sango.Core
         /// <param name="city">本城</param>
         /// <param name="troop">待判定的敌军部队</param>
         /// <returns>视为本军团的威胁返回 true</returns>
-        static bool IsThreatToOwnCorps(City city, Troop troop)
+        internal static bool IsThreatToOwnCorps(City city, Troop troop)
         {
             if (city == null || troop == null)
                 return false;
 
             Force force = city.BelongForce;
-            if (force == null || !force.IsPlayer || !IsAttackForbidden(city))
+            if (force == null || !force.IsPlayer || !IsReinforceForbidden(city))
                 return true;
 
             Cell cell = troop.cell;
@@ -3459,6 +3527,19 @@ namespace Sango.Core
             if (city == null || city.BelongCorps == null || city.BelongCorps.IsCaptainCorps)
                 return false;
             return city.BelongCorps.GetAppointValue(Corps.AppointContentType.Attack) == 1;
+        }
+
+        /// <summary>
+        /// 军团委任是否"禁止增援"（<see cref="Corps.AppointContentType.Reinforce"/> == 1）。
+        /// 与 <see cref="IsAttackForbidden"/> 独立。
+        /// </summary>
+        /// <param name="city">城市对象</param>
+        /// <returns>该城的军团是否禁止增援</returns>
+        public static bool IsReinforceForbidden(City city)
+        {
+            if (city == null || city.BelongCorps == null || city.BelongCorps.IsCaptainCorps)
+                return false;
+            return city.BelongCorps.GetAppointValue(Corps.AppointContentType.Reinforce) == 1;
         }
 
         /// <summary>

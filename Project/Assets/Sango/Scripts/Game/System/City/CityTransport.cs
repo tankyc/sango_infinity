@@ -93,9 +93,13 @@ namespace Sango.Core.Player
             TargetTroop.CalculateAttribute(Scenario.Cur);
         }
 
+        /// <summary>标记本轮是否已完成派发（仅已派发后从 TroopSystem 退回时才回滚）</summary>
+        private bool dispatched;
+
         /// <summary>初始化运输部队，并在场景数据就绪后创建搬运特性排序列。</summary>
         public override void OnEnter()
         {
+            dispatched = false;
             // 特性标题依赖 Scenario.Cur，必须延迟到进入运输命令后再生成。
             customTitleList[1] = CreateTransportPersonSortTitle();
             personList.Clear();
@@ -241,6 +245,7 @@ namespace Sango.Core.Player
             TargetCity.Render?.UpdateRender();
             TargetCity.EnsureTroop(TargetTroop, Scenario.Cur);
             TargetTroop.BelongCorps.ReduceActionPoint(JobType.GetJobCostAP((int)CityJobType.MakeTansport));
+            dispatched = true;
             Window.Instance.SetVisible(windowName, false);
             Sango.Log.Info($"*[运输]{TargetCity.Name} 玩家组建运输队「{TargetTroop.Name}」出城" +
                            $"（{TargetTroop.Leader?.Name} 押运，兵{TargetTroop.troops} 粮{TargetTroop.food} 金{TargetTroop.gold}）");
@@ -254,6 +259,9 @@ namespace Sango.Core.Player
             {
                 base.OnBack(whoGone);
                 Window.Instance.SetVisible(windowName, true);
+                if (!dispatched)
+                    return;
+                dispatched = false;
                 TargetTroop.BelongCorps.ReduceActionPoint(-JobType.GetJobCostAP((int)CityJobType.MakeTansport));
                 // 取消组建的回滚：部队尚未出发，直接收回
                 TargetTroop.EnterCity(TargetCity);

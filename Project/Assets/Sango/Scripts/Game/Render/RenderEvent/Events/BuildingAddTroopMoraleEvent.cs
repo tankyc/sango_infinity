@@ -39,7 +39,7 @@ namespace Sango.Render
 
         public override bool IsVisible()
         {
-            return building != null && building.Render != null && building.Render.IsVisible();
+            return building != null && building.Render != null && building.Render.IsEffectVisible();
         }
 
         public override bool Update(Scenario scenario, float deltaTime)

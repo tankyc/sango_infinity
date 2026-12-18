@@ -40,6 +40,7 @@ namespace Sango.Core.Player
                             isValid = false;
                             spellRangeCell.Clear();
                             skill.GetSpellRange(TargetTroop, ActionCell, spellRangeCell);
+                            spellRangeCell.RemoveAll(HasHiddenTarget);
                             foreach (Cell c in spellRangeCell)
                             {
                                 if (skill.CanSpellToHere(TargetTroop, c))
@@ -87,6 +88,7 @@ namespace Sango.Core.Player
                 spellSkill.GetSpellRange(TargetTroop, stayCell, rangeCell);
                 foreach (Cell c in rangeCell)
                 {
+                    if (HasHiddenTarget(c)) continue;
                     if (spellSkill.CanSpellToHere(TargetTroop, c))
                     {
                         spellRangeCell.Add(c);

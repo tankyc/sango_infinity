@@ -84,6 +84,13 @@ namespace Sango.Core
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public int[] fogExploredData;
 
+        /// <summary>
+        /// 战争迷雾中玩家"已发现势力"Id 列表（随剧本存档序列化）。
+        /// 老存档该字段为 null，读档后由 FogSystem 根据已探索据点、初始视野与盟约自动补齐基线。
+        /// </summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public int[] fogKnownForceIds;
+
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public int? hantuPopulationSeason;
 
@@ -2340,7 +2347,7 @@ namespace Sango.Core
             // 直接取 View.cameraPosition 会抛空引用并中断开局
             //（实战崩栈：OnWorldLoaded → Start）。
             if (MapRender.Instance != null && View != null)
-                MapRender.Instance.SetCamera(View.cameraPosition, View.cameraRotation, View.cameraDistance);
+                MapRender.Instance.SetCamera(View.cameraPosition, View.cameraRotation, View.cameraDistance, View.cameraZoomLevel, View.cameraUserPitch);
 
             MakeForceQuene();
             // 恢复游戏
@@ -3414,6 +3421,9 @@ namespace Sango.Core
             // 只能靠 OnScenarioPrepare 的局部兜底，很难全部捞回来。
             GovernanceValidator.ValidateAll(this, true);
 
+            // 战争迷雾：仅在存档生成快照前把已探索位图与已发现势力列表写回存档字段。
+            FogSystem.Instance?.WriteBackSaveData(this);
+
             for (int i = 0; i < prepareList.Count; ++i)
             {
                 prepareList[i].ForEach(o => { o.OnScenarioSave(this); });
@@ -3424,6 +3434,8 @@ namespace Sango.Core
             View.cameraPosition = MapRender.Instance.mapCamera.position;
             View.cameraRotation = MapRender.Instance.mapCamera.lookRotate;
             View.cameraDistance = MapRender.Instance.mapCamera.distance;
+            View.cameraZoomLevel = MapRender.Instance.mapTopView?.ZoomLevel ?? -1;
+            View.cameraUserPitch = MapRender.Instance.mapTopView?.UserPitch ?? -1;
             Info.dateTime = DateTime.Now.ToFileTime();
             if (string.IsNullOrEmpty(Info.curForceName))
                 Info.curForceName = CurRunForce?.Name;

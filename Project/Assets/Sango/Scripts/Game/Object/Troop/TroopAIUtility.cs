@@ -2153,6 +2153,20 @@ namespace Sango.Core
         }
 
         /// <summary>
+        /// 【部队层 · 禁止增援】该部队所属军团的委任是否禁止增援（<see cref="Corps.AppointContentType.Reinforce"/> == 1）。
+        /// 判定与 <see cref="CityAI.IsReinforceForbidden"/> 同口径，与 <see cref="IsAttackForbidden"/> 独立。
+        /// </summary>
+        /// <param name="troop">部队</param>
+        /// <returns>该部队所属军团禁止增援时返回 true</returns>
+        public static bool IsReinforceForbidden(Troop troop)
+        {
+            if (troop == null) return false;
+            Corps corps = troop.BelongCorps;
+            if (corps == null || corps.IsCaptainCorps) return false;
+            return corps.GetAppointValue(Corps.AppointContentType.Reinforce) == 1;
+        }
+
+        /// <summary>
         /// 【原版直译】消火的"免气力门槛"命令集合 —— add_strategy_action（s11_sys_unit_action.cpp:961-971）。
         ///
         /// 原版把以下状态的 cost 归零，即不受"气力 &gt;= 双倍消耗"限制：
@@ -2743,6 +2757,9 @@ namespace Sango.Core
                 return false;
             // 运输队没有攻城手段，改派过去只会连货物一起赔掉
             if (troop.IsTransport)
+                return false;
+            // 禁止攻击的军团不因路径受阻而改派攻占据点
+            if (IsAttackForbidden(troop))
                 return false;
             if (troop.cell == null || troop.cell == target)
                 return false;

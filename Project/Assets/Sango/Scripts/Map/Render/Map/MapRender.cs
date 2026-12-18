@@ -409,7 +409,7 @@ namespace Sango.Render
                 mapFog.Clear();
             if (mapBaseColor != null)
                 mapBaseColor.Clear();
-            // 顶视图要在相机之前清理：它持有 mapCamera.interceptInput 的委托
+            // 顶视图要在相机之前清理：先恢复场景显隐
             if (mapTopView != null)
                 mapTopView.Clear();
             if (mapCamera != null)
@@ -933,12 +933,12 @@ namespace Sango.Render
                 mapGrid.SetFogEnabled(b);
         }
 
-        /// <summary>战争迷雾：把迷雾状态整批写入遮罩纹理（含第 5 圈解析 alpha 与 B 通道城池标记）。</summary>
+        /// <summary>战争迷雾：把迷雾状态整批写入遮罩纹理（含 B 通道城池标记）。</summary>
         public void SetFogMask(System.Collections.BitArray explored, System.Collections.BitArray visible,
-            byte[] softVisible, System.Collections.BitArray landmarks, int width, int height)
+            System.Collections.BitArray landmarks, int width, int height)
         {
             if (mapGrid != null)
-                mapGrid.SetFogMask(explored, visible, softVisible, landmarks, width, height);
+                mapGrid.SetFogMask(explored, visible, landmarks, width, height);
         }
 
         /// <summary>战争迷雾：设置未探索 / 已探索无视野两级遮罩颜色。</summary>
@@ -1129,7 +1129,7 @@ namespace Sango.Render
             smoothMove = true;
         }
 
-        public void SetCamera(Vector3 pos, Vector3 rot, float dis)
+        public void SetCamera(Vector3 pos, Vector3 rot, float dis, float level = -1, float userPitch = -1)
         {
             // 地图相机尚未创建（开局/编辑器初始化早期）时直接忽略，避免空引用
             if (mapCamera == null)
@@ -1138,9 +1138,12 @@ namespace Sango.Render
             // 直接设定视角同样要退出顶视图，否则顶视图缓动会在下一帧把参数改回去
             CancelTopView();
 
+            StopSmoothMove();
             mapCamera.position = pos;
             mapCamera.lookRotate = rot;
-            mapCamera.distance = dis;
+            if (mapTopView != null && !Sango.Tools.MapEditor.IsEditOn)
+                mapTopView.Restore(dis, userPitch >= 0 ? userPitch : (rot.x > 70 ? 45 : rot.x), level);
+            else mapCamera.distance = dis;
         }
 
         // ---------------- 顶视图（全局俯瞰） ----------------
@@ -1157,7 +1160,7 @@ namespace Sango.Render
             mapTopView?.Enter();
         }
 
-        /// <summary>退出顶视图：相机缓动回进入前的姿态，缓动结束后恢复地形之外的渲染。</summary>
+        /// <summary>退出全图时保持当前位置和水平朝向，恢复玩家的战术俯仰角。</summary>
         public void ExitTopView()
         {
             mapTopView?.Exit();
@@ -1166,11 +1169,10 @@ namespace Sango.Render
         /// <summary>立即结束顶视图（不缓动）。用于"定位到某处""直接设定视角"这类需要当前帧接管相机的操作。</summary>
         public void CancelTopView()
         {
-            if (mapTopView != null && mapTopView.isActive)
-                mapTopView.Cancel();
+            mapTopView?.Cancel();
         }
 
-        /// <summary>是否处于顶视图（含进出缓动）。</summary>
+        /// <summary>当前是否已切换为战略标记和战略拾取。</summary>
         public bool IsTopView => mapTopView != null && mapTopView.isActive;
 
         /// <summary>立刻停止"镜头平滑移动到目标点"。</summary>

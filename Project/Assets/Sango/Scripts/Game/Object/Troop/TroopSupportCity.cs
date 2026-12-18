@@ -50,6 +50,18 @@ namespace Sango.Core
 
             priorityActionData = null;
 
+            // 【禁止增援 · 兜底】军团被设为禁止增援：支援任务立即作废，收拢回所属据点。
+            if (TroopAIUtility.IsReinforceForbidden(troop))
+            {
+                Sango.Log.Info($"{troop.Name} 所属军团已禁止增援，取消支援{TargetCity?.Name}，返回所属城");
+                if (troop.BelongCity != null)
+                    troop.SetMission(MissionType.TroopReturnCity, troop.BelongCity.Id);
+                else
+                    troop.ClearMission();
+                troop.NeedPrepareMission();
+                return;
+            }
+
             // 目标城没了 / 易主：兵带回去，不白送
             if (IsMissionComplete)
             {

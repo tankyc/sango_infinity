@@ -11,6 +11,12 @@ namespace Sango.Core.Player
     {
         protected List<Cell> MovePath { get; set; }
         protected List<Cell> spellRangeCell = new List<Cell>();
+
+        internal static bool HasHiddenTarget(Cell c)
+        {
+            return c == null || (c.troop != null && !FogIntel.CanSeeTroop(c.troop))
+                || (c.building != null && !FogIntel.CanSeeBuilding(c.building));
+        }
         protected Cell spellCell;
         protected SkillInstance spellSkill;
         protected bool isShow = false;
@@ -46,6 +52,7 @@ namespace Sango.Core.Player
                         skill.GetSpellRange(TargetTroop, stayCell, rangeCell);
                         foreach (Cell c in rangeCell)
                         {
+                            if (HasHiddenTarget(c)) continue;
                             if (skill.CanSpellToHere(TargetTroop, c))
                             {
                                 spellRangeCell.Add(c);
@@ -64,6 +71,7 @@ namespace Sango.Core.Player
                         skill.GetSpellRange(TargetTroop, stayCell, rangeCell);
                         foreach (Cell c in rangeCell)
                         {
+                            if (HasHiddenTarget(c)) continue;
                             if (skill.CanSpellToHere(TargetTroop, c))
                             {
                                 spellRangeCell.Add(c);
@@ -182,17 +190,18 @@ namespace Sango.Core.Player
                 return;
             }
 
-            for (int i = 1; i < MovePath.Count; i++)
-            {
-                bool isLast = i == MovePath.Count - 1;
-                Cell dest = MovePath[i];
-                TroopMoveEvent @event = RenderEvent.Instance.Create<TroopMoveEvent>();
-                @event.Init(TargetTroop, start, dest, isLast, isLast ? OnMoveDone : null);
-                RenderEvent.Instance.Add(@event);
-                start = dest;
-            }
             isShow = true;
             isMoving = true;
+            PlayerTroopMoveRunner.StartMove(TargetTroop, MovePath, reached =>
+            {
+                isMoving = false;
+                if (!reached)
+                {
+                    isShow = false;
+                    TargetTroop?.Render?.UpdateRender();
+                    Done();
+                }
+            });
         }
 
         public override void HandleEvent(CommandEventType eventType, Cell cell, UnityEngine.Vector3 clickPosition, bool isOverUI)
@@ -214,7 +223,7 @@ namespace Sango.Core.Player
                             || MovePath == null || MovePath.Count == 0)
                             return;
 
-                        if (spellRangeCell.Contains(cell))
+                        if (!HasHiddenTarget(cell) && spellRangeCell.Contains(cell))
                         {
 
                             Cell stayCell = MovePath[MovePath.Count - 1];

@@ -24,12 +24,12 @@ namespace Sango.Render
         ///
         /// 【为什么要两端点插值】旧实现只有一个基准值 950 加放大系数，端点值靠公式间接得到，
         /// 近景/远景的裁剪范围无法直接配置。改成两端点后：
-        /// 最近距离 = 400（近景裁剪范围小，深度精度更高），最远距离 = 1800（远景刚好覆盖可视范围）。
+        /// 最近距离 = 400（近景裁剪范围小，深度精度更高），最远距离 = 1600（远景刚好覆盖可视范围）。
         /// </summary>
         public float far_clip_near = 400f;
 
         /// <summary>
-        /// 最远镜头距离（<see cref="limitDistance"/>.y = 630）对应的远裁剪面。
+        /// 最远镜头距离（<see cref="limitDistance"/>.y = 1100）对应的远裁剪面。
         /// 距离超出常规缩放上限（顶视图整图俯瞰 / 地图编辑器拉远）时，
         /// 由 <see cref="CalcFarClipPlane"/> 按超出比例继续放大，避免地形被裁掉。
         /// </summary>
@@ -199,25 +199,9 @@ namespace Sango.Render
 
         public void MoveCameraTo(Vector3 pos)
         {
-            // 顶视图下"定位到某处"说明玩家想离开顶视图：立即结束（不缓动）再移动，
-            // 否则顶视图的缓动会在同一帧把位置改回去，表现为"点了没反应"
-            if (map != null && map.mapTopView != null && map.mapTopView.isActive)
-                map.mapTopView.Cancel();
+            map.StopSmoothMove();
+            map.mapTopView?.Cancel();
             position = pos;
-        }
-
-        /// <summary>
-        /// 输入拦截器：返回 true 表示本次镜头输入已被接管（顶视图用），各输入入口应立即 return。
-        ///
-        /// 【为什么用回调而不是 bool 字段】顶视图需要"一有输入就开始恢复，同时吞掉这次输入"，
-        /// 判断与副作用必须在同一处完成；散在 MapCamera 里会变成两套状态容易不同步。
-        /// </summary>
-        public Func<bool> interceptInput;
-
-        /// <summary>是否由外部（顶视图）接管本次输入。</summary>
-        private bool InterceptInput()
-        {
-            return interceptInput != null && interceptInput();
         }
 
         /// <summary>
@@ -334,15 +318,10 @@ namespace Sango.Render
             get { return look_position; }
             set
             {
-                if (value.x < safeBoder)
-                    value.x = safeBoder;
-                if (value.z < safeBoder)
-                    value.z = safeBoder;
-                if (value.x > map.mapData.world_height - safeBoder)
-                    value.x = map.mapData.world_height - safeBoder;
-                if (value.z > map.mapData.world_width - safeBoder)
-                    value.z = map.mapData.world_width - safeBoder;
-
+                float h = map.mapData.world_height, w = map.mapData.world_width;
+                float bx = Mathf.Min(safeBoder, h * .5f), bz = Mathf.Min(safeBoder, w * .5f);
+                value.x = Mathf.Clamp(value.x, bx, h-bx);
+                value.z = Mathf.Clamp(value.z, bz, w-bz);
                 look_position = value;
                 EnsureLookAt();
                 lookAt.position = look_position;
@@ -355,6 +334,11 @@ namespace Sango.Render
             get { return cur_distance; }
             set
             {
+                if (!MapEditor.IsEditOn && map.mapTopView != null && map.mapData != null && camera != null)
+                {
+                    map.mapTopView.Restore(value, map.mapTopView.UserPitch);
+                    return;
+                }
                 cur_distance = value;
                 NeedUpdateCamera();
             }
@@ -378,7 +362,6 @@ namespace Sango.Render
 
         public void MoveCamera(int dir, float speed)
         {
-            if (InterceptInput()) return;
 
             if (dir == 0)
             {
@@ -406,22 +389,13 @@ namespace Sango.Render
 
         public void ZoomCamera(float delta)
         {
-            if (InterceptInput()) return;
 
-            float near = limitDistance.x;
-            float far = limitDistance.y;
-            if (MapEditor.IsEditOn)
+            if (!MapEditor.IsEditOn && map.mapTopView != null)
             {
-                near = 0.1f;
-                far = 3000f;
+                map.mapTopView.Zoom(delta * .14f);
+                return;
             }
-            distance -= delta * zoomSpeed;
-            if (distance < near)
-                distance = near;
-            else if (distance > far)
-                distance = far;
-
-            cameraDistanceFactor = (cur_distance - near) / (far - near);
+            distance = Mathf.Clamp(distance - delta * zoomSpeed, .1f, 3000f);
 
             // 根据当前镜头距离动态调整雾效等视距参数
             ApplyViewDistance();
@@ -441,7 +415,7 @@ namespace Sango.Render
             if (map == null)
                 return;
 
-            // 远裁剪面：数值口径完全不变（端点 400 / 1800 + 超限放大），这里只提前算出来给下面用
+            // 远裁剪面：数值口径完全不变（端点 400 / 1600 + 超限放大），这里只提前算出来给下面用
             float farClip = CalcFarClipPlane(distance);
 
             // 视野矩形半径：基准半径、平面交点半径、远裁剪面 + 20 三者取最小
@@ -471,14 +445,10 @@ namespace Sango.Render
         /// 按镜头距离计算远裁剪面。
         ///
         /// 【常规区间】距离在 [<see cref="limitDistance"/>.x, <see cref="limitDistance"/>.y]
-        /// （默认 200 ~ 630）内，线性映射到 [<see cref="far_clip_near"/>, <see cref="far_clip_far"/>]：
-        /// 拉到最近 = 400，拉到最远 = 1800，两个端点就是缩放极限处的裁剪范围。
+        /// （默认 200 ~ 1100）内，线性映射到 [<see cref="far_clip_near"/>, <see cref="far_clip_far"/>]：
+        /// 拉到最近 = 400，拉到最远 = 1600，两个端点就是缩放极限处的裁剪范围。
         ///
-        /// 【超出上限】顶视图整图俯瞰、地图编辑器拉远时距离会远超 630，
-        /// 此时若仍按端点值封顶，整张地图会栽在远裁剪面上（"拉远后地形被切掉"）。
-        /// 因此按"相机到地面最远点的距离"继续放大：俯仰 45° 时屏幕最上方的视线与地面
-        /// 夹角约 15°，相机到该点的距离 ≈ dist / sin15° ≈ 3.9 × dist，这里取 4 倍，
-        /// 保证最远可视点始终在裁剪面之内。
+        /// 超出常规区间后从原端点连续外推，避免切换时环境雾突变。
         /// </summary>
         /// <param name="dist">当前镜头距离（<see cref="cur_distance"/>）</param>
         /// <returns>远裁剪面距离（米）</returns>
@@ -502,7 +472,7 @@ namespace Sango.Render
 
             // 超出常规缩放上限：按相机到最远可视地面点的距离继续放大
             if (dist > farDist)
-                clipFar = Mathf.Max(clipFar, dist * 4f);
+                clipFar += (dist - farDist) * 2.5f;
 
             // 防止配置出 near_clip 比 far 还大的非法区间
             return Mathf.Max(clipFar, near_clip + 1f);
@@ -591,14 +561,18 @@ namespace Sango.Render
 
         public void OffsetCamera(Vector3 offset)
         {
-            if (InterceptInput()) return;
-            position += offset;
+            if (!MapEditor.IsEditOn && map.mapTopView != null) map.mapTopView.Pan(position + offset);
+            else position += offset;
         }
 
         public void RotateCamera(Vector2 offset)
         {
-            if (InterceptInput()) return;
 
+            if (!MapEditor.IsEditOn && map.mapTopView != null)
+            {
+                map.mapTopView.Rotate(offset * rotSpeed);
+                return;
+            }
             float angleX = offset.x * rotSpeed;
             float angleY = offset.y * rotSpeed;
             //Debug.Log(string.Format("angleX:{0} angleY:{1} Time.deltaTime{2}", angleX, angleY, Time.deltaTime));
@@ -613,40 +587,20 @@ namespace Sango.Render
 
         public void MoveCameraKeyBoard(bool[] keyFlags)
         {
-            if (InterceptInput()) return;
 
             // 编辑模式下鼠标位于UI(含GUI窗口)上时不响应镜头操作
             if (MapEditor.IsEditOn && IsOverUI())
             {
                 return;
             }
-            if (keyFlags[0])//(Input.GetAxis("Horizontal")<0)
-            {
-                position += -transform.right * keyBoardMoveSpeed * Time.unscaledDeltaTime;
-            }
-            if (keyFlags[1])
-            {
-                position += transform.right * keyBoardMoveSpeed * Time.unscaledDeltaTime;
-            }
-            if (keyFlags[2])
-            {
-                Vector3 forward = transform.forward;
-                forward.y = 0;
-                forward.Normalize();
-                position += forward * keyBoardMoveSpeed * Time.unscaledDeltaTime;
-            }
-            if (keyFlags[3])
-            {
-                Vector3 forward = transform.forward;
-                forward.y = 0;
-                forward.Normalize();
-                position += forward * -keyBoardMoveSpeed * Time.unscaledDeltaTime;
-            }
+            Vector3 direction = new Vector3((keyFlags[1] ? 1 : 0) - (keyFlags[0] ? 1 : 0), 0,
+                (keyFlags[2] ? 1 : 0) - (keyFlags[3] ? 1 : 0));
+            OffsetCamera(Quaternion.Euler(0, look_rotate.y, 0) * direction.normalized *
+                (keyBoardMoveSpeed * Time.unscaledDeltaTime * Mathf.Max(1, distance / 600f)));
         }
 
         private void MoveCameraKeyBoard()
         {
-            if (InterceptInput()) return;
 
             // 编辑模式下鼠标位于UI(含GUI窗口)上时不响应镜头移动操作
             if (MapEditor.IsEditOn && IsOverUI())
@@ -791,12 +745,12 @@ namespace Sango.Render
                 EnsureLookAt();
                 transform.rotation = Quaternion.Euler(look_rotate);
                 transform.position = lookAt.position - transform.forward * cur_distance;
-                cameraDistanceFactor = (cur_distance - limitDistance.x) / (limitDistance.y - limitDistance.x);
+                cameraDistanceFactor = Mathf.InverseLerp(limitDistance.x, limitDistance.y, cur_distance);
 
                 UniversalRenderPipelineAsset m_URPAsset = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
                 if (m_URPAsset != null)
                 {
-                    float factor = Math.Max(630, distance) / 630;
+                    float factor = Mathf.Max(630, Mathf.Min(distance, limitDistance.y)) / 630;
                     float max = 980 * factor;
                     float targetShadowDistance = Mathf.Lerp(500, max, cameraDistanceFactor);
 

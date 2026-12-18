@@ -259,6 +259,7 @@ namespace Sango.Core.Player
                 // CapitalCity 即主公所在城，为空表示势力已无治所，使者没有目的地
                 if (force.CapitalCity == null)
                     return;
+                if (!FogIntel.IsForceKnown(force)) return;
                 candidates.Add(force);
             }));
             return candidates;

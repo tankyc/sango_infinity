@@ -17,16 +17,21 @@ namespace Sango.Core
 
         public void Start(City target)
         {
-            Target = target;
-            all_objects = default_objects;
-            Push();
+            Start(target, default_objects);
         }
 
         public void Start(City target, List<SangoObject> city_list)
         {
+            if (!IsExplored(target)) return;
             Target = target;
-            all_objects = city_list;
+            all_objects = FogIntel.IsActive ? city_list.FindAll(IsExplored) : city_list;
+            if (!all_objects.Contains(target)) all_objects = new List<SangoObject> { target };
             Push();
+        }
+
+        protected static bool IsExplored(SangoObject obj)
+        {
+            return FogIntel.GetCityVisibility(obj as City) >= FogVisibility.Explored;
         }
 
         public override void Init()
@@ -60,6 +65,7 @@ namespace Sango.Core
 
         protected virtual void OnCityContextMenuShow(IContextMenuData menuData, City city)
         {
+            if (!IsExplored(city)) return;
             Target = city;
             if (CityMenuCanShow())
                 CityMenuOrder.Add(menuData, "情报", 5000, city, OnClickMenuItem, true);
@@ -67,12 +73,13 @@ namespace Sango.Core
 #endif
         protected virtual void OnGameSettingContextMenuShow(IContextMenuData menuData)
         {
-            Target = default_objects[0] as City;
-            menuData.Add("全都市", 200, null, OnClickMenuItem);
+            Target = default_objects.Find(IsExplored) as City;
+            menuData.Add("全都市", 200, null, OnClickMenuItem, Target != null);
         }
 
         protected virtual void OnCityRightMouseButtonContextMenuShow(IContextMenuData menuData, City city)
         {
+            if (!IsExplored(city)) return;
             Target = city;
             if (CityMenuCanShow())
                 menuData.Add("详细情报", 0, null, OnClickMenuItem, true);
@@ -81,8 +88,7 @@ namespace Sango.Core
         protected virtual void OnClickMenuItem(IContextMenuItem contextMenuItem)
         {
             ContextMenu.CloseAll();
-            all_objects = default_objects;
-            Push();
+            Start(Target);
         }
 
         protected virtual void OnClickMenuItem_PortGat(IContextMenuItem contextMenuItem)
@@ -92,10 +98,11 @@ namespace Sango.Core
             List<SangoObject> port_gate_list = new List<SangoObject>();
             Scenario.Cur.citySet.ForEach(city =>
             {
-                if (!city.IsCity())
+                if (!city.IsCity() && IsExplored(city))
                     port_gate_list.Add(city);
             });
 
+            if (port_gate_list.Count == 0) return;
             all_objects = port_gate_list;
             Target  = all_objects[0] as City;
             Push();

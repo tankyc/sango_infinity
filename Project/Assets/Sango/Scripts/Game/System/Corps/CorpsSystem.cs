@@ -144,6 +144,7 @@ namespace Sango.Core.Player
                     targetCorps.appoint = exsist.appoint;
                     targetCorps.appoint_target = exsist.appoint_target;
                     targetCorps.mComander = exsist.mComander;
+                    targetCorps.playerCommanderId = exsist.playerCommanderId;
                     targetCorps.ActionPoint = exsist.ActionPoint;
 
                     // 【必须整份复制委任相关字段】重编走的是
@@ -226,11 +227,19 @@ namespace Sango.Core.Player
             if (dest == null)
                 return;
             TargetCity.BelongForce.ResetCorps(dest, targetCorps);
+            Corps rebuilt = null;
+            TargetCity.BelongForce.ForEachCorps(c =>
+            {
+                if (c != null && c.IsAlive && c.number == targetCorps.number)
+                    rebuilt = c;
+            });
+            rebuilt = rebuilt ?? dest;
             GameMedia.Instance.PlayDoAcitonSfx();
 
             // 【先退出命令，再播台词】理由同 CreateCorps：Done() 挂回调有静默丢失风险
             Done();
-            GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay, $"{dest.ColorName}就交给我了。", null, dest.mComander);
+            if (rebuilt != null && rebuilt.mComander != null)
+                GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay, $"{rebuilt.ColorName}就交给我了。", null, rebuilt.mComander);
         }
 
         public void CreateCorps(int number, Person commander, List<City> cities)

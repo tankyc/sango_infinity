@@ -10,7 +10,7 @@ public enum LineType
     Smooth
 }
 
-public class DrawLineComponent : Graphic
+public class DrawLineComponent : MaskableGraphic
 {
     [Header("线的属性")]
     [SerializeField] private LineType lineType = LineType.Straight;
@@ -37,8 +37,14 @@ public class DrawLineComponent : Graphic
     {
         base.Awake();
         m_ChartWidth = rectTransform.sizeDelta.x;
-        if (LineType == LineType.Smooth)
-            line = new SmoothLine();
+        if (line.GetType() == typeof(Line))
+        {
+            Line runtime = LineType == LineType.Smooth ? (Line)new SmoothLine() : new StraightLine();
+            runtime.dataPoints = line.dataPoints;
+            runtime.lineColor = line.lineColor;
+            runtime.size = line.size;
+            line = runtime;
+        }
     }
     protected override void OnPopulateMesh(VertexHelper vh)
     {
@@ -52,16 +58,14 @@ public class DrawLineComponent : Graphic
 
     public void RefreshChart()
     {
-        m_RefreshChart = true;
+        SetVerticesDirty();
     }
 
     protected void CheckRefreshChart()
     {
         if (m_RefreshChart)
         {
-            int tempWid = (int)chartWidth;
-            rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, tempWid - 1);
-            rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, tempWid);
+            SetVerticesDirty();
             m_RefreshChart = false;
         }
     }

@@ -104,7 +104,10 @@ Shader "Sango/terrain_cell_water"
             float _FogEnabled;
             float _MapWidth;
             float _MapHeight;
-            float _GridSize;
+            TEXTURE2D(_FogSoftMask);
+            float4 _FogExploredColor;
+            #define smpFogLinear SamplerState_Linear_Clamp
+            SAMPLER(smpFogLinear);
 
             struct Attributes
             {
@@ -191,14 +194,12 @@ Shader "Sango/terrain_cell_water"
 
             float4 frag(Varyings i) : SV_TARGET
             {
-                // 战争迷雾：未探索 / 黑雾区裁掉水面像素，露出下方带迷雾的地形。
+                float2 fogUV = float2(i.posWorld.z / max(_MapWidth, 1.0),
+                                      1.0 - i.posWorld.x / max(_MapHeight, 1.0));
                 if (_FogEnabled > 0.5)
                 {
-                    // 硬遮罩按逻辑格平铺；不叠加奇列半格偏移，避免与地形软雾错位。
-                    float2 fogUV = float2(i.posWorld.z / max(_MapWidth, 1.0),
-                                          1 - i.posWorld.x / max(_MapHeight, 1.0));
                     half3 fog = SAMPLE_TEXTURE2D(_FogMask, sampler_FogMask, fogUV).rgb;
-                    if (fog.r < 0.5 || (fog.g < 0.5 && fog.b < 0.5))
+                    if (fog.r < 0.5)
                         discard;
                 }
 
@@ -245,6 +246,13 @@ Shader "Sango/terrain_cell_water"
                 // 近景：alpha = _Alpha * _BaseMap.a * saturate(顶点色.a)
                 // 远景：顶点色.a 由 edgeMask（水域掩码双线性值）等价替代
                 float4 finalRGBA = float4(diffuse, _Alpha * baseMapVar.a * edgeMask);
+                if (_FogEnabled > 0.5)
+                {
+                    half4 fogSoft = SAMPLE_TEXTURE2D(_FogSoftMask, smpFogLinear, fogUV);
+                    half explored = saturate(fogSoft.r);
+                    half visibleNow = saturate(fogSoft.g);
+                    finalRGBA.rgb = lerp(finalRGBA.rgb, _FogExploredColor.rgb, explored * (1.0 - visibleNow) * _FogExploredColor.a);
+                }
                 finalRGBA.rgb = MixFog(finalRGBA.rgb, i.fogCoord);
                 return finalRGBA;
             }

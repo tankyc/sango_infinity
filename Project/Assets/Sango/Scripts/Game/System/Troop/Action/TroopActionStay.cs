@@ -57,17 +57,16 @@ namespace Sango.Core.Player
 
             GameMedia.Instance.PlayPersonSay(TargetTroop.Leader, GameRandom.Chance(50) ? 2656 : 2670);
 
-            Cell start = TargetTroop.cell;
-            for (int i = 1; i < MovePath.Count; i++)
+            PlayerTroopMoveRunner.StartMove(TargetTroop, MovePath, reached =>
             {
-                bool isLast = i == MovePath.Count - 1;
-                Cell dest = MovePath[i];
-                TroopMoveEvent @event = RenderEvent.Instance.Create<TroopMoveEvent>();
-                @event.Init(TargetTroop, start, dest, isLast, isLast ? OnMoveDone : null);
-                RenderEvent.Instance.Add(@event);
-                start = dest;
-            }
-
+                if (!reached)
+                {
+                    TargetTroop?.Render?.UpdateRender();
+                    Done();
+                    return;
+                }
+                OnMoveDone();
+            });
         }
 
         public override void OnDestroy()

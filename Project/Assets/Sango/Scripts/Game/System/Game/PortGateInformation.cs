@@ -20,8 +20,8 @@ namespace Sango.Core
         }
         protected override void OnGameSettingContextMenuShow(IContextMenuData menuData)
         {
-            Target = default_objects[0] as City;
-            menuData.Add("全港关", 220, null, OnClickMenuItem);
+            Target = default_objects.Find(IsExplored) as City;
+            menuData.Add("全港关", 220, null, OnClickMenuItem, Target != null);
         }
         public override void Init()
         {

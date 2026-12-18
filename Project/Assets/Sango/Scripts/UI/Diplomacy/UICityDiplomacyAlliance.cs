@@ -111,10 +111,20 @@ namespace Sango.UI
         public void OnSelectForce()
         {
             List<Force> forces = new List<Force>();
+            bool isExchange = currentSystem is CityDiplomacyExchange;
             Scenario.Cur.forceSet.ForEach(x =>
             {
                 if (x.IsAlive && x.mGovernor != null && x != TargetCity.BelongForce && !ForceAI.IsInDiplomacyImmunity(TargetCity.BelongForce, x.Id))
-                { forces.Add(x); }
+                {
+                    if (isExchange)
+                    {
+                        bool canExchange = DiplomacyActionExchange.CollectCaptivesHeldBy(TargetCity.BelongForce, x).Count > 0
+                            || DiplomacyActionExchange.CollectCaptivesHeldBy(x, TargetCity.BelongForce).Count > 0;
+                        if (!canExchange)
+                            return;
+                    }
+                    forces.Add(x);
+                }
             });
 
             GameSystem.GetSystem<ForceSelectSystem>().Start(forces,

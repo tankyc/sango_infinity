@@ -46,7 +46,7 @@ namespace Sango.UI
 
         /// <summary>
         /// 每个委任按钮的显示/交互类型，下标与 <see cref="Corps.AppointContentType"/> 一一对应。
-        ///   0 = 允许 / 禁止（含末尾的"港关驻军"开关：0 = 允许，1 = 禁止）
+        ///   0 = 允许 / 禁止（含末尾的"港关驻军"、"增援"开关：0 = 允许，1 = 禁止）
         ///   1 = 重视 / 轻视   2 = 轻视 / 重视   3 = 选择运输目标城（点击后弹城选择器）
         /// </summary>
         int[] appointShowType = new int[] {
@@ -56,6 +56,7 @@ namespace Sango.UI
             0,0,
             3,
             0,0,
+            0,
             0
         };
 
@@ -77,14 +78,15 @@ namespace Sango.UI
         protected override void Awake()
         {
             base.Awake();
-            for (int i = 0; i < corpsAppointBtns.Length; i++)
+            int btnCount = System.Math.Min(corpsAppointBtns.Length, appointShowType.Length);
+            for (int i = 0; i < btnCount; i++)
             {
                 Button button = corpsAppointBtns[i];
                 button.onClick.RemoveAllListeners();
                 int id = i;
                 button.onClick.AddListener(() =>
                 {
-                    if (this.appointSetting == null) return;
+                    if (this.appointSetting == null || id >= this.appointSetting.Length) return;
                     int value = this.appointSetting[id];
                     int showType = this.appointShowType[id];
                     switch (showType)
@@ -209,7 +211,9 @@ namespace Sango.UI
         /// </summary>
         public void UpdateContent()
         {
-            for (int i = 0; i < corpsAppointBtnLabels.Length; i++)
+            int labelCount = System.Math.Min(corpsAppointBtnLabels.Length,
+                System.Math.Min(appointSetting.Length, appointShowType.Length));
+            for (int i = 0; i < labelCount; i++)
             {
                 int value = appointSetting[i];
                 int showType = appointShowType[i];

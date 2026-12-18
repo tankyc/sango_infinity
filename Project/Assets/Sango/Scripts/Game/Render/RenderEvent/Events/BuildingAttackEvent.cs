@@ -38,7 +38,9 @@ namespace Sango.Render
 
         public override bool IsVisible()
         {
-            return building.Render.IsVisible();
+            return building != null && building.Render != null
+                && (building.Render.IsEffectVisible() || (targetCell != null
+                    && FogIntel.GetCellVisibility(targetCell.x, targetCell.y) >= FogVisibility.Visible));
         }
 
         public override bool Update(Scenario scenario, float deltaTime)

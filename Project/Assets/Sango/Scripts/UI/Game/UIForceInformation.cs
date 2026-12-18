@@ -120,6 +120,7 @@ namespace Sango.UI
         public void Show(Force force)
         {
             Target = force;
+            bool hideDetail = !FogIntel.CanSeeForceDetail(force);
             state_inited = false;
             items_inited = false;
             buildings_inited = false;
@@ -133,11 +134,11 @@ namespace Sango.UI
             nameLabel.text = force.Name;
             leaderPersonItems.SetPerson(force.mGovernor);
             leaderStatusItem.SetPerson(force.mGovernor);
-            counsellorPersonItems.SetPerson(force.mCounsellor);
-            intelligenceLabel.text = force.mCounsellor?.Intelligence.ToString() ?? "-";
+            counsellorPersonItems.SetPerson(hideDetail ? null : force.mCounsellor);
+            intelligenceLabel.text = hideDetail ? FogIntel.Unknown : force.mCounsellor?.Intelligence.ToString() ?? "-";
 
             colorImg.color = force.mFlag.color;
-            techniquePointLabel.text = force.TechniquePoint.ToString();
+            techniquePointLabel.text = hideDetail ? FogIntel.Unknown : force.TechniquePoint.ToString();
 
             interiorCellCount = 0;
             buildingCount = 0;
@@ -151,11 +152,17 @@ namespace Sango.UI
             foodCost = 0;
             troops = 0;
             itemStore.Clear();
+            buildingCountMap.Clear();
             Scenario scenario = Scenario.Cur;
             scenario.citySet.ForEach(city =>
             {
                 if (city.BelongForce == force)
                 {
+                    if (FogIntel.GetCityVisibility(city) == FogVisibility.Unexplored) return;
+                    if (city.IsCity()) cityList.Add(city);
+                    else portgateList.Add(city);
+                    if (hideDetail) return;
+
                     gold += city.gold;
                     goldGain += city.totalGainGold;
                     goldCost += city.GoldCost(scenario);
@@ -176,21 +183,12 @@ namespace Sango.UI
 
                     goldWonder = goldCost * 10;
                     foodWonder = foodCost * 20;
-
-                    if (city.IsCity())
-                    {
-                        cityList.Add(city);
-                    }
-                    else
-                    {
-                        portgateList.Add(city);
-                    }
                 }
             });
 
             scenario.personSet.ForEach(person =>
             {
-                if (person.BelongForce == force)
+                if (person.BelongForce == force && FogIntel.CanSeePersonRealtime(person))
                 {
                     personList.Add(person);
                 }
@@ -198,7 +196,7 @@ namespace Sango.UI
 
             scenario.troopsSet.ForEach(person =>
             {
-                if (person.BelongForce == force)
+                if (person.BelongForce == force && FogIntel.CanSeeTroop(person))
                 {
                     troopList.Add(person);
                 }
@@ -206,7 +204,7 @@ namespace Sango.UI
 
             scenario.corpsSet.ForEach(person =>
             {
-                if (person.BelongForce == force)
+                if (!hideDetail && person.BelongForce == force)
                 {
                     corpsList.Add(person);
                 }
@@ -220,13 +218,13 @@ namespace Sango.UI
             // 爵位：沿用已有的 force.Title
             dukeLabel.text = force.Title != null ? force.Title.Name : "--";
 
-            corpsCountLabel.text = corpsList.Count.ToString();
+            corpsCountLabel.text = hideDetail ? FogIntel.Unknown : corpsList.Count.ToString();
             cityCountLabel.text = cityList.Count.ToString();
-            personCountLabel.text = personList.Count.ToString();
+            personCountLabel.text = hideDetail ? FogIntel.Unknown : personList.Count.ToString();
 
             // 三个"下钻"按钮的可用性：没有内容就置灰，避免点了弹空列表
             // （军团 / 港关 / 部队；与列表数据同源，见各自的 List 字段）
-            corps_btn.interactable = corpsList.Count > 0;
+            corps_btn.interactable = !hideDetail && corpsList.Count > 0;
             port_gate_btn.interactable = portgateList.Count > 0;
             troop_btn.interactable = troopList.Count > 0;
 
@@ -253,19 +251,28 @@ namespace Sango.UI
             scenarioCityMap.Show(scenario, force);
 
 
-            goldLabel.text = gold.ToString();
-            foodLabel.text = food.ToString();
-            troopsLabel.text = troops.ToString();
+            if (FogIntel.CanSeeForceDetail(force))
+            {
+                goldLabel.text = gold.ToString();
+                foodLabel.text = food.ToString();
+                troopsLabel.text = troops.ToString();
 
-            gold_costLabel.text = goldCost.ToString();
-            food_costLabel.text = foodCost.ToString();
-            gold_gainLabel.text = goldGain.ToString();
-            food_gainLabel.text = foodGain.ToString();
+                gold_costLabel.text = goldCost.ToString();
+                food_costLabel.text = foodCost.ToString();
+                gold_gainLabel.text = goldGain.ToString();
+                food_gainLabel.text = foodGain.ToString();
 
-            gold_wonderLabel.text = goldWonder.ToString();
-            food_wonderLabel.text = foodWonder.ToString();
-            gold_enoughLabel.text = "";
-            food_enoughLabel.text = "";
+                gold_wonderLabel.text = goldWonder.ToString();
+                food_wonderLabel.text = foodWonder.ToString();
+                gold_enoughLabel.text = "";
+                food_enoughLabel.text = "";
+            }
+            else
+            {
+                goldLabel.text = foodLabel.text = troopsLabel.text = FogIntel.Unknown;
+                gold_costLabel.text = food_costLabel.text = gold_gainLabel.text = food_gainLabel.text = FogIntel.Unknown;
+                gold_wonderLabel.text = food_wonderLabel.text = gold_enoughLabel.text = food_enoughLabel.text = FogIntel.Unknown;
+            }
 
             stopwarLabel.text = "--";
             // 【对齐原版显示】原先直接输出 raw 关系值（-5000~5000），玩家无法判断远近。
@@ -281,6 +288,9 @@ namespace Sango.UI
             if (items_inited) return;
             items_inited = true;
             itemPool.Reset();
+            bool hideDetail = !FogIntel.CanSeeForceDetail(Target);
+            boatItem?.gameObject.SetActive(!hideDetail);
+            if (hideDetail) return;
             List<ItemType> ItemTypes = Target.createdItemTypes;
             int len = ItemTypes.Count;
             for (int i = 0; i < len; i++)
@@ -304,6 +314,11 @@ namespace Sango.UI
             if (buildings_inited) return;
             buildings_inited = true;
             buildingPool.Reset();
+            if (!FogIntel.CanSeeForceDetail(Target))
+            {
+                buildingNumLabel.text = FogIntel.Unknown;
+                return;
+            }
             buildingNumLabel.text = $"{buildingCount}/{interiorCellCount}";
             List<BuildingType> canBuildBuildingType = new List<BuildingType>();
             Scenario.Cur.CommonData.BuildingTypes.ForEach(x =>
@@ -409,13 +424,14 @@ namespace Sango.UI
         /// </summary>
         public void OnTreasureButton()
         {
-            if (Target == null)
+            if (!FogIntel.CanSeeForceDetail(Target))
                 return;
             ForceTreasuryInformation.Open(Target);
         }
 
         public void OnCityButton()
         {
+            if (cityList.Count == 0) return;
             List<City> result_list = new List<City>();
             CitySelectSystem portGateSelectSystem = GameSystem.GetSystem<CitySelectSystem>();
             portGateSelectSystem.Start(
@@ -429,7 +445,7 @@ namespace Sango.UI
             if (objList.Count == 0) return;
             List<SangoObject> result_list = new List<SangoObject>();
             result_list.AddRange(cityList);
-            GameSystem.GetSystem<PortGateInformation>().Start(objList[0], result_list);
+            GameSystem.GetSystem<CityInformation>().Start(objList[0], result_list);
         }
 
         public void OnPortGateButton()
@@ -470,6 +486,7 @@ namespace Sango.UI
 
         public void OnPersonButton()
         {
+            if (personList.Count == 0) return;
             List<Person> result_list = new List<Person>();
             PersonSelectSystem personSelectSystem = GameSystem.GetSystem<PersonSelectSystem>();
             personSelectSystem.Start(

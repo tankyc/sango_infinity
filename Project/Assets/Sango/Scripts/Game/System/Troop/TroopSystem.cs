@@ -18,6 +18,7 @@ namespace Sango.Core.Player
             if (clickCell == null || clickCell.troop == null) return;
 
             Troop troop = clickCell.troop;
+            if (!FogIntel.CanSeeTroop(troop)) return;
             if (!troop.IsAlive) return;
             TargetTroop = troop;
 

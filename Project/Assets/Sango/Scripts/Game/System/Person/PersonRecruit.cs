@@ -322,7 +322,13 @@ namespace Sango.Core
         {
             if (all_persons != null)
             {
-                GameSystem.GetSystem<PersonSelectSystem>().Start(all_persons, new List<Person>(), all_persons.Count, OnPersonDetain, PersonSortFunction.DefaultSortList, "选择");
+                List<Person> detainCandidates = all_persons.FindAll(p => p != null && !p.IsActiveGovernor);
+                if (detainCandidates.Count == 0)
+                {
+                    GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay, "此人乃一方之主，只能释放或斩首。", () => { }, target);
+                    return;
+                }
+                GameSystem.GetSystem<PersonSelectSystem>().Start(detainCandidates, new List<Person>(), detainCandidates.Count, OnPersonDetain, PersonSortFunction.DefaultSortList, "选择");
                 return;
             }
 
@@ -349,7 +355,12 @@ namespace Sango.Core
                 for (int i = 0; i < all_persons.Count; i++)
                 {
                     Person person = all_persons[i];
-                    PersonStateSystem.ReturnHome(person);
+                    if (person == null)
+                        continue;
+                    if (person.IsPrisoner)
+                        PersonStateSystem.Release(person, person.CurrentCity ?? fallCity ?? atker?.CurrentCity, PersonChangeReason.Released);
+                    else
+                        PersonStateSystem.ReturnHome(person);
                     GameEvent.OnPersonRelease?.Invoke(person, recruitor != null ? recruitor.BelongForce : null);
                 }
                 all_persons.Clear();
@@ -500,6 +511,8 @@ namespace Sango.Core
             for (int i = 0; i < persons.Count; i++)
             {
                 Person person = persons[i];
+                if (person == null || person.IsActiveGovernor)
+                    continue;
                 if (fallCity != null)
                     fallCity.AddCaptive(person);
                 else if (atker != null)

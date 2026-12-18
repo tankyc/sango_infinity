@@ -20,7 +20,9 @@ namespace Sango.Core.Player
             if (Scenario.Cur == null || Scenario.Cur.CurRunForce == null || !Scenario.Cur.CurRunForce.IsPlayer || clickCell == null)
                 return;
 
-            if (downCell == clickCell && !clickCell.IsEmpty())
+            bool hasVisibleBuilding = clickCell.building != null && FogIntel.CanSeeBuilding(clickCell.building);
+            bool hasVisibleTroop = clickCell.troop != null && FogIntel.CanSeeTroop(clickCell.troop);
+            if (downCell == clickCell && (hasVisibleBuilding || hasVisibleTroop))
             {
                 OnRClickObject(clickCell, clickPosition, isOverUI);
             }
@@ -59,7 +61,7 @@ namespace Sango.Core.Player
             {
                 ContextMenuData.MenuData.Clear();
                 ContextMenuType menuType = ContextMenuType.System;
-                if (clickCell.building != null)
+                if (FogIntel.CanSeeBuilding(clickCell.building))
                 {
                     if (clickCell.building.IsPort())
                     {
@@ -80,7 +82,7 @@ namespace Sango.Core.Player
                         GameEvent.OnBuildingRightMouseButtonContextMenuShow?.Invoke(ContextMenuData.MenuData, clickCell.building as Building);
                     }
                 }
-                else if (clickCell.troop != null)
+                else if (FogIntel.CanSeeTroop(clickCell.troop))
                 {
                     GameEvent.OnTroopRightMouseButtonContextMenuShow?.Invoke(ContextMenuData.MenuData, clickCell.troop);
                 }

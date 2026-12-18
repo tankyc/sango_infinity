@@ -65,7 +65,7 @@ namespace Sango.Render
 
             GameSystem.GetSystem<DiplomacyManager>().ExecuteDiplomacyMission(result, person, actionType, receiverForce, resourceValue);
             // 完成任务，返回原城市
-            person.SetMission(MissionType.PersonReturn, person.BelongCity);
+            person.SetReturnHomeMission();
         }
 
         /// <summary>
@@ -345,7 +345,7 @@ namespace Sango.Render
             {
                 GameSystem.GetSystem<DiplomacyManager>().ExecuteDiplomacyMission(person, actionType, receiverForce, resourceValue);
                 // 完成任务，返回原城市
-                person.SetMission(MissionType.PersonReturn, person.BelongCity);
+                person.SetReturnHomeMission();
                 IsDone = true;
             }
         }

@@ -4373,7 +4373,12 @@ namespace Sango.Core
 
             if (corps.BelongForce == null)
             {
-                Scenario.Cur.corpsSet.Remove(corps);
+                corps.mComander = null;
+            corps.Comander = 0;
+            corps.playerCommanderId = 0;
+            corps.IsAlive = false;
+
+            Scenario.Cur.corpsSet.Remove(corps);
                 return;
             }
 
@@ -4462,6 +4467,11 @@ namespace Sango.Core
             // 解散成功必须留痕：菜单侧（CorpsSystem）不检查返回值，
             // 一旦这里提前 return，界面只会"确认框消失 + 音效"，玩家无从判断成败。
             Sango.Log.Info($"*[军团]{corps.Name}（编号{corps.number}）解散，所属据点/武将/建筑并入{governorCorps.Name}");
+
+            corps.mComander = null;
+            corps.Comander = 0;
+            corps.playerCommanderId = 0;
+            corps.IsAlive = false;
 
             Scenario.Cur.corpsSet.Remove(corps);
             GameEvent.OnCorpsDelete?.Invoke(corps, Scenario.Cur);

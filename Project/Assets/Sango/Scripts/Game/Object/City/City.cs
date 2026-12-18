@@ -3240,6 +3240,7 @@ namespace Sango.Core
                     atk.EnterCity(this);
                     if (newLeader != null && newLeader.IsAlive && newLeader.BelongCity == this && allPersons.Contains(newLeader))
                         Leader = newLeader;
+                    UpdateNewLeader();
                 }
                 Render?.UpdateRender();
                 CalculateHarvest();
@@ -3715,7 +3716,15 @@ namespace Sango.Core
             // 原先这里是"裸赋两个字段 + 手工 CityBaseCount++/CityCount++/CityList.Add"，
             // 增量维护一旦在某个 return 分支被跳过就会永久漂移，无法自愈。
             if (banditFall)
+            {
+                for (int i = captiveList.Count - 1; i >= 0; i--)
+                {
+                    Person cap = captiveList[i];
+                    if (cap != null)
+                        PersonStateSystem.Release(cap, this, PersonChangeReason.Released);
+                }
                 CityStateSystem.SetCorps(this, null);
+            }
             else if (atk.BelongCorps != null)
                 CityStateSystem.SetCorps(this, atk.BelongCorps);
 
@@ -3762,6 +3771,7 @@ namespace Sango.Core
                 Leader = atk.Leader;
                 // 城陷入城：攻方进城接管
                 atk.EnterCity(this);
+                UpdateNewLeader();
             }
 
             Render?.UpdateRender();
@@ -3775,7 +3785,15 @@ namespace Sango.Core
 
             // 再保证一次转换成功（幂等，仍走统一入口以维持"势力==军团势力"的不变式）
             if (banditFall)
+            {
+                for (int i = captiveList.Count - 1; i >= 0; i--)
+                {
+                    Person cap = captiveList[i];
+                    if (cap != null)
+                        PersonStateSystem.Release(cap, this, PersonChangeReason.Released);
+                }
                 CityStateSystem.SetCorps(this, null);
+            }
             else if (atk.BelongCorps != null)
                 CityStateSystem.SetCorps(this, atk.BelongCorps);
 
@@ -7494,6 +7512,14 @@ namespace Sango.Core
 
             Leader = dest;
             Leader?.SetStateLeader();
+
+            // 清理在籍名册中残留的冗余太守身份（确保单城仅有一位在任太守状态）
+            for (int i = 0; i < allPersons.Count; i++)
+            {
+                Person p = allPersons[i];
+                if (p != null && p != Leader && p.IsLeader)
+                    p.SetStateNormal();
+            }
         }
 
         /// <summary>
@@ -7508,7 +7534,7 @@ namespace Sango.Core
         /// </summary>
         /// <param name="person">候选武将</param>
         /// <returns>是否有资格</returns>
-        private bool CanBeLeader(Person person)
+        public bool CanBeLeader(Person person)
         {
             if (person == null || !person.IsAlive || person.IsDead || person.IsPrisoner)
                 return false;

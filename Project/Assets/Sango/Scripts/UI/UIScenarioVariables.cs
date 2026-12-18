@@ -370,9 +370,21 @@ namespace Sango.UI
                 if (fogSystem != null)
                     fogSystem.OnVariablesChanged();
             });
-            AddNumberItem("默认视野半径(普通建筑,0=只看见自身)", variables.fogDefaultSight, 0, 10, (v) => { variables.fogDefaultSight = v; });
-            AddNumberItem("部队视野半径", variables.fogTroopSight, 0, 10, (v) => { variables.fogTroopSight = v; });
-            AddNumberItem("城池视野半径", variables.fogCitySight, 0, 10, (v) => { variables.fogCitySight = v; });
+            AddNumberItem("默认视野半径(普通建筑,0=只看见自身)", variables.fogDefaultSight, 0, 10, (v) =>
+            {
+                variables.fogDefaultSight = v;
+                FogSystem.Instance?.OnVariablesChanged();
+            });
+            AddNumberItem("部队视野半径", variables.fogTroopSight, 0, 10, (v) =>
+            {
+                variables.fogTroopSight = v;
+                FogSystem.Instance?.OnVariablesChanged();
+            });
+            AddNumberItem("城池视野半径", variables.fogCitySight, 0, 10, (v) =>
+            {
+                variables.fogCitySight = v;
+                FogSystem.Instance?.OnVariablesChanged();
+            });
 
             // 运输部队携带上限：对齐原版 Database 的 max_unit_transport_*
             //（s11_db.h:200-206，原版默认 兵 60000 / 金 100000 / 粮 500000 / 兵装 100000）。

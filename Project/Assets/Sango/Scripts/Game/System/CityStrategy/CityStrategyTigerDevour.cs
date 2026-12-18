@@ -188,6 +188,7 @@ namespace Sango.Core.Player
                 Force owner = city.BelongForce;
                 if (owner == null || owner == sender || !owner.IsAlive)
                     return;
+                if (FogIntel.GetCityVisibility(city) == FogVisibility.Unexplored || !FogIntel.IsForceKnown(owner)) return;
                 // 没有太守就没有策反对象
                 Person taishu = city.Leader;
                 if (taishu == null || !taishu.IsAlive)

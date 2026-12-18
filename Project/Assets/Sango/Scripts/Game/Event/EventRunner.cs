@@ -68,6 +68,8 @@ namespace Sango.Core.Event
 
         /// <summary>事件开始前的镜头距离</summary>
         float cameraSavedDistance;
+        UnityEngine.Vector3 cameraSavedRotation;
+        float cameraSavedPitch;
 
         /// <summary>本次事件是否保留镜头（Camera 指令 Persist=true 时置位）</summary>
         bool cameraPersist;
@@ -299,6 +301,8 @@ namespace Sango.Core.Event
 
             cameraSavedPosition = map.mapCamera.position;
             cameraSavedDistance = map.mapCamera.distance;
+            cameraSavedRotation = map.mapCamera.lookRotate;
+            cameraSavedPitch = map.mapTopView?.UserPitch ?? -1;
             cameraCaptured = true;
         }
 
@@ -319,6 +323,11 @@ namespace Sango.Core.Event
             if (map == null || map.mapCamera == null) return;
 
             // 0.4 秒回拉：比瞬间跳回更不容易让人晕，也不会拖到玩家已经点开菜单
+            if (cameraSavedDistance > map.mapCamera.limitDistance.y)
+            {
+                map.SetCamera(cameraSavedPosition, cameraSavedRotation, cameraSavedDistance, -1, cameraSavedPitch);
+                return;
+            }
             map.MoveCameraTo(cameraSavedPosition, 0.4f);
             if (cameraSavedDistance > 0f) map.mapCamera.distance = cameraSavedDistance;
         }

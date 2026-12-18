@@ -118,7 +118,7 @@ namespace Sango.UI
                 {
                     c.allPersons.ForEach(x =>
                     {
-                        if (!x.IsPrisoner)
+                        if (x != null && x.IsAlive && !x.IsPrisoner && !x.IsGovernor && !x.IsSpecialPerson)
                         {
                             validPersonList.Add(x);
                         }
@@ -335,12 +335,18 @@ namespace Sango.UI
                 {
                     c.allPersons.ForEach(x =>
                     {
-                        if (!x.IsPrisoner)
+                        if (x != null && x.IsAlive && !x.IsPrisoner && !x.IsGovernor && !x.IsSpecialPerson)
                         {
                             validPersonList.Add(x);
                         }
                     });
                 }
+            }
+            if (targetCorps != null && targetCorps.mComander != null && !validPersonList.Contains(targetCorps.mComander))
+            {
+                targetCorps.mComander = null;
+                targetCorps.playerCommanderId = 0;
+                targetPersonList.Clear();
             }
             UpdateContent();
         }

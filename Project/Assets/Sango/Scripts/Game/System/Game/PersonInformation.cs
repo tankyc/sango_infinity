@@ -58,7 +58,9 @@ namespace Sango.Core
             {
                 scenario.personSet.ForEach(person =>
                 {
-                    if (person.IsValid)
+                    if (person.IsValid && (!FogIntel.IsActive || FogIntel.CanSeePersonRealtime(person)
+                        || (person.BelongForce != null && FogIntel.IsForceKnown(person.BelongForce)
+                            && person.BelongForce.mGovernor == person)))
                         default_objects.Add(person);
                 });
             }
@@ -76,7 +78,7 @@ namespace Sango.Core
 
         protected virtual void OnCityRightMouseButtonContextMenuShow(IContextMenuData menuData, City city)
         {
-            //Target = city;
+            if (!FogIntel.CanSeeCityDetail(city)) return;
             default_objects.Clear();
             city.allPersons.ForEach(person =>
             {

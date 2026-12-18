@@ -36,7 +36,7 @@ namespace Sango.Core
             GameObject @object = PoolManager.Create(assets);
             if (@object != null)
             {
-                @object.transform.SetParent(null, false);
+                @object.transform.SetParent(Sango.Render.MapRender.modelRoot, false);
                 @object.transform.position = where;
                 @object.transform.localScale = scale;
                 @object.transform.localRotation = rot;

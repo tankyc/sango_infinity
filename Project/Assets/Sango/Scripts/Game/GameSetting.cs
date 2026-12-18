@@ -118,6 +118,7 @@ namespace Sango.Core
         /// 键盘移动速度
         /// </summary>
         public float KeyboardMoveSpeed { get; set; } = 300f;
+        public float ZoomSensitivity { get; set; } = 1.35f;
 
         /// <summary>
         /// 移动方式（0=手动，1=自动）
@@ -610,6 +611,7 @@ namespace Sango.Core
         public void ApplyControlSettings()
         {
             PlayerPrefs.SetFloat("KeyboardMoveSpeed", KeyboardMoveSpeed);
+            PlayerPrefs.SetFloat("ZoomSensitivity", ZoomSensitivity);
             PlayerPrefs.SetInt("MovementMode", MovementMode);
             PlayerPrefs.SetInt("MobileCancel1", MobileCancel ? 1 : 0);
             PlayerPrefs.SetInt("MapEdgeReserveCells", MapEdgeReserveCells);
@@ -698,6 +700,7 @@ namespace Sango.Core
 
             // 控制设置
             KeyboardMoveSpeed = PlayerPrefs.GetFloat("KeyboardMoveSpeed", 300f);
+            ZoomSensitivity = Mathf.Clamp(PlayerPrefs.GetFloat("ZoomSensitivity", 1.35f), .5f, 2.5f);
             MovementMode = PlayerPrefs.GetInt("MovementMode", 0);
             MobileCancel = PlayerPrefs.GetInt("MobileCancel1", 1) == 1;
             MapEdgeReserveCells = PlayerPrefs.GetInt("MapEdgeReserveCells", 20);
@@ -740,6 +743,7 @@ namespace Sango.Core
             IsPostProcessingEnabled = false;
 
             // 控制设置
+            ZoomSensitivity = 1.35f;
             KeyboardMoveSpeed = 300f;
             MovementMode = 0;
             MobileCancel = true;
@@ -992,6 +996,11 @@ namespace Sango.Core
                 KeyboardMoveSpeed = value;
             });
 
+            setting.AddSliderItem("双指缩放灵敏度", ZoomSensitivity, .5f, 2.5f, value =>
+            {
+                ZoomSensitivity = value;
+            });
+
             // 移动方式选择
             setting.AddTitle("移动方式");
             setting.AddToggleGroupItem("移动方式", MovementMode, new List<string> { "手动", "自动" }, (value) =>
@@ -1124,6 +1133,7 @@ namespace Sango.Core
             IsPostProcessingEnabled = false;
 
             // 控制设置
+            ZoomSensitivity = 1.35f;
             KeyboardMoveSpeed = 300f;
             MobileCancel = true;
             MovementMode = 0;
@@ -1172,6 +1182,7 @@ namespace Sango.Core
                 QualityLevel = QualityLevel,
                 IsPostProcessingEnabled = IsPostProcessingEnabled,
                 KeyboardMoveSpeed = KeyboardMoveSpeed,
+                ZoomSensitivity = ZoomSensitivity,
                 MovementMode = MovementMode,
                 MapEdgeReserveCells = MapEdgeReserveCells,
                 Language = Language,
@@ -1208,6 +1219,7 @@ namespace Sango.Core
             QualityLevel = snapshot.QualityLevel;
             IsPostProcessingEnabled = snapshot.IsPostProcessingEnabled;
             KeyboardMoveSpeed = snapshot.KeyboardMoveSpeed;
+            ZoomSensitivity = snapshot.ZoomSensitivity;
             MovementMode = snapshot.MovementMode;
             MapEdgeReserveCells = snapshot.MapEdgeReserveCells;
             Language = snapshot.Language;
@@ -1331,6 +1343,7 @@ namespace Sango.Core
         /// 键盘移动速度
         /// </summary>
         public float KeyboardMoveSpeed { get; set; }
+        public float ZoomSensitivity { get; set; } = 1.35f;
         public bool MobileCancel { get; set; }
 
         /// <summary>

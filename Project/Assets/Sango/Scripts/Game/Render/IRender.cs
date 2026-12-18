@@ -6,6 +6,7 @@ namespace Sango.Render
     public interface IRender
     {
         bool IsVisible();
+        bool IsEffectVisible();
         SangoObject Owener { get; set; }
         MapObject MapObject { get; set; }
         Vector3 GetPosition();

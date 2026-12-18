@@ -52,8 +52,8 @@ namespace Sango.Core.Player
                     // 在部队中不可流放 —— `is_unitize()`
                     if (x.mBelongTroop != null)
                         return;
-                    // 任务进行中不可流放 —— `is_absent()`（order_timer_ != 0）
-                    if (x.missionCounter != 0)
+                    // 任务进行中不可流放 —— `is_absent()`（missionType != 0）
+                    if (x.missionType != 0)
                         return;
                     // 事件 / NPC / 异族不参与人事处置
                     if (x.IsSpecialPerson)
@@ -95,13 +95,6 @@ namespace Sango.Core.Player
                 return;
             }
 
-            GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay, $"再见了!!", () =>
-            {
-                // 暂时直接招募
-                Done();
-
-            }, null, person_list[0]);
-
             string content = "";
             if (person_list.Count > 1)
             {
@@ -111,51 +104,49 @@ namespace Sango.Core.Player
             {
                 content = $"流放了{person_list[0].ColorName}!";
             }
-            GameDialog.Instance.Open(GameDialog.DialogStyle.ClickSay, content, () =>
+
+            int techPointDelta = 0;
+            for (int i = 0; i < person_list.Count; i++)
             {
-                int techPointDelta = 0;
-                for (int i = 0; i < person_list.Count; i++)
+                Person person = person_list[i];
+
+                // 技巧点增减：`Σ五维 / 100 + 5`，**流放武将扣、释放俘虏加**。
+                // 对齐 exec_banish_command（s11_sys_person_order_kunshu.cpp:1255-1288）。
+                int statSum = (person.command != null ? person.command.baseValue : 0)
+                            + (person.strength != null ? person.strength.baseValue : 0)
+                            + (person.intelligence != null ? person.intelligence.baseValue : 0)
+                            + (person.politics != null ? person.politics.baseValue : 0)
+                            + (person.glamour != null ? person.glamour.baseValue : 0);
+                int delta = statSum / 100 + 5;
+
+                if (person.IsPrisoner)
                 {
-                    Person person = person_list[i];
-
-                    // 技巧点增减：`Σ五维 / 100 + 5`，**流放武将扣、释放俘虏加**。
-                    // 对齐 exec_banish_command（s11_sys_person_order_kunshu.cpp:1255-1288）。
-                    int statSum = (person.command != null ? person.command.baseValue : 0)
-                                + (person.strength != null ? person.strength.baseValue : 0)
-                                + (person.intelligence != null ? person.intelligence.baseValue : 0)
-                                + (person.politics != null ? person.politics.baseValue : 0)
-                                + (person.glamour != null ? person.glamour.baseValue : 0);
-                    int delta = statSum / 100 + 5;
-
-                    if (person.IsPrisoner)
-                    {
-                        person.Escape(EscapeType.Released, TargetForce);
-                        techPointDelta += delta;
-                    }
-                    else
-                    {
-                        // 【归属治理】流放 = 下野 + 落到临近都市，统一走 PersonStateSystem.LeaveToWild：
-                        // 无主武将没有户口（BelongCity 为空），位置只记 CurrentCity。
-                        City dest = TargetCity.RandomNerghbor();
-                        if (dest == null)
-                            dest = TargetCity;
-                        PersonStateSystem.LeaveToWild(person, dest, PersonChangeReason.LeftToWild);
-                        TargetForce.PersonCount--;
-                        techPointDelta -= delta;
-                    }
+                    person.Escape(EscapeType.Released, TargetForce);
+                    techPointDelta += delta;
                 }
-
-                if (techPointDelta != 0)
-                    TargetForce.GainTechniquePoint(techPointDelta);
-
-                TargetForce.ForEachCorps(x =>
+                else
                 {
-                    x.CheckValid();
-                });
+                    // 【归属治理】流放 = 下野 + 落到临近都市，统一走 PersonStateSystem.LeaveToWild：
+                    // 无主武将没有户口（BelongCity 为空），位置只记 CurrentCity。
+                    City dest = TargetCity.RandomNerghbor();
+                    if (dest == null)
+                        dest = TargetCity;
+                    PersonStateSystem.LeaveToWild(person, dest, PersonChangeReason.LeftToWild);
+                    TargetForce.PersonCount--;
+                    techPointDelta -= delta;
+                }
+            }
 
-                Done();
+            if (techPointDelta != 0)
+                TargetForce.GainTechniquePoint(techPointDelta);
 
-            }, 56);
+            TargetForce.ForEachCorps(x =>
+            {
+                x.CheckValid();
+            });
+
+            Done();
+            GameDialog.Instance.Open(GameDialog.DialogStyle.ClickSay, content, null, 56);
         }
 
         public override void OnBack(ICommandEvent whoGone)

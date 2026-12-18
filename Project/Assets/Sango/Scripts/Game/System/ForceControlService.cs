@@ -191,6 +191,7 @@ namespace Sango.Core
             // 此时 CurRunForce 一定不是它，所以"结束回合按钮 / 玩家信息面板"这些跟随当前行动势力的
             // 界面控件不需要额外刷一遍 —— 等轮到它时 OnForceTurnStart 会按新归属自己刷新。
             force.IsPlayer = playerControlled;
+            FogSystem.Instance?.OnVariablesChanged();
 
             // 接管方提到本大回合行动队列队首，避免白等一整个大回合；
             // 已行动过的势力不在队列里，PromoteForceToRunQueueHead 自己会返回 false，

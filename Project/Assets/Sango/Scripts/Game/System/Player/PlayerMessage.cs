@@ -406,6 +406,10 @@ namespace Sango.Core.Player
             if (person == null || force == null || city == null)
                 return;
 
+            if (FogIntel.IsActive && !FogIntel.IsEditorBypass
+                && !FogIntel.IsPlayerOrAlly(city.BelongForce) && !FogIntel.CanSeeCityDetail(city))
+                return;
+
             if (force.IsPlayer)
             {
                 AddTextMessage($"【求仕】{person.ColorName}慕名来投，已加入{force.ColorName}。",
@@ -501,6 +505,11 @@ namespace Sango.Core.Player
             // 直接解引用 IsCurPlayer / ColorName 会空引用崩溃，这里跳过该条消息。
             Force attackForce = troop != null ? troop.BelongForce : null;
             if (attackForce == null)
+                return;
+
+            if (FogIntel.IsActive && !FogIntel.IsEditorBypass
+                && !FogIntel.IsPlayerOrAlly(attackForce) && !FogIntel.IsPlayerOrAlly(lastForce)
+                && FogIntel.GetCityVisibility(city) < FogVisibility.Visible)
                 return;
 
             bool isAttackCurPlayer = attackForce.IsCurPlayer;

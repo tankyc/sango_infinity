@@ -2003,6 +2003,17 @@ namespace Sango.Core
                         else
                         {
                             // 修复一下
+                            if (CurrentCity == null)
+                            {
+                                CurrentCity = BelongForce?.CapitalCity ?? RandomCity(scenario);
+                                if (CurrentCity == null)
+                                {
+                                    state = (int)PersonStateType.Unemployed;
+                                    BelongCorps = null;
+                                    BelongCity = null;
+                                    break;
+                                }
+                            }
                             if (CurrentCity.IsSameForce(this))
                             {
                                 BelongCity = CurrentCity;
@@ -2582,7 +2593,7 @@ namespace Sango.Core
                             if (receiverForce == null || !receiverForce.IsAlive || receiverForce.CapitalCity != targetCity)
                             {
                                 // 完成任务，返回原城市
-                                SetMission(MissionType.PersonReturn, BelongCity);
+                                SetReturnHomeMission();
                                 return;
                             }
                             DiplomacyActionType actionType = (DiplomacyActionType)missionParams2;
@@ -2598,7 +2609,7 @@ namespace Sango.Core
                             }
 
                             // 完成任务，返回原城市
-                            SetMission(MissionType.PersonReturn, BelongCity);
+                            SetReturnHomeMission();
                         }
                     }
                     break;
@@ -2740,20 +2751,17 @@ namespace Sango.Core
         public void SetReturnHomeMission()
         {
             City homeCity = BelongCity;
-            if (homeCity == null)
+            if (homeCity == null
+                || homeCity.BelongForce != BelongForce
+                || (CurrentCity != null && !PersonStateSystem.IsCityReachable(CurrentCity, homeCity)))
             {
-                // 【这里绝不能只 ClearMission】
-                // 无户口的人多半还在半路上（城陷 / 被俘过 / 势力解散都会把 BelongCity 置空）。
-                // missionType 一旦归零，UpdateActors 就不再推进他，
-                // 归属巡检也只查"在籍名册"，不会给零任务的人补返程 ——
-                // 结果就是"任务显示 0、人停在半路、再也没人管"，正是玩家说的"出去回不来"。
-                //
-                // PersonStateSystem.ReturnHome 会做完整事务：
-                //   · 无势力 → LeaveToWild（就地落野，落到 CurrentCity，后续由搜索/登用接管）
-                //   · 有势力 → 改返本势力都城（户口失效时的原版口径）
-                //   · 已在所属城 → 才允许只清任务
-                // 它内部不会回调本方法，无递归风险。
                 PersonStateSystem.ReturnHome(this);
+                return;
+            }
+
+            if (CurrentCity == homeCity)
+            {
+                ClearMission();
                 return;
             }
 
@@ -3081,27 +3089,35 @@ namespace Sango.Core
                         else if (Mother != null)
                             belongP = Mother;
 
-                        if (belongP != null)
+                        if (belongP != null && belongP.IsAlive && !belongP.IsDead)
                         {
-                            if (belongP.BelongForce != null)
+                            Force belongForce = belongP.BelongForce;
+                            if (belongForce != null && belongForce.IsAlive)
                             {
-                                Force belongForce = belongP.BelongForce;
-                                BelongCorps = belongForce.CapitalCorps;
-                                BelongCity = belongForce.CapitalCity;
-                                CurrentCity = BelongCity;
-                                BelongCity.AddPerson(this);
-                                BelongCity.freePersons.Add(this);
-                                state = (int)PersonStateType.Normal;
-                                loyalty = 100;
-                                if (IsPlayer)
+                                City debutCity = belongForce.CapitalCity;
+                                if (debutCity == null || debutCity.BelongForce != belongForce || debutCity.BelongCorps == null)
+                                    debutCity = PersonStateSystem.FindReachableCityOfForce(belongForce, null);
+
+                                if (debutCity != null && debutCity.BelongCorps != null)
                                 {
-                                    RenderEvent.Instance.Add(new PersonGrowupEvent()
+                                    CurrentCity = debutCity;
+                                    PersonStateSystem.Recruit(this, debutCity, PersonChangeReason.Employed);
+                                    ClearMission();
+                                    if (CurrentCity != debutCity)
+                                        ChangeCurrentCity(debutCity);
+                                    if (!debutCity.freePersons.Contains(this))
+                                        debutCity.freePersons.Add(this);
+                                    loyalty = 100;
+                                    if (IsPlayer)
                                     {
-                                        father = belongP,
-                                        person = this
-                                    });
+                                        RenderEvent.Instance.Add(new PersonGrowupEvent()
+                                        {
+                                            father = belongP,
+                                            person = this
+                                        });
+                                    }
+                                    return base.OnTurnStart(scenario);
                                 }
-                                return base.OnTurnStart(scenario);
                             }
                         }
 
@@ -3630,8 +3646,18 @@ namespace Sango.Core
             {
                 if (dest.BelongCorps != BelongCorps)
                 {
+                    Corps prevCorps = BelongCorps;
                     SetStateNormal();
-                    BelongCorps.NeedUpdateCommander();
+                    if (prevCorps != null)
+                    {
+                        if (prevCorps.mComander == this)
+                            prevCorps.mComander = null;
+                        if (prevCorps.Comander == Id)
+                            prevCorps.Comander = 0;
+                        if (prevCorps.playerCommanderId == Id)
+                            prevCorps.playerCommanderId = 0;
+                        prevCorps.NeedUpdateCommander();
+                    }
                 }
                 else
                 {
@@ -3641,8 +3667,20 @@ namespace Sango.Core
             }
             else if (IsLeader)
             {
+                City oldHome = BelongCity;
                 SetStateNormal();
-                BelongCity?.NeedUpdateLeader();
+                if (oldHome != null && oldHome != dest)
+                {
+                    if (oldHome.Leader == this)
+                    {
+                        oldHome.Leader = null;
+                        oldHome.UpdateNewLeader();
+                    }
+                    else
+                    {
+                        oldHome.NeedUpdateLeader();
+                    }
+                }
             }
             else if (IsGovernor)
             {
@@ -3783,7 +3821,9 @@ namespace Sango.Core
                 {
                     if (last.Leader == this)
                     {
-                        // 本人就是旧城太守：旧城名册里已经摘掉他，立刻重选
+                        // 本人就是旧城太守：先卸任身份再摘指针，立即重选新太守
+                        if (IsLeader)
+                            SetStateNormal();
                         last.Leader = null;
                         last.UpdateNewLeader();
                     }
@@ -4125,20 +4165,11 @@ namespace Sango.Core
                 else
                     CurrentCity?.RemoveCaptive(this);
                 JoinToForce(targetCity);
-                SetMission(MissionType.PersonReturn, targetCity);
+                if (BelongForce == targetCity.BelongForce && CurrentCity != null && CurrentCity != targetCity && missionType == 0)
+                    SetMission(MissionType.PersonReturn, targetCity);
             }
             else
             {
-                // 【修复】在野/未发现武将的 CurrentCity 可能为 null（部队溃灭时无户口成员的中间态），
-                // 直接解引用 RemoveWildPerson 会空引用崩溃。判空跳过移除即可：后续 JoinToForce -> Recruit
-                // 会统一把 CurrentCity 落到目标城。
-                if (IsWild)
-                    CurrentCity?.RemoveWildPerson(this);
-                else if (Invisible)
-                    CurrentCity?.RemoveInvisiblePerson(this);
-                else
-                    BelongCity?.RemovePerson(this);
-
                 // 部队中
                 if (mBelongTroop != null)
                 {
@@ -4146,25 +4177,9 @@ namespace Sango.Core
                     // 部队主将
                     if (this == troop.Leader)
                     {
-                        // 【不能再用 mBelongTroop 属性取第二次 —— 线上 NRE 根因】
-                        // troop.JoinToForce -> Leader.JoinToForce -> PersonStateSystem.Recruit
-                        // 的"摘部队"分支（PersonStateSystem.cs:328-329）会调 Troop.RemovePerson(this)，
-                        // 而 RemovePerson 在武将全部离队时把 Leader 置空并走 ClearWithBelongCity
-                        // 完整收尾（Troop.cs:3752-3772），顺手把 this.mBelongTroop 置为 null。
-                        // 所以返回后 `mBelongTroop.ActionOver` 必然空引用。
-                        //
-                        // 异常栈（Player 日志 / IL2CPP）：
-                        //   NullReferenceException at Person.BeRecruitInternal ... Person.cs:3565
-                        //   at Person.BeRecruit ... Person.cs:3490
-                        //   at Person.JobRecruitPerson ... at CityRecruitPersonEvent.Enter
-                        // 它被 BeRecruit 的 catch 吞掉后，整次归顺变成"静默失败"：
-                        // 武将没换势力，但外层仍按成功结果播报，且每尝试一次刷一屏带栈错误日志。
-                        //
-                        // 原版对应位置（s11_sys_scen_person.cpp:432-462）在 join_force 之后
-                        // 只用 unit 的局部引用做收尾（unit_set_order(Retreat)），不会回头取
-                        // person->get_unit_id() —— 这里改为全程持有局部 troop 变量，同一口径。
-                        troop.JoinToForce(targetCity);
-                        // 部队此时已在换旗过程中被收尾（Clear），这里只落一个状态位，不解引用任何属性
+                        if (!troop.JoinToForce(targetCity))
+                            return false;
+                        // 部队此时已完成换旗，这里只落一个状态位
                         troop.ActionOver = true;
                     }
                     else
@@ -4172,16 +4187,18 @@ namespace Sango.Core
                         troop.RemovePerson(this);
                         ChangeCurrentCity(troop.CurrentCity);
                         JoinToForce(targetCity);
-                        SetMission(MissionType.PersonReturn, targetCity);
+                        if (BelongForce == targetCity.BelongForce && CurrentCity != null && CurrentCity != targetCity && missionType == 0)
+                            SetMission(MissionType.PersonReturn, targetCity);
                         troop.ResetActionAndStatus();
                     }
                     troop.Render?.UpdateRender();
                 }
                 else
                 {
-                    // 有归属
+                    // 有归属 / 在野 / 未发现（名册清理与返程均由 JoinToForce -> Recruit 统一事务完成）
                     JoinToForce(targetCity);
-                    SetMission(MissionType.PersonReturn, targetCity);
+                    if (BelongForce == targetCity.BelongForce && CurrentCity != null && CurrentCity != targetCity && missionType == 0)
+                        SetMission(MissionType.PersonReturn, targetCity);
                 }
             }
             ActionOver = true;
@@ -4197,16 +4214,19 @@ namespace Sango.Core
         /// 加入某个势力,需要指定一个城市
         /// </summary>
         /// <param name="city"></param>
-        public bool JoinToForce(City city)
+        public bool JoinToForce(City city, bool keepTroop = false)
         {
+            if (city == null || city.BelongForce == null)
+                return false;
+
             bool isSameCity = CurrentCity == city;
 
             // 【归属治理】加入势力统一走 PersonStateSystem.Recruit（对应 Open311 的 person_change_force）。
-            // 原先这里直接给 BelongCity/BelongCorps/BelongForce 三连赋 + 手改 state，
-            // 会漏掉四件事：旧城 allPersons 的摘除、在野/未发现/俘虏名册的摘除、
-            // 部队字段的清理、在途命令的取消，从而留下
-            // "人在新城的名单里、旧城也还挂着一份"的双份脏数据。
-            PersonStateSystem.Recruit(this, city, PersonChangeReason.Employed);
+            PersonStateSystem.Recruit(this, city, PersonChangeReason.Employed, keepTroop);
+
+            // 若归顺被拦截（如在位君主保护），不得篡改官职或功绩
+            if (BelongForce == null || BelongForce != city.BelongForce)
+                return false;
 
             // 无官职表（剧本数据缺失 / 尚未加载 CommonData）时直接跳过，
             // 不能让一次登用把整条演出链带崩
@@ -5798,19 +5818,35 @@ namespace Sango.Core
 
             }
 
+            Force formerForce = BelongForce;
+            Corps formerCorps = BelongCorps;
+            City formerBelongCity = BelongCity;
+
+            if (formerForce != null && formerForce.mCounsellor == this)
+                formerForce.ChangeCounsellor(null);
+
+            if (formerCorps != null && (formerCorps.mComander == this || formerCorps.Comander == Id || formerCorps.playerCommanderId == Id))
+            {
+                formerCorps.mComander = null;
+                formerCorps.Comander = 0;
+                if (formerCorps.playerCommanderId == Id)
+                    formerCorps.playerCommanderId = 0;
+                formerCorps.NeedUpdateCommander();
+            }
+
+            if (formerBelongCity != null && formerBelongCity.Leader == this)
+                formerBelongCity.Leader = null;
+
             BelongForce?.BeCaptiveList.Remove(this);
 
-            // 死亡武将不再参与任何部队与建造
+            // 先于清空 BelongCorps 调用 ClearMission，确保从原势力 MissionPersons 中注销
+            ClearMission();
+
+            // 死亡武将不再参与任何部队与建造，并清空所属城市与军团
             mBelongTroop = null;
             workingBuilding = null;
+            BelongCity = null;
             BelongCorps = null;
-
-            // 【修复】任务也要一并清掉。回合推进只对 IsAlive 的武将跑 UpdateMission
-            // （Scenario.TurnEnd 里有 IsAlive 过滤），所以在途出使/施计的使者一旦阵亡，
-            // missionType 就永远停在非 0 上：IsFree 恒为 false 还在其次，
-            // 真正的问题是 CityStrategyManager.IsCityStrategyInProgress 只按 missionType 判重、
-            // 不查存活 —— 死掉的使者会永久挡住同一目标城的流言/二虎竞食，外交任务同样悬挂。
-            ClearMission();
 
             // 【死亡播报】派发时机：本人已脱离部队/军团/名册、state 已是 Dead，
             // 但**还没有**走君主继承与势力灭亡 —— 这样消息栏的顺序是

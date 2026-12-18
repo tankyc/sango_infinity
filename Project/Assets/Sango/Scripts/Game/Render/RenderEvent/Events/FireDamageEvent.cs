@@ -54,10 +54,10 @@ namespace Sango.Render
         public override bool IsVisible()
         {
             if (targetTroop != null && targetTroop.IsAlive)
-                return targetTroop.Render.IsVisible();
+                return targetTroop.Render != null && targetTroop.Render.IsEffectVisible();
 
             if (targetBuilding != null && targetBuilding.IsAlive)
-                return targetBuilding.Render.IsVisible();
+                return targetBuilding.Render != null && targetBuilding.Render.IsEffectVisible();
 
             return false;
         }

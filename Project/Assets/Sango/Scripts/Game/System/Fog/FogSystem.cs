@@ -46,16 +46,10 @@ namespace Sango.Core
         /// <summary>当前可见位图（易失）</summary>
         public BitArray Visible { get; private set; }
 
-        /// <summary>
-        /// 当前可见的软 alpha（0~255，易失）。
-        /// 视野半径内为 255，半径外一圈按到视野源中心的连续距离衰减；直接送 shader 做黑雾渐变。
-        /// </summary>
-        public byte[] SoftVisible { get; private set; }
-
         /// <summary>每格视野源覆盖计数（易失）</summary>
         int[] visibleRef;
 
-        /// <summary>已探索位是否在本轮被改写（用于增量写回存档）</summary>
+        /// <summary>已探索位是否在本轮被改写（用于存档时写回）</summary>
         public bool exploredDirty;
 
         /// <summary>用一个尺寸初始化/重置状态（重开地图或换剧本时调用）。</summary>
@@ -66,34 +60,8 @@ namespace Sango.Core
             int count = System.Math.Max(0, width) * System.Math.Max(0, height);
             Explored = new BitArray(count);
             Visible = new BitArray(count);
-            SoftVisible = new byte[count];
             visibleRef = new int[count];
             exploredDirty = false;
-        }
-
-        /// <summary>清空软可见 alpha（每次从视野源重建时调用）。</summary>
-        public void ClearSoftVisible()
-        {
-            if (SoftVisible != null)
-                System.Array.Clear(SoftVisible, 0, SoftVisible.Length);
-        }
-
-        /// <summary>取同一格上所有视野源的软可见最大值（重叠视野取最亮）。</summary>
-        public void SetSoftVisible(int x, int y, byte alpha)
-        {
-            if (SoftVisible == null || !InBounds(x, y))
-                return;
-            int idx = Index(x, y);
-            if (alpha > SoftVisible[idx])
-                SoftVisible[idx] = alpha;
-        }
-
-        /// <summary>直接覆盖某格软 alpha（增量重算局部区域时，需要把旧贡献降下来）。</summary>
-        public void SetSoftVisibleExact(int x, int y, byte alpha)
-        {
-            if (SoftVisible == null || !InBounds(x, y))
-                return;
-            SoftVisible[Index(x, y)] = alpha;
         }
 
         /// <summary>把坐标压成扁平下标。调用方负责保证 x/y 合法。</summary>
@@ -252,12 +220,9 @@ namespace Sango.Core
         BitArray committedVisible;
         BitArray committedExplored;
         BitArray committedLandmark;
-        byte[] committedSoftVisible;
         bool forceNextCommit;
 
-        // ---- 视野源缓存与软遮罩增量重算 -------------------------------------
-        // 全量刷新时复用同一份视野源列表并一次算出硬视野 + 软 alpha；
-        // 玩家 / 同盟部队单格移动时只重算旧、新视野覆盖到的格，不再全图重算所有源。
+        // ---- 视野源缓存 -----------------------------------------------------
         struct VisionSource
         {
             public Cell center;
@@ -265,14 +230,23 @@ namespace Sango.Core
         }
         readonly List<VisionSource> visionSourceCache = new List<VisionSource>(128);
         readonly List<Hexagon.Hex> spiralHexCache = new List<Hexagon.Hex>(64);
-        readonly List<Cell> dirtySoftCells = new List<Cell>(128);
-        BitArray softDirtyMask;
-        bool softVisibilityPrepared;
         int lastVisionSourceSignature;
         bool hasVisionSourceSignature;
         // 逐位图比较用的临时 int 缓冲（BitArray.CopyTo 按 32 位字复制，避免逐位索引的额外开销）。
         int[] compareBitsBufferA;
         int[] compareBitsBufferB;
+
+        // ---- 玩家视野侧势力 O(1) 缓存 & 已发现势力记忆 ----------------------
+        readonly HashSet<int> playerSideForceIds = new HashSet<int>();
+        bool playerSideCacheDirty = true;
+        readonly HashSet<int> knownForceIds = new HashSet<int>();
+        bool knownForcesDirty;
+
+        /// <summary>
+        /// 最近一次玩家侧部队换格时，是否新发现了此前处于视野外的敌方部队或敌方设施。
+        /// 供 PlayerTroopMoveRunner 在单步移动落地后判定是否立即中断后续移动。
+        /// </summary>
+        public bool LastStepDiscoveredHiddenEnemy { get; private set; }
 
         /// <summary>
         /// 剧本是否正处于收尾清场阶段（见 <see cref="BeginScenarioShutdown"/>）。
@@ -323,6 +297,7 @@ namespace Sango.Core
             GameEvent.OnDiplomacyAlliance += OnDiplomacyVisionChanged;
             GameEvent.OnDiplomacyDeclareWar += OnDiplomacyVisionChanged;
             GameEvent.OnDiplomacyBreakAlliance += OnDiplomacyVisionChanged;
+            GameEvent.OnDiplomacyTruce += OnDiplomacyTruce;
         }
 
         /// <summary>系统清理：退订，避免重开游戏时重复订阅。</summary>
@@ -343,7 +318,12 @@ namespace Sango.Core
             GameEvent.OnDiplomacyAlliance -= OnDiplomacyVisionChanged;
             GameEvent.OnDiplomacyDeclareWar -= OnDiplomacyVisionChanged;
             GameEvent.OnDiplomacyBreakAlliance -= OnDiplomacyVisionChanged;
+            GameEvent.OnDiplomacyTruce -= OnDiplomacyTruce;
             ResetEnemyVisionTracking();
+            InvalidatePlayerSideCache();
+            knownForceIds.Clear();
+            knownForcesDirty = false;
+            LastStepDiscoveredHiddenEnemy = false;
             worldReady = false;
             exploredBackupBeforeAll = null;
             allExploredApplied = false;
@@ -360,6 +340,10 @@ namespace Sango.Core
         {
             // 新剧本 / 读档先静默重建敌军可见性基线，已进入视野的部队不算“第一次进入”。
             ResetEnemyVisionTracking();
+            InvalidatePlayerSideCache();
+            knownForceIds.Clear();
+            knownForcesDirty = false;
+            LastStepDiscoveredHiddenEnemy = false;
             worldReady = false;
             exploredBackupBeforeAll = null;
             allExploredApplied = false;
@@ -377,6 +361,17 @@ namespace Sango.Core
             if (scenario.fogExploredData != null)
                 State.UnpackExplored(scenario.fogExploredData);
 
+            // 恢复已发现势力存档，并对老存档（fogKnownForceIds == null）自动补齐基线。
+            if (scenario.fogKnownForceIds != null)
+            {
+                for (int i = 0; i < scenario.fogKnownForceIds.Length; i++)
+                {
+                    if (scenario.fogKnownForceIds[i] > 0)
+                        knownForceIds.Add(scenario.fogKnownForceIds[i]);
+                }
+            }
+            InitKnownForcesBaseline(scenario);
+
             worldReady = true;
             RefreshAll(writeBackSave: false);
         }
@@ -386,40 +381,168 @@ namespace Sango.Core
         {
             if (!worldReady)
                 return;
+            InvalidatePlayerSideCache();
             // 颜色 / 视野半径等剧本参数可能变了，即使位图相同也必须重新推给渲染层。
             forceNextCommit = true;
-            RefreshAll(writeBackSave: true);
+            RefreshAll(writeBackSave: false);
         }
 
         // ------------------------------------------------------------------
-        // 视野源工具
+        // 视野源工具 & 缓存
         // ------------------------------------------------------------------
 
-        /// <summary>
-        /// 是否属于玩家视野侧：玩家势力本身，或与任一存活玩家势力存在有效同盟的势力。
-        /// 【停战不共享视野】只认 AllianceType.Alliance，绝不把 Truce 算进来。
-        /// </summary>
-        static bool IsPlayerSide(Force force)
+        /// <summary>使玩家侧势力缓存失效。</summary>
+        public void InvalidatePlayerSideCache()
         {
-            if (force == null || !force.IsAlive)
-                return false;
-            if (force.IsPlayer)
-                return true;
+            playerSideCacheDirty = true;
+        }
 
+        void RebuildPlayerSideCache()
+        {
+            playerSideForceIds.Clear();
+            playerSideCacheDirty = false;
             Scenario scenario = Scenario.Cur;
             if (scenario == null || scenario.forceSet == null)
-                return false;
+                return;
 
             for (int i = 0; i < scenario.forceSet.Count; i++)
             {
                 Force player = scenario.forceSet[i];
-                if (player == null || player == force || !player.IsPlayer || !player.IsAlive)
+                if (player == null || !player.IsPlayer || !player.IsAlive)
                     continue;
-                // CheckAlliance(type) 已按 leftCount 过滤到期协议；这里只认同盟，不认停战。
-                if (force.CheckAlliance(player, AllianceType.Alliance) != null)
-                    return true;
+                playerSideForceIds.Add(player.Id);
             }
-            return false;
+
+            if (playerSideForceIds.Count == 0)
+                return;
+
+            for (int i = 0; i < scenario.forceSet.Count; i++)
+            {
+                Force force = scenario.forceSet[i];
+                if (force == null || !force.IsAlive || playerSideForceIds.Contains(force.Id))
+                    continue;
+                for (int j = 0; j < scenario.forceSet.Count; j++)
+                {
+                    Force player = scenario.forceSet[j];
+                    if (player == null || !player.IsPlayer || !player.IsAlive)
+                        continue;
+                    if (force.CheckAlliance(player, AllianceType.Alliance) != null
+                        || player.CheckAlliance(force, AllianceType.Alliance) != null)
+                    {
+                        playerSideForceIds.Add(force.Id);
+                        break;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// O(1) 查询是否属于玩家视野侧：玩家势力本身，或与任一存活玩家势力存在有效同盟的势力。
+        /// 【停战不共享视野】只认 AllianceType.Alliance，绝不把 Truce 算进来。
+        /// </summary>
+        public bool IsPlayerSideCached(Force force)
+        {
+            if (force == null || !force.IsAlive)
+                return false;
+            if (playerSideCacheDirty)
+                RebuildPlayerSideCache();
+            return playerSideForceIds.Contains(force.Id);
+        }
+
+        bool IsPlayerSide(Force force)
+        {
+            return IsPlayerSideCached(force);
+        }
+
+        /// <summary>玩家是否已发现该势力。</summary>
+        public bool IsForceKnown(Force force)
+        {
+            if (force == null)
+                return false;
+            if (IsPlayerSideCached(force))
+                return true;
+            return knownForceIds.Contains(force.Id);
+        }
+
+        /// <summary>登记某势力已被玩家发现。</summary>
+        public void MarkForceKnown(Force force)
+        {
+            if (force == null || force.Id <= 0 || !force.IsAlive)
+                return;
+            if (knownForceIds.Add(force.Id))
+                knownForcesDirty = true;
+        }
+
+        /// <summary>为老存档或新开局补齐已知势力基线（玩家自身、盟友/停战方、已探索城池所属势力）。</summary>
+        void InitKnownForcesBaseline(Scenario scenario)
+        {
+            if (scenario == null)
+                return;
+
+            if (scenario.forceSet != null)
+            {
+                for (int i = 0; i < scenario.forceSet.Count; i++)
+                {
+                    Force force = scenario.forceSet[i];
+                    if (force == null || !force.IsAlive)
+                        continue;
+                    if (IsPlayerSideCached(force))
+                    {
+                        knownForceIds.Add(force.Id);
+                        continue;
+                    }
+                    for (int j = 0; j < scenario.forceSet.Count; j++)
+                    {
+                        Force player = scenario.forceSet[j];
+                        if (player == null || !player.IsPlayer || !player.IsAlive)
+                            continue;
+                        if (force.CheckAlliance(player, AllianceType.Alliance) != null
+                            || force.CheckAlliance(player, AllianceType.Truce) != null
+                            || player.CheckAlliance(force, AllianceType.Alliance) != null
+                            || player.CheckAlliance(force, AllianceType.Truce) != null)
+                        {
+                            knownForceIds.Add(force.Id);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (State != null && scenario.citySet != null)
+            {
+                for (int i = 0; i < scenario.citySet.Count; i++)
+                {
+                    City city = scenario.citySet[i];
+                    if (city == null || !city.IsAlive || city.BelongForce == null)
+                        continue;
+                    if (State.IsExplored(city.x, city.y))
+                        knownForceIds.Add(city.BelongForce.Id);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 仅在存档快照生成前由 Scenario.CreateSaveSnapshot 调用：
+        /// 将已探索位图与已发现势力列表延迟打包写入存档字段。
+        /// </summary>
+        public void WriteBackSaveData(Scenario scenario)
+        {
+            if (scenario == null || State == null || !IsActive)
+                return;
+
+            if (!allExploredApplied && State.exploredDirty)
+            {
+                scenario.fogExploredData = State.PackExplored();
+                State.exploredDirty = false;
+            }
+
+            if (knownForcesDirty || scenario.fogKnownForceIds == null)
+            {
+                int[] ids = new int[knownForceIds.Count];
+                knownForceIds.CopyTo(ids);
+                scenario.fogKnownForceIds = ids;
+                knownForcesDirty = false;
+            }
         }
 
         /// <summary>根据兵种配置取部队视野半径，非正数回退到剧本默认值。</summary>
@@ -449,8 +572,13 @@ namespace Sango.Core
             for (int i = 0; i < spiralCache.Count; i++)
             {
                 Cell cell = spiralCache[i];
-                if (cell != null)
-                    state.AddVisible(cell.x, cell.y);
+                if (cell == null)
+                    continue;
+                state.AddVisible(cell.x, cell.y);
+                if (cell.building != null && cell.building.BelongForce != null)
+                    MarkForceKnown(cell.building.BelongForce);
+                if (cell.troop != null && cell.troop.IsAlive && cell.troop.BelongForce != null)
+                    MarkForceKnown(cell.troop.BelongForce);
             }
         }
 
@@ -556,43 +684,6 @@ namespace Sango.Core
                 AppendRingCells(map, center, r);
         }
 
-        /// <summary>只取半径外一圈（用于第 5 圈软 alpha）。</summary>
-        void FillRingCells(Map map, Cell center, int radius)
-        {
-            spiralCache.Clear();
-            if (map == null || center == null || radius <= 0)
-                return;
-            AppendRingCells(map, center, radius);
-        }
-
-        /// <summary>按到视野源中心的真实世界距离计算外圈 alpha。</summary>
-        static byte CalcSoftAlpha(Cell center, Cell cell, int radius, float gridSize)
-        {
-            float dist = UnityEngine.Vector3.Distance(center.Position, cell.Position) / gridSize;
-            float t = dist - radius;
-            if (t < 0f) t = 0f;
-            else if (t > 1f) t = 1f;
-            return (byte)(255f * (1f - t) + 0.5f);
-        }
-
-        /// <summary>
-        /// 按当前视野源重建软可见 alpha：半径内全亮，半径外一圈按到源的连续距离衰减。
-        /// 这替代了高斯模糊的边缘，条纹来自逐格卷积，改为解析距离后不再有行带。
-        /// </summary>
-        void RebuildSoftVisibility(Scenario scenario, ScenarioVariables variables)
-        {
-            if (State == null || scenario == null || scenario.Map == null)
-                return;
-
-            State.ClearSoftVisible();
-            CollectVisionSources(scenario, variables);
-            for (int i = 0; i < visionSourceCache.Count; i++)
-            {
-                VisionSource source = visionSourceCache[i];
-                AddSoftSource(source.center, source.radius, false);
-            }
-        }
-
         /// <summary>从缓存的视野源列表里移除一个指定站位与半径的源（只移除一个）。</summary>
         void RemoveCachedVisionSource(Cell center, int radius)
         {
@@ -607,122 +698,6 @@ namespace Sango.Core
                     continue;
                 visionSourceCache.RemoveAt(i);
                 return;
-            }
-        }
-
-        /// <summary>单个视野源对某格的软 alpha 贡献：半径内 255，外一圈按真实距离衰减。</summary>
-        static byte CalcSoftContribution(Cell cell, VisionSource source, float gridSize)
-        {
-            if (cell == null || source.center == null || source.radius < 0)
-                return 0;
-            int dist = cell.Cub.Distance(source.center.Cub);
-            if (dist <= source.radius)
-                return 255;
-            if (dist == source.radius + 1)
-                return CalcSoftAlpha(source.center, cell, source.radius, gridSize);
-            return 0;
-        }
-
-        /// <summary>把某视野源半径 + 1 内的格加入待重算集合，重复格只记一次。</summary>
-        void CollectSoftDirtyArea(Map map, Cell center, int radius)
-        {
-            if (map == null || center == null || radius < 0)
-                return;
-            FillSpiralCells(map, center, radius + 1);
-            for (int i = 0; i < spiralCache.Count; i++)
-            {
-                Cell cell = spiralCache[i];
-                if (cell == null)
-                    continue;
-                int idx = cell.x * State.Height + cell.y;
-                if (idx < 0 || idx >= softDirtyMask.Length || softDirtyMask[idx])
-                    continue;
-                softDirtyMask[idx] = true;
-                dirtySoftCells.Add(cell);
-            }
-        }
-
-        /// <summary>
-        /// 玩家 / 同盟部队单格移动时增量重算软 alpha：
-        /// 只把旧、新站位半径 + 1 的格标脏，再按更新后的视野源列表取每格最大贡献。
-        /// </summary>
-        void UpdateSoftVisibilityForTroopMove(Cell last, Cell dest, int radius)
-        {
-            if (State == null || Scenario.Cur == null || Scenario.Cur.Map == null)
-                return;
-            Map map = Scenario.Cur.Map;
-
-            // 同步缓存的视野源列表：OnTroopEnterCell 早于 troop.cell 写入，
-            // 不能在这里调用 CollectVisionSources，否则拿到的仍是移动前的旧站位。
-            if (last != null)
-                RemoveCachedVisionSource(last, radius);
-            if (dest != null)
-                AddVisionSource(dest, radius);
-
-            int maskLength = State.Width * State.Height;
-            if (softDirtyMask == null || softDirtyMask.Length != maskLength)
-                softDirtyMask = new BitArray(maskLength);
-            dirtySoftCells.Clear();
-            if (last != null)
-                CollectSoftDirtyArea(map, last, radius);
-            if (dest != null)
-                CollectSoftDirtyArea(map, dest, radius);
-
-            float gridSize = map.GridSize > 0f ? map.GridSize : 1f;
-            for (int i = 0; i < dirtySoftCells.Count; i++)
-            {
-                Cell cell = dirtySoftCells[i];
-                int idx = cell.x * State.Height + cell.y;
-                if (idx >= 0 && idx < softDirtyMask.Length)
-                    softDirtyMask[idx] = false;
-
-                byte alpha = 0;
-                for (int s = 0; s < visionSourceCache.Count; s++)
-                {
-                    byte value = CalcSoftContribution(cell, visionSourceCache[s], gridSize);
-                    if (value > alpha)
-                        alpha = value;
-                }
-                State.SetSoftVisibleExact(cell.x, cell.y, alpha);
-            }
-            softVisibilityPrepared = true;
-            // 视野源缓存已与逻辑同步：立即刷新签名，下个回合开始校验时可直接短路，
-            // 不再因为本回合部队移动过就额外做一次全图重算。
-            lastVisionSourceSignature = ComputeVisionSourceSignature();
-            hasVisionSourceSignature = true;
-        }
-
-        /// <summary>
-        /// 单个视野源的软 alpha：半径内 255，外圈按连续距离线性降到 0。
-        /// <paramref name="markVisible"/> 为 true 时顺带写硬视野位，供全量刷新一次遍历完成两套数据。
-        /// </summary>
-        void AddSoftSource(Cell center, int radius, bool markVisible)
-        {
-            if (center == null || radius < 0 || State == null || Scenario.Cur == null || Scenario.Cur.Map == null)
-                return;
-
-            Map map = Scenario.Cur.Map;
-            FillSpiralCells(map, center, radius);
-            for (int i = 0; i < spiralCache.Count; i++)
-            {
-                Cell cell = spiralCache[i];
-                if (cell == null)
-                    continue;
-                if (markVisible)
-                    State.AddVisible(cell.x, cell.y);
-                State.SetSoftVisible(cell.x, cell.y, 255);
-            }
-
-            // 半径之外再取一圈；用世界距离计算连续衰减，而不是按离散格号跳变。
-            FillRingCells(map, center, radius + 1);
-            float gridSize = map.GridSize > 0f ? map.GridSize : 1f;
-            for (int i = 0; i < spiralCache.Count; i++)
-            {
-                Cell cell = spiralCache[i];
-                if (cell == null)
-                    continue;
-                byte alpha = CalcSoftAlpha(center, cell, radius, gridSize);
-                State.SetSoftVisible(cell.x, cell.y, alpha);
             }
         }
 
@@ -798,16 +773,13 @@ namespace Sango.Core
 
             ApplyAllExploredOption(scenario);
             State.ClearVisible();
-            State.ClearSoftVisible();
 
-            // 一次遍历同时写硬视野与软 alpha，避免 RefreshAll 后再跑一遍 RebuildSoftVisibility。
             for (int i = 0; i < visionSourceCache.Count; i++)
             {
                 VisionSource source = visionSourceCache[i];
-                AddSoftSource(source.center, source.radius, true);
+                AddSource(State, source.center, source.radius);
             }
 
-            softVisibilityPrepared = true;
             lastVisionSourceSignature = signature;
             hasVisionSourceSignature = true;
             Commit(writeBackSave);
@@ -819,6 +791,7 @@ namespace Sango.Core
         /// </summary>
         void OnTroopEnterCell(Troop troop, Cell dest, Cell last)
         {
+            LastStepDiscoveredHiddenEnemy = false;
             if (!IsActive || State == null || troop == null)
                 return;
 
@@ -849,15 +822,43 @@ namespace Sango.Core
 
             ScenarioVariables variables = Scenario.Cur.Variables;
             int sight = SightOf(troop, variables);
+
+            // 在修改视野位图之前，检查目标格新视野范围内是否存在此前不可见的敌军或敌方设施。
+            if (dest != null && Scenario.Cur != null && Scenario.Cur.Map != null)
+            {
+                FillSpiralCells(Scenario.Cur.Map, dest, sight);
+                for (int i = 0; i < spiralCache.Count; i++)
+                {
+                    Cell c = spiralCache[i];
+                    if (c == null || State.IsVisible(c.x, c.y))
+                        continue;
+                    if (c.troop != null && c.troop.IsAlive && !IsPlayerSide(c.troop.BelongForce))
+                    {
+                        LastStepDiscoveredHiddenEnemy = true;
+                        break;
+                    }
+                    if (c.building != null && !c.building.IsCityBase()
+                        && c.building.BelongForce != null && !IsPlayerSide(c.building.BelongForce))
+                    {
+                        LastStepDiscoveredHiddenEnemy = true;
+                        break;
+                    }
+                }
+            }
+
             if (last != null)
                 RemoveSource(State, last, sight);
             if (dest != null)
                 AddSource(State, dest, sight);
-            // 硬视野仍走引用计数增减；软 alpha 只重算旧、新视野圈覆盖到的格，
-            // 不再每走一格就清空整图并重新展开所有城池/部队的螺旋。
-            UpdateSoftVisibilityForTroopMove(last, dest, sight);
 
-            Commit(writeBackSave: true);
+            if (last != null)
+                RemoveCachedVisionSource(last, sight);
+            if (dest != null)
+                AddVisionSource(dest, sight);
+            lastVisionSourceSignature = ComputeVisionSourceSignature();
+            hasVisionSourceSignature = true;
+
+            Commit(writeBackSave: false);
 
             // 【时序修正】Troop.UpdateCell 先抛本事件、后写 cell，Commit 内的 RefreshObjectsVisibility
             // 会读到旧坐标并可能把正在移动的玩家部队误隐藏。这里按事件携带的目标格纠正一次，
@@ -934,21 +935,6 @@ namespace Sango.Core
             return true;
         }
 
-        /// <summary>比较软 alpha 数组；第 5 圈渐变值变化时也必须重新上传。</summary>
-        static bool SameBytes(byte[] a, byte[] b)
-        {
-            if (a == null || b == null)
-                return a == b;
-            if (a.Length != b.Length)
-                return false;
-            for (int i = 0; i < a.Length; i++)
-            {
-                if (a[i] != b[i])
-                    return false;
-            }
-            return true;
-        }
-
         /// <summary>
         /// 保存本次真正提交过的迷雾状态，供下次 Commit 做无变化短路。
         /// 复用缓冲数组而不是每次 Clone，避免部队逐格移动时每步产生大块 GC 分配。
@@ -969,20 +955,9 @@ namespace Sango.Core
                 committedLandmark = new BitArray(landmark.Length);
             committedLandmark.SetAll(false);
             committedLandmark.Or(landmark);
-
-            if (State.SoftVisible == null)
-            {
-                committedSoftVisible = null;
-            }
-            else
-            {
-                if (committedSoftVisible == null || committedSoftVisible.Length != State.SoftVisible.Length)
-                    committedSoftVisible = new byte[State.SoftVisible.Length];
-                System.Array.Copy(State.SoftVisible, committedSoftVisible, State.SoftVisible.Length);
-            }
         }
 
-        /// <summary>把当前状态推给渲染层，并在需要时写回存档字段。</summary>
+        /// <summary>把当前状态推给渲染层。</summary>
         public void Commit(bool writeBackSave)
         {
             // 收尾清场期间不再提交：避免上传遮罩纹理与派发 OnFogUpdated 引发小地图整图刷新。
@@ -1000,43 +975,27 @@ namespace Sango.Core
             if (render != null)
             {
                 ScenarioVariables variables = scenario.Variables;
-                // RefreshAll / 玩家部队换格的局部增量路径已经准备好软 alpha，只有未准备时才全量重建，
-                // 避免一次 Commit 再做第二遍全图软雾计算。
-                if (!softVisibilityPrepared)
-                {
-                    RebuildSoftVisibility(scenario, variables);
-                    softVisibilityPrepared = true;
-                }
 
-                // 视野位、探索位、软 alpha、城池标记全都没变时跳过上传与 UI 重刷。
+                // 视野位、探索位、城池标记全都没变时跳过上传与 UI 重刷。
                 // 全局回合开始与玩家势力回合开始会连续 Commit，这里能去掉其中一次纯冗余开销。
                 bool changed = forceNextCommit
-                    || (writeBackSave && State.exploredDirty)
                     || committedVisible == null
                     || !SameBits(committedVisible, State.Visible)
                     || !SameBits(committedExplored, State.Explored)
-                    || !SameBits(committedLandmark, landmark)
-                    || !SameBytes(committedSoftVisible, State.SoftVisible);
+                    || !SameBits(committedLandmark, landmark);
                 if (!changed)
                     return;
 
                 forceNextCommit = false;
                 render.SetFogEnabled(true);
                 render.SetFogColors(ArgbToColor(variables.fogUnexploredColor), ArgbToColor(variables.fogExploredColor));
-                render.SetFogMask(State.Explored, State.Visible, State.SoftVisible, landmark, State.Width, State.Height);
+                render.SetFogMask(State.Explored, State.Visible, landmark, State.Width, State.Height);
                 CacheCommittedState();
             }
 
             RefreshObjectsVisibility();
             // 玩家视野源变化也可能让敌军进入视野，这里统一做一次边沿检测。
             SyncEnemyTroopVisibility();
-
-            // “全图已探索”是展示态：即使视野展开产生了脏标记，也不能写回存档。
-            if (writeBackSave && !allExploredApplied && State.exploredDirty)
-            {
-                scenario.fogExploredData = State.PackExplored();
-                State.exploredDirty = false;
-            }
 
             GameEvent.OnFogUpdated?.Invoke();
         }
@@ -1178,13 +1137,9 @@ namespace Sango.Core
             committedVisible = null;
             committedExplored = null;
             committedLandmark = null;
-            committedSoftVisible = null;
             forceNextCommit = true;
 
             visionSourceCache.Clear();
-            dirtySoftCells.Clear();
-            softDirtyMask = null;
-            softVisibilityPrepared = false;
             lastVisionSourceSignature = 0;
             hasVisionSourceSignature = false;
         }
@@ -1222,6 +1177,7 @@ namespace Sango.Core
                 Cell cell = troop == movingEnemy && movingDest != null ? movingDest : troop.cell;
                 if (cell == null || !IsPlayerVisible(cell.x, cell.y))
                     continue;
+                MarkForceKnown(troop.BelongForce);
                 if (!visibleEnemyTroops.Add(troop))
                     continue;
 
@@ -1260,6 +1216,7 @@ namespace Sango.Core
                 visibleEnemyTroops.Remove(troop);
                 return;
             }
+            MarkForceKnown(troop.BelongForce);
             if (!visibleEnemyTroops.Add(troop))
                 return;
 
@@ -1290,12 +1247,17 @@ namespace Sango.Core
 
         // 全局回合开始做一次“视野源校验”：RefreshAll 会先收集视野源并比对签名，
         // 若增量路径维护的缓存签名一致则直接跳过；只有同盟到期等无事件结构变化才全量重算兜底。
-        void OnTurnStart(Scenario scenario) { RefreshAll(writeBackSave: true); }
+        void OnTurnStart(Scenario scenario)
+        {
+            InvalidatePlayerSideCache();
+            RefreshAll(writeBackSave: false);
+        }
 
         void OnForceTurnStart(Force force, Scenario scenario)
         {
+            InvalidatePlayerSideCache();
             if (IsPlayerSide(force))
-                RefreshAll(writeBackSave: true);
+                RefreshAll(writeBackSave: false);
         }
 
         void OnTroopDestroyed(Troop troop, SangoObject killer, AttackBackInfo info, Scenario scenario)
@@ -1358,12 +1320,14 @@ namespace Sango.Core
 
         void OnCityFall(City city, Force attacker, Troop troop)
         {
+            InvalidatePlayerSideCache();
             if (IsPlayerSide(city != null ? city.BelongForce : null) || IsPlayerSide(attacker))
                 RefreshAllForStructuralChange();
         }
 
         void OnCityChangeForce(City city, Force oldForce, Force newForce)
         {
+            InvalidatePlayerSideCache();
             if (IsPlayerSide(oldForce) || IsPlayerSide(newForce))
                 RefreshAllForStructuralChange();
         }
@@ -1375,8 +1339,23 @@ namespace Sango.Core
         {
             if (!success)
                 return;
+            InvalidatePlayerSideCache();
+            if (IsPlayerSide(a))
+                MarkForceKnown(b);
+            else if (IsPlayerSide(b))
+                MarkForceKnown(a);
             if (IsPlayerSide(a) || IsPlayerSide(b))
                 RefreshAllForStructuralChange();
+        }
+
+        void OnDiplomacyTruce(Force a, Force b, bool success)
+        {
+            if (!success)
+                return;
+            if (IsPlayerSide(a))
+                MarkForceKnown(b);
+            else if (IsPlayerSide(b))
+                MarkForceKnown(a);
         }
     }
 }

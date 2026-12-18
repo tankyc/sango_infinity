@@ -110,6 +110,12 @@ namespace Sango.Core
             if (actors.Count == 0 || target == null)
                 return true;
 
+            // 玩家非第一军团：禁止跨军团人事调动（统一兜底规划器与原版分支）
+            if (city.BelongForce != null && city.BelongForce.IsPlayer
+                && city.BelongCorps != null && !city.BelongCorps.IsCaptainCorps
+                && target.BelongCorps != city.BelongCorps)
+                return true;
+
             // 行程天数 = 两城距离，对齐 exec_move_command 的
             // time_cost = get_city_distance(building, dest)（s11_sys_person_order_personnel.cpp:80）。
             int days = city.Distance(target);
@@ -1592,7 +1598,7 @@ namespace Sango.Core
 
             // 军团委任 · 禁止运输（本项目自行新增的委任项，原版无此项）。
             // 只钳制"资源搬运"这三段（港关收集 / 支援收集 / 支援物资），
-            // 上面的 SupportMilitary 是"派兵支援"，属军事行动，由 Attack 开关负责，不受此项约束。
+            // 上面的 SupportMilitary 是"派兵支援"，由 Reinforce 开关负责，不受此项约束。
             if (city.BelongCorps != null
                 && city.BelongCorps.GetAppointValue(Corps.AppointContentType.TransportDisable) == 1)
                 return true;
@@ -1633,11 +1639,8 @@ namespace Sango.Core
                 && ForceAI.GetPowerRank(force, scenario) < 50 && GameRandom.Chance(85))
                 return false;
 
-            // 【委任钳制 · 攻击】禁止向外用兵时不派兵支援 —— 原版
-            // `kyoten_support_military`（s11_game_ai_kyoten_cmd_mil_support.cpp:54）：
-            //   if (force_->is_player() and not_player_district_settings(Attack)) return false;
-            // 此前只在 AISupport 上方注释里声称"由 Attack 开关负责"，实际没判，属漏钳制。
-            if (CityAI.IsAttackForbidden(city))
+            // 【委任钳制 · 增援】禁止增援（Reinforce == 1）或和平期时不派兵支援（与 Attack 独立）。
+            if (CityAI.IsReinforceForbidden(city) || (scenario != null && scenario.IsPeacePeriod))
                 return false;
 
             OutpostInfo info = OutpostRuntime.Get(city.Id);
@@ -2004,13 +2007,8 @@ namespace Sango.Core
         /// <returns>是否已执行</returns>
         static bool SupportResource(City city, Scenario scenario)
         {
-            // 【委任钳制 · 攻击】禁止向外用兵时不向前线送物资 —— 原版
-            // `kyoten_support_resource`（s11_game_ai_kyoten_cmd_mil_support.cpp:381）：
-            //   if (force_->is_player() and not_player_district_settings(Attack)) return true;
-            // 与原版的差异：原版用同一把 Attack 闸门管"派兵 + 送物资"，
-            // 本项目另有更细的"禁止运输"（TransportDisable）管资源搬运；两者取并集，
-            // 任一命中即不送，语义上 Attack 是军事总闸、TransportDisable 是运输总闸。
-            if (CityAI.IsAttackForbidden(city))
+            // 【委任钳制 · 增援】禁止增援（Reinforce == 1）或和平期时不向前线送支援物资（与 Attack 独立）。
+            if (CityAI.IsReinforceForbidden(city) || (scenario != null && scenario.IsPeacePeriod))
                 return false;
 
             // 都市的内政设施未达最低配置 → 不对外支援 —— :383-387

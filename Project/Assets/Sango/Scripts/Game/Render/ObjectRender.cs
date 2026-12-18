@@ -12,7 +12,12 @@ namespace Sango.Render
 
         public bool IsVisible()
         {
-            return MapObject != null && MapObject.visible;
+            return MapObject != null && MapObject.visible && !MapRender.Instance.IsTopView;
+        }
+
+        public virtual bool IsEffectVisible()
+        {
+            return IsVisible() && FogIntel.IsWorldPosVisible(GetPosition());
         }
 
         public virtual SangoObject Owener { get; set; }
@@ -63,7 +68,7 @@ namespace Sango.Render
 
         public virtual GameObject PlayEffect(string assets)
         {
-            if (MapObject == null || MapObject.visible == false) return null;
+            if (!IsEffectVisible()) return null;
 
             if (!string.IsNullOrEmpty(assets))
             {
@@ -98,6 +103,7 @@ namespace Sango.Render
         /// <param name="autoDestroy">是否自动销毁(粒子特效建议开启)</param>
         public virtual GameObject PlayEffectAt(string assets, Vector3 worldPos, bool autoDestroy = true)
         {
+            if (!FogIntel.IsWorldPosVisible(worldPos)) return null;
             if (!string.IsNullOrEmpty(assets))
             {
                 GameObject obj = Sango.Loader.ObjectLoader.LoadObject<GameObject>(assets);

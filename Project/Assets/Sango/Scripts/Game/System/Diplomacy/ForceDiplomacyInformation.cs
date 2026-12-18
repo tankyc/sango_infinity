@@ -102,6 +102,7 @@ namespace Sango.Core.Player
                 // 异民族 / 贼不参与外交，原版 is_normal() 一并排除
                 if (!force.IsNormal)
                     return;
+                if (FogIntel.IsActive && !FogIntel.IsForceKnown(force)) return;
                 candidates.Add(force);
             });
 

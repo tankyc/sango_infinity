@@ -60,6 +60,7 @@ namespace Sango.Core
             // 菜单项与列表同一口径：异族 / 贼、已灭亡势力不进列表，也就不给它们的城池提供入口，
             // 否则点进去会落到"列表第一个势力"上，看起来像打开了别人的情报。
             Force force = city.BelongForce;
+            if (FogIntel.IsActive && !FogIntel.IsForceKnown(force)) return;
             if (CityMenuCanShow() && force != null && force.IsAlive && force.IsNormal)
                 menuData.Add(Name, 20, force, OnClickMenuItem, true);
         }
@@ -92,6 +93,7 @@ namespace Sango.Core
                     continue;
                 if (!force.IsNormal)     // 异民族 / 贼
                     continue;
+                if (FogIntel.IsActive && !FogIntel.IsForceKnown(force)) continue;
                 result.Add(force);
             }
             return result;
@@ -111,7 +113,7 @@ namespace Sango.Core
 
             Target = contextMenuItem.CustomData as Force;
             // 点城市右键进来的目标势力也要过一遍筛：异族 / 已灭亡势力不进列表，也就不能成为默认项
-            if (Target == null || !Target.IsAlive || !Target.IsNormal)
+            if (!all_objects.Contains(Target))
                 Target = all_objects[0] as Force;
             Push();
         }

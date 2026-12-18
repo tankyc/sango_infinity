@@ -524,17 +524,38 @@ namespace Sango.Core
 
             // 跟随者归入新势力
             Corps mainCorps = newForce.CapitalCorps;
+            SyncBuildings(city);
             for (int i = 0; i < joined.Count; i++)
             {
                 Person p = joined[i];
+                if (p == null)
+                    continue;
+                if (p != person)
+                {
+                    if (oldForce != null && oldForce.mCounsellor == p)
+                        oldForce.ChangeCounsellor(null);
+                    Corps pOldCorps = p.BelongCorps;
+                    if (pOldCorps != null && pOldCorps != mainCorps
+                        && (pOldCorps.mComander == p || pOldCorps.Comander == p.Id || pOldCorps.playerCommanderId == p.Id))
+                    {
+                        pOldCorps.mComander = null;
+                        pOldCorps.Comander = 0;
+                        if (pOldCorps.playerCommanderId == p.Id)
+                            pOldCorps.playerCommanderId = 0;
+                        pOldCorps.NeedUpdateCommander();
+                    }
+                    p.ClearMission();
+                    if (p.mBelongTroop != null)
+                        p.mBelongTroop.RemovePerson(p);
+                }
                 p.BelongForceId = newForce.Id;
                 p.BelongCorpsId = mainCorps != null ? mainCorps.Id : 0;
                 p.BelongCorps = mainCorps;
                 // 换势力时复位褒赏标记 —— 对齐原版 person_change_force（s11_sys_scen_person.cpp:751）
                 p.SetBonusDone(false);
-                if (p.state != (int)PersonStateType.Leader
-                    && p.state != (int)PersonStateType.Commander
-                    && p.state != (int)PersonStateType.Governor)
+                if (p != person
+                    && p.state != (int)PersonStateType.Leader
+                    && p.state != (int)PersonStateType.Normal)
                     PersonStateSystem.SetState(p, PersonStateType.Normal, PersonChangeReason.ForceChanged);
             }
 
@@ -543,6 +564,8 @@ namespace Sango.Core
             City retreatCity = oldForce != null ? FindRetreatCity(oldForce, city) : null;
             if (retreatCity != null)
             {
+                if (city.Leader != null && notJoined.Contains(city.Leader))
+                    city.Leader = null;
                 for (int i = 0; i < notJoined.Count; i++)
                 {
                     Person p = notJoined[i];
@@ -557,13 +580,31 @@ namespace Sango.Core
                     Person p = notJoined[i];
                     if (p == null)
                         continue;
+                    if (p != person)
+                    {
+                        if (oldForce != null && oldForce.mCounsellor == p)
+                            oldForce.ChangeCounsellor(null);
+                        Corps pOldCorps = p.BelongCorps;
+                        if (pOldCorps != null && pOldCorps != mainCorps
+                            && (pOldCorps.mComander == p || pOldCorps.Comander == p.Id || pOldCorps.playerCommanderId == p.Id))
+                        {
+                            pOldCorps.mComander = null;
+                            pOldCorps.Comander = 0;
+                            if (pOldCorps.playerCommanderId == p.Id)
+                                pOldCorps.playerCommanderId = 0;
+                            pOldCorps.NeedUpdateCommander();
+                        }
+                        p.ClearMission();
+                        if (p.mBelongTroop != null)
+                            p.mBelongTroop.RemovePerson(p);
+                    }
                     p.BelongForceId = newForce.Id;
                     p.BelongCorpsId = mainCorps != null ? mainCorps.Id : 0;
                     p.BelongCorps = mainCorps;
                     p.SetBonusDone(false);
-                    if (p.state != (int)PersonStateType.Leader
-                        && p.state != (int)PersonStateType.Commander
-                        && p.state != (int)PersonStateType.Governor)
+                    if (p != person
+                        && p.state != (int)PersonStateType.Leader
+                        && p.state != (int)PersonStateType.Normal)
                         PersonStateSystem.SetState(p, PersonStateType.Normal, PersonChangeReason.ForceChanged);
                     joined.Add(p);
                 }
@@ -578,6 +619,8 @@ namespace Sango.Core
             newForce.Init(scenario);
             if (mainCorps != null)
                 mainCorps.Init(scenario);
+            AppointTaishu(city);
+            retreatCity?.NeedUpdateLeader();
 
             // 【科技树入口继承 · 原版无对应实现】
             //

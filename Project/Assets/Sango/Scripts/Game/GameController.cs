@@ -176,6 +176,7 @@ namespace Sango.Core
             isDragMoving = false;
             isRotateMoving = false;
             clickDownPushed = false;
+            twoFinger = blockedTouch = strategyPress = false;
             Input.ResetInputAxes();
 
             if (EventSystem.current != null)
@@ -251,6 +252,13 @@ namespace Sango.Core
         /// <returns>单元格</returns>
         public Cell CheckMouseIsOnMapCell(Ray ray, out Vector3 hitPoint)
         {
+            if (MapRender.Instance.IsTopView)
+            {
+                hitPoint = Vector3.zero;
+                if (!viewPlane.Raycast(ray, out float depth)) return null;
+                hitPoint = ray.GetPoint(depth);
+                return Scenario.Cur.Map.GetCell(hitPoint);
+            }
             // ① 先打模型：建筑/部队的 collider 仍在 Map 层，模型点选要优先于地形
             //    运行期旧地形块已不再创建（MapTerrain.Init 判断编辑态 / 回退开关），
             //    Map 层上只有模型 collider，命中即模型，不需要再区分"是不是旧地形"。
@@ -308,7 +316,10 @@ namespace Sango.Core
         /// <summary>
         /// 触摸位置数组
         /// </summary>
-        private Vector2[] touchPos = new Vector2[2];
+        MapGestureController gesture;
+        bool twoFinger, blockedTouch, strategyPress;
+        int first, second;
+        static float ShortSide => Mathf.Min(Screen.width, Screen.height);
 
         /// <summary>
         /// 是否正在拖动
@@ -353,6 +364,13 @@ namespace Sango.Core
             // 射线一旦命中就会走到 Map.GetCell(hitPoint)，必须连 HexWorld 一起挡住。
             if (Scenario.Cur.Map == null || Scenario.Cur.Map.HexWorld == null) return;
 
+            if (MapRender.Instance.IsTopView)
+            {
+                if (mouseOverCell != null) onCellOverExit?.Invoke(mouseOverCell);
+                mouseOverCell = null;
+                return;
+            }
+
             Cell overCell = CheckMouseIsOnMapCell(Input.mousePosition, out Vector3 hitPoint);
             if (overCell != mouseOverCell)
             {
@@ -389,7 +407,8 @@ namespace Sango.Core
                     bool isOverUI = IsOverUI();
 
                     clickPosition = Input.mousePosition;
-                    GameSystemManager.Instance.HandleEvent(CommandEventType.ClickDown, mouseOverCell, clickPosition, isOverUI);
+                    strategyPress = MapRender.Instance.IsTopView;
+                    if (!strategyPress) GameSystemManager.Instance.HandleEvent(CommandEventType.ClickDown, mouseOverCell, clickPosition, isOverUI);
 
                     if (controlType != ControlType.None)
                         return;
@@ -402,9 +421,7 @@ namespace Sango.Core
                         return;
                     }
 
-                    if (mouseOverCell == null) return;
-
-                    if (!mouseOverCell.IsEmpty())
+                    if (!strategyPress && (mouseOverCell == null || !mouseOverCell.IsEmpty()))
                         return;
 
                     //downSelectMapObject = CheckMouseIsOnMapObject(Input.mousePosition, out Vector3 hitPiont);
@@ -426,7 +443,7 @@ namespace Sango.Core
                     {
                         isDragMoving = true;
 
-                        if (DragMoveViewEnabled && GameSetting.Instance.MovementMode == 0)
+                        if (DragMoveViewEnabled && (strategyPress || GameSetting.Instance.MovementMode == 0))
                         {
                             ray = Camera.main.ScreenPointToRay(Input.mousePosition);
                             float dis;
@@ -449,6 +466,13 @@ namespace Sango.Core
                 bool isOverUI = IsOverUI();
                 clickPosition = Input.mousePosition;
 
+                if (strategyPress)
+                {
+                    strategyPress = false;
+                    if (!isDragMoving && !isOverUI) StrategicTap(clickPosition);
+                    isDragMoving = false;
+                    return;
+                }
                 if (isDragMoving)
                 {
                     isDragMoving = false;
@@ -524,7 +548,7 @@ namespace Sango.Core
             }
             else
             {
-                if (ZoomViewEnabled)
+                if (ZoomViewEnabled && !IsOverUI())
                 {
                     Vector2 scrollWheel = Input.mouseScrollDelta;
                     if (scrollWheel.y != 0)
@@ -540,21 +564,45 @@ namespace Sango.Core
         /// </summary>
         public void HandleMobileEvent()
         {
-            if(Input.touchCount == 0)
+            if (Input.touchCount == 0)
             {
-                // 触摸已经全部消失（例如切后台期间连 Canceled 都没送到）：
-                // 兜一次收尾，避免上一次的按下状态永远悬着。
-                FlushClickUp(false);
-                HandleWindowsEvent();
+                EndTouch(blockedTouch);
+                twoFinger = blockedTouch = strategyPress = false;
+                return;
+            }
+            if (Input.touchCount > 2) blockedTouch = true;
+            if (Input.touchCount == 1 && Input.GetTouch(0).phase == TouchPhase.Began)
+                blockedTouch = false;
+            if (blockedTouch)
+            {
+                EndTouch(true);
+                return;
             }
             else if (Input.touchCount == 1)
             {
                 Touch touch = Input.GetTouch(0);
+                if (twoFinger)
+                {
+                    twoFinger = false;
+                    EndTouch(false);
+                    if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled) return;
+                    controlType = ControlType.Move;
+                    isDragMoving = true;
+                    dragPosition = touch.position;
+                    ray = Camera.main.ScreenPointToRay(touch.position);
+                    if (viewPlane.Raycast(ray, out float depth)) worldPlaneDragPosition = ray.GetPoint(depth);
+                    return;
+                }
                 if (touch.phase == TouchPhase.Began)
                 {
                     bool isOverUI = IsOverUI(touch.fingerId);
-                    GameSystemManager.Instance.HandleEvent(CommandEventType.ClickDown, mouseOverCell, dragPosition, isOverUI);
-                    clickDownPushed = true;     // 与后面的 ClickUp 配对
+                    blockedTouch = isOverUI;
+                    strategyPress = MapRender.Instance.IsTopView;
+                    if (!strategyPress)
+                    {
+                        GameSystemManager.Instance.HandleEvent(CommandEventType.ClickDown, mouseOverCell, touch.position, isOverUI);
+                        clickDownPushed = true;
+                    }
 
                     dragPosition = touch.position;
                     isDragMoving = false;
@@ -565,7 +613,7 @@ namespace Sango.Core
                         return;
                     }
 
-                    touchBeganCell = CheckMouseIsOnMapCell(touch.position, out Vector3 hitPoint);
+                    touchBeganCell = strategyPress ? null : CheckMouseIsOnMapCell(touch.position, out _);
                     if (touchBeganCell != null && !touchBeganCell.IsEmpty())
                     {
                         return;
@@ -585,7 +633,7 @@ namespace Sango.Core
                     if (!dragPosition.Equals(touch.position))
                     {
                         Vector3 touchPos = touch.position;
-                        if ((dragPosition - touchPos).sqrMagnitude >= clickSafeSqrDistance)
+                        if (isDragMoving || (dragPosition - touchPos).sqrMagnitude >= ShortSide * ShortSide * .000064f)
                         {
                             isDragMoving = true;
 
@@ -611,15 +659,21 @@ namespace Sango.Core
 
                     bool isOverUI = IsOverUI(touch.fingerId);
 
-                    clickDownPushed = false;    // 下面两条路径都会发 ClickUp
-                    controlType = ControlType.None;
-                    if (isDragMoving)
+                    if (strategyPress || MapRender.Instance.IsTopView)
                     {
-                        isDragMoving = false;
-                        GameSystemManager.Instance.HandleEvent(CommandEventType.ClickUp, mouseOverCell, dragPosition, isOverUI);
+                        if (strategyPress && !isOverUI && !isDragMoving) StrategicTap(touch.position);
+                        strategyPress = false;
+                        EndTouch(isOverUI);
                         return;
                     }
-
+                    if (!clickDownPushed && !isDragMoving) return;
+                    if (isDragMoving)
+                    {
+                        EndTouch(isOverUI);
+                        return;
+                    }
+                    clickDownPushed = false;
+                    controlType = ControlType.None;
                     touchBeganCell = CheckMouseIsOnMapCell(touch.position, out Vector3 hitPoint);
                     if (touchBeganCell != mouseOverCell)
                     {
@@ -653,86 +707,39 @@ namespace Sango.Core
             }
             else if (Input.touchCount == 2)
             {
-                Touch touch1 = Input.GetTouch(0);
-                Touch touch2 = Input.GetTouch(1);
-
-                if (touch1.phase == TouchPhase.Began || touch2.phase == TouchPhase.Began)
+                Touch a = Input.GetTouch(0), b = Input.GetTouch(1);
+                if (!twoFinger || first != a.fingerId || second != b.fingerId)
                 {
-                    // 两只手指操作可以无视界面旋转和缩放相机
-                    //if ((touch1.phase == TouchPhase.Began && IsOverUI(touch1.fingerId)) || (touch2.phase == TouchPhase.Began && IsOverUI(touch2.fingerId)))
-                    //{
-                    //    controlType = ControlType.None;
-                    //    return;
-                    //}
-                    touchPos[0] = touch1.position;
-                    touchPos[1] = touch2.position;
-                    controlType = ControlType.Rotate;
+                    EndTouch(false);
+                    strategyPress = false;
+                    twoFinger = true;
+                    first = a.fingerId;
+                    second = b.fingerId;
+                    blockedTouch = IsOverUI(first) || IsOverUI(second);
+                    gesture.Begin(a.position, b.position);
+                    return;
                 }
-                // 需要先检测,不然会由于有一个是Move而导致检测不到End
-                else if (touch1.phase == TouchPhase.Ended || touch2.phase == TouchPhase.Ended
-                      || touch1.phase == TouchPhase.Canceled || touch2.phase == TouchPhase.Canceled)
-                {
-                    // 双指手势也要收尾：两根手指都被系统取消时，上面两个 Ended 条件都不会成立，
-                    // 以前这条分支直接不进，controlType 会一直停在 Rotate。
-                    FlushClickUp(false);
+                if (a.phase == TouchPhase.Ended || a.phase == TouchPhase.Canceled ||
+                    b.phase == TouchPhase.Ended || b.phase == TouchPhase.Canceled) return;
 
-                    // 返回单手指移动
-                    controlType = ControlType.Move;
+                Vector2 rotation = gesture.Step(a.position, b.position, ShortSide, out float logZoom);
+                var controller = MapRender.Instance.mapTopView;
+                if (ZoomViewEnabled && logZoom != 0)
+                    controller?.Zoom(logZoom * GameSetting.Instance.ZoomSensitivity, (a.position + b.position) * .5f);
+                if (RotateViewEnabled && rotation != Vector2.zero) controller?.Rotate(rotation);
+            }
+        }
 
-                    // 不再触发Click
-                    isDragMoving = true;
-
-                    Vector3 touchPosition;
-                    if (touch1.phase != TouchPhase.Ended && touch1.phase != TouchPhase.Canceled)
-                    {
-                        touchPosition = touch1.position;
-                    }
-                    else
-                    {
-                        touchPosition = touch2.position;
-                    }
-                    ray = Camera.main.ScreenPointToRay(touchPosition);
-                    float dis;
-                    if (viewPlane.Raycast(ray, out dis))
-                        worldPlaneDragPosition = ray.GetPoint(dis);
-
-                    if (isRotateMoving)
-                    {
-                        isRotateMoving = false;
-                        return;
-                    }
-
-                    // 移动端不提供右键
-                    //OnRClickWorld();
-                }
-                else if (touch1.phase == TouchPhase.Moved || touch2.phase == TouchPhase.Moved)
-                {
-                    //if (controlType != ControlType.Rotate)
-                    //    return;
-
-                    isRotateMoving = true;
-                    Vector2 touch1Dirction = touch1.position - touchPos[0];
-                    Vector2 touch2Dirction = touch2.position - touchPos[1];
-                    float dotAngle = Vector2.Dot(touch1Dirction, touch2Dirction);
-                    if (dotAngle > 0)
-                    {
-                        // rotate
-                        if (RotateViewEnabled)
-                            MapRender.Instance.RotateCamera(touch1.deltaPosition);
-                    }
-                    else
-                    {
-                        float len = (touch1.position - touch2.position).sqrMagnitude;
-                        float srcLen = (touchPos[0] - touchPos[1]).sqrMagnitude;
-                        float delta = Mathf.Max(Mathf.Abs(touch2.deltaPosition.x), Mathf.Abs(touch1.deltaPosition.x));
-                        if (len < srcLen)
-                            delta = -delta;
-                        if (ZoomViewEnabled)
-                            MapRender.Instance.ZoomCamera(delta / 100f);
-                    }
-                    touchPos[0] = touch1.position;
-                    touchPos[1] = touch2.position;
-                }
+        void StrategicTap(Vector2 screen)
+        {
+            var map = MapRender.Instance;
+            if (!map.IsTopView || GameSystemManager.Instance.CurrentCommand != null) return;
+            if (map.mapTopView.TrySelectMarker?.Invoke(screen) == true) return;
+            Ray tap = map.mapCamera.camera.ScreenPointToRay(screen);
+            if (viewPlane.Raycast(tap, out float distance))
+            {
+                Vector3 point = tap.GetPoint(distance);
+                if (Scenario.Cur.Map.GetCell(point) != null) map.mapTopView.Focus(point);
             }
         }
 
@@ -958,6 +965,7 @@ namespace Sango.Core
         /// </summary>
         public void OnClickWorld(bool isOverUI)
         {
+            if (MapRender.Instance.IsTopView) return;
             if (onClickHandle != null && mouseOverCell != null)
             {
                 onClickHandle.Invoke(mouseOverCell);
@@ -972,6 +980,7 @@ namespace Sango.Core
         /// </summary>
         public void OnRClickWorld()
         {
+            if (MapRender.Instance.IsTopView) return;
             if (onRClickHandle != null && mouseOverCell != null)
             {
                 onRClickHandle.Invoke(mouseOverCell);

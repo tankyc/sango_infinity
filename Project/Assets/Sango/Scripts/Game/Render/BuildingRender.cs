@@ -388,6 +388,7 @@ namespace Sango.Render
 
         public override void ShowInfo(int damage, int damageType)
         {
+            if (!IsEffectVisible()) return;
             if (HeadBar != null)
             {
                 UIBuildingHeadbar uITroopHeadbar = HeadBar as UIBuildingHeadbar;

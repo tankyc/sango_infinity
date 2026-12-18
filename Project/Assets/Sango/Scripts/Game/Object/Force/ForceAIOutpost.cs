@@ -412,7 +412,7 @@ namespace Sango.Core
                 }
                 if (best != null)
                     force.guardPersonIds[c.Id] = best.Id;
-                else
+                else if (!force.IsPlayer || (!IsPlayerCaptainCity(c) && !IsPersonForbidden(c)))
                     emptyList.Add(c);
             });
 
@@ -445,6 +445,12 @@ namespace Sango.Core
                     continue;
                 if (guardIds.Contains(p.Id))
                     continue;
+                if (force.IsPlayer)
+                {
+                    City srcCity = p.BelongCity ?? p.CurrentCity;
+                    if (srcCity == null || IsPlayerCaptainCity(srcCity) || IsPersonForbidden(srcCity))
+                        continue;
+                }
                 candidates.Add(p);
             }
 
@@ -468,6 +474,8 @@ namespace Sango.Core
                 {
                     Person p = candidates[j];
                     City from = p.BelongCity ?? p.CurrentCity;
+                    if (force.IsPlayer && (from == null || from.BelongCorps != city.BelongCorps))
+                        continue;
                     int distance = from == null ? int.MaxValue : GetCityDistance(city, from);
                     int score = candidateScores[j];
                     // 距离相同取 score 最大者（能力最低）——对齐原版 place_guard :786-788
@@ -480,7 +488,7 @@ namespace Sango.Core
                     }
                 }
                 if (pick == null)
-                    break;
+                    continue;
                 force.guardPersonIds[city.Id] = pick.Id;
                 // 两个列表同索引同顺序，必须一起移除，否则后面的评分会串位
                 candidates.RemoveAt(pickIndex);

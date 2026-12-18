@@ -11,6 +11,7 @@ namespace Sango.Core
     [GameSystem]
     public class PersonEdit : GameSystem
     {
+        bool previousFogBypass;
         /// <summary>
         /// 目标武将
         /// </summary>
@@ -74,7 +75,17 @@ namespace Sango.Core
         /// </summary>
         public override void OnEnter()
         {
-            Window.Instance.Open(windowName, Target);
+            previousFogBypass = FogIntel.IsEditorBypass;
+            FogIntel.IsEditorBypass = true;
+            try
+            {
+                Window.Instance.Open(windowName, Target);
+            }
+            catch
+            {
+                FogIntel.IsEditorBypass = previousFogBypass;
+                throw;
+            }
         }
 
         /// <summary>
@@ -99,6 +110,7 @@ namespace Sango.Core
         /// </summary>
         public override void OnDestroy()
         {
+            FogIntel.IsEditorBypass = previousFogBypass;
             Window.Instance.Close(windowName);
         }
 

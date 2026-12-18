@@ -39,9 +39,25 @@ namespace Sango.Core.Player
                 if (TargetCity.freePersons.Count <= 0)
                     return false;
 
-                // 我方必须有俘虏可作筹码（原版 can_exchange_command 的核心条件）
+                // 我方被关押的俘虏，或我方关押的他国俘虏，任一非空即可发起交换/索还
                 Force force = TargetCity.BelongForce;
-                if (force == null || force.BeCaptiveList == null || force.BeCaptiveList.Count <= 0)
+                if (force == null)
+                    return false;
+
+                bool hasOwnCaptive = false;
+                if (force.BeCaptiveList != null)
+                {
+                    for (int i = 0; i < force.BeCaptiveList.Count; i++)
+                    {
+                        Person cap = force.BeCaptiveList[i];
+                        if (cap != null && cap.IsAlive && !cap.IsDead && cap.IsPrisoner)
+                        {
+                            hasOwnCaptive = true;
+                            break;
+                        }
+                    }
+                }
+                if (!hasOwnCaptive && !DiplomacyActionExchange.HasAnyCaptiveHeldByForce(force))
                     return false;
 
                 if (TargetCity.BelongCorps.ActionPoint < TargetCity.GetJobCostAP(CityJobType.Alliance))

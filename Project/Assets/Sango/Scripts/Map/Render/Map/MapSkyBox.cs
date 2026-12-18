@@ -280,6 +280,9 @@ namespace Sango.Render
             skyMat.SetFloat("_DepthFadeBegin", sky_depth_fade_begin);
             skyMat.SetFloat("_DepthFadeEnd", sky_depth_fade_end);
             skyMat.SetFloat("_DepthPower", sky_depth_fade_power);
+            // 换区和换季都会重写材质。必须在同一帧恢复当前视距，否则默认终点会让远景地形被天空盖住。
+            lastDepthFadeEnd = -1f;
+            SyncDepthFadeWithCamera();
 
             // 世界高度融合：世界高度区间
             skyMat.SetFloat("_HeightFadeBegin", sky_blend_start);
@@ -421,13 +424,23 @@ namespace Sango.Render
 
             return skyTrans;
         }
-        public void SetVisible(bool b)
+        bool requestedVisible = true;
+
+        public void SetVisible(bool visible)
         {
-            if (skyTrans != null)
-            {
-                skyTrans.gameObject.SetActive(b);
-            }
+            requestedVisible = visible;
+            SyncVisibility();
         }
+
+        void SyncVisibility()
+        {
+            if (skyTrans == null) return;
+            // 天空环挂在观察点下，不跟随 modelRoot 隐藏。保留编辑器独立设置的显隐状态。
+            bool show = requestedVisible && !map.IsTopView;
+            if (skyTrans.gameObject.activeSelf != show)
+                skyTrans.gameObject.SetActive(show);
+        }
+
         public override void UpdateRender()
         {
             if (skyMat == null || curArea == null)
@@ -439,7 +452,6 @@ namespace Sango.Render
             //（_HeightFadeBegin / _HeightFadeEnd 变成 0/0 → alpha NaN → 天空盒"凭空消失"）。
             // 切换天空区域 / 季节时顺手补回代码配置的融合参数。
             ApplyMaterialParams();
-            lastDepthFadeEnd = -1f;      // 让下一次 SyncDepthFadeWithCamera 重新写入
         }
 
         /// <summary>上一次写入材质的深度融合终点（判脏：材质属性每帧写有额外开销）</summary>
@@ -517,11 +529,8 @@ namespace Sango.Render
             if (skyTrans == null)
                 return;
 
-            if (Time.frameCount % 2 == 0)
-                return;
-
-            // 材质参数被重置（Inspector 换 shader）→ 补回；相机视距变了 → 深度融合区间跟随
-            //EnsureMaterialParams();
+            // 相机本帧已更新。进出战略视角和连续缩放都不能隔帧同步。
+            SyncVisibility();
             SyncDepthFadeWithCamera();
 
             // 优先判断后面的区域

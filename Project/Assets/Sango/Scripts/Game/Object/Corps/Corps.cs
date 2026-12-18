@@ -465,12 +465,19 @@ namespace Sango.Core
             PortGateGarrison,
 
             /// <summary>
+            /// 增援：0 = 允许（默认），1 = 禁止。
+            /// 与 <see cref="Attack"/> 独立：关闭后不再执行派兵支援、前线支援物资、
+            /// 跨城/同盟增援、跨城驱逐求援与外交援军，并召回在外的增援部队。
+            /// </summary>
+            Reinforce,
+
+            /// <summary>
             /// 枚举项总数（同时作为 appointSetting 数组长度）。
             ///
-            /// 用"最后一项 + 1"推导，新增委任项时只要把新项插到 <see cref="PortGateGarrison"/> 之前，
+            /// 用"最后一项 + 1"推导，新增委任项时只要把新项插到 <see cref="Reinforce"/> 之前，
             /// Max 会自动跟随，避免手改漏改导致数组短一截（旧实现硬编码 15）。
             /// </summary>
-            Max = PortGateGarrison + 1
+            Max = Reinforce + 1
         }
 
         /// <summary>
@@ -1314,9 +1321,12 @@ namespace Sango.Core
                 Person assigned = Scenario.Cur.personSet.Get(playerCommanderId);
                 if (assigned != null && assigned.IsAlive && !assigned.IsPrisoner && assigned.BelongCorps == this)
                 {
-                    if (mComander != null && mComander != assigned && !mComander.IsGovernor)
+                    if (mComander != null && mComander != assigned
+                        && mComander.IsAlive && !mComander.IsDead && !mComander.IsPrisoner
+                        && mComander.BelongCorps == this && mComander.IsCommander && !mComander.IsGovernor)
                         mComander.SetStateNormal();
                     mComander = assigned;
+                    Comander = mComander.Id;
                     mComander.SetStateCommander();
                     AppointAllTaishu();
                     return;
@@ -1368,7 +1378,9 @@ namespace Sango.Core
             // 下一次重算若无条件降级，就会把 Governor 改写成 Normal，君主身份当场丢失，
             // 连带 BelongForce.Governor 指向一个"普通武将"。
             // 注意：君主优先保证"旧都督是君主"时新都督必定还是他，所以跳过降级不会漏降别人。
-            if (mComander != null && !mComander.IsGovernor)
+            if (mComander != null
+                && mComander.IsAlive && !mComander.IsDead && !mComander.IsPrisoner
+                && mComander.BelongCorps == this && mComander.IsCommander && !mComander.IsGovernor)
                 mComander.SetStateNormal();
             ForEachPerson((checker) =>
             {
@@ -1378,6 +1390,7 @@ namespace Sango.Core
             });
 
             mComander = dest;
+            Comander = mComander != null ? mComander.Id : 0;
             if (mComander != null)
             {
                 mComander.SetStateCommander();

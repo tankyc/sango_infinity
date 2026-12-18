@@ -56,7 +56,7 @@ using Sango.Core; namespace Sango.UI
             List<Person> list = new List<Person>();
             currentSystem.TargetCity.BelongForce.ForEachCityBase(city =>
             {
-                if (city != currentSystem.TargetCity)
+                if (city != currentSystem.TargetCity && !city.HasEnemyNearby())
                 {
                     list.AddRange(city.freePersons);
                 }

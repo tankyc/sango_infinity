@@ -83,7 +83,7 @@ namespace Sango.Core.Player
                 for (int i = 0; i < neighbors.Count; i++)
                 {
                     Cell c = neighbors[i];
-                    if (c == null || c.troop == null) continue;
+                    if (HasHiddenTarget(c) || c.troop == null) continue;
                     if (!Duel.DuelManager.Instance.CanDuelEligible(TargetTroop, c.troop)) continue;
                     spellRangeCell.Add(c);
                 }
@@ -140,7 +140,7 @@ namespace Sango.Core.Player
                     {
                         if (isOverUI) return;
                         if (cell == null || cell.troop == null) return;
-                        if (!spellRangeCell.Contains(cell)) return;
+                        if (HasHiddenTarget(cell) || !spellRangeCell.Contains(cell)) return;
                         if (!Duel.DuelManager.Instance.CanDuelEligible(TargetTroop, cell.troop)) return;
 
                         duelTarget = cell.troop;
@@ -166,17 +166,19 @@ namespace Sango.Core.Player
                 return;
             }
 
-            Cell start = TargetTroop.cell;
-            for (int i = 1; i < MovePath.Count; i++)
-            {
-                bool isLast = i == MovePath.Count - 1;
-                Cell dest = MovePath[i];
-                TroopMoveEvent @event = RenderEvent.Instance.Create<TroopMoveEvent>();
-                @event.Init(TargetTroop, start, dest, isLast, isLast ? OnDuelMoveDone : null);
-                RenderEvent.Instance.Add(@event);
-                start = dest;
-            }
             phase = DuelPhase.Moving;
+            PlayerTroopMoveRunner.StartMove(TargetTroop, MovePath, reached =>
+            {
+                if (!reached)
+                {
+                    phase = DuelPhase.Selecting;
+                    ClearShowSpellRange();
+                    TargetTroop?.Render?.UpdateRender();
+                    Done();
+                    return;
+                }
+                OnDuelMoveDone();
+            });
         }
 
         /// <summary>移动结束，进入叫阵阶段</summary>

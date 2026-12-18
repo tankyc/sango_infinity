@@ -263,14 +263,24 @@ namespace Sango.Core
 
             City fallCity = Receiver.CapitalCity;
 
-            // ① 城池整体并入我方第一军团
+            // ① 先解救 Receiver 城池及部队中关押的我方（Sender）俘虏，避免并城后出现"自家城里关着自家武将"
+            List<Person> senderCaptivesInReceiver = DiplomacyActionExchange.CollectCaptivesHeldBy(Sender, Receiver);
+            for (int i = 0; i < senderCaptivesInReceiver.Count; i++)
+            {
+                Person cap = senderCaptivesInReceiver[i];
+                City holdCity = cap.mBelongTroop?.CurrentCity ?? cap.CurrentCity ?? fallCity ?? Sender.CapitalCity;
+                PersonStateSystem.Release(cap, holdCity, PersonChangeReason.Released);
+            }
+
+            // ② 城池整体并入我方第一军团
             int movedCities = Receiver.SurrenderAllBuildings(Sender);
 
-            // ② 武将转籍。必须先快照：Recruit 会改 Receiver 的名册，边遍历边改会漏人。
+            // ③ 武将转籍。必须先快照：Recruit 会改 Receiver 的名册，边遍历边改会漏人。
+            //    注意排除正被第三方势力关押的在狱俘虏（他们不得因原主公投降而脱离第三方监牢）。
             List<Person> members = new List<Person>();
             Receiver.ForEachPerson(p =>
             {
-                if (p != null && p.IsAlive)
+                if (p != null && p.IsAlive && !p.IsPrisoner)
                     members.Add(p);
             });
 

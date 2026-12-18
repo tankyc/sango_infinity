@@ -1,0 +1,628 @@
+/*
+ * 文件名：PersonOwnershipAuditTests.cs
+ * 描述：武将归属转换审计专项 NUnit 单元测试套件。
+ *
+ * 覆盖核心不变量与已审计语义：
+ *   1. #11 战场主将登用：遣返副将、解救同势力俘虏、主将带队换旗倒戈（保留部队编制）；
+ *   2. #10 俘虏释放：保留关押城作为出发点按路程走回，灭亡势力则原地下野；
+ *   3. #12 跨势力迁城拦截：销毁所在部队，按 原所属城市 -> 主公城市 -> 原地下野 遣返；
+ *   4. 旧职务/任务/状态清理：军师、都督、太守、在途任务表、禁用与俸禄标记一致性；
+ *   5. 在位君主保护：禁止跨势力 Recruit / ToCaptive / 倒戈；
+ *   6. 外交交换（DiplomacyActionExchange）与劝降吞并（DiplomacyActionAnnex）俘虏与第三方监牢隔离。
+ */
+
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using NUnit.Framework;
+using Sango.Core;
+
+namespace Sango.Tests.EditMode
+{
+    /// <summary>
+    /// 武将归属转换审计专项测试集。
+    /// 每个用例在关键路径后均会以 <see cref="GovernanceValidator.ValidateAll"/>（repair = false）校验全局不变式。
+    /// </summary>
+    [TestFixture]
+    public class PersonOwnershipAuditTests
+    {
+        /// <summary>测试前保存的全局场景引用，便于测试后恢复。</summary>
+        private Scenario prevScenario;
+        /// <summary>测试前日志 Error 强制输出开关备份。</summary>
+        private bool prevErrorAlwaysOn;
+
+        /// <summary>测试初始化：关闭需要 Unity 运行时的调试日志输出，准备空白上下文。</summary>
+        [SetUp]
+        public void SetUp()
+        {
+            prevScenario = Scenario.Cur;
+            prevErrorAlwaysOn = Sango.Log.ErrorAlwaysOn;
+            Sango.Log.DisableAll();
+            Sango.Log.ErrorAlwaysOn = false;
+        }
+
+        /// <summary>测试清理：恢复原始场景引用与日志设置。</summary>
+        [TearDown]
+        public void TearDown()
+        {
+            SetStaticScenarioCur(prevScenario);
+            Sango.Log.ErrorAlwaysOn = prevErrorAlwaysOn;
+        }
+
+        /// <summary>通过反射写入 <see cref="Scenario.Cur"/>（测试构造专用）。</summary>
+        private static void SetStaticScenarioCur(Scenario scenario)
+        {
+            PropertyInfo prop = typeof(Scenario).GetProperty("Cur", BindingFlags.Public | BindingFlags.Static);
+            prop?.SetValue(null, scenario);
+        }
+
+        /// <summary>通过反射设置 <see cref="Cell.BelongCity"/>（测试地形格归属专用）。</summary>
+        private static void SetCellBelongCity(Cell cell, City city)
+        {
+            PropertyInfo prop = typeof(Cell).GetProperty("BelongCity", BindingFlags.Public | BindingFlags.Instance);
+            prop?.SetValue(cell, city);
+        }
+
+        /// <summary>构建带基础配置、路网和普通官职表的测试场景。</summary>
+        private static Scenario CreateTestScenario()
+        {
+            Scenario scenario = new Scenario();
+            ScenarioCommonData commonData = new ScenarioCommonData();
+            commonData.BuildingTypes.Add(new BuildingType { Id = 1, kind = (int)BuildingKindType.City });
+            commonData.Officials.Add(new Official { Id = 0, Name = "无官", level = 0 });
+            commonData.Officials.Add(new Official { Id = 1, Name = "司徒", level = 10 });
+
+            typeof(Scenario).GetProperty("CommonData", BindingFlags.Public | BindingFlags.Instance)?.SetValue(scenario, commonData);
+            typeof(Scenario).GetProperty("Variables", BindingFlags.Public | BindingFlags.Instance)?.SetValue(scenario, new ScenarioVariables());
+            typeof(Scenario).GetProperty("Info", BindingFlags.Public | BindingFlags.Instance)?.SetValue(scenario, new ScenarioInfo { year = 200, month = 1, day = 1 });
+            scenario.IsAlive = true;
+
+            SetStaticScenarioCur(scenario);
+            return scenario;
+        }
+
+        /// <summary>创建并注册一个基础势力与其第一军团。</summary>
+        private static void CreateForceAndCorps(Scenario scenario, int forceId, string forceName, int corpsId, out Force force, out Corps corps)
+        {
+            force = new Force
+            {
+                Id = forceId,
+                Name = forceName,
+                IsAlive = true
+            };
+            corps = new Corps
+            {
+                Id = corpsId,
+                Name = forceName + "第一军团",
+                number = 1,
+                IsAlive = true,
+                BelongForce = force
+            };
+            scenario.Add(force);
+            scenario.Add(corps);
+        }
+
+        /// <summary>创建并注册一座都市（类型标记为标准城池）。</summary>
+        private static City CreateCity(Scenario scenario, int cityId, string name, Force force, Corps corps)
+        {
+            BuildingType cityType = scenario.CommonData.BuildingTypes.Get(1);
+            City city = new City
+            {
+                Id = cityId,
+                Name = name,
+                IsAlive = true,
+                BuildingType = cityType,
+                BelongForce = force,
+                BelongCorps = corps,
+                troops = 5000,
+                gold = 5000,
+                food = 10000
+            };
+            scenario.Add(city);
+            if (force != null && !force.CityList.Contains(city))
+                force.CityList.Add(city);
+            return city;
+        }
+
+        /// <summary>建立两座城市之间的双向邻接路网。</summary>
+        private static void ConnectCities(City a, City b)
+        {
+            if (a != null && b != null)
+            {
+                if (!a.NeighborList.Contains(b)) a.NeighborList.Add(b);
+                if (!b.NeighborList.Contains(a)) b.NeighborList.Add(a);
+            }
+        }
+
+        /// <summary>创建并注册一名在籍武将（可作为君主 / 太守 / 都督 / 一般武将）。</summary>
+        private static Person CreateServicePerson(Scenario scenario, int id, string name, City city, Corps corps, PersonStateType state = PersonStateType.Normal)
+        {
+            Person p = new Person
+            {
+                Id = id,
+                Name = name,
+                IsAlive = true,
+                BelongCity = city,
+                BelongCorps = corps,
+                CurrentCity = city,
+                state = (int)state,
+                loyalty = 90
+            };
+            p.FeatureList = new SangoObjectList<Feature>();
+            scenario.Add(p);
+            if (city != null && !city.allPersons.Contains(p))
+                city.AddPerson(p);
+            return p;
+        }
+
+        /// <summary>创建一支部队并挂入所属城与场景集合。</summary>
+        private static Troop CreateTroop(Scenario scenario, int id, string name, Person leader, City fieldCity, Person member1 = null, Person member2 = null)
+        {
+            Cell cell = new Cell(10, 10);
+            SetCellBelongCity(cell, fieldCity);
+            Troop troop = new Troop
+            {
+                Id = id,
+                Name = name,
+                IsAlive = true,
+                Leader = leader,
+                Member1 = member1,
+                Member2 = member2,
+                cell = cell,
+                troops = 3000,
+                food = 3000,
+                morale = 100
+            };
+            if (leader != null) leader.mBelongTroop = troop;
+            if (member1 != null) member1.mBelongTroop = troop;
+            if (member2 != null) member2.mBelongTroop = troop;
+            scenario.Add(troop);
+            City belongCity = troop.BelongCity;
+            if (belongCity != null && !belongCity.allTroops.Contains(troop))
+                belongCity.allTroops.Add(troop);
+            return troop;
+        }
+
+        /// <summary>
+        /// #11 测试：战场部队主将被登用时，副将按路程遣返、新势力友军俘虏当场解救、第三方俘虏保留，主将保留部队并整支换旗倒戈。
+        /// </summary>
+        [Test]
+        public void Test11_FieldLeaderRecruitment_RepatriatesDeputiesRescuesFriendlyCaptivesAndFlipsTroop()
+        {
+            Scenario scenario = CreateTestScenario();
+
+            CreateForceAndCorps(scenario, 1, "曹魏", 1, out Force forceA, out Corps corpsA);
+            CreateForceAndCorps(scenario, 2, "蜀汉", 2, out Force forceB, out Corps corpsB);
+            CreateForceAndCorps(scenario, 3, "东吴", 3, out Force forceC, out Corps corpsC);
+
+            City cityA1 = CreateCity(scenario, 1, "许昌", forceA, corpsA);
+            City cityB1 = CreateCity(scenario, 2, "成都", forceB, corpsB);
+            City fieldCity = CreateCity(scenario, 3, "宛城", forceA, corpsA);
+            City cityC1 = CreateCity(scenario, 4, "建业", forceC, corpsC);
+            ConnectCities(cityA1, fieldCity);
+            ConnectCities(fieldCity, cityB1);
+
+            Person govA = CreateServicePerson(scenario, 1, "曹操", cityA1, corpsA, PersonStateType.Governor);
+            forceA.mGovernor = govA;
+            cityA1.Leader = govA;
+
+            Person govB = CreateServicePerson(scenario, 2, "刘备", cityB1, corpsB, PersonStateType.Governor);
+            forceB.mGovernor = govB;
+            cityB1.Leader = govB;
+
+            Person govC = CreateServicePerson(scenario, 3, "孙权", cityC1, corpsC, PersonStateType.Governor);
+            forceC.mGovernor = govC;
+            cityC1.Leader = govC;
+
+            // 宛城常驻太守，保证城内一直有可用太守
+            Person defenderA = CreateServicePerson(scenario, 4, "夏侯惇", fieldCity, corpsA, PersonStateType.Leader);
+            fieldCity.Leader = defenderA;
+
+            // 蜀汉出征部队（停在宛城格）：主将关羽 + 副将张飞、赵云
+            Person leaderB = CreateServicePerson(scenario, 5, "关羽", cityB1, corpsB, PersonStateType.Normal);
+            Person dep1 = CreateServicePerson(scenario, 6, "张飞", cityB1, corpsB, PersonStateType.Normal);
+            Person dep2 = CreateServicePerson(scenario, 7, "赵云", cityB1, corpsB, PersonStateType.Normal);
+            Troop troopB = CreateTroop(scenario, 10, "关羽队", leaderB, fieldCity, dep1, dep2);
+
+            // 部队内随军俘虏：1 名曹魏己方将领应被解救；1 名东吴将领继续随军押送
+            Person friendlyCap = CreateServicePerson(scenario, 8, "于禁", cityA1, corpsA, PersonStateType.Normal);
+            PersonStateSystem.ToCaptive(friendlyCap, null, PersonChangeReason.Captured, troopB);
+            Person thirdPartyCap = CreateServicePerson(scenario, 9, "周泰", cityC1, corpsC, PersonStateType.Normal);
+            PersonStateSystem.ToCaptive(thirdPartyCap, null, PersonChangeReason.Captured, troopB);
+
+            bool flipped = troopB.JoinToForce(cityA1);
+
+            Assert.IsTrue(flipped, "主将倒戈换旗应当返回 true");
+            Assert.IsTrue(troopB.IsAlive, "#11 倒戈后部队应当保留存活");
+            Assert.AreSame(leaderB, troopB.Leader, "主将应当留在部队 Leader 位");
+            Assert.AreSame(troopB, leaderB.mBelongTroop, "主将 mBelongTroop 应继续指向原部队");
+            Assert.AreSame(forceA, troopB.BelongForce, "部队势力应当切换为曹魏");
+            Assert.AreSame(cityA1, leaderB.BelongCity, "主将所属城应迁往登用城许昌");
+            Assert.IsNull(troopB.Member1, "倒戈后副将 1 应当摘离部队");
+            Assert.IsNull(troopB.Member2, "倒戈后副将 2 应当摘离部队");
+
+            // 两位副将已从宛城起程按路程遣返成都
+            Assert.IsNull(dep1.mBelongTroop);
+            Assert.AreSame(forceB, dep1.BelongForce);
+            Assert.AreSame(fieldCity, dep1.CurrentCity);
+            Assert.AreEqual((int)MissionType.PersonReturn, dep1.missionType);
+            Assert.AreEqual(cityB1.Id, dep1.missionTarget);
+
+            Assert.IsNull(dep2.mBelongTroop);
+            Assert.AreSame(forceB, dep2.BelongForce);
+            Assert.AreSame(fieldCity, dep2.CurrentCity);
+            Assert.AreEqual((int)MissionType.PersonReturn, dep2.missionType);
+            Assert.AreEqual(cityB1.Id, dep2.missionTarget);
+
+            // 曹魏俘虏已被当场解救（不再是俘虏、脱队走回许昌），东吴俘虏继续留在部队俘虏名单
+            Assert.IsFalse(friendlyCap.IsPrisoner, "新势力同袍俘虏应当被当场解救");
+            Assert.IsNull(friendlyCap.mBelongTroop);
+            Assert.AreSame(cityA1, friendlyCap.BelongCity);
+            Assert.IsFalse(troopB.captiveList.Contains(friendlyCap));
+            Assert.IsTrue(troopB.captiveList.Contains(thirdPartyCap));
+
+            Assert.IsFalse(cityB1.allTroops.Contains(troopB), "旧所属城不应再挂有倒戈部队");
+            Assert.IsTrue(cityA1.allTroops.Contains(troopB), "新所属城应当录入倒戈部队");
+            Assert.AreEqual(0, GovernanceValidator.ValidateAll(scenario, repair: false), "换旗倒戈后巡检应零告警");
+        }
+
+        /// <summary>
+        /// #10 测试：俘虏被释放时保留关押城位置不瞬移，挂 PersonReturn 逐跳走回主城；势力已灭则原地下野。
+        /// </summary>
+        [Test]
+        public void Test10_CaptiveRelease_WalksFromHoldingCityOrLeavesWildIfForceRuined()
+        {
+            Scenario scenario = CreateTestScenario();
+            CreateForceAndCorps(scenario, 1, "曹魏", 1, out Force forceA, out Corps corpsA);
+            CreateForceAndCorps(scenario, 2, "蜀汉", 2, out Force forceB, out Corps corpsB);
+
+            City cityA1 = CreateCity(scenario, 1, "洛阳", forceA, corpsA);
+            City midCity = CreateCity(scenario, 2, "长安", forceA, corpsA);
+            City cityB1 = CreateCity(scenario, 3, "汉中", forceB, corpsB);
+            ConnectCities(cityA1, midCity);
+            ConnectCities(midCity, cityB1);
+
+            Person govA = CreateServicePerson(scenario, 1, "曹操", cityA1, corpsA, PersonStateType.Governor);
+            forceA.mGovernor = govA;
+            cityA1.Leader = govA;
+            Person leaderMid = CreateServicePerson(scenario, 2, "张辽", midCity, corpsA, PersonStateType.Leader);
+            midCity.Leader = leaderMid;
+
+            Person govB = CreateServicePerson(scenario, 3, "刘备", cityB1, corpsB, PersonStateType.Governor);
+            forceB.mGovernor = govB;
+            cityB1.Leader = govB;
+
+            // 让张飞在洛阳被收押（2 跳外关押），并累积关押回合
+            Person capAlive = CreateServicePerson(scenario, 4, "张飞", cityB1, corpsB, PersonStateType.Normal);
+            PersonStateSystem.ToCaptive(capAlive, cityA1, PersonChangeReason.Captured);
+            capAlive.prisonTimer = 5;
+
+            PersonStateSystem.Release(capAlive, cityA1, PersonChangeReason.Released);
+
+            Assert.IsFalse(capAlive.IsPrisoner);
+            Assert.AreEqual(0, capAlive.prisonTimer, "释放时应清零关押计时");
+            Assert.AreSame(cityB1, capAlive.BelongCity, "应重设户口回本势力主城");
+            Assert.AreSame(cityA1, capAlive.CurrentCity, "#10 释放瞬间不得瞬移所在地，应留在关押城");
+            Assert.AreEqual((int)MissionType.PersonReturn, capAlive.missionType);
+            Assert.AreEqual(cityB1.Id, capAlive.missionTarget);
+            Assert.AreEqual(0, GovernanceValidator.ValidateAll(scenario, repair: false), "释放后在途状态应零告警");
+
+            // 逐步推进返程：第 1 步走到中间城长安，第 2 步抵达汉中并结束任务
+            capAlive.UpdateMission(scenario);
+            Assert.AreSame(midCity, capAlive.CurrentCity, "第 1 步应当行至中间据点长安");
+            Assert.AreEqual((int)MissionType.PersonReturn, capAlive.missionType);
+
+            capAlive.UpdateMission(scenario);
+            Assert.AreSame(cityB1, capAlive.CurrentCity, "第 2 步应当抵达汉中");
+            Assert.AreEqual(0, capAlive.missionType, "抵家后应清零返程任务");
+            Assert.AreEqual(0, GovernanceValidator.ValidateAll(scenario, repair: false));
+
+            // 场景 2：原势力已灭亡，俘虏释放应原地下野在关押城
+            Person capRuined = CreateServicePerson(scenario, 5, "马超", cityB1, corpsB, PersonStateType.Normal);
+            PersonStateSystem.ToCaptive(capRuined, cityA1, PersonChangeReason.Captured);
+            forceB.IsAlive = false;
+            PersonStateSystem.Release(capRuined, cityA1, PersonChangeReason.Released);
+
+            Assert.IsTrue(capRuined.IsWild, "原势力已亡时释放应转在野");
+            Assert.IsNull(capRuined.BelongCity);
+            Assert.IsNull(capRuined.BelongForce);
+            Assert.AreSame(cityA1, capRuined.CurrentCity);
+            Assert.IsTrue(cityA1.wildPersons.Contains(capRuined));
+        }
+
+        /// <summary>
+        /// #12 测试：跨势力 MoveToCity 销毁部队，按 原所属城市 -> 主公城市 -> 原地下野 顺序遣返成员。
+        /// </summary>
+        [Test]
+        public void Test12_CrossForceMoveToCity_DestroysTroopAndRepatriatesByReachability()
+        {
+            Scenario scenario = CreateTestScenario();
+            CreateForceAndCorps(scenario, 1, "曹魏", 1, out Force forceA, out Corps corpsA);
+            CreateForceAndCorps(scenario, 2, "蜀汉", 2, out Force forceB, out Corps corpsB);
+
+            City capA = CreateCity(scenario, 1, "许昌", forceA, corpsA);
+            City fieldCity = CreateCity(scenario, 2, "南阳", forceA, corpsA);
+            City subA = CreateCity(scenario, 3, "新野", forceA, corpsA);
+            City capB = CreateCity(scenario, 4, "成都", forceB, corpsB);
+            City isoCity = CreateCity(scenario, 5, "孤岛", forceA, corpsA); // 刻意不连路网
+            ConnectCities(capA, fieldCity);
+            ConnectCities(fieldCity, subA);
+
+            Person govA = CreateServicePerson(scenario, 1, "曹操", capA, corpsA, PersonStateType.Governor);
+            forceA.mGovernor = govA;
+            capA.Leader = govA;
+            Person leadField = CreateServicePerson(scenario, 2, "曹仁", fieldCity, corpsA, PersonStateType.Leader);
+            fieldCity.Leader = leadField;
+            Person leadSub = CreateServicePerson(scenario, 3, "夏侯渊", subA, corpsA, PersonStateType.Leader);
+            subA.Leader = leadSub;
+            Person leadIso = CreateServicePerson(scenario, 4, "乐进", isoCity, corpsA, PersonStateType.Leader);
+            isoCity.Leader = leadIso;
+            Person govB = CreateServicePerson(scenario, 5, "刘备", capB, corpsB, PersonStateType.Governor);
+            forceB.mGovernor = govB;
+            capB.Leader = govB;
+
+            // (a) 部队主将 + 副将处于南阳（与原属城新野连通），跨势力迁入成都 -> 销毁部队并全员遣返原属城新野
+            Person tLead = CreateServicePerson(scenario, 6, "张郃", subA, corpsA, PersonStateType.Normal);
+            Person tDep = CreateServicePerson(scenario, 7, "徐晃", subA, corpsA, PersonStateType.Normal);
+            Troop troop = CreateTroop(scenario, 20, "张郃队", tLead, fieldCity, tDep);
+
+            PersonStateSystem.MoveToCity(tLead, capB, PersonChangeReason.Moved);
+
+            Assert.IsFalse(troop.IsAlive, "#12 跨势力调动应当销毁所属部队");
+            Assert.IsNull(tLead.mBelongTroop);
+            Assert.IsNull(tDep.mBelongTroop);
+            Assert.AreSame(subA, tLead.BelongCity);
+            Assert.AreSame(fieldCity, tLead.CurrentCity);
+            Assert.AreEqual((int)MissionType.PersonReturn, tLead.missionType);
+            Assert.AreEqual(subA.Id, tLead.missionTarget);
+            Assert.AreSame(subA, tDep.BelongCity);
+            Assert.AreEqual((int)MissionType.PersonReturn, tDep.missionType);
+            Assert.AreEqual(subA.Id, tDep.missionTarget);
+
+            // (b) 原属城孤岛不可达，但当前在南阳且主公城市许昌可达 -> 改遣返主公城市许昌
+            Person disconnectedHomeOfficer = CreateServicePerson(scenario, 8, "郭嘉", isoCity, corpsA, PersonStateType.Normal);
+            disconnectedHomeOfficer.ChangeCurrentCity(fieldCity);
+            PersonStateSystem.MoveToCity(disconnectedHomeOfficer, capB, PersonChangeReason.Moved);
+
+            Assert.AreSame(capA, disconnectedHomeOfficer.BelongCity, "原属城不可达时应改遣返主公城市");
+            Assert.AreSame(fieldCity, disconnectedHomeOfficer.CurrentCity);
+            Assert.AreEqual((int)MissionType.PersonReturn, disconnectedHomeOfficer.missionType);
+            Assert.AreEqual(capA.Id, disconnectedHomeOfficer.missionTarget);
+
+            // (c) 当前站在孤岛，原属城与主公城市均不可达 -> 原地下野
+            Person strandedOfficer = CreateServicePerson(scenario, 9, "贾诩", subA, corpsA, PersonStateType.Normal);
+            strandedOfficer.ChangeCurrentCity(isoCity);
+            PersonStateSystem.MoveToCity(strandedOfficer, capB, PersonChangeReason.Moved);
+
+            Assert.IsTrue(strandedOfficer.IsWild, "原属城与主公城均不可达时应当原地下野");
+            Assert.IsNull(strandedOfficer.BelongForce);
+            Assert.IsNull(strandedOfficer.BelongCity);
+            Assert.AreSame(isoCity, strandedOfficer.CurrentCity);
+            Assert.IsTrue(isoCity.wildPersons.Contains(strandedOfficer));
+            Assert.AreEqual(0, GovernanceValidator.ValidateAll(scenario, repair: false));
+        }
+
+        /// <summary>
+        /// 旧职务与在途任务清理测试：跨势力登用、下野、阵亡均不得遗留军师/都督/太守指针与 MissionPersons 脏引用。
+        /// </summary>
+        [Test]
+        public void TestFormerPostsAndMissions_CleanedOnRecruitLeaveWildAndDead()
+        {
+            Scenario scenario = CreateTestScenario();
+            CreateForceAndCorps(scenario, 1, "曹魏", 1, out Force forceA, out Corps corpsA);
+            CreateForceAndCorps(scenario, 2, "蜀汉", 2, out Force forceB, out Corps corpsB);
+
+            // 给曹魏再加第 2 军团
+            Corps subCorpsA = new Corps { Id = 12, Name = "曹魏第二军团", number = 2, IsAlive = true, BelongForce = forceA };
+            scenario.Add(subCorpsA);
+
+            City cityA1 = CreateCity(scenario, 1, "许昌", forceA, corpsA);
+            City cityA2 = CreateCity(scenario, 2, "陈留", forceA, subCorpsA);
+            City cityB1 = CreateCity(scenario, 3, "成都", forceB, corpsB);
+            ConnectCities(cityA1, cityA2);
+            ConnectCities(cityA1, cityB1);
+
+            Person govA = CreateServicePerson(scenario, 1, "曹操", cityA1, corpsA, PersonStateType.Governor);
+            forceA.mGovernor = govA;
+            cityA1.Leader = govA;
+            Person govB = CreateServicePerson(scenario, 2, "刘备", cityB1, corpsB, PersonChangeReason.None == 0 ? PersonStateType.Governor : PersonStateType.Governor);
+            forceB.mGovernor = govB;
+            cityB1.Leader = govB;
+
+            // 让司马懿身兼 曹魏军师 + 第二军团都督 + 陈留太守 + 禁用/俸禄已发标记，再被蜀汉登用
+            Person multiPost = CreateServicePerson(scenario, 3, "司马懿", cityA2, subCorpsA, PersonStateType.Commander);
+            forceA.mCounsellor = multiPost;
+            subCorpsA.mComander = multiPost;
+            subCorpsA.Comander = multiPost.Id;
+            subCorpsA.playerCommanderId = multiPost.Id;
+            cityA2.Leader = multiPost;
+            multiPost.SetBonusDone(true);
+            multiPost.BannedKunshuId = govB.Id;
+            multiPost.BanTimer = 3;
+
+            PersonStateSystem.Recruit(multiPost, cityB1, PersonChangeReason.Employed);
+
+            Assert.IsNull(forceA.mCounsellor, "跨势力登用后原势力军师指针必须清空");
+            Assert.IsNull(subCorpsA.mComander, "原军团都督指针必须清空");
+            Assert.AreEqual(0, subCorpsA.Comander);
+            Assert.AreEqual(0, subCorpsA.playerCommanderId);
+            Assert.IsNull(cityA2.Leader, "原陈留太守指针必须清空（城内无其他人时）");
+            Assert.AreEqual(-1, multiPost.BannedKunshuId, "归顺目标君主的禁仕标记应清理");
+            Assert.AreEqual(0, multiPost.BanTimer);
+            Assert.IsFalse(multiPost.bonusDone, "跨势力登用后应复位俸禄发放标记");
+
+            // 场景 2：在蜀汉挂在途任务并兼任军师的武将阵亡 -> MissionPersons 应即时注销，军师与BelongCity清空
+            Person dyingOfficer = CreateServicePerson(scenario, 4, "法正", cityB1, corpsB, PersonStateType.Normal);
+            forceB.mCounsellor = dyingOfficer;
+            dyingOfficer.SetMission(MissionType.PersonReturn, cityB1);
+            Assert.IsTrue(forceB.MissionPersons.Contains(dyingOfficer));
+
+            dyingOfficer.Dead();
+
+            Assert.IsFalse(forceB.MissionPersons.Contains(dyingOfficer), "阵亡前应从原势力 MissionPersons 中注销");
+            Assert.IsNull(forceB.mCounsellor, "阵亡军师引用必须清空");
+            Assert.IsNull(dyingOfficer.BelongCity);
+            Assert.IsNull(dyingOfficer.BelongCorps);
+            Assert.IsNull(dyingOfficer.BelongForce);
+            Assert.AreEqual(0, GovernanceValidator.ValidateAll(scenario, repair: false));
+        }
+
+        /// <summary>
+        /// 在位君主保护测试：活势力的在位君主不允许被 Recruit 收编或 ToCaptive 收押，功绩官职不得被篡改。
+        /// </summary>
+        [Test]
+        public void TestActiveGovernorProtection_BlocksRecruitAndCaptive()
+        {
+            Scenario scenario = CreateTestScenario();
+            CreateForceAndCorps(scenario, 1, "曹魏", 1, out Force forceA, out Corps corpsA);
+            CreateForceAndCorps(scenario, 2, "蜀汉", 2, out Force forceB, out Corps corpsB);
+
+            City cityA1 = CreateCity(scenario, 1, "许昌", forceA, corpsA);
+            City cityB1 = CreateCity(scenario, 2, "成都", forceB, corpsB);
+            Person govA = CreateServicePerson(scenario, 1, "曹操", cityA1, corpsA, PersonStateType.Governor);
+            forceA.mGovernor = govA;
+            cityA1.Leader = govA;
+            govA.merit = 2500;
+
+            Person govB = CreateServicePerson(scenario, 2, "刘备", cityB1, corpsB, PersonStateType.Governor);
+            forceB.mGovernor = govB;
+            cityB1.Leader = govB;
+
+            bool joined = govA.JoinToForce(cityB1);
+            Assert.IsFalse(joined);
+            Assert.IsTrue(govA.IsGovernor, "在位君主身份不得被降级");
+            Assert.AreSame(forceA, govA.BelongForce);
+            Assert.AreEqual(2500, govA.merit, "被拒绝时不得清零原功绩");
+
+            PersonStateSystem.ToCaptive(govA, cityB1, PersonChangeReason.Captured);
+            Assert.IsFalse(govA.IsPrisoner, "在位君主不得被收押为俘虏");
+            Assert.IsTrue(govA.IsGovernor);
+            Assert.AreSame(cityA1, govA.BelongCity);
+            Assert.AreEqual(0, GovernanceValidator.ValidateAll(scenario, repair: false));
+        }
+
+        /// <summary>
+        /// 外交交换（DiplomacyActionExchange）测试：只按实际关押方筛选己方/敌方俘虏，不混淆 BeCaptiveList，忽略第三方关押。
+        /// </summary>
+        [Test]
+        public void TestDiplomacyExchange_SelectsActualHolderCaptivesAndIgnoresThirdParty()
+        {
+            Scenario scenario = CreateTestScenario();
+            CreateForceAndCorps(scenario, 1, "曹魏", 1, out Force forceA, out Corps corpsA);
+            CreateForceAndCorps(scenario, 2, "蜀汉", 2, out Force forceB, out Corps corpsB);
+            CreateForceAndCorps(scenario, 3, "东吴", 3, out Force forceC, out Corps corpsC);
+
+            City cityA = CreateCity(scenario, 1, "许昌", forceA, corpsA);
+            City cityB = CreateCity(scenario, 2, "成都", forceB, corpsB);
+            City cityC = CreateCity(scenario, 3, "建业", forceC, corpsC);
+            ConnectCities(cityA, cityB);
+
+            Person govA = CreateServicePerson(scenario, 1, "曹操", cityA, corpsA, PersonStateType.Governor);
+            forceA.mGovernor = govA;
+            cityA.Leader = govA;
+            Person govB = CreateServicePerson(scenario, 2, "刘备", cityB, corpsB, PersonStateType.Governor);
+            forceB.mGovernor = govB;
+            cityB.Leader = govB;
+            Person govC = CreateServicePerson(scenario, 3, "孙权", cityC, corpsC, PersonStateType.Governor);
+            forceC.mGovernor = govC;
+            cityC.Leader = govC;
+
+            // A 手中关着 B 将领黄忠；B 的部队手里关着 A 将领夏侯霸；C 手中关着 A 将领张辽（第三方，应忽略）
+            Person bHeldByA = CreateServicePerson(scenario, 4, "黄忠", cityB, corpsB, PersonStateType.Normal);
+            PersonStateSystem.ToCaptive(bHeldByA, cityA, PersonChangeReason.Captured);
+
+            Person holderTroopLeadB = CreateServicePerson(scenario, 5, "魏延", cityB, corpsB, PersonStateType.Normal);
+            Troop troopB = CreateTroop(scenario, 30, "魏延队", holderTroopLeadB, cityB);
+            Person aHeldByB = CreateServicePerson(scenario, 6, "夏侯霸", cityA, corpsA, PersonStateType.Normal);
+            PersonStateSystem.ToCaptive(aHeldByB, null, PersonChangeReason.Captured, troopB);
+
+            Person aHeldByC = CreateServicePerson(scenario, 7, "张辽", cityA, corpsA, PersonStateType.Normal);
+            PersonStateSystem.ToCaptive(aHeldByC, cityC, PersonChangeReason.Captured);
+
+            Person diplomatA = CreateServicePerson(scenario, 8, "荀彧", cityA, corpsA, PersonStateType.Normal);
+            DiplomacyActionExchange exchange = new DiplomacyActionExchange(forceA, forceB, diplomatA, 1000);
+
+            Assert.AreSame(bHeldByA, exchange.OfferCaptive, "OfferCaptive 应挑中 A 关押的 B 势力俘虏黄忠");
+            Assert.AreSame(aHeldByB, exchange.RequestCaptive, "RequestCaptive 应挑中 B 关押的 A 势力俘虏夏侯霸，而非 C 关押的张辽");
+            Assert.IsTrue(exchange.CanPerform());
+
+            exchange.PerformWithoutCheck(true);
+
+            Assert.IsFalse(bHeldByA.IsPrisoner);
+            Assert.AreSame(cityA, bHeldByA.CurrentCity, "#10 交换释放应从关押城许昌出发走回成都");
+            Assert.AreEqual((int)MissionType.PersonReturn, bHeldByA.missionType);
+            Assert.AreSame(cityB, bHeldByA.BelongCity);
+
+            Assert.IsFalse(aHeldByB.IsPrisoner);
+            Assert.IsNull(aHeldByB.mBelongTroop);
+            Assert.AreSame(cityB, aHeldByB.CurrentCity, "随军俘虏交换释放应从部队所在城成都出发走回许昌");
+            Assert.AreEqual((int)MissionType.PersonReturn, aHeldByB.missionType);
+            Assert.AreSame(cityA, aHeldByB.BelongCity);
+
+            // 第三方 C 手中的张辽不受任何影响
+            Assert.IsTrue(aHeldByC.IsPrisoner);
+            Assert.IsTrue(cityC.captiveList.Contains(aHeldByC));
+            Assert.AreEqual(0, GovernanceValidator.ValidateAll(scenario, repair: false));
+        }
+
+        /// <summary>
+        /// 外交劝降（DiplomacyActionAnnex）测试：解救本方被俘武将、收编投降方在职武将（含原君主降级），但不夺取被第三方势力关押的俘虏。
+        /// </summary>
+        [Test]
+        public void TestDiplomacyAnnex_RescuesSenderCaptivesAndPreservesThirdPartyCaptives()
+        {
+            Scenario scenario = CreateTestScenario();
+            CreateForceAndCorps(scenario, 1, "曹魏", 1, out Force forceA, out Corps corpsA);
+            CreateForceAndCorps(scenario, 2, "汉中张鲁", 2, out Force forceB, out Corps corpsB);
+            CreateForceAndCorps(scenario, 3, "蜀汉", 3, out Force forceC, out Corps corpsC);
+
+            City cityA = CreateCity(scenario, 1, "长安", forceA, corpsA);
+            City cityB = CreateCity(scenario, 2, "汉中", forceB, corpsB);
+            City cityC = CreateCity(scenario, 3, "成都", forceC, corpsC);
+            ConnectCities(cityA, cityB);
+
+            Person govA = CreateServicePerson(scenario, 1, "曹操", cityA, corpsA, PersonStateType.Governor);
+            forceA.mGovernor = govA;
+            cityA.Leader = govA;
+            Person govB = CreateServicePerson(scenario, 2, "张鲁", cityB, corpsB, PersonStateType.Governor);
+            forceB.mGovernor = govB;
+            cityB.Leader = govB;
+            Person govC = CreateServicePerson(scenario, 3, "刘备", cityC, corpsC, PersonStateType.Governor);
+            forceC.mGovernor = govC;
+            cityC.Leader = govC;
+
+            // B 城里关着 A 的俘虏庞德；C 城里关着 B 的俘虏阎圃（第三方关押）
+            Person aCaptiveInB = CreateServicePerson(scenario, 4, "庞德", cityA, corpsA, PersonStateType.Normal);
+            PersonStateSystem.ToCaptive(aCaptiveInB, cityB, PersonChangeReason.Captured);
+
+            Person bCaptiveInC = CreateServicePerson(scenario, 5, "阎圃", cityB, corpsB, PersonStateType.Normal);
+            PersonStateSystem.ToCaptive(bCaptiveInC, cityC, PersonChangeReason.Captured);
+
+            Person normalB = CreateServicePerson(scenario, 6, "杨任", cityB, corpsB, PersonStateType.Normal);
+
+            // 传 diplomat=null 以隔离功绩表对 Sango.Path(Application.dataPath) 的静态初始化依赖，聚焦验证劝降吞并归属逻辑
+            DiplomacyActionAnnex annex = new DiplomacyActionAnnex(forceA, forceB, null);
+            annex.PerformWithoutCheck(true);
+
+            // 原 B 城已易主为 A，且 B 势力灭亡
+            Assert.AreSame(forceA, cityB.BelongForce);
+            Assert.IsFalse(forceB.IsAlive);
+
+            // A 原先关在 B 城的庞德已被解救并归建长安（不再留在汉中俘虏名单）
+            Assert.IsFalse(aCaptiveInB.IsPrisoner);
+            Assert.AreSame(forceA, aCaptiveInB.BelongForce);
+            Assert.IsFalse(cityB.captiveList.Contains(aCaptiveInB));
+
+            // 原君主张鲁及杨任被合法收编且张鲁已卸下 Governor 身份
+            Assert.AreSame(forceA, govB.BelongForce);
+            Assert.IsFalse(govB.IsGovernor, "投降原君主必须降级为普通武将/太守");
+            Assert.AreSame(forceA, normalB.BelongForce);
+
+            // 第三方 C 关押的阎圃仍留在 C 城牢里当俘虏，但原势力军团已随灭亡解除
+            Assert.IsTrue(bCaptiveInC.IsPrisoner, "第三方监牢内的俘虏不得被劝降协议直接释放/收编");
+            Assert.IsTrue(cityC.captiveList.Contains(bCaptiveInC));
+            Assert.IsNull(bCaptiveInC.BelongCorps);
+            Assert.AreEqual(0, GovernanceValidator.ValidateAll(scenario, repair: false));
+        }
+    }
+}

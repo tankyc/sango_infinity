@@ -38,7 +38,9 @@ namespace Sango.Core.Player
             // 点击改派"移动"。这条必须在 MoveRange 判定之前：据点格可能是可通行的
             //（同盟据点 CanPassThrough 放行），落在移动范围内时走的是"直接交互对话框"分支，
             // 不能被范围判定提前挡掉。
-            if (actionCell.building != null)
+            bool hiddenObject = (actionCell.building != null && !FogIntel.CanSeeBuilding(actionCell.building))
+                || (actionCell.troop != null && !FogIntel.CanSeeTroop(actionCell.troop));
+            if (!hiddenObject && actionCell.building != null)
             {
                 if (troop.IsSameForce(actionCell.building) || troop.IsEnemy(actionCell.building))
                     return false;
@@ -48,7 +50,8 @@ namespace Sango.Core.Player
                 return true;
             }
 
-            if (!actionCell.CanStay(troop) || !actionCell.moveAble) return false;
+            if (!actionCell.moveAble || !actionCell.CanMove(troop)) return false;
+            if (!hiddenObject && !actionCell.IsEmpty()) return false;
             if (troop.MoveRange.Contains(actionCell)) return false;
 
             TargetCell = actionCell;
@@ -117,7 +120,7 @@ namespace Sango.Core.Player
         {
             if (troop == null || target == null) return target;
             // 普通空地，或据点格理论上可停留（建筑已毁的瞬间）：直接用
-            if (target.building == null || target.CanStay(troop)) return target;
+            if (!FogIntel.CanSeeBuilding(target.building) || target.CanStay(troop)) return target;
 
             Map map = Scenario.Cur.Map;
             if (map == null) return target;

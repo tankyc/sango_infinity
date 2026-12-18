@@ -82,6 +82,17 @@ namespace Sango.Core
                 }
             }
 
+            // 3.5 部队归属与俘虏名单一致性
+            if (scenario.troopsSet != null)
+            {
+                for (int i = 0; i < scenario.troopsSet.Count; i++)
+                {
+                    Troop troop = scenario.troopsSet[i];
+                    if (ValidateTroop(troop, repair))
+                        issueCount++;
+                }
+            }
+
             // 4. 地图建筑：陷阱（Explosive）/ 障碍（Obstacle）建成后必须中立。
             //    对应 Open311 Building::set_completed 里对 trap/obstacle 的
             //    `set_owner_force_id(-1)`：这两类设施的效果对敌我一致，
@@ -404,8 +415,20 @@ namespace Sango.Core
                 }
                 else
                 {
-                    hasIssue = true;
-                    Sango.Log.Error($"*[归属巡检]{city.Name} 有在籍武将但太守为空");
+                    bool hasEligibleLeader = false;
+                    for (int i = 0; i < city.allPersons.Count; i++)
+                    {
+                        if (city.CanBeLeader(city.allPersons[i]))
+                        {
+                            hasEligibleLeader = true;
+                            break;
+                        }
+                    }
+                    if (hasEligibleLeader)
+                    {
+                        hasIssue = true;
+                        Sango.Log.Error($"*[归属巡检]{city.Name} 有可用在籍武将但太守为空");
+                    }
                 }
             }
 
@@ -503,20 +526,27 @@ namespace Sango.Core
             // 军团长有效性
             if (corps.mComander != null)
             {
-                bool valid = corps.mComander.IsAlive && corps.mComander.BelongForce == corps.BelongForce;
+                bool valid = corps.mComander.IsAlive
+                    && !corps.mComander.IsDead
+                    && !corps.mComander.IsPrisoner
+                    && corps.mComander.BelongForce == corps.BelongForce
+                    && corps.mComander.BelongCorps == corps;
                 if (!valid)
                 {
                     Sango.Log.Warning($"*[归属巡检] 军团{corps.Name} 军团长 {corps.mComander.Name} 已失效");
                     hasIssue = true;
                     if (repair)
                     {
+                        if (corps.mComander.IsCommander && corps.mComander.BelongCorps == corps)
+                            corps.mComander.SetStateNormal();
                         corps.mComander = null;
                         corps.Comander = 0;
+                        corps.playerCommanderId = 0;
                         CityStateSystem.AppointTotoku(corps);
                     }
                 }
             }
-            else if (repair)
+            else if (!corps.IsCaptainCorps && repair)
             {
                 hasIssue = true;
                 CityStateSystem.AppointTotoku(corps);
@@ -581,6 +611,56 @@ namespace Sango.Core
             {
                 Sango.Log.Warning($"*[归属巡检] {governor.Name}（君主）挂在{corps.Name}（编号{corps.number}）上，第一军团应为编号 1 的军团；军团解散/AI 调度会以错误的军团为目标");
                 hasIssue = true;
+            }
+
+            return hasIssue;
+        }
+
+        /// <summary>
+        /// 校验存活部队的成员、归属势力与随军俘虏名册一致性。
+        /// </summary>
+        /// <param name="troop">部队</param>
+        /// <param name="repair">是否尝试修复</param>
+        /// <returns>是否存在问题</returns>
+        public static bool ValidateTroop(Troop troop, bool repair = true)
+        {
+            if (troop == null || troop.Id <= 0 || !troop.IsAlive)
+                return false;
+
+            bool hasIssue = false;
+
+            if (troop.BelongCorps != null && troop.BelongForce != troop.BelongCorps.BelongForce)
+            {
+                Sango.Log.Warning($"*[归属巡检] 部队{troop.Name} 势力与军团势力不一致");
+                hasIssue = true;
+            }
+
+            Person[] members = new Person[] { troop.Leader, troop.Member1, troop.Member2 };
+            for (int i = 0; i < members.Length; i++)
+            {
+                Person mem = members[i];
+                if (mem == null)
+                    continue;
+                bool invalid = !mem.IsAlive || mem.IsDead || mem.IsPrisoner
+                    || mem.mBelongTroop != troop
+                    || (troop.BelongForce != null && mem.BelongForce != troop.BelongForce);
+                if (invalid)
+                {
+                    Sango.Log.Warning($"*[归属巡检] 部队{troop.Name} 成员 {mem.Name} 归属/状态不一致");
+                    hasIssue = true;
+                }
+            }
+
+            for (int i = troop.captiveList.Count - 1; i >= 0; i--)
+            {
+                Person cap = troop.captiveList[i];
+                if (cap == null || !cap.IsAlive || cap.IsDead || !cap.IsPrisoner || cap.mBelongTroop != troop)
+                {
+                    Sango.Log.Warning($"*[归属巡检] 部队{troop.Name} 随军俘虏 {(cap != null ? cap.Name : "空")} 状态不一致");
+                    hasIssue = true;
+                    if (repair && cap == null)
+                        troop.captiveList.Remove(cap);
+                }
             }
 
             return hasIssue;
@@ -791,13 +871,20 @@ namespace Sango.Core
             // 1. 关押位置：必须落在部队或城市的俘虏名册之一
             if (troop != null)
             {
-                // 随军俘虏：登记在部队的俘虏名册
+                // 随军俘虏：登记在部队的俘虏名册，且不得同时残留于所在城 captiveList
                 if (!troop.captiveList.Contains(person))
                 {
                     Sango.Log.Warning($"*[归属巡检] 随军俘虏 {person.Name} 未登记在部队 {troop.Name}.captiveList");
                     hasIssue = true;
                     if (repair)
                         troop.captiveList.Add(person);
+                }
+                if (city != null && city.captiveList.Contains(person))
+                {
+                    Sango.Log.Warning($"*[归属巡检] 随军俘虏 {person.Name} 同时残留在 {city.Name}.captiveList");
+                    hasIssue = true;
+                    if (repair)
+                        city.captiveList.Remove(person);
                 }
             }
             else if (city != null)

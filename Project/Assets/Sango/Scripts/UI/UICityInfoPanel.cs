@@ -33,8 +33,28 @@ using Sango.Core; namespace Sango.UI
         {
             base.OnOpen();
             City city = (City)objects[0];
-            city.CalculateHarvest();
             ResetPool();
+            float dep = (float)Screen.width / Screen.height;
+            Vector2 pos = Camera.main.WorldToScreenPoint(city.CenterCell.Position);
+            bool showLeft = pos.x > (Screen.width / 2 - 100);
+            pos = root.anchoredPosition;
+            if (showLeft)
+                pos.x = -(dep * 1080f - root.sizeDelta.x) / 2;
+            else
+                pos.x = (dep * 1080f - root.sizeDelta.x) / 2;
+            root.anchoredPosition = pos;
+
+            name.text = city.Name;
+            if (!FogIntel.CanSeeCityDetail(city))
+            {
+                AddInfo_One("所属势力", city.BelongForce?.Name ?? "无");
+                AddInfo_One("特性", CityMiniPanelFeatureInfo.GetFeatureText(city));
+                AddInfo_One("情报状态", "视野外（详细情报未知）");
+                delayOneFrame = 1;
+                return;
+            }
+
+            city.CalculateHarvest();
             objectSortTitles = new List<ObjectSortTitle>()
             {
                 CitySortFunction.SortByGold.Copy().SetAlignment((int)TextAnchor.MiddleRight),
@@ -94,18 +114,6 @@ using Sango.Core; namespace Sango.UI
                 });
             }
 
-            float dep = (float)Screen.width / Screen.height;
-            Vector2 pos = Camera.main.WorldToScreenPoint(city.CenterCell.Position);
-            bool showLeft = pos.x > (Screen.width / 2 - 100);
-            pos = root.anchoredPosition;
-            if (showLeft)
-                pos.x = -(dep * 1080f - root.sizeDelta.x) / 2;
-            else
-                pos.x = (dep * 1080f - root.sizeDelta.x) / 2;
-            root.anchoredPosition = pos;
-
-            name.text = city.Name;
-
             GameEvent.OnInitCityInfoPanel?.Invoke(city, objectSortTitles);
             for (int i = 0; i < objectSortTitles.Count; i++)
             {
@@ -159,6 +167,7 @@ using Sango.Core; namespace Sango.UI
             }
             else if (delayOneFrame == 0)
             {
+                delayOneFrame = -1;
                 LayoutRebuilder.ForceRebuildLayoutImmediate(GetComponent<RectTransform>());
             }
         }

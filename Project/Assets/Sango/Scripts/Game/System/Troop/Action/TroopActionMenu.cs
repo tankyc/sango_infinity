@@ -48,6 +48,7 @@ namespace Sango.Core.Player
                 if (skill.CanBeSpell(TargetTroop))
                     skill.GetSpellRange(TargetTroop, TargetCell, spellRangeCell);
             }
+            spellRangeCell.RemoveAll(TroopActionAttack.HasHiddenTarget);
             ShowSpellRange();
         }
 

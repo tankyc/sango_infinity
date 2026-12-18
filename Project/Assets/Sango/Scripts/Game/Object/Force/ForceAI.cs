@@ -928,6 +928,13 @@ namespace Sango.Core
                 // BelongCorps，人就从玩家城里消失了。
                 if (IsPlayerCaptainCity(from)) return;
 
+                // 玩家势力非第一军团：禁止跨军团调任守将；若历史 guardId 跨军团则清位
+                if (force.IsPlayer && (from == null || from.BelongCorps != city.BelongCorps))
+                {
+                    city.guardId = -1;
+                    return;
+                }
+
                 if (from != null && IsCityUnderEnemy(from, force)) return;
 
                 Corps corps = from != null ? from.BelongCorps : city.BelongCorps;
@@ -1028,6 +1035,9 @@ namespace Sango.Core
                     // 距离：取候选所在城到目标城的战略距离（不可达按大值处理）
                     int dist = 999;
                     City from = p.BelongCity;
+                    // 玩家势力非第一军团：禁止跨军团人事调动，仅允许本军团内部补位
+                    if (force.IsPlayer && (from == null || from.BelongCorps != target.BelongCorps))
+                        continue;
                     if (table != null && from != null)
                     {
                         int d = table.GetDistance(from, target, false);
@@ -1047,7 +1057,7 @@ namespace Sango.Core
                     }
                 }
 
-                if (best == null) break;
+                if (best == null) continue;
 
                 // 【不扣行动力】原版 `place_guard` 走的是 `ai_table_set_city_guard`
                 // —— 它是 **AI 表层面的直接指派**，不是玩家命令 `PersonOrderSummon`，
@@ -1871,6 +1881,13 @@ namespace Sango.Core
             if (GameRandom.Chance(ransomChance))
             {
                 Person captive = force.BeCaptiveList[GameRandom.Range(force.BeCaptiveList.Count)];
+                if (captive == null || !captive.IsAlive || !captive.IsPrisoner)
+                    return;
+
+                Force holderForce = captive.mBelongTroop?.BelongForce ?? captive.CurrentCity?.BelongForce;
+                if (holderForce == null || holderForce == force || !holderForce.IsAlive || holderForce.CapitalCity == null)
+                    return;
+
                 int ransom = CalculateRansom(captive);
                 bool hasSend = false;
                 force.ForEachCity(city =>
@@ -1885,15 +1902,13 @@ namespace Sango.Core
                             // 创建外交行为实例并计算成功率
                             // 原版没有独立的"赎回"命令，赎买只是俘虏交换的退化形态
                             // （try_exchange 的 release == nullptr 分支 = 只索要、不带回）。
-                            DiplomacyActionBase action = diplomacyManager.CreateDiplomacyAction(DiplomacyActionType.Exchange, force, captive.CurrentCity.BelongForce, person, ransom);
+                            DiplomacyActionBase action = diplomacyManager.CreateDiplomacyAction(DiplomacyActionType.Exchange, force, holderForce, person, ransom);
                             int rate = diplomacyManager.CalculateDiplomacySuccessRate(action);
-                            if (rate > 50)
+                            if (rate > 50 && diplomacyManager.DispatchDiplomat(action))
                             {
-                                city.gold -= ransom;
-                                person.SetMission(MissionType.PersonDiplomacy, captive.CurrentCity, (int)DiplomacyActionType.Exchange, ransom, person.Id);
-                                city.freePersons.Remove(person);
+                                city.AddGold(-ransom);
                                 hasSend = true;
-                                Sango.Log.Info($"{captive.BelongForce?.Name}派遣{person.Name}前往{captive.CurrentCity.BelongForce.Name}赎回我方俘虏{captive.Name}！");
+                                Sango.Log.Info($"{captive.BelongForce?.Name}派遣{person.Name}前往{holderForce.Name}赎回我方俘虏{captive.Name}！");
                                 return;
                             }
                         }

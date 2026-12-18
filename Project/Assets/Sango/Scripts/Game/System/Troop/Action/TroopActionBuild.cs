@@ -246,17 +246,18 @@ namespace Sango.Core.Player
                 return;
             }
 
-            for (int i = 1; i < MovePath.Count; i++)
-            {
-                bool isLast = i == MovePath.Count - 1;
-                Cell dest = MovePath[i];
-                TroopMoveEvent @event = RenderEvent.Instance.Create<TroopMoveEvent>();
-                @event.Init(TargetTroop, start, dest, isLast, isLast ? OnMoveDone : null);
-                RenderEvent.Instance.Add(@event);
-                start = dest;
-            }
             isShow = true;
             isMoving = true;
+            PlayerTroopMoveRunner.StartMove(TargetTroop, MovePath, reached =>
+            {
+                isMoving = false;
+                if (!reached)
+                {
+                    isShow = false;
+                    TargetTroop?.Render?.UpdateRender();
+                    Done();
+                }
+            });
         }
         public override void HandleEvent(CommandEventType eventType, Cell cell, UnityEngine.Vector3 clickPosition, bool isOverUI)
         {

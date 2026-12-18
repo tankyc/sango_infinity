@@ -100,11 +100,12 @@ namespace Sango.Render
         {
             if (atk.Leader == null)
                 return false;
+            bool targetWasPlayer = person != null && person.IsPlayer;
             // recruitType = 1（有势力的俘虏），与原有口径一致
             if (!atk.Leader.JobRecruitPerson(person, atk.BelongCity, 1))
                 return false;
 
-            if (person.IsPlayer)
+            if (targetWasPlayer)
             {
                 RenderEvent.Instance.Add(new PersonJoinToOtherForceEvent()
                 {

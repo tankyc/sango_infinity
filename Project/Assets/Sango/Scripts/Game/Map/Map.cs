@@ -289,6 +289,15 @@ namespace Sango.Core
         /// <returns>是否在势力范围</returns>
         public bool IsZOC(Troop troops, Cell cell)
         {
+            return IsZOC(troops, cell, false);
+        }
+
+        /// <summary>
+        /// 检查目标格是否处于 ZOC（敌方控制区域）内。
+        /// <paramref name="respectFog"/> 为 true 时（仅玩家寻路用），迷雾中不可见的敌军与敌方设施不产生 ZOC 提示。
+        /// </summary>
+        public bool IsZOC(Troop troops, Cell cell, bool respectFog)
+        {
             // 特技光环：无视 ZOC（水陆通用）。读缓存字段，避免寻路逐格查光环表。
             if (troops.auraIgnoreZOC)
                 return false;
@@ -297,7 +306,7 @@ namespace Sango.Core
             if ((troops.ignoreLandZOC && !cell.IsWater) || (troops.ignoreWaterZOC && cell.IsWater))
                 return false;
 
-            if (cell.building != null && !cell.building.IsEnemy(troops))
+            if (cell.building != null && (!respectFog || FogIntel.CanSeeBuilding(cell.building)) && !cell.building.IsEnemy(troops))
                 return false;
 
             for (int i = 0; i < 6; i++)
@@ -309,7 +318,8 @@ namespace Sango.Core
                 // 与原版同序：建筑优先，其次部队
                 if (next.building != null)
                 {
-                    if (IsHostileForce(troops.BelongForce, next.building.BelongForce))
+                    if ((!respectFog || FogIntel.CanSeeBuilding(next.building))
+                        && IsHostileForce(troops.BelongForce, next.building.BelongForce))
                         return true;
                 }
                 else if (next.troop != null && next.troop.IsAlive)
@@ -323,7 +333,8 @@ namespace Sango.Core
                     //     控制类 Buff 漏配 / 被 Mod 覆盖时 ZOC 仍然生效（玩家反馈的问题）；
                     //   · 已无法行动的部队不应再拥有控制区域。
                     // 这里读状态位缓存（O(1)），避免在最热的寻路循环里遍历 Buff 列表。
-                    if ((next.troop.StateFlags & TroopStateFlags.ZocSuppressMask) == 0
+                    if ((!respectFog || FogIntel.CanSeeTroop(next.troop))
+                        && (next.troop.StateFlags & TroopStateFlags.ZocSuppressMask) == 0
                         && IsHostileForce(troops.BelongForce, next.troop.BelongForce))
                         return true;
                 }
@@ -635,6 +646,9 @@ namespace Sango.Core
 
         void GetMoveRangeCore(Troop troops, List<Cell> cellList)
         {
+            bool isPlayerControl = troops.IsPlayerControl;
+            bool playerFogMode = isPlayerControl && FogIntel.IsActive;
+
             frontier.Clear();
             came_from.Clear();
             cost_so_far.Clear();
@@ -662,17 +676,19 @@ namespace Sango.Core
                 for (int i = 0; i < 6; i++)
                 {
                     Cell next = GetNeighbor(current, i);
-                    if (next != null && next.CanMove(troops) && next.CanPassThrough(troops))
+                    if (next != null && next.CanMove(troops) && next.CanPassThrough(troops, playerFogMode))
                     {
                         if (!next._isChecked)
                         {
-                            bool isZoc = IsZOC(troops, next);
+                            bool isZoc = IsZOC(troops, next, playerFogMode);
                             bool isWater = next.IsWater;
-                            int moveAttr = isWater? troops.waterMoveAbility : troops.landMoveAbility;
+                            int moveAttr = isPlayerControl
+                                ? troops.GetRemainingMoveAbility(isWater)
+                                : (isWater ? troops.waterMoveAbility : troops.landMoveAbility);
                             int new_cost;
                             if (isZoc)
                             {
-                                // ZOC 格：一次性吃掉该地形（水/陆）的全部移动力 —— 原版行为
+                                // ZOC 格：一次性吃掉该地形（水/陆）的全部剩余移动力 —— 原版行为
                                 new_cost = moveAttr;
                             }
                             else
@@ -686,7 +702,7 @@ namespace Sango.Core
                                 new_cost = cost_current + troops.MoveCost(next);
                             }
 
-                            if (new_cost > moveAttr)
+                            if (new_cost > moveAttr || moveAttr <= 0)
                                 continue;
 
                             next._cost = new_cost;
@@ -782,7 +798,8 @@ namespace Sango.Core
         bool MovePathCellCheck(Cell next)
         {
             Troop troop = movePathFilterTroop;
-            return next.CanMove(troop) && next.CanPassThrough(troop) && troop.MoveRange.Contains(next);
+            bool playerFogMode = troop != null && troop.IsPlayerControl && FogIntel.IsActive;
+            return next.CanMove(troop) && next.CanPassThrough(troop, playerFogMode) && troop.MoveRange.Contains(next);
         }
 
         //PriorityQueue<Cell> priorityClosest = new PriorityQueue<Cell>();

@@ -148,7 +148,10 @@ Shader "Sango/Terrain314Water"
             float _FogEnabled;
             float _MapWidth;
             float _MapHeight;
-            float _GridSize;
+            TEXTURE2D(_FogSoftMask);
+            float4 _FogExploredColor;
+            #define smpFogLinear SamplerState_Linear_Clamp
+            SAMPLER(smpFogLinear);
 
             struct VertexInput
             {
@@ -261,14 +264,12 @@ Shader "Sango/Terrain314Water"
 
             half4 frag(VertexOutput input) : SV_Target
             {
-                // 战争迷雾：未探索 / 黑雾区裁掉水面像素。
+                float2 fogUV = float2(input.positionWS.z / max(_MapWidth, 1.0),
+                                      1.0 - input.positionWS.x / max(_MapHeight, 1.0));
                 if (_FogEnabled > 0.5)
                 {
-                    // 硬遮罩按逻辑格平铺；不叠加奇列半格偏移，避免与地形软雾错位。
-                    float2 fogUV = float2(input.positionWS.z / max(_MapWidth, 1.0),
-                                          1 - input.positionWS.x / max(_MapHeight, 1.0));
                     half3 fog = SAMPLE_TEXTURE2D(_FogMask, sampler_FogMask, fogUV).rgb;
-                    if (fog.r < 0.5 || (fog.g < 0.5 && fog.b < 0.5))
+                    if (fog.r < 0.5)
                         discard;
                 }
 
@@ -347,6 +348,13 @@ Shader "Sango/Terrain314Water"
                 alpha = lerp(alpha, _MaxOpacity, depthRatio);
                 alpha *= shoreFade;
 
+                if (_FogEnabled > 0.5)
+                {
+                    half4 fogSoft = SAMPLE_TEXTURE2D(_FogSoftMask, smpFogLinear, fogUV);
+                    half explored = saturate(fogSoft.r);
+                    half visibleNow = saturate(fogSoft.g);
+                    color = lerp(color, _FogExploredColor.rgb, explored * (1.0 - visibleNow) * _FogExploredColor.a);
+                }
                 color = MixFog(color, input.fogFactor);
                 return half4(color, saturate(alpha));
             }

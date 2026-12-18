@@ -146,6 +146,7 @@ namespace Sango.Render
             if (!EffectEnabled) return null;
 
             GameObject go = new GameObject("SpriteSequenceEffect");
+            go.transform.SetParent(MapRender.modelRoot, false);
             go.transform.position = worldPos;
             go.transform.localScale = Vector3.one;
             go.layer = 0;

@@ -267,6 +267,7 @@ namespace Sango.Render
 
         public override void ShowInfo(int damage, int damageType)
         {
+            if (!IsEffectVisible()) return;
             if (HeadBar != null)
             {
                 UITroopHeadbar uITroopHeadbar = HeadBar as UITroopHeadbar;
@@ -279,6 +280,7 @@ namespace Sango.Render
 
         public override void ShowInfo(int damage, int damageType, bool isCrit)
         {
+            if (!IsEffectVisible()) return;
             if (HeadBar != null)
             {
                 UITroopHeadbar uITroopHeadbar = HeadBar as UITroopHeadbar;

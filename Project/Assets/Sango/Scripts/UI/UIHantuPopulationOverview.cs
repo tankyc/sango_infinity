@@ -52,6 +52,7 @@ namespace Sango.UI
         Text scaleMaximum, scaleMiddle, scaleMinimum;
         readonly Text[] populationValues = new Text[3];
         long worldUrban, worldRural;
+        readonly HashSet<int> knownSettlements = new HashSet<int>();
         Button sortButton;
         RectTransform listViewport, listContent, detailContent;
         ScrollRect listScroll, detailScroll;
@@ -246,19 +247,28 @@ namespace Sango.UI
             RefreshRanking();
         }
 
-        void RefreshRanking()
+        void RefreshPopulation(bool rebuildRanking)
         {
-            cities.Clear();
+            if (rebuildRanking) cities.Clear();
+            knownSettlements.Clear();
             worldUrban = worldRural = 0;
             for (int i = 0; i < scenario.citySet.Count; i++)
             {
                 City city = scenario.citySet[i];
                 if (city == null || city.Id <= 0 || !city.IsAlive) continue;
+                if (FogIntel.IsActive && !FogIntel.CanSeeCityDetail(city)) continue;
+                knownSettlements.Add(city.Id);
                 worldUrban += Urban(city);
                 worldRural += Rural(city);
+                if (!rebuildRanking) continue;
                 if (filter == 0 || (filter == 1 && !(city is Port) && !(city is Gate))
                     || (filter == 2 && city is Gate && !(city is Port)) || (filter == 3 && city is Port)) cities.Add(city);
             }
+        }
+
+        void RefreshRanking()
+        {
+            RefreshPopulation(true);
             cities.Sort((a, b) =>
             {
                 int comparison = RankedPopulation(b).CompareTo(RankedPopulation(a));
@@ -277,6 +287,24 @@ namespace Sango.UI
             RefreshDetails();
         }
 
+        bool TryGetPopulation(HantuPopulationQuarter quarter, int cityId, out long urban, out long rural)
+        {
+            if (cityId != 0 || !FogIntel.IsActive)
+                return HantuPopulationHistory.TryGetPopulation(quarter, cityId, out urban, out rural);
+
+            urban = rural = 0;
+            if (quarter?.points == null) return false;
+            bool found = false;
+            foreach (var point in quarter.points)
+            {
+                if (point == null || !knownSettlements.Contains(point.cityId)) continue;
+                urban += point.urban;
+                rural += point.rural;
+                found = true;
+            }
+            return found;
+        }
+
         void UpdateSummary()
         {
             string delta = "季度记录不足两条";
@@ -285,11 +313,11 @@ namespace Sango.UI
             {
                 long u1, r1, u0, r0;
                 int last = history.quarters.Count - 1;
-                if (HantuPopulationHistory.TryGetPopulation(history.quarters[last], 0, out u1, out r1)
-                    && HantuPopulationHistory.TryGetPopulation(history.quarters[last - 1], 0, out u0, out r0))
+                if (TryGetPopulation(history.quarters[last], 0, out u1, out r1)
+                    && TryGetPopulation(history.quarters[last - 1], 0, out u0, out r0))
                     delta = "最近季度净变 " + Signed(u1 + r1 - u0 - r0);
             }
-            summary.text = "全图总人口 " + Number(worldUrban + worldRural) + "    " + scenario.GetDateStr()
+            summary.text = (FogIntel.IsActive ? "已知视野人口 " : "全图总人口 ") + Number(worldUrban + worldRural) + "    " + scenario.GetDateStr()
                 + "    " + delta + "    当前筛选 " + cities.Count + " 处";
         }
 
@@ -342,14 +370,7 @@ namespace Sango.UI
         {
             if (city == null && !IsWorldTrendCurrent(scenario.hantuPopulationHistory))
             {
-                worldUrban = worldRural = 0;
-                for (int i = 0; i < scenario.citySet.Count; i++)
-                {
-                    City settlement = scenario.citySet[i];
-                    if (settlement == null || settlement.Id <= 0 || !settlement.IsAlive) continue;
-                    worldUrban += Urban(settlement);
-                    worldRural += Rural(settlement);
-                }
+                RefreshPopulation(false);
                 UpdateSummary();
             }
             else if (city == selected) return;
@@ -364,7 +385,7 @@ namespace Sango.UI
         void RefreshDetails()
         {
             int cityId = selected?.Id ?? 0;
-            detailTitle.text = selected == null ? "全图人口" : selected.Name + " · " + Kind(selected)
+            detailTitle.text = selected == null ? (FogIntel.IsActive ? "已知视野人口" : "全图人口") : selected.Name + " · " + Kind(selected)
                 + "     " + (selected.BelongForce?.Name ?? "无所属");
             long urbanPopulation = selected == null ? worldUrban : Urban(selected);
             long ruralPopulation = selected == null ? worldRural : Rural(selected);
@@ -394,7 +415,7 @@ namespace Sango.UI
 
         bool IsWorldTrendCurrent(HantuPopulationHistory history)
         {
-            return worldTrend != null && cachedWorldHistory == history && cachedWorldRevision == (history?.Revision ?? 0)
+            return !FogIntel.IsActive && worldTrend != null && cachedWorldHistory == history && cachedWorldRevision == (history?.Revision ?? 0)
                 && cachedWorldTurn == scenario.TurnCount && cachedWorldPopulation == worldUrban + worldRural;
         }
 
@@ -427,7 +448,7 @@ namespace Sango.UI
                 {
                     HantuPopulationQuarter quarter = history.quarters[i];
                     long urban, rural;
-                    if (!HantuPopulationHistory.TryGetPopulation(quarter, cityId, out urban, out rural)) continue;
+                    if (!TryGetPopulation(quarter, cityId, out urban, out rural)) continue;
                     long total = urban + rural;
                     if (values.Count == 0) firstDate = quarter.date;
                     lastDate = quarter.date;
@@ -487,6 +508,7 @@ namespace Sango.UI
                 {
                     HantuPopulationCityChanges city = history.cities[i];
                     if (city?.changes == null) continue;
+                    if (FogIntel.IsActive && !knownSettlements.Contains(city.cityId)) continue;
                     for (int j = 0; j < city.changes.Count; j++)
                     {
                         HantuPopulationChange change = city.changes[j];

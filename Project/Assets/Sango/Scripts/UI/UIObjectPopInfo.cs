@@ -81,7 +81,7 @@ using Sango.Core; namespace Sango.UI
             }
 
             // 迷雾开启且该格尚未探索：不显示任何建筑 / 城池 / 港口 / 关卡 / 部队详情。
-            // 已探索格即使在黑雾中也照常展示；坐标提示由 UIGame.cellInfoLabel 负责。
+            // 黑雾区（已探索但当前无视野）：仅城池/关/港展示去敏后的基础名称与特性，其余建筑与部队一律隐藏。
             FogSystem fog = FogSystem.Instance;
             if (fog != null && !fog.IsCellExplored(cell.x, cell.y))
             {
@@ -103,7 +103,7 @@ using Sango.Core; namespace Sango.UI
 
             Vector3 worldPos = cell.Position;
 
-            if (cell.building != null)
+            if (cell.building != null && FogIntel.CanSeeBuilding(cell.building))
             {
                 if (currentObject == cell.building)
                     return;
@@ -147,7 +147,7 @@ using Sango.Core; namespace Sango.UI
                 }
                 currentObject = cell.building;
             }
-            else if (cell.troop != null)
+            else if (cell.troop != null && FogIntel.CanSeeTroop(cell.troop))
             {
                 if (currentObject == cell.troop)
                     return;

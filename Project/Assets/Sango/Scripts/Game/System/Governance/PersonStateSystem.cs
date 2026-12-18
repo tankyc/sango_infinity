@@ -195,6 +195,7 @@ namespace Sango.Core
 
             City oldCity = person.BelongCity;
             Corps oldCorps = person.BelongCorps;
+            Corps cityOrigCorps = city.BelongCorps;
 
             // 目标是无主空城：入城即下野（对应 Open311 中 service 无 district 的情形）
             if (city.BelongForce == null)
@@ -218,9 +219,9 @@ namespace Sango.Core
                 && IsInServiceState((PersonStateType)person.state))
             {
                 Sango.Log.Error($"*[入城]{person.Name}（{person.BelongForce.Name}）不能进入"
-                    + $"{city.Name}（{city.BelongForce.Name}），已改为返回本势力据点"
+                    + $"{city.Name}（{city.BelongForce?.Name ?? "无主"}），已改为按归属遣返"
                     + $" 调用栈:{new System.Diagnostics.StackTrace(true)}");
-                ReturnHome(person);
+                RepatriatePerson(person, person.CurrentCity ?? city, PersonChangeReason.ForceChanged);
                 return;
             }
 
@@ -299,10 +300,23 @@ namespace Sango.Core
             if (oldCorps != newCorps)
             {
                 if (oldCorps != null)
+                {
+                    if (oldCorps.mComander == person || oldCorps.Comander == person.Id || oldCorps.playerCommanderId == person.Id)
+                    {
+                        oldCorps.mComander = null;
+                        oldCorps.Comander = 0;
+                        if (oldCorps.playerCommanderId == person.Id)
+                            oldCorps.playerCommanderId = 0;
+                        if (person.IsCommander && !person.IsGovernor)
+                            SetState(person, PersonStateType.Normal, reason);
+                    }
                     CityStateSystem.AppointTotoku(oldCorps);
+                }
                 if (newCorps != null)
                     CityStateSystem.AppointTotoku(newCorps);
             }
+            if (cityOrigCorps != null && cityOrigCorps != oldCorps && cityOrigCorps != newCorps)
+                CityStateSystem.AppointTotoku(cityOrigCorps);
 
             Sango.Log.Info($"*[{reason}]{person.Name} 入城 {city.Name}");
         }
@@ -317,7 +331,8 @@ namespace Sango.Core
         /// <param name="person">武将</param>
         /// <param name="city">归顺后所属城</param>
         /// <param name="reason">变更原因</param>
-        public static void Recruit(Person person, City city, PersonChangeReason reason = PersonChangeReason.Employed)
+        /// <param name="keepTroop">是否保留当前所在部队（主将战场倒戈换旗时传 true，不解散/摘除部队且保留当前站位）</param>
+        public static void Recruit(Person person, City city, PersonChangeReason reason = PersonChangeReason.Employed, bool keepTroop = false)
         {
             if (person == null || city == null || person.IsDead)
                 return;
@@ -341,6 +356,7 @@ namespace Sango.Core
             // 第 5 步的 staysGovernor 判定必然为 false，于是君主被降级成一般武将；
             // 同时户口也落到目标城 —— 就是"君主出去登庸，回来卡在别的城、身份变一般"。
             Force originForce = person.BelongForce;
+            Corps oldCorps = person.BelongCorps;
             if (person.IsGovernor
                 && originForce != null && originForce.IsAlive
                 && originForce.mGovernor == person
@@ -355,13 +371,42 @@ namespace Sango.Core
             // 1. 摘部队（经部队接口，保证双向一致）。
             //    随军俘虏必须走 RemoveCaptive：RemovePerson 会按"部队成员"处理，
             //    可能触发"成员摘光即解散"分支，把部队误销毁。
-            if (person.mBelongTroop != null)
+            //    keepTroop=true 仅用于战场主将带队换旗倒戈（#11）：保留部队与主将站位，不摘队。
+            if (!keepTroop && person.mBelongTroop != null)
             {
                 Troop oldTroop = person.mBelongTroop;
                 if (oldTroop.captiveList.Contains(person))
                     oldTroop.RemoveCaptive(person);
                 else
                     oldTroop.RemovePerson(person);
+            }
+
+            // 1.5 摘除原势力/军团/城池残留职务及禁仕/俸禄/收押状态（必须在切换归属前完成）
+            if (originForce != null && originForce != city.BelongForce && originForce.mCounsellor == person)
+                originForce.ChangeCounsellor(null);
+
+            if (oldCorps != null && oldCorps != city.BelongCorps
+                && (oldCorps.mComander == person || oldCorps.Comander == person.Id || oldCorps.playerCommanderId == person.Id))
+            {
+                oldCorps.mComander = null;
+                oldCorps.Comander = 0;
+                if (oldCorps.playerCommanderId == person.Id)
+                    oldCorps.playerCommanderId = 0;
+                oldCorps.NeedUpdateCommander();
+            }
+
+            if (oldCity != null && oldCity != city && oldCity.Leader == person)
+            {
+                oldCity.Leader = null;
+                oldCity.NeedUpdateLeader();
+            }
+
+            person.prisonTimer = 0;
+            person.SetBonusDone(false);
+            if (city.BelongForce.mGovernor != null && person.BannedKunshuId == city.BelongForce.mGovernor.Id)
+            {
+                person.BannedKunshuId = -1;
+                person.BanTimer = 0;
             }
 
             // 2. 摘除全部旧名册：在籍 / 在野 / 未发现 / 俘虏 四份都要清，
@@ -382,7 +427,7 @@ namespace Sango.Core
                 oldCurrent.RemoveCaptive(person);
             }
 
-            person.BelongForce?.BeCaptiveList.Remove(person);
+            originForce?.BeCaptiveList.Remove(person);
 
             // 3. 清命令（在途任务不能跨势力保留）
             person.ClearMission();
@@ -393,38 +438,12 @@ namespace Sango.Core
             // BelongForce 派生自 BelongCorps（对齐原版 get_force_id = district_->force_），无需单独赋值
 
             // 5. 身份归位
-            //
-            // 【君主必须区分两种情形】
-            //   · 他本来就是本势力主公（新势力的 mGovernor 就是他）→ 保持 Governor，
-            //     否则会出现"势力主公却是普通状态"的分裂；
-            //   · 他势力君主被收编（劝降合并、势力灭亡后君主归顺）→ 必须降级。
-            //     原先这里写的是"只要 IsGovernor 就不降级"，于是投降合并后旧的
-            //     mGovernor 带着 Governor 身份进入新势力，而新势力的 mGovernor 是别人 ——
-            //     一个势力两个君主：IsActiveGovernor 判真（不可收押）、
-            //     太守任免与君主继承全部按"他是主公"处理。
-            //
-            // 【原版对齐】Open311 force_ruin 的投降分支在转势力之前就把君主身份改掉：
-            //   s11_sys_scen_force.cpp:976-982
-            //     `if (person->is_kunshu()) person->set_mibun(Mibun_Totoku);`
-            //     `person_change_force(person, by, new_kunshu, PersonForceChangeReason_Surrendered);`
-            // 本项目没有"都督"这个身份档（都督是军团级职位，见 CityStateSystem.AppointTotoku），
-            // 因此降为普通武将（Normal），随后本方法第 7 步的 NeedUpdateLeader
-            // 会按能力重新选太守 —— 最终表现为"普通武将或太守"，与玩家可感知的结果一致。
             Force recruitForce = city.BelongForce;
             bool staysGovernor = person.IsGovernor && recruitForce != null && recruitForce.mGovernor == person;
             if (!staysGovernor)
                 SetState(person, PersonStateType.Normal, reason);
 
             // 6. 所在地与在籍名册
-            //
-            // 【原版对齐】归顺时人不在新主城，**不瞬移**，改为挂返程让他走回去。
-            // 依据 Open311 person_change_district 里 reason != _0 的分支
-            // （person_change_district 的调用方只有两处传非 0：换势力后的俘虏/在野归顺、
-            //   战场投降登用，都等价于"Employed"）：
-            //     location != service->location
-            //       → person_leave（取最近据点）+ 摘副将 + person_change_order(Return)
-            // 早期版本直接 ChangeCurrentCity 把人拉过来，等于"登用一个在成都的半路武将，
-            // 他瞬间出现在襄阳"，与原版"要花时间赶路"的设定不符。
             if (!city.allPersons.Contains(person))
                 city.AddPerson(person);
 
@@ -433,9 +452,9 @@ namespace Sango.Core
                 // 位置未知（新生成/数据异常）：只能直接落到新城
                 person.ChangeCurrentCity(city);
             }
-            else if (person.CurrentCity != city)
+            else if (!keepTroop && person.CurrentCity != city)
             {
-                // 在部队里的副将：先摘出来，再让他自己走回新主城
+                // 在部队里的非倒戈人员：先确保脱离部队，再让他自己走回新主城
                 if (person.mBelongTroop != null)
                 {
                     Troop troop = person.mBelongTroop;
@@ -448,9 +467,11 @@ namespace Sango.Core
                 ReturnHome(person);
             }
 
-            // 7. 新旧城太守重算
+            // 7. 新旧城太守与旧军团都督重算
             oldCity?.NeedUpdateLeader();
             city.NeedUpdateLeader();
+            if (oldCorps != null && oldCorps != city.BelongCorps)
+                CityStateSystem.AppointTotoku(oldCorps);
 
             Sango.Log.Info($"*[{reason}]{person.Name} 归顺 -> {city.Name}（{city.BelongForce.Name}）");
         }
@@ -577,6 +598,26 @@ namespace Sango.Core
                 // 这个人就再也不会被推进。就地落野，交给搜索 / 登用 / 巡检接管。
                 LeaveToWild(person);
                 return;
+            }
+
+            // 可达性校验：若当前所在城到目标城在路网上不可达，回退主公城（仍不可达则原地下野）
+            City fromCity = person.CurrentCity;
+            if (fromCity != null && !IsCityReachable(fromCity, service))
+            {
+                City capital = person.BelongForce.CapitalCity;
+                if (capital != null && capital != service
+                    && capital.BelongForce == person.BelongForce
+                    && IsCityReachable(fromCity, capital))
+                {
+                    Sango.Log.Info($"*[在途]{person.Name} 无法从 {fromCity.Name} 抵达 {service.Name}，改返主公城市 {capital.Name}");
+                    service = capital;
+                }
+                else
+                {
+                    Sango.Log.Warning($"*[在途]{person.Name} 从 {fromCity.Name} 无法抵达所属城与主公城，转为原地下野");
+                    LeaveToWild(person, fromCity, PersonChangeReason.ForceChanged);
+                    return;
+                }
             }
 
             // 已经在目的地：任务没有意义了，清掉即可
@@ -847,8 +888,190 @@ namespace Sango.Core
         /// <summary>
         /// 迁城（对应 Open311 的 person_change_district）。
         ///
+        /// <summary>
+        /// 判断两个据点之间在地图路网上是否可达（子城/关隘按主城归一化，与 Person.DoMove 口径一致）。
+        /// </summary>
+        /// <param name="from">起点据点</param>
+        /// <param name="to">终点据点</param>
+        /// <returns>同一主城或存在最短路径时返回 true</returns>
+        public static bool IsCityReachable(City from, City to)
+        {
+            if (from == null || to == null)
+                return false;
+
+            City normalizedFrom = from.BelongCity ?? from;
+            City normalizedTo = to.BelongCity ?? to;
+            if (normalizedFrom == normalizedTo)
+                return true;
+
+            Scenario scenario = Scenario.Cur;
+            if (scenario == null)
+                return false;
+
+            System.Collections.Generic.List<City> path = scenario.FindShortestPath(normalizedFrom, normalizedTo);
+            return path != null && path.Count > 1;
+        }
+
+        /// <summary>
+        /// 从指定据点出发，为给定势力寻找一个属于该势力且路网可达的落脚城市（优先主公城市）。
+        /// </summary>
+        /// <param name="force">目标势力</param>
+        /// <param name="from">出发据点（null 表示无需路径校验）</param>
+        /// <returns>可达据点；势力已灭或均不可达时返回 null</returns>
+        public static City FindReachableCityOfForce(Force force, City from)
+        {
+            if (force == null || !force.IsAlive)
+                return null;
+
+            City capital = force.CapitalCity;
+            if (capital != null && capital.BelongForce == force
+                && (from == null || IsCityReachable(from, capital)))
+                return capital;
+
+            City found = null;
+            force.ForEachCity(c =>
+            {
+                if (found != null || c == null || c.BelongForce != force)
+                    return;
+                if (from == null || IsCityReachable(from, c))
+                    found = c;
+            });
+            return found;
+        }
+
+        /// <summary>
+        /// 按 #12 规则遣返武将：
+        /// 1. 若在正常出征部队中，先销毁该部队并对全队成员从部队所在城执行遣返；
+        /// 2. 遣返目标按 原所属城市（可达） -> 主公城市（可达） -> 原地下野 顺序判定；
+        /// 3. 随行但未抵达目标城的武将更新 BelongCity/BelongCorps 并挂 PersonReturn 沿路走回。
+        /// </summary>
+        /// <param name="person">待遣返武将</param>
+        /// <param name="fromCity">触发遣返的起点城市</param>
+        /// <param name="reason">变更原因</param>
+        public static void RepatriatePerson(Person person, City fromCity = null, PersonChangeReason reason = PersonChangeReason.ForceChanged)
+        {
+            if (person == null || person.IsDead)
+                return;
+
+            if (person.IsTemporary)
+            {
+                Scenario.Cur?.Remove(person);
+                return;
+            }
+
+            if (person.IsPrisoner)
+            {
+                Release(person, fromCity ?? person.CurrentCity, reason);
+                return;
+            }
+
+            Troop troop = person.mBelongTroop;
+            if (troop != null)
+            {
+                if (troop.captiveList.Contains(person))
+                {
+                    troop.RemoveCaptive(person);
+                }
+                else
+                {
+                    // #12：跨势力迁城/异常入城时直接销毁部队，并从部队当前所在城遣返全体成员
+                    City troopAt = troop.CurrentCity ?? fromCity ?? person.CurrentCity;
+                    System.Collections.Generic.List<Person> troopMembers = new System.Collections.Generic.List<Person>(3);
+                    if (troop.Leader != null) troopMembers.Add(troop.Leader);
+                    if (troop.Member1 != null && !troopMembers.Contains(troop.Member1)) troopMembers.Add(troop.Member1);
+                    if (troop.Member2 != null && !troopMembers.Contains(troop.Member2)) troopMembers.Add(troop.Member2);
+
+                    troop.Clear();
+
+                    bool handledSelf = false;
+                    for (int i = 0; i < troopMembers.Count; i++)
+                    {
+                        Person mem = troopMembers[i];
+                        if (mem == null || mem.IsDead || !mem.IsAlive || mem.IsTemporary)
+                            continue;
+                        if (mem == person)
+                            handledSelf = true;
+                        if (troopAt != null && mem.CurrentCity != troopAt)
+                            mem.ChangeCurrentCity(troopAt);
+                        RepatriatePerson(mem, troopAt, reason);
+                    }
+                    if (handledSelf)
+                        return;
+                }
+            }
+
+            City startCity = fromCity ?? person.CurrentCity ?? person.BelongCity;
+            if (startCity != null && person.CurrentCity != startCity)
+                person.ChangeCurrentCity(startCity);
+
+            Force force = person.BelongForce;
+            if (force == null || !force.IsAlive)
+            {
+                LeaveToWild(person, startCity, reason);
+                return;
+            }
+
+            City dest = null;
+            City origCity = person.BelongCity;
+            if (origCity != null && origCity.BelongForce == force
+                && (startCity == null || IsCityReachable(startCity, origCity)))
+            {
+                dest = origCity;
+            }
+            else
+            {
+                City capital = force.CapitalCity;
+                if (capital != null && capital.BelongForce == force)
+                {
+                    if (startCity == null || IsCityReachable(startCity, capital))
+                        dest = capital;
+                }
+                else
+                {
+                    dest = FindReachableCityOfForce(force, startCity);
+                }
+            }
+
+            if (dest == null)
+            {
+                Sango.Log.Warning($"*[遣返]{person.Name}（{force.Name}）原所属城与主公城均不可达，原地下野");
+                LeaveToWild(person, startCity, reason);
+                return;
+            }
+
+            if (person.CurrentCity == dest)
+            {
+                person.ClearMission();
+                Enter(person, dest, reason);
+                return;
+            }
+
+            Corps oldCorps = person.BelongCorps;
+            if (person.BelongCity != dest)
+            {
+                if (oldCorps != null && oldCorps != dest.BelongCorps
+                    && (oldCorps.mComander == person || oldCorps.Comander == person.Id || oldCorps.playerCommanderId == person.Id))
+                {
+                    oldCorps.mComander = null;
+                    oldCorps.Comander = 0;
+                    if (oldCorps.playerCommanderId == person.Id)
+                        oldCorps.playerCommanderId = 0;
+                    oldCorps.NeedUpdateCommander();
+                }
+
+                person.ChangeBelongCity(dest);
+            }
+
+            person.ClearMission();
+            person.SetMission(MissionType.PersonReturn, dest);
+            Sango.Log.Info($"*[遣返]{person.Name} 自 {startCity?.Name ?? "无"} 遣返 {dest.Name}");
+        }
+
+        /// <summary>
+        /// 城与城之间调动归属（对应 Open311 的 person_move / 调任）。
+        ///
         /// 与 Enter 的区别：迁城一定会更换所属城，并触发旧城收尾（摘名册、太守重算）。
-        /// 在籍武将迁入敌方城池时会按"无主城"处理转为下野，不会凭空获得敌方势力。
+        /// 在籍武将跨势力或迁入无主城时销毁所在部队并按 #12 规则遣返（原属城 -> 主公城 -> 原地下野）。
         /// </summary>
         /// <param name="person">武将</param>
         /// <param name="city">目标据点</param>
@@ -860,10 +1083,18 @@ namespace Sango.Core
 
             City oldCity = person.BelongCity;
 
-            // 迁入不同势力的城 -> 先下野再入城，避免"带着旧势力进驻敌城"
-            if (city.BelongForce == null || (person.BelongForce != null && person.BelongForce != city.BelongForce))
+            // 【#12 跨势力迁城拦截】禁止"先下野再入敌城"凭空倒戈，销毁所属部队并按归属遣返
+            if (person.BelongForce != null && person.BelongForce != city.BelongForce)
             {
-                LeaveToWild(person, city, PersonChangeReason.ForceChanged);
+                RepatriatePerson(person, person.CurrentCity ?? city, PersonChangeReason.ForceChanged);
+                return;
+            }
+
+            // 无势力武将（在野 / 未发现）迁入无主城：维持在野迁址，不走 Enter 强行入籍
+            if (city.BelongForce == null)
+            {
+                LeaveToWild(person, city, reason);
+                return;
             }
 
             Enter(person, city, reason);
@@ -917,10 +1148,16 @@ namespace Sango.Core
             }
 
             // 3. 让出职务。必须在改身份之前，因为 IsCommander / IsLeader 读的是 state。
-            //    这里按"字段是否仍指向本人"判断，兼顾君主兼任都督 / 太守指针残留的情形。
-            if (formerCorps != null && formerCorps.mComander == person)
+            //    这里按"字段是否仍指向本人"判断，兼顾君主兼任都督 / 军师 / 太守指针残留的情形。
+            if (formerForce != null && formerForce.mCounsellor == person)
+                formerForce.ChangeCounsellor(null);
+
+            if (formerCorps != null && (formerCorps.mComander == person || formerCorps.Comander == person.Id || formerCorps.playerCommanderId == person.Id))
             {
                 formerCorps.mComander = null;
+                formerCorps.Comander = 0;
+                if (formerCorps.playerCommanderId == person.Id)
+                    formerCorps.playerCommanderId = 0;
                 formerCorps.NeedUpdateCommander();
             }
             if (oldBelongCity != null && oldBelongCity.Leader == person)
@@ -928,6 +1165,9 @@ namespace Sango.Core
                 oldBelongCity.Leader = null;
                 oldBelongCity.NeedUpdateLeader();
             }
+
+            person.prisonTimer = 0;
+            person.SetBonusDone(false);
 
             // 4. 摘除旧名册：所属城与所在城可能不同，四份名单（在籍/在野/未发现/俘虏）都要清。
             //    对不在名单里的对象 Remove 是空操作，因此全调不会误删他人。
@@ -1026,11 +1266,37 @@ namespace Sango.Core
                     oldTroop.RemovePerson(person);
             }
 
-            // 从原城名册摘除（在籍/在野/未发现三份都要清）
+            Force oldForce = person.BelongForce;
+            Corps oldCorps = person.BelongCorps;
             City oldCity = person.BelongCity;
-            oldCity?.RemovePerson(person);
-            oldCity?.RemoveWildPerson(person);
-            oldCity?.RemoveInvisiblePerson(person);
+            City oldCurrent = person.CurrentCity;
+
+            if (oldForce != null && oldForce.mCounsellor == person)
+                oldForce.ChangeCounsellor(null);
+            if (oldCorps != null && (oldCorps.mComander == person || oldCorps.Comander == person.Id || oldCorps.playerCommanderId == person.Id))
+            {
+                oldCorps.mComander = null;
+                oldCorps.Comander = 0;
+                if (oldCorps.playerCommanderId == person.Id)
+                    oldCorps.playerCommanderId = 0;
+                oldCorps.NeedUpdateCommander();
+            }
+            if (oldCity != null && oldCity.Leader == person)
+                oldCity.Leader = null;
+
+            // 从原城与原所在城名册摘除（在籍/在野/未发现三份都要清）
+            if (oldCity != null)
+            {
+                oldCity.RemovePerson(person);
+                oldCity.RemoveWildPerson(person);
+                oldCity.RemoveInvisiblePerson(person);
+            }
+            if (oldCurrent != null && oldCurrent != oldCity)
+            {
+                oldCurrent.RemovePerson(person);
+                oldCurrent.RemoveWildPerson(person);
+                oldCurrent.RemoveInvisiblePerson(person);
+            }
 
             person.BelongCity = null;
 
@@ -1090,63 +1356,87 @@ namespace Sango.Core
             if (person == null || person.IsDead || !person.IsPrisoner)
                 return;
 
-            // 1. 摘关押位置：随军俘虏先从部队名册摘除，并把所在地对齐到部队当前位置
-            //    （原版 person_leave 同样是"从当前 location 出发"，不是把关押城当出发地）
+            // 1. 摘关押位置：随军俘虏先从部队名册摘除，并把出发地对齐到部队当前位置
             Troop troop = person.mBelongTroop;
+            City startCity = null;
             if (troop != null)
             {
-                City at = troop.CurrentCity;
+                startCity = troop.CurrentCity;
                 troop.captiveList.Remove(person);
                 person.mBelongTroop = null;
-                if (at != null && person.CurrentCity != at)
-                    person.ChangeCurrentCity(at);
+                if (startCity != null && person.CurrentCity != startCity)
+                    person.ChangeCurrentCity(startCity);
             }
+            startCity = startCity ?? person.CurrentCity ?? city;
 
             person.CurrentCity?.RemoveCaptive(person);
+            if (city != null && city != person.CurrentCity)
+                city.RemoveCaptive(person);
             person.BelongForce?.BeCaptiveList.Remove(person);
+            person.prisonTimer = 0;
 
-            // 2. 原势力仍存活 → 送回原势力（对应 person_release 的第一个分支 :2169-2181）
+            // 2. 原势力仍存活 → #10 保留关押城作为出发点，不瞬移 CurrentCity，改为挂返程按路程走回
             Force formerForce = person.BelongForce;
             Corps formerCorps = person.BelongCorps;
             if (formerForce != null && formerForce.IsAlive)
             {
-                // 【玩家委任军团边界】支军团俘虏释放后回原军团长都市，
-                // 而不是一律塞回势力君主据点（那会把武将的户口经 ChangeBelongCity
-                // 改成第一军团，玩家看到的就是"俘虏一放全回第一势力"）。
-                // 军团长都市失效（军团长本人被俘 / 城已丢）时回退到本军团最近都市。
                 City home = null;
                 if (formerCorps != null && formerCorps.IsAlive && !formerCorps.IsCaptainCorps)
-                    home = formerCorps.GetReturnCity(person.CurrentCity);
+                {
+                    City corpsHome = formerCorps.GetReturnCity(startCity);
+                    if (corpsHome != null && corpsHome.BelongForce == formerForce
+                        && (startCity == null || IsCityReachable(startCity, corpsHome)))
+                        home = corpsHome;
+                }
 
-                // 第一军团 / 支军团已无可用都市 → 回退到原版"势力君主据点"
+                // 第一军团 / 支军团已无可用都市 → 回退到势力主公城（校验归属与路网可达）
                 if (home == null)
                 {
                     City capital = formerForce.CapitalCity;
-                    // 【必须校验据点归属】CapitalCity 是派生值（君主所在城，带都督/最近据点兜底），
-                    // 君主户口残留在已易主的城时会返回敌城，Enter 会以
-                    // "外势力在职武将不得入城"拒绝，人被卡在关押城。
                     if (capital != null && capital.BelongForce == formerForce)
-                        home = capital;
+                    {
+                        if (startCity == null || IsCityReachable(startCity, capital))
+                            home = capital;
+                    }
+                    else
+                    {
+                        home = FindReachableCityOfForce(formerForce, startCity);
+                    }
                 }
 
                 if (home != null)
                 {
-                    // 顺序与原版一致：先改身份（此时 BelongCity 仍为 null，名册重建不会误登记到关押城），
-                    // 再由 Enter 把户口/所在地落到原势力据点
-                    SetState(person, PersonStateType.Normal, reason);
-                    Enter(person, home, reason);
-                    person.SetMission(MissionType.PersonReturn, person.BelongCity ?? home);
-                    Sango.Log.Info($"*[{reason}]{person.Name} 被释放，回到 {formerForce.Name} 的 {home.Name}");
+                    person.ClearMission();
+                    person.BelongCity = home;
+                    person.BelongCorps = home.BelongCorps;
+
+                    bool staysGovernor = person.IsGovernor && formerForce.mGovernor == person;
+                    if (!staysGovernor)
+                        SetState(person, PersonStateType.Normal, reason);
+
+                    if (!home.allPersons.Contains(person))
+                        home.AddPerson(person);
+
+                    if (startCity != null && person.CurrentCity != startCity)
+                        person.ChangeCurrentCity(startCity);
+
+                    if (person.CurrentCity == null)
+                        person.ChangeCurrentCity(home);
+                    else if (person.CurrentCity != home)
+                        person.SetMission(MissionType.PersonReturn, home);
+
+                    home.NeedUpdateLeader();
+                    Sango.Log.Info($"*[{reason}]{person.Name} 被释放，自 {startCity?.Name ?? "无"} 返程 {formerForce.Name} 的 {home.Name}");
                     return;
                 }
 
-                Sango.Log.Warning($"*[{reason}]{person.Name} 的原势力 {formerForce.Name} 没有可回的有效据点，转为在野");
+                Sango.Log.Warning($"*[{reason}]{person.Name} 的原势力 {formerForce.Name} 没有可回的有效/可达据点，转为在野");
             }
 
-            // 3. 原势力已灭亡 / 无有效据点 → 原版 person_set_zaiya：就地落野
-            // BelongForce 派生自 BelongCorps，随军团一并清空
+            // 3. 原势力已灭亡 / 无有效可达据点 → 就地落野
             person.BelongCorps = null;
-            LeaveToWild(person, city ?? person.CurrentCity, reason);
+            person.BelongCity = null;
+            LeaveToWild(person, startCity, reason);
         }
 
         /// <summary>
@@ -1408,11 +1698,12 @@ namespace Sango.Core
             else if (oldState == PersonStateType.Invisible)
                 city.RemoveInvisiblePerson(person);
 
-            // 俘虏名册
+            // 俘虏名册：随军俘虏仅挂在部队 captiveList，不重复塞入城市名册；
+            // 直接操作 captiveList，避免触发 City.AddCaptive -> ToCaptive 递归重入。
             if (newState == PersonStateType.Prisoner)
             {
-                if (!city.captiveList.Contains(person))
-                    city.AddCaptive(person);
+                if (person.mBelongTroop == null && !city.captiveList.Contains(person))
+                    city.captiveList.Add(person);
             }
             else if (oldState == PersonStateType.Prisoner)
             {

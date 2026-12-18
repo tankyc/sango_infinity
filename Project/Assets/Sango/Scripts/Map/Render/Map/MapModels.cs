@@ -504,7 +504,7 @@ namespace Sango.Render
             dynamicObjects.Add(obj);
             // 相机已拉远时新入册的建筑要直接沿用当前层档位（MapRenderLod 只在翻转时切一次）
             ApplyNoOutLineLayer(obj);
-            obj.visible = obj.Overlaps(curViewRect);
+            obj.visible = renderEnabled && obj.Overlaps(curViewRect);
         }
 
         public void AddStatic(IMapManageObject obj)
@@ -523,7 +523,7 @@ namespace Sango.Render
             staticObjectsQuadTree.Add(obj, obj.worldBounds);
             // 同上：远景下新入册的建筑不能带着 Building 层出生
             ApplyNoOutLineLayer(obj);
-            obj.visible = obj.Overlaps(curViewRect);
+            obj.visible = renderEnabled && obj.Overlaps(curViewRect);
             //}
         }
 

@@ -26,6 +26,7 @@ namespace Sango.Core.Player
 
         protected override bool Check(Troop troop, Cell actionCell)
         {
+            if (!FogIntel.CanSeeTroop(actionCell.troop)) return false;
             if (troop.IsTransport) return false;
 
             if (actionCell.troop == null) return false;

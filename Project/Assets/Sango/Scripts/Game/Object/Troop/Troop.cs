@@ -468,6 +468,7 @@ namespace Sango.Core
                             ActionOverCount--;
                             isExtraAction = true;
                             moveOnly = false;
+                            moveCostUsedThisTurn = 0;
                             return;
                         }
 
@@ -483,12 +484,14 @@ namespace Sango.Core
                             // 旧门禁读 MoveRefundCount > 0 会立刻失效，玩家仍能攻击，
                             // "仅再移动"退化成"再行动"。改用独立状态位维持到本次行动真正结束。
                             moveOnly = true;
+                            moveCostUsedThisTurn = 0;
                             MoveRange.Clear();
                             return;
                         }
                     }
                     isExtraAction = false;
                     moveOnly = false;
+                    moveCostUsedThisTurn = 0;
                     actionOver = value;
                     ActionOverCount = 0;
                     MoveRefundCount = 0;
@@ -524,6 +527,55 @@ namespace Sango.Core
         /// </para>
         /// </summary>
         public bool moveOnly;
+
+        /// <summary>
+        /// 玩家部队本回合行动前已消耗的移动力（用于行为前多次移动累计扣减；AI 部队恒为 0）。
+        /// </summary>
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public int moveCostUsedThisTurn;
+
+        /// <summary>
+        /// 玩家步进移动中间格期间临时抑制兄弟同心判定，仅在最终落脚时触发一次。
+        /// </summary>
+        internal bool suppressSwornCheerDuringStep;
+
+        /// <summary>
+        /// 获取指定地形下的剩余移动力（玩家控制部队扣除本回合已用移动力，AI 保持完整移动力）。
+        /// </summary>
+        public int GetRemainingMoveAbility(bool isWater)
+        {
+            int baseAbility = (isWater ? waterMoveAbility : landMoveAbility) * buffManager.GetTroopMoveCoef() / 100;
+            if (!IsPlayerControl || moveCostUsedThisTurn <= 0)
+                return baseAbility;
+            return System.Math.Max(0, baseAbility - moveCostUsedThisTurn);
+        }
+
+        /// <summary>
+        /// 玩家步进移动中途被迫停止或正式停驻时安全落地到指定格。
+        /// </summary>
+        public void FinalizeStopAt(Cell stopCell)
+        {
+            if (!IsAlive || stopCell == null)
+                return;
+            if (stopCell != cell)
+            {
+                if (cell != null && cell.troop == this)
+                    cell.troop = null;
+                stopCell.troop = this;
+                cell = stopCell;
+            }
+            if (isNewEmitted && stopCell.building == null)
+                ClearNewEmittedFlag(null);
+            if (Render != null)
+            {
+                Render.SetSmokeShow(false);
+                if (Render.MapObject != null)
+                    Render.MapObject.position = stopCell.Position;
+                Render.UpdateModelByCell(stopCell);
+            }
+            GameMedia.Instance.StopLoopSfx();
+            TryCheerSwornBrother();
+        }
 
         public bool IsPlayer => BelongForce?.IsPlayer ?? false;
         /// <summary>
@@ -1885,6 +1937,7 @@ namespace Sango.Core
             liveDays++;
             // 冲锋类效果按"本回合走过的格数"结算，回合开始必须归零
             moveDistanceThisTurn = 0;
+            moveCostUsedThisTurn = 0;
             MoveRange.Clear();
 
             // 【不做清理】pathFlags 由特技 / action（如 TroopIgnoreZOC）自己维护生命周期：
@@ -3702,7 +3755,8 @@ namespace Sango.Core
                 //}
 
                 // 只有整段移动结束才结算, 途中经过的格子不触发
-                TryCheerSwornBrother();
+                if (!suppressSwornCheerDuringStep)
+                    TryCheerSwornBrother();
             }
         }
 
@@ -4383,6 +4437,8 @@ namespace Sango.Core
             // 所属城取主将的实时值（不缓存），下面几处统一用它：
             // 主将已被俘/阵亡时它是 null，这几处都要能安全跳过（?.），否则会在这里空引用崩溃
             City lastBelongCity = BelongCity;
+            Force srcForce = BelongForce;
+            Corps srcCorps = BelongCorps;
 
             // 中和士气
             // 【防御】分母可能为 0：本部队兵力已经为 0（补给把兵力全部交出等绕过 ChangeTroops 的
@@ -4405,22 +4461,27 @@ namespace Sango.Core
             }
             city.AddTroops(troops);
 
-            // 处理俘虏：随军俘虏就地转押入城。
-            // 必须先去重 —— SangoObjectList.Add 遇到重复元素会打错误日志，
-            // 而俘虏可能因为以下原因已经在本城的 captiveList 里：
-            //   · 本城就是他原来的关押城，部队只是出门转了一圈又回来；
-            //   · 同一回合内先 AddCaptive 后又触发入城；
-            //   · 历史存档里残留的重复登记。
-            // 【性能】原 ForEach(lambda) 捕获 city，改为按下标遍历。
-            for (int i = 0; i < captiveList.Count; i++)
+            // 处理俘虏：友军俘虏当场解救归建，其余随军俘虏就地转押入城。
+            for (int i = captiveList.Count - 1; i >= 0; i--)
             {
                 Person p = captiveList[i];
                 if (p == null)
                     continue;
+                captiveList.Remove(p);
                 p.mBelongTroop = null;
-                if (!city.captiveList.Contains(p))
-                    city.captiveList.Add(p);
                 p.ChangeCurrentCity(city);
+                if (city.BelongForce != null && p.BelongForce == city.BelongForce)
+                {
+                    if (p.IsPrisoner)
+                        PersonStateSystem.Release(p, city, PersonChangeReason.Released);
+                    else
+                        PersonStateSystem.Enter(p, city, PersonChangeReason.Entered);
+                }
+                else
+                {
+                    if (!city.captiveList.Contains(p))
+                        city.captiveList.Add(p);
+                }
             }
             captiveList.Clear();
 
@@ -4483,7 +4544,7 @@ namespace Sango.Core
                                foreach(Person person in pList)
                                {
                                    person.ChangeCurrentCity(city);
-                                   person.SetMission(MissionType.PersonReturn, person.BelongCity);
+                                   PersonStateSystem.ReturnHome(person);
                                }
                                pList.Clear();
                            }
@@ -4517,21 +4578,52 @@ namespace Sango.Core
                     ForEachPerson((person) =>
                     {
                         person.ChangeCurrentCity(city);
-                        person.SetMission(MissionType.PersonReturn, person.BelongCity);
+                        PersonStateSystem.ReturnHome(person);
                     });
                 }
             }
             else
             {
-                ForEachPerson((person) =>
+                // 玩家势力且 A（部队军团）与 B（目标城军团）为不同非第一军团：
+                // 资源已并入目标城池，随队武将返回原军团 A 所属城池，不并入 B。
+                // 其余情况（AI 势力、同军团、或任一方为玩家第一军团）均保持原逻辑。
+                bool isPlayerCrossSubCorpsEnter =
+                    srcForce != null && srcForce.IsPlayer
+                    && srcCorps != null && city.BelongCorps != null
+                    && srcCorps != city.BelongCorps
+                    && !srcCorps.IsCaptainCorps && !city.BelongCorps.IsCaptainCorps;
+
+                if (isPlayerCrossSubCorpsEnter)
                 {
-                    // 【归属治理】入城 = 入城事件（对应 Open311 unit_enter 里
-                    // person_set_location_id + service 改指入城据点 + building_appoint_taishu）。
-                    // 统一走 PersonStateSystem.Enter：迁户口、改所在地、维护在籍名册、标记太守重算。
-                    // 原先这里手写 ChangeBelongCity + ChangeCurrentCity，漏掉了太守重算 ——
-                    // 部队把城里最后一名在籍武将带走再送回来时，城会一直停在"太守为空"。
-                    PersonStateSystem.Enter(person, city, PersonChangeReason.Entered);
-                });
+                    ForEachPerson((person) =>
+                    {
+                        City returnCity = person.BelongCity;
+                        if (returnCity == null || !returnCity.IsAlive || returnCity.BelongCorps != srcCorps)
+                            returnCity = srcCorps.GetReturnCity(city);
+
+                        if (returnCity != null)
+                        {
+                            person.ChangeCurrentCity(city);
+                            person.SetMission(MissionType.PersonReturn, returnCity);
+                        }
+                        else
+                        {
+                            PersonStateSystem.Enter(person, city, PersonChangeReason.Entered);
+                        }
+                    });
+                }
+                else
+                {
+                    ForEachPerson((person) =>
+                    {
+                        // 【归属治理】入城 = 入城事件（对应 Open311 unit_enter 里
+                        // person_set_location_id + service 改指入城据点 + building_appoint_taishu）。
+                        // 统一走 PersonStateSystem.Enter：迁户口、改所在地、维护在籍名册、标记太守重算。
+                        // 原先这里手写 ChangeBelongCity + ChangeCurrentCity，漏掉了太守重算 ——
+                        // 部队把城里最后一名在籍武将带走再送回来时，城会一直停在"太守为空"。
+                        PersonStateSystem.Enter(person, city, PersonChangeReason.Entered);
+                    });
+                }
             }
 
             // 【渲染兜底】部队若此前已经走过一次收尾（isCleared == true），
@@ -4802,14 +4894,16 @@ namespace Sango.Core
         /// <returns>是否发生了换旗(目标是同势力 / 参数为空时返回 false)</returns>
         public bool JoinToForce(City city)
         {
-            if (city == null || Leader == null) return false;
-            if (Leader.IsSameForce(city)) return false;
+            if (city == null || city.BelongForce == null || city.BelongCorps == null || Leader == null || isCleared || !IsAlive)
+                return false;
+            if (Leader.IsSameForce(city) || Leader.IsActiveGovernor)
+                return false;
 
             City lastBelongCity = BelongCity;
             Force lastForce = BelongForce;
+            City troopAtCity = CurrentCity ?? lastBelongCity ?? city;
 
-            // 先取快照再摘人:RemovePerson 会把副将2前移到副将1的位置,
-            // 边遍历边删必然漏掉副将2,让他留在编制里还挂着敌方归属(等于部队里混着敌将)。
+            // 先取快照再摘除副将：遣返副将（#11）
             Person[] members = new Person[] { Member1, Member2 };
             for (int i = 0; i < members.Length; i++)
             {
@@ -4817,17 +4911,38 @@ namespace Sango.Core
                 if (mem == null) continue;
 
                 RemovePerson(mem, true);
-                // 遣返回自己的所属城;所属城为空(城池已陷落)时退回所在城,避免把 null 塞进任务目标
-                City homeCity = mem.BelongCity ?? mem.CurrentCity;
-                if (homeCity != null)
-                    mem.SetMission(MissionType.PersonReturn, homeCity);
+                if (troopAtCity != null && mem.CurrentCity != troopAtCity)
+                    mem.ChangeCurrentCity(troopAtCity);
+                PersonStateSystem.RepatriatePerson(mem, troopAtCity, PersonChangeReason.ForceChanged);
                 mem.ActionOver = true;
+            }
+
+            // 解救同属于新势力的随军俘虏
+            for (int i = captiveList.Count - 1; i >= 0; i--)
+            {
+                Person cap = captiveList[i];
+                if (cap != null && cap.BelongForce == city.BelongForce)
+                {
+                    captiveList.Remove(cap);
+                    cap.mBelongTroop = null;
+                    if (troopAtCity != null && cap.CurrentCity != troopAtCity)
+                        cap.ChangeCurrentCity(troopAtCity);
+                    if (cap.IsPrisoner)
+                        PersonStateSystem.Release(cap, troopAtCity, PersonChangeReason.Released);
+                    else
+                        PersonStateSystem.Enter(cap, troopAtCity, PersonChangeReason.Entered);
+                }
             }
 
             // 旧任务是旧东家下的命令(多半就是打新东家),留着会让刚归顺的部队继续敌对行为
             ClearMission();
 
-            Leader.JoinToForce(city);
+            // 主将带部队原地换旗倒戈（keepTroop=true 保留编制与主将站位）
+            Leader.JoinToForce(city, true);
+            if (Leader == null || Leader.BelongForce != city.BelongForce)
+                return false;
+
+            Leader.mBelongTroop = this;
             ResetActionAndStatus();
             OnBelongForceChanged(lastForce, lastBelongCity);
             return true;
@@ -4921,6 +5036,7 @@ namespace Sango.Core
             {
                 if (c == null || !c.IsAlive) return;
                 if (troop.BelongForce == null || c.BelongForce != troop.BelongForce) return;
+                if (TroopAIUtility.IsReinforceForbidden(troop) && c.BelongCorps != troop.BelongCorps) return;
                 if (c.CenterCell == null) return;
 
                 cities.Add(c);
@@ -5572,6 +5688,8 @@ namespace Sango.Core
                             // 避免"取第一个相邻城"导致部队绕远路。
                             City best = PickBestNeighborCity(this, here, scenario);
                             if (best == null) best = here;
+                            if (TroopAIUtility.IsReinforceForbidden(this) && best.BelongCorps != BelongCorps)
+                                break;
 
                             if (!IsValidDeploy(dType, best))
                                 break;

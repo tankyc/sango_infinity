@@ -73,7 +73,10 @@ Shader "Sango/Terrain314Vegetation"
             float _FogEnabled;
             float _MapWidth;
             float _MapHeight;
-            float _GridSize;
+            TEXTURE2D(_FogSoftMask);
+            float4 _FogExploredColor;
+            #define smpFogLinear SamplerState_Linear_Clamp
+            SAMPLER(smpFogLinear);
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
@@ -145,15 +148,12 @@ Shader "Sango/Terrain314Vegetation"
 
             half4 frag(VertexOutput input) : SV_Target
             {
-                // 战争迷雾：未探索 / 黑雾区裁掉植被像素。
+                float2 fogUV = float2(input.positionWS.z / max(_MapWidth, 1.0),
+                                      1.0 - input.positionWS.x / max(_MapHeight, 1.0));
                 if (_FogEnabled > 0.5)
                 {
-                    float row = floor(input.positionWS.z / max(_GridSize, 1.0) % 2);
-                    float2 fogUV = float2(input.positionWS.z / max(_MapWidth, 1.0),
-                                          1 - input.positionWS.x / max(_MapHeight, 1.0)
-                                          + row * 0.5 / max(_MapHeight / max(_GridSize, 1.0), 1.0));
                     half3 fog = SAMPLE_TEXTURE2D(_FogMask, sampler_FogMask, fogUV).rgb;
-                    if (fog.r < 0.5 || (fog.g < 0.5 && fog.b < 0.5))
+                    if (fog.r < 0.5)
                         discard;
                 }
 
@@ -177,6 +177,13 @@ Shader "Sango/Terrain314Vegetation"
                 float lambert = saturate(dot(normalWS, mainLight.direction)) * 0.85 + 0.15;
                 float3 color = tint * (mainLight.color * lambert + _AmbientBoost);
 
+                if (_FogEnabled > 0.5)
+                {
+                    half4 fogSoft = SAMPLE_TEXTURE2D(_FogSoftMask, smpFogLinear, fogUV);
+                    half explored = saturate(fogSoft.r);
+                    half visibleNow = saturate(fogSoft.g);
+                    color = lerp(color, _FogExploredColor.rgb, explored * (1.0 - visibleNow) * _FogExploredColor.a);
+                }
                 color = MixFog(color, input.fogFactor);
                 return half4(color, 1.0);
             }

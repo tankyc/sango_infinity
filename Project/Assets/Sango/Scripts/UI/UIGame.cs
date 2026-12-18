@@ -209,11 +209,17 @@ namespace Sango.UI
             }
 
             // 迷雾开启且该格尚未探索：只暴露坐标，不显示地形 / 归属 / 可建性等信息。
-            // 已探索格即使在黑雾中也展示完整信息。
+
             FogSystem fog = FogSystem.Instance;
             if (fog != null && !fog.IsCellExplored(cell.x, cell.y))
             {
                 cellInfoLabel.text = $"坐标: ({cell.x}, {cell.y}) (不可见)";
+                return;
+            }
+
+            if (FogIntel.GetCellVisibility(cell.x, cell.y) == FogVisibility.Explored)
+            {
+                cellInfoLabel.text = $"地形: {cell.TerrainType.Name}({cell.BelongCity?.Name ?? "--"})  坐标: ({cell.x}, {cell.y})";
                 return;
             }
 
@@ -264,6 +270,9 @@ namespace Sango.UI
 
         void Start()
         {
+            var overlay = StrategyMarkers.Child(transform, "StrategyMarkers", Vector2.zero);
+            overlay.SetAsFirstSibling();
+            overlay.gameObject.AddComponent<StrategyMarkers>().Init(forceText.font);
             //GameEvent.OnTroopCreated += OnTroopChange;
             //GameEvent.OnTroopDestroyed += OnTroopChange;
             //loopScrollRect.prefabSource = this;
@@ -790,6 +799,7 @@ namespace Sango.UI
                 return dstBgm;
             }
             bool hasEnemy = false;
+            bool filterFog = FogIntel.IsActive && !FogIntel.IsEditorBypass;
             for (int i = 1; i < scenario.citySet.Count; i++)
             {
                 City city = scenario.citySet[i];
@@ -812,7 +822,7 @@ namespace Sango.UI
                         {
                             selfTroopNum += troop.troops;
                         }
-                        else
+                        else if (!filterFog || FogIntel.CanSeeTroop(troop))
                         {
                             enemyTroopNum += troop.troops;
                         }

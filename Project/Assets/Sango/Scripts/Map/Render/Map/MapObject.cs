@@ -20,7 +20,14 @@ namespace Sango.Render
         public ModelPointCall onClick;
 
         static int buildingLayer = -1;
-        Transform transCache;
+        // 战略视角下父物体未激活，AddComponent 后 Awake 可能要等返回 3D 才执行。
+        // 部队在此期间仍会创建、移动、入城，逻辑位置必须始终可读写。
+        Transform cachedTransform;
+        Transform transCache
+        {
+            get => cachedTransform != null ? cachedTransform : (cachedTransform = transform);
+            set => cachedTransform = value;
+        }
         bool _visible = false;
         bool _selectable = false;
         public MapRender manager { get; set; }
