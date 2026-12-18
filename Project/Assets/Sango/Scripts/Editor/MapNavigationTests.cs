@@ -36,6 +36,10 @@ namespace Sango.Tests.EditMode
                 Assert.AreEqual(field == "plus" ? nameof(UIMiniMap.ZoomIn) : nameof(UIMiniMap.ZoomOut),
                     button.onClick.GetPersistentMethodName(0));
             }
+            var north = radar.transform.Find("Controls/ResetNorth").GetComponent<Button>();
+            Assert.AreEqual(radar, north.onClick.GetPersistentTarget(0));
+            Assert.AreEqual(nameof(UIMiniMap.ResetNorth), north.onClick.GetPersistentMethodName(0));
+            Assert.AreEqual("北", north.GetComponentInChildren<Text>().text);
         }
 
         [Test]
@@ -73,15 +77,33 @@ namespace Sango.Tests.EditMode
             Assert.That(Mathf.Exp(sum), Is.EqualTo(1.5f).Within(.001f));
         }
 
-        [Test]
-        public void GestureLocksUntilRelease()
+        [TestCase(720)]
+        [TestCase(1440)]
+        public void ParallelDragUsesBothAxesAtScreenRelativeSpeed(int pixels)
         {
             var g = new MapGestureController();
-            g.Begin(Vector2.zero, new Vector2(200,0));
-            g.Step(new Vector2(12,0),new Vector2(212,0),1000,out _);
-            g.Step(new Vector2(10,0),new Vector2(260,0),1000,out float zoom);
-            Assert.AreEqual(MapGestureController.Mode.Yaw,g.Current);
-            Assert.AreEqual(0,zoom);
+            Vector2 b = new Vector2(200, 0);
+            g.Begin(Vector2.zero, b);
+            Vector2 drag = new Vector2(.1f, -.05f) * pixels;
+            var rotation = g.Step(drag, b + drag * .8f, pixels, out float zoom);
+            Assert.That(rotation.x, Is.EqualTo(11.5f).Within(.001f));
+            Assert.That(rotation.y, Is.EqualTo(-3.75f).Within(.001f));
+            Assert.AreEqual(0, zoom);
+        }
+
+        [Test]
+        public void ParallelDragRespondsImmediatelyAndCanSwitchToAndFromPinch()
+        {
+            var g = new MapGestureController();
+            g.Begin(Vector2.zero, new Vector2(200, 0));
+            var horizontal = g.Step(Vector2.right, new Vector2(201, 0), 1000, out float zoom);
+            Assert.Greater(horizontal.x, 0);
+            Assert.AreEqual(0, zoom);
+            Assert.AreEqual(Vector2.zero, g.Step(new Vector2(-9, 0), new Vector2(211, 0), 1000, out zoom));
+            Assert.That(Mathf.Exp(zoom), Is.EqualTo(1.1f).Within(.001f));
+            var vertical = g.Step(new Vector2(-9, 1), new Vector2(211, 1), 1000, out zoom);
+            Assert.Greater(vertical.y, 0);
+            Assert.AreEqual(0, zoom);
         }
 
         [TestCase(0,200)]
@@ -152,6 +174,47 @@ namespace Sango.Tests.EditMode
                     UnityEngine.Object.DestroyImmediate(sky.skyTrans.gameObject);
                 }
                 if (material != null) UnityEngine.Object.DestroyImmediate(material);
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [TestCase(400, 80)]
+        [TestCase(1600, 80)]
+        [TestCase(3000, 80)]
+        [TestCase(1150, 10)]
+        public void ResetNorthPreservesCurrentAndUserPitch(float distance, int quadSize)
+        {
+            var map = new MapRender();
+            var go = new GameObject("NorthCameraTest");
+            float width = Shader.GetGlobalFloat("_MapWidth"), height = Shader.GetGlobalFloat("_MapHeight");
+            try
+            {
+                map.mapData = new MapData(map) { quadSize = quadSize };
+                map.mapData.Create(64, 64);
+                var camera = go.AddComponent<Camera>();
+                camera.fieldOfView = 30;
+                camera.aspect = 16f / 9;
+                var cam = map.mapCamera = new MapCamera(map) { camera = camera };
+                var controller = map.mapTopView = new MapTopView(map);
+                cam.lookRotate = new Vector3(38, 135, 0);
+                controller.Restore(distance, 38);
+                float pitch = cam.lookRotate.x;
+                Vector3 focus = cam.position;
+                controller.ResetNorth();
+                controller.Update();
+                Assert.AreEqual(-90, cam.lookRotate.y);
+                Assert.That(cam.lookRotate.x, Is.EqualTo(pitch).Within(.001f));
+                Assert.AreEqual(38, controller.UserPitch);
+                if (quadSize == 80) Assert.That(cam.distance, Is.EqualTo(distance).Within(.01f));
+                Assert.AreEqual(focus, cam.position);
+                var projection = new MiniMapProjection(new Vector2(256, 256), 20, focus, cam.lookRotate.y, 268, 100, 0);
+                Assert.AreEqual(Quaternion.identity, projection.Rotation);
+            }
+            finally
+            {
+                map.mapTopView?.Cancel();
+                Shader.SetGlobalFloat("_MapWidth", width);
+                Shader.SetGlobalFloat("_MapHeight", height);
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }

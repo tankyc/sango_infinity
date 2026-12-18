@@ -45,58 +45,70 @@ namespace Sango.Core.Player
             int stepIndex = 1;
             bool pendingAmbushStop = false;
 
-            void Finish(bool reachedDest, Cell stopCell)
+            void Finish(bool reachedDest)
             {
                 troop.suppressSwornCheerDuringStep = false;
-                if (troop.IsAlive && stopCell != null)
-                    troop.FinalizeStopAt(stopCell);
+                if (troop.IsAlive)
+                    troop.FinalizeStopAt(troop.cell);
                 onFinished?.Invoke(reachedDest);
+            }
+
+            bool CanStopAt(int index)
+            {
+                Cell cell = path[index];
+                return cell.CanStay(troop) || (allowBuildingFinal && index == path.Count - 1
+                    && cell.troop == null && cell.building != null
+                    && cell.building.IsCityBase() && cell.building.IsSameForce(troop));
+            }
+
+            // 借道前确认前方还有落脚点，避免走到友军身上才发现出口被挡。
+            bool HasExit(int index)
+            {
+                for (int i = index + 1; i < path.Count; i++)
+                {
+                    if (path[i] == null || !path[i].CanPassThrough(troop, false))
+                        return false;
+                    if (CanStopAt(i))
+                        return true;
+                }
+                return false;
             }
 
             void RunNextStep()
             {
                 if (!troop.IsAlive)
                 {
-                    Finish(false, null);
+                    Finish(false);
                     return;
                 }
 
-                if (stepIndex >= path.Count)
-                {
-                    Finish(!pendingAmbushStop, troop.cell);
-                    return;
-                }
-
-                Cell cur = troop.cell;
+                // 借道时 troop.cell 保留上一个合法站位，动画和视野仍从上一步的实际格出发。
+                Cell cur = path[stepIndex - 1];
                 Cell next = path[stepIndex];
                 bool isFinalPathStep = stepIndex == path.Count - 1;
                 if (cur == null || next == null)
                 {
-                    Finish(false, cur);
+                    Finish(false);
                     return;
                 }
 
-                // 进入下一格前按真实状态（忽略迷雾）校验是否被隐身敌军/建筑挡住。
-                bool allowFinalCity = allowBuildingFinal && isFinalPathStep
-                    && next.building != null && next.building.IsCityBase() && next.building.IsSameForce(troop);
-                if (!allowFinalCity && !next.CanPassThrough(troop, false))
+                // 必须在 UpdateCell 写入占位前判断；写入后 CanStay 连自己也会判为占用。
+                bool canStopHere = CanStopAt(stepIndex);
+                if (!next.CanPassThrough(troop, false) || (!canStopHere && !HasExit(stepIndex)))
                 {
-                    if (cur.CanStay(troop))
-                    {
-                        PlayerMessage.AddTextMessage($"{troop.ColorName}前方发现敌方阻挡，已停止移动！", troop.BelongForce, cur.x, cur.y);
-                        Finish(false, cur);
-                        return;
-                    }
+                    PlayerMessage.AddTextMessage($"{troop.ColorName}前方无法通行，已停止移动！", troop.BelongForce, cur.x, cur.y);
+                    Finish(false);
+                    return;
                 }
 
                 // 整段移动期间抑制中间格触发兄弟同心，留到 FinalizeStopAt 统一结算一次。
                 troop.suppressSwornCheerDuringStep = true;
                 TroopMoveEvent ev = RenderEvent.Instance.Create<TroopMoveEvent>();
-                ev.Init(troop, cur, next, true, () =>
+                ev.Init(troop, cur, next, canStopHere, () =>
                 {
                     if (!troop.IsAlive)
                     {
-                        Finish(false, null);
+                        Finish(false);
                         return;
                     }
 
@@ -120,14 +132,12 @@ namespace Sango.Core.Player
                     if (discovered)
                         pendingAmbushStop = true;
 
-                    bool canStopHere = next.CanStay(troop) || (allowBuildingFinal && isFinalPathStep);
-
                     // 规则：移动后第一次发现隐藏单位后就直接停止，待第二次发起移动。
                     if (pendingAmbushStop && canStopHere)
                     {
                         if (discovered)
                             PlayerMessage.AddTextMessage($"{troop.ColorName}发现隐藏敌情，已停止移动！", troop.BelongForce, next.x, next.y);
-                        Finish(false, next);
+                        Finish(false);
                         return;
                     }
 
@@ -135,14 +145,14 @@ namespace Sango.Core.Player
                     if (hitRealZoc && !isFinalPathStep && canStopHere)
                     {
                         PlayerMessage.AddTextMessage($"{troop.ColorName}进入敌军控制区域，已停止移动！", troop.BelongForce, next.x, next.y);
-                        Finish(false, next);
+                        Finish(false);
                         return;
                     }
 
                     stepIndex++;
                     if (stepIndex >= path.Count)
                     {
-                        Finish(!pendingAmbushStop, next);
+                        Finish(!pendingAmbushStop);
                         return;
                     }
 
@@ -155,7 +165,7 @@ namespace Sango.Core.Player
                         {
                             if (canStopHere)
                             {
-                                Finish(false, next);
+                                Finish(false);
                                 return;
                             }
                         }

@@ -41,7 +41,9 @@ namespace Sango.Render
         public Vector2 limitDistance = new Vector2(200f, 1100f);
         public Vector2 limitAngle = new Vector2(22.5f, 70f);
         public float cur_distance = 300f;
-        public Vector3 look_rotate = new Vector3(45f, -90f, 0f);
+        // 地图北方对应世界坐标的 -X。
+        public const float NorthYaw = -90f;
+        public Vector3 look_rotate = new Vector3(45f, NorthYaw, 0f);
         public float zoomSpeed = 30;
         public float keyBoardMoveSpeed = 300f;
         public float rotSpeed = 0.1f;

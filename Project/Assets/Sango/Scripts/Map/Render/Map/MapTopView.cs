@@ -27,6 +27,7 @@ namespace Sango.Render
         MapCamera Cam => map.mapCamera;
         float Near => Mathf.Max(1, Cam.limitDistance.x);
         float StartDistance => Mathf.Max(Near, Mathf.Min(Cam.limitDistance.y, previousMax * .72f));
+        float EndDistance => Mathf.Min(StartDistance * 2.15f, previousMax);
         float MaxDistance => Mathf.Max(Near + 1, CalcTopViewPose().distance);
         float pitch, target, previousMax, returnDistance;
         bool initialized, anchored;
@@ -54,7 +55,7 @@ namespace Sango.Render
 
         public static float Fit(float width, float height, float yaw, float fov, float aspect)
         {
-            float angle = (yaw + 90f) * Mathf.Deg2Rad;
+            float angle = (yaw - MapCamera.NorthYaw) * Mathf.Deg2Rad;
             float c = Mathf.Abs(Mathf.Cos(angle)), s = Mathf.Abs(Mathf.Sin(angle));
             float span = Mathf.Max(width * s + height * c, (width * c + height * s) / Mathf.Max(.1f, aspect));
             return span * .5f / Mathf.Tan(Mathf.Clamp(fov, 1, 179) * .5f * Mathf.Deg2Rad);
@@ -127,6 +128,25 @@ namespace Sango.Render
                 pitch = Mathf.Clamp(pitch - degrees.y, Cam.limitAngle.x, Cam.limitAngle.y);
             rotation.x = Mathf.Lerp(pitch, VerticalPitch, Blend);
             Cam.lookRotate = rotation;
+        }
+
+        public void ResetNorth()
+        {
+            Prepare();
+            anchored = false;
+            focusTarget = null;
+            // 小尺寸地图的俯视过渡区间会随朝向变化，归位时保留区间内的进度。
+            float progress = Mathf.InverseLerp(StartDistance, EndDistance, Cam.distance);
+            bool fullMap = Mathf.Abs(Cam.distance - previousMax) < .1f;
+            Vector3 rotation = Cam.lookRotate;
+            rotation.y = MapCamera.NorthYaw;
+            Cam.lookRotate = rotation;
+            previousMax = MaxDistance;
+            if (fullMap) target = previousMax;
+            else if (progress <= 0) target = Mathf.Min(Cam.distance, StartDistance);
+            else if (progress >= 1) target = Mathf.Clamp(Cam.distance, EndDistance, previousMax);
+            else target = Mathf.Lerp(StartDistance, EndDistance, progress);
+            Apply(target, previousMax);
         }
 
         public void Pan(Vector3 point)
@@ -206,8 +226,7 @@ namespace Sango.Render
         void Apply(float distance, float max)
         {
             float start = StartDistance;
-            float end = Mathf.Min(start * 2.15f, max);
-            Blend = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(start, end, distance));
+            Blend = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(start, EndDistance, distance));
             Vector3 rotation = new Vector3(Mathf.Lerp(pitch, VerticalPitch, Blend), Cam.lookRotate.y, 0);
             Vector3 focus = focusTarget ?? Cam.position;
             if (distance == target) focusTarget = null;

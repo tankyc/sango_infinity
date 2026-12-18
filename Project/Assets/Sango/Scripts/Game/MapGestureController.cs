@@ -2,45 +2,45 @@ using UnityEngine;
 
 namespace Sango.Core
 {
-    // 归一化到屏幕短边。识别前累计小位移，锁定后只消费上一帧以来的变化。
     public struct MapGestureController
     {
-        public enum Mode { Pending, Zoom, Yaw, Pitch }
-        public Mode Current { get; private set; }
+        Vector2 previousA, previousB;
         float span;
-        Vector2 center;
+        bool zooming;
 
         public void Begin(Vector2 a, Vector2 b)
         {
-            Current = Mode.Pending;
-            center = (a + b) * .5f;
+            previousA = a;
+            previousB = b;
             span = Vector2.Distance(a, b);
+            zooming = false;
         }
 
         public Vector2 Step(Vector2 a, Vector2 b, float shortSide, out float logZoom)
         {
             logZoom = 0;
             float scale = Mathf.Max(1, shortSide);
+            // 旧版逐帧判断同向，用第一指同时控制两轴，转速仍按屏幕短边换算。
+            Vector2 delta = a - previousA;
+            if (Vector2.Dot(delta, b - previousB) > 0)
+            {
+                Begin(a, b);
+                return new Vector2(delta.x * 115, delta.y * 75) / scale;
+            }
+
+            previousA = a;
+            previousB = b;
             float next = Vector2.Distance(a, b);
             if (Mathf.Min(next, span) < scale * .025f)
             {
-                Begin(a,b);
+                Begin(a, b);
                 return Vector2.zero;
             }
-            Vector2 mid = (a + b) * .5f;
-            Vector2 drag = (mid - center) / scale;
-            float change = Mathf.Abs(next - span) / scale;
-            if (Current == Mode.Pending)
-            {
-                if (Mathf.Max(change, drag.magnitude) < .005f) return Vector2.zero;
-                Current = change >= drag.magnitude ? Mode.Zoom :
-                    Mathf.Abs(drag.x) > Mathf.Abs(drag.y) ? Mode.Yaw : Mode.Pitch;
-            }
-            if (Current == Mode.Zoom) logZoom = Mathf.Log(next / span);
+            // 只对捏合累计起始阈值，慢速同向滑动无需等待。
+            if (!zooming && Mathf.Abs(next - span) < scale * .005f) return Vector2.zero;
+            zooming = true;
+            logZoom = Mathf.Log(next / span);
             span = next;
-            center = mid;
-            if (Current == Mode.Yaw) return new Vector2(drag.x * 115, 0);
-            if (Current == Mode.Pitch) return new Vector2(0, drag.y * 75);
             return Vector2.zero;
         }
     }

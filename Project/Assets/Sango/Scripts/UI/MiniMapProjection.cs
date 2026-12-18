@@ -1,3 +1,4 @@
+using Sango.Render;
 using UnityEngine;
 
 namespace Sango.UI
@@ -14,7 +15,7 @@ namespace Sango.UI
             Size = size;
             Grid = Mathf.Max(.001f, grid);
             Center = Local(focus, Size, Grid);
-            Rotation = Quaternion.Euler(0, 0, yaw + 90);
+            Rotation = Quaternion.Euler(0, 0, yaw - MapCamera.NorthYaw);
             Scale = diameter / Mathf.Max(1, cells);
             Crop = Mathf.Clamp(crop, 0, Mathf.Max(0, (Mathf.Min(size.x,size.y)-1)*.5f));
         }

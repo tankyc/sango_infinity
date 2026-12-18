@@ -49,6 +49,13 @@ namespace Sango.UI
         public void ZoomIn() => ChangeLevel(1);
         public void ZoomOut() => ChangeLevel(-1);
 
+        public void ResetNorth()
+        {
+            if (!GameController.Instance.Enabled || !GameController.Instance.RotateViewEnabled ||
+                GameSystemManager.Instance.CurrentCommand != null) return;
+            MapRender.Instance.mapTopView?.ResetNorth();
+        }
+
         void ChangeLevel(int direction)
         {
             previousRange = range;

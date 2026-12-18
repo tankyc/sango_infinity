@@ -1935,6 +1935,10 @@ namespace Sango.Core
         public override bool OnForceTurnStart(Scenario scenario)
         {
             liveDays++;
+            // 补回旧移动流程丢失的野外占位，不抢占其他部队或城池出兵格。
+            if (IsAlive && cell != null && cell.IsEmpty())
+                cell.troop = this;
+
             // 冲锋类效果按"本回合走过的格数"结算，回合开始必须归零
             moveDistanceThisTurn = 0;
             moveCostUsedThisTurn = 0;
@@ -3734,7 +3738,7 @@ namespace Sango.Core
                 // `cell.troop = null`，因为 destCell 与 cell 是同一个对象，等于把自己
                 // 从当前格解绑：格子的占位被放开，但部队与模型仍留在原地，
                 // 下回合敌军寻路看到空格便直接走上来，形成重叠的幽灵部队。
-                if (destCell != cell)
+                if (destCell != cell && cell != null && cell.troop == this)
                     cell.troop = null;
 
                 destCell.troop = this;
