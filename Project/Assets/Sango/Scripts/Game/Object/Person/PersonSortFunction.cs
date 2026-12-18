@@ -2264,7 +2264,7 @@ namespace Sango.Core
         public static SortTitle SortByEquippedWeapon = new SortTitle()
         {
             name = "武器",
-            width = 2.60f,
+            width = 6.60f,
             valueStrGetCall = x => x == null || x.EquippedWeapon == null ? "—" : x.EquippedWeapon.Name,
             valueSortFunc = (a, b) => SangoObject.Compare(a == null ? null : a.EquippedWeapon, b == null ? null : b.EquippedWeapon),
             valueObjGet = x => x == null ? null : x.EquippedWeapon,
@@ -2277,7 +2277,7 @@ namespace Sango.Core
         public static SortTitle SortByEquippedHorse = new SortTitle()
         {
             name = "马匹",
-            width = 2.60f,
+            width = 6.60f,
             valueStrGetCall = x => x == null || x.EquippedHorse == null ? "—" : x.EquippedHorse.Name,
             valueSortFunc = (a, b) => SangoObject.Compare(a == null ? null : a.EquippedHorse, b == null ? null : b.EquippedHorse),
             valueObjGet = x => x == null ? null : x.EquippedHorse,
@@ -2290,7 +2290,7 @@ namespace Sango.Core
         public static SortTitle SortByEquippedArmor = new SortTitle()
         {
             name = "铠甲",
-            width = 2.60f,
+            width = 6.60f,
             valueStrGetCall = x => x == null || x.EquippedArmor == null ? "—" : x.EquippedArmor.Name,
             valueSortFunc = (a, b) => SangoObject.Compare(a == null ? null : a.EquippedArmor, b == null ? null : b.EquippedArmor),
             valueObjGet = x => x == null ? null : x.EquippedArmor,
@@ -2304,7 +2304,7 @@ namespace Sango.Core
         public static SortTitle SortByEquippedTreasure = new SortTitle()
         {
             name = "宝物",
-            width = 4.00f,
+            width = 6.60f,
             valueStrGetCall = x => x == null || x.EquippedTreasure == null ? "—" : x.EquippedTreasure.Name,
             valueSortFunc = (a, b) => SangoObject.Compare(a == null ? null : a.EquippedTreasure, b == null ? null : b.EquippedTreasure),
             valueObjGet = x => x == null ? null : x.EquippedTreasure,
