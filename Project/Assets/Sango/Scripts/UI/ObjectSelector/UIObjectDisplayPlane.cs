@@ -37,6 +37,8 @@ namespace Sango.UI
         public bool hasId = false;
         RectTransform[] uIObjectListItemsRect;
         bool isMouseOver = false;
+        public UISortButton sortBySelectItem;
+
         protected void Awake()
         {
             uIObjectListItemsRect = new RectTransform[uIObjectListItems.Length];
@@ -326,6 +328,47 @@ namespace Sango.UI
             {
                 for (int i = sortItems.Count - 1; i < sortButtonPool.Count; i++)
                     sortButtonPool[i].gameObject.SetActive(false);
+            }
+
+            if (sortBySelectItem != null)
+            {
+                sortBySelectItem.onClick = (up) =>
+                {
+                    if (up)
+                    {
+                        Objects.Sort((a, b) =>
+                        {
+                            bool containA = multiSelectList.Contains(a.Id);
+                            bool containB = multiSelectList.Contains(b.Id);
+                            if (containA == containB)
+                            {
+                                return a.Id.CompareTo(b.Id);
+                            }
+                            else
+                            {
+                                return containA.CompareTo(containB);
+                            }
+                        });
+
+                    }
+                    else
+                    {
+                        Objects.Sort((a, b) =>
+                        {
+                            bool containA = multiSelectList.Contains(a.Id);
+                            bool containB = multiSelectList.Contains(b.Id);
+                            if (containA == containB)
+                            {
+                                return a.Id.CompareTo(b.Id);
+                            }
+                            else
+                            {
+                                return -containA.CompareTo(containB);
+                            }
+                        });
+                    }
+                    RefreshKeepScrollPosition();
+                };
             }
         }
 

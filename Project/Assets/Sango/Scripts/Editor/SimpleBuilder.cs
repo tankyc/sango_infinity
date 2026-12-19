@@ -207,6 +207,8 @@ public class SimpleBuilder
         Platform.ZipContentToStreamingAssets();
 
         string version = Application.version;
+        UnityEditor.PlayerSettings.iOS.buildNumber = version;
+
         string buildType = isDevelopment ? "_dev_ios" : "_release_ios";
         string productName = Application.productName;
         string buildPath = System.IO.Path.Combine(PublishRootPath, $"{productName}_v{version}{buildType}");
@@ -232,7 +234,6 @@ public class SimpleBuilder
             options = buildOptions
         };
 
-        UnityEditor.PlayerSettings.iOS.buildNumber = UnityEditor.PlayerSettings.iOS.buildNumber + 1;
         BuildPipeline.BuildPlayer(playerOptions);
 
         Log.Info("IOS", Log.LogType.Game);

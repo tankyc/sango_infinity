@@ -28,6 +28,7 @@ namespace Sango.UI
         public RectTransform btnRoot;
         public UIButtonItem[] buttons;
         public Button sureBtn;
+        public UISortButton sortBySelectItem;
 
         bool clickMode = false;
 
@@ -227,6 +228,7 @@ namespace Sango.UI
                 uIObjectListItems[uIObjectListItems.Length - 1].gameObject.SetActive(true);
             }
 
+
             for (int j = 0; j < uIObjectListItems.Length; j++)
             {
                 UIObjectListItem listItem = uIObjectListItems[j];
@@ -310,6 +312,50 @@ namespace Sango.UI
 
             for (int i = sortItems.Count - 1; i < sortButtonPool.Count; i++)
                 sortButtonPool[i].gameObject.SetActive(false);
+
+            if (sortBySelectItem != null)
+            {
+                sortBySelectItem.onClick = (up) =>
+                {
+                    ObjectSelectSystem selectSystem = objectSelectSystem as ObjectSelectSystem;
+                    if (selectSystem != null)
+                    {
+                        if (up)
+                        {
+                            selectSystem.Objects.Sort((a, b) =>
+                            {
+                                bool containA = selectSystem.selected.Contains(a);
+                                bool containB = selectSystem.selected.Contains(b);
+                                if(containA == containB)
+                                {
+                                    return a.Id.CompareTo(b.Id);
+                                }
+                                else
+                                {
+                                    return containA.CompareTo(containB);
+                                }
+                            });
+                        }
+                        else
+                        {
+                            selectSystem.Objects.Sort((a, b) =>
+                            {
+                                bool containA = selectSystem.selected.Contains(a);
+                                bool containB = selectSystem.selected.Contains(b);
+                                if (containA == containB)
+                                {
+                                    return a.Id.CompareTo(b.Id);
+                                }
+                                else
+                                {
+                                    return -containA.CompareTo(containB);
+                                }
+                            });
+                        }
+                        RefreshKeepScrollPosition();
+                    }
+                };
+            }
         }
 
         public override void OnRefresh()
@@ -519,6 +565,18 @@ namespace Sango.UI
             else if (scrollWheel.y < 0)
             {
                 DownShow();
+            }
+        }
+
+        public void SortBySelected()
+        {
+            // 排序同时作用于"完整候选集"与"当前显示列表"：
+            // 否则清空搜索后顺序会跳回旧值，与玩家刚看到的排列对不上
+            ObjectSelectSystem selectSystem = objectSelectSystem as ObjectSelectSystem;
+            if (selectSystem != null)
+            {
+                selectSystem.Objects.Sort((a, b) => -selectSystem.selected.Contains(a).CompareTo(selectSystem.selected.Contains(b)));
+                RefreshKeepScrollPosition();
             }
         }
     }
