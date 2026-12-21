@@ -157,8 +157,10 @@ namespace Sango.Core
         /// <param name="receiver">接收方势力</param>
         /// <param name="diplomat">执行外交的武将</param>
         /// <param name="resourceValue">资源价值</param>
+        /// <param name="requestCaptiveId">索要/赎回的俘虏 Id（仅交换类命令使用，0 表示按默认挑选）</param>
+        /// <param name="offerCaptiveId">我方交还的俘虏 Id（仅交换类命令使用，0 表示按默认挑选）</param>
         /// <returns>外交行为实例</returns>
-        public DiplomacyActionBase CreateDiplomacyAction(DiplomacyActionType actionType, Force sender, Force receiver, Person diplomat = null, int resourceValue = 0)
+        public DiplomacyActionBase CreateDiplomacyAction(DiplomacyActionType actionType, Force sender, Force receiver, Person diplomat = null, int resourceValue = 0, int requestCaptiveId = 0, int offerCaptiveId = 0)
         {
             switch (actionType)
             {
@@ -174,8 +176,15 @@ namespace Sango.Core
                     // 劝降（原版 Annex / 0x13）
                     return new DiplomacyActionAnnex(sender, receiver, diplomat, resourceValue);
                 case DiplomacyActionType.Exchange:
-                    // 俘虏交换（原版 Exchange / 0x14）
-                    return new DiplomacyActionExchange(sender, receiver, diplomat, resourceValue);
+                    {
+                        // 俘虏交换（原版 Exchange / 0x14）
+                        // 构造器会按默认规则挑俘虏；若任务参数里记录了具体俘虏 Id，
+                        // 则按记录还原，保证台词展示、成功率计算与实际释放的是同一组武将。
+                        DiplomacyActionExchange exchange = new DiplomacyActionExchange(sender, receiver, diplomat, resourceValue);
+                        if (requestCaptiveId > 0 || offerCaptiveId > 0)
+                            exchange.SetCaptives(ResolveMissionCaptive(offerCaptiveId), ResolveMissionCaptive(requestCaptiveId));
+                        return exchange;
+                    }
                 case DiplomacyActionType.Reinforce:
                     // 援军请求（原版 Reinforce / 0x15）
                     return new DiplomacyActionReinforce(sender, receiver, diplomat, resourceValue);
@@ -183,6 +192,21 @@ namespace Sango.Core
                 default:
                     return null;
             }
+        }
+
+        /// <summary>
+        /// 按任务参数里的俘虏 Id 从当前剧本还原武将对象。
+        /// </summary>
+        /// <param name="captiveId">俘虏武将 Id</param>
+        /// <returns>武将对象；Id 无效或上下文缺失时返回 null</returns>
+        Person ResolveMissionCaptive(int captiveId)
+        {
+            if (captiveId <= 0)
+                return null;
+            Scenario scenario = Scenario.Cur;
+            if (scenario == null || scenario.personSet == null)
+                return null;
+            return scenario.personSet.Get(captiveId);
         }
 
         /// <summary>
@@ -609,8 +633,20 @@ namespace Sango.Core
                 }
             }
 
-            // 设置外交任务
-            action.Diplomat.SetMission(MissionType.PersonDiplomacy, targetCity, distance, action.Receiver.Id, (int)action.ActionType, action.ResourceValue);
+            // 设置外交任务。
+            // 任务参数 p4/p5 记录本次交换/赎回涉及的俘虏 Id：p4 = 索要/赎回的俘虏，p5 = 我方交还的俘虏。
+            // 记录后，使者抵达时的台词、任务描述与结算都以派遣时选定的俘虏为准。
+            int requestCaptiveId = 0;
+            int offerCaptiveId = 0;
+            if (action is DiplomacyActionExchange exchangeAction)
+            {
+                if (exchangeAction.RequestCaptive != null)
+                    requestCaptiveId = exchangeAction.RequestCaptive.Id;
+                if (exchangeAction.OfferCaptive != null)
+                    offerCaptiveId = exchangeAction.OfferCaptive.Id;
+            }
+            action.Diplomat.SetMission(MissionType.PersonDiplomacy, targetCity, distance,
+                action.Receiver.Id, (int)action.ActionType, action.ResourceValue, requestCaptiveId, offerCaptiveId);
             
             // 将武将从首都的空闲武将列表中移除
             action.Diplomat.BelongCity.freePersons.Remove(action.Diplomat);
@@ -639,7 +675,9 @@ namespace Sango.Core
         /// <param name="actionType">外交行动类型</param>
         /// <param name="receiverForce">接收方势力</param>
         /// <param name="resourceValue">资源价值</param>
-        public void ExecuteDiplomacyMission(bool success, Person person, DiplomacyActionType actionType, Force receiverForce, int resourceValue)
+        /// <param name="requestCaptiveId">索要/赎回的俘虏 Id（交换类命令使用）</param>
+        /// <param name="offerCaptiveId">我方交还的俘虏 Id（交换类命令使用）</param>
+        public void ExecuteDiplomacyMission(bool success, Person person, DiplomacyActionType actionType, Force receiverForce, int resourceValue, int requestCaptiveId = 0, int offerCaptiveId = 0)
         {
             if (person == null || receiverForce == null)
                 return;
@@ -648,8 +686,8 @@ namespace Sango.Core
             if (senderForce == null)
                 return;
 
-            // 创建外交行为
-            DiplomacyActionBase action = CreateDiplomacyAction(actionType, senderForce, receiverForce, person, resourceValue);
+            // 创建外交行为（带上任务参数里记录的俘虏，确保释放的是出发时约定的武将）
+            DiplomacyActionBase action = CreateDiplomacyAction(actionType, senderForce, receiverForce, person, resourceValue, requestCaptiveId, offerCaptiveId);
             if (action == null)
                 return;
 
@@ -659,7 +697,7 @@ namespace Sango.Core
             // 武将返回所属城市（任务完成后自动返回）
         }
 
-        public bool ExecuteDiplomacyMission(Person person, DiplomacyActionType actionType, Force receiverForce, int resourceValue)
+        public bool ExecuteDiplomacyMission(Person person, DiplomacyActionType actionType, Force receiverForce, int resourceValue, int requestCaptiveId = 0, int offerCaptiveId = 0)
         {
             if (person == null || receiverForce == null)
                 return false;
@@ -668,8 +706,8 @@ namespace Sango.Core
             if (senderForce == null)
                 return false;
 
-            // 创建外交行为
-            DiplomacyActionBase action = CreateDiplomacyAction(actionType, senderForce, receiverForce, person, resourceValue);
+            // 创建外交行为（带上任务参数里记录的俘虏）
+            DiplomacyActionBase action = CreateDiplomacyAction(actionType, senderForce, receiverForce, person, resourceValue, requestCaptiveId, offerCaptiveId);
             if (action == null)
                 return false;
 

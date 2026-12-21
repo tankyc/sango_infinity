@@ -23,6 +23,80 @@ namespace Sango.Core
         /// <summary>我方索要的对方俘虏</summary>
         public Person RequestCaptive { get; set; }
 
+        /// <summary>
+        /// 直接指定本次交换/赎回涉及的两名俘虏（供从任务参数还原时使用）。
+        /// 显式传入 null 表示该方向不参与本次交涉，不会被默认挑选逻辑覆盖。
+        /// </summary>
+        /// <param name="offerCaptive">我方交出的俘虏（可为 null）</param>
+        /// <param name="requestCaptive">我方索要/赎回的俘虏（可为 null）</param>
+        public void SetCaptives(Person offerCaptive, Person requestCaptive)
+        {
+            OfferCaptive = offerCaptive;
+            RequestCaptive = requestCaptive;
+        }
+
+        /// <summary>
+        /// 按双方是否携带俘虏，返回本次外交的口径名称。
+        /// 同时有交还与索要时为“交换俘虏”；只有索要时为“赎回俘虏”；只有交还时为“归还俘虏”。
+        /// </summary>
+        /// <param name="hasOffer">是否存在我方交出的俘虏</param>
+        /// <param name="hasRequest">是否存在我方索要/赎回的俘虏</param>
+        /// <returns>口径名称</returns>
+        public static string GetExchangeModeName(bool hasOffer, bool hasRequest)
+        {
+            if (hasOffer && hasRequest)
+                return "交换俘虏";
+            if (!hasOffer && hasRequest)
+                return "赎回俘虏";
+            if (hasOffer && !hasRequest)
+                return "归还俘虏";
+            // 双方都没有俘虏属于异常/兜底任务，保留通用名称
+            return "俘虏交换";
+        }
+
+        /// <summary>
+        /// 按俘虏对象返回本次外交的口径名称。
+        /// </summary>
+        /// <param name="offerCaptive">我方交出的俘虏</param>
+        /// <param name="requestCaptive">我方索要/赎回的俘虏</param>
+        /// <returns>口径名称</returns>
+        public static string GetExchangeModeName(Person offerCaptive, Person requestCaptive)
+        {
+            return GetExchangeModeName(offerCaptive != null, requestCaptive != null);
+        }
+
+        /// <summary>
+        /// 生成包含武将名字的俘虏摘要，供任务描述与结算日志复用。
+        /// 同时交还并赎回时返回“交还A，赎回B”；仅赎回返回“赎回B”；仅归还返回“归还A”。
+        /// </summary>
+        /// <param name="offerName">我方交出的俘虏名字（无则为 null）</param>
+        /// <param name="requestName">我方索要/赎回的俘虏名字（无则为 null）</param>
+        /// <returns>俘虏摘要；双方均无时返回空串</returns>
+        public static string GetCaptiveSummary(string offerName, string requestName)
+        {
+            bool hasOffer = !string.IsNullOrEmpty(offerName);
+            bool hasRequest = !string.IsNullOrEmpty(requestName);
+            if (hasOffer && hasRequest)
+                return $"交还{offerName}，赎回{requestName}";
+            if (!hasOffer && hasRequest)
+                return $"赎回{requestName}";
+            if (hasOffer && !hasRequest)
+                return $"归还{offerName}";
+            return string.Empty;
+        }
+
+        /// <summary>
+        /// 按俘虏对象生成包含武将名字的摘要（转发到名字版本）。
+        /// </summary>
+        /// <param name="offerCaptive">我方交出的俘虏</param>
+        /// <param name="requestCaptive">我方索要/赎回的俘虏</param>
+        /// <returns>俘虏摘要</returns>
+        public static string GetCaptiveSummary(Person offerCaptive, Person requestCaptive)
+        {
+            return GetCaptiveSummary(offerCaptive != null ? offerCaptive.Name : null,
+                requestCaptive != null ? requestCaptive.Name : null);
+        }
+
         public DiplomacyActionExchange(Force sender, Force receiver, Person diplomat = null, int resourceValue = 0)
             : base(DiplomacyActionType.Exchange, sender, receiver, diplomat, resourceValue)
         {
@@ -227,8 +301,8 @@ namespace Sango.Core
 
             Sender.GainTechniquePoint(DiplomacyRules.CeasefireTechGain);
 
-            Sango.Log.Info($"@外交@{Sender.Name} 与 {Receiver.Name} 完成俘虏交换：" +
-                           $"交还 {OfferCaptive?.Name ?? "无"}，赎回 {RequestCaptive?.Name ?? "无"}");
+            Sango.Log.Info($"@外交@{Sender.Name} 与 {Receiver.Name} 完成{GetExchangeModeName(OfferCaptive, RequestCaptive)}：" +
+                           $"{GetCaptiveSummary(OfferCaptive, RequestCaptive)}");
 
             GameEvent.OnDiplomacyExchange?.Invoke(Sender, Receiver, ResourceValue, true);
         }

@@ -10,7 +10,10 @@ namespace Sango.Render
         public Force receiverForce;
         public City targetCity;
         public int resourceValue;
+        /// <summary>本次外交索要/赎回的俘虏 Id（对应任务参数 missionParams4）</summary>
         public int captiveId;
+        /// <summary>本次外交交还的俘虏 Id（对应任务参数 missionParams5，0 表示纯赎回/无交还筹码）</summary>
+        public int offerCaptiveId;
         private bool success;
 
         /// <summary>
@@ -26,7 +29,7 @@ namespace Sango.Render
         private bool settled;
         float timer;
 
-        public void Init(Person person, DiplomacyActionType actionType, Force receiverForce, City targetCity, int resourceValue, int captiveId)
+        public void Init(Person person, DiplomacyActionType actionType, Force receiverForce, City targetCity, int resourceValue, int captiveId, int offerCaptiveId = 0)
         {
             this.person = person;
             this.actionType = actionType;
@@ -34,9 +37,22 @@ namespace Sango.Render
             this.targetCity = targetCity;
             this.resourceValue = resourceValue;
             this.captiveId = captiveId;
+            this.offerCaptiveId = offerCaptiveId;
             IsDone = false;
             success = false;
             settled = false;
+        }
+
+        /// <summary>
+        /// 按任务参数还原本次外交行为（含交换/赎回涉及的俘虏）。
+        /// 保证演出里展示的武将名字、成功率判定与最终释放的俘虏是同一组人。
+        /// </summary>
+        /// <returns>外交行为实例</returns>
+        DiplomacyActionBase CreateMissionAction()
+        {
+            DiplomacyManager diplomacyManager = GameSystem.GetSystem<DiplomacyManager>();
+            return diplomacyManager.CreateDiplomacyAction(actionType, person.BelongForce, receiverForce, person,
+                resourceValue, captiveId, offerCaptiveId);
         }
 
         public override bool Update(Scenario scenario, float deltaTime)
@@ -63,7 +79,8 @@ namespace Sango.Render
             settled = true;
             success = result;
 
-            GameSystem.GetSystem<DiplomacyManager>().ExecuteDiplomacyMission(result, person, actionType, receiverForce, resourceValue);
+            // 带上任务参数里的俘虏 Id，结算时释放出发时约定的武将
+            GameSystem.GetSystem<DiplomacyManager>().ExecuteDiplomacyMission(result, person, actionType, receiverForce, resourceValue, captiveId, offerCaptiveId);
             // 完成任务，返回原城市
             person.SetReturnHomeMission();
         }
@@ -213,11 +230,51 @@ namespace Sango.Render
                             "宁死不降！请回吧。");
                         break;
                     case DiplomacyActionType.Exchange:
-                        PlayAutoNegotiation(
-                            $"{person.BelongForce.ColorName}军的{person.ColorName}，来谈什么？",
-                            "两家各有俘获。\n不如将俘虏各自交还，免得将士埋骨他乡。",
-                            "此言有理，就此交换吧。",
-                            "俘虏之事，不必再提。");
+                        {
+                            // 台词必须点出具体武将名，并按“交换 / 赎回 / 归还”使用不同措辞
+                            DiplomacyActionExchange exchange = CreateMissionAction() as DiplomacyActionExchange;
+                            Person offer = exchange != null ? exchange.OfferCaptive : null;
+                            Person request = exchange != null ? exchange.RequestCaptive : null;
+                            string modeName = DiplomacyActionExchange.GetExchangeModeName(offer, request);
+                            string summary = DiplomacyActionExchange.GetCaptiveSummary(offer, request);
+                            string openText = $"{person.BelongForce.ColorName}军的{person.ColorName}，来谈什么？";
+                            string proposeText;
+                            string acceptText;
+                            string refuseText;
+
+                            if (offer != null && request != null)
+                            {
+                                // 双向交换：交还对方被俘武将，换回己方被俘武将
+                                proposeText = $"我军愿交还贵军的{offer.Name}，\n换回我方被俘的{request.Name}。\n两家各自交还俘虏，免得将士埋骨他乡。";
+                                acceptText = $"用{offer.Name}换回{request.Name}么……\n此言有理，就此交换吧。";
+                                refuseText = $"{offer.Name}与{request.Name}之事，不必再提。";
+                            }
+                            else if (request != null)
+                            {
+                                // 纯赎回：没有交还筹码，只能用金帛赎回己方被俘武将
+                                proposeText = $"我军愿以金帛赎回贵军关押的{request.Name}，\n还望贵军念在两国之谊成全。";
+                                acceptText = $"既然贵军诚意赎回{request.Name}，\n那便依此办吧。";
+                                refuseText = $"{request.Name}乃我军重要战俘，岂能轻易赎回。";
+                            }
+                            else if (offer != null)
+                            {
+                                // 单向归还：只交还对方被俘武将，不索要回报
+                                proposeText = $"我军愿归还贵军的{offer.Name}，\n以修两家之好。";
+                                acceptText = $"贵军肯放还{offer.Name}，\n我军自当铭记此情。";
+                                refuseText = $"归还{offer.Name}？此事容后再议。";
+                            }
+                            else
+                            {
+                                // 旧存档等拿不到俘虏信息时的兜底台词
+                                proposeText = "两家各有俘获。\n不如将俘虏各自交还，免得将士埋骨他乡。";
+                                acceptText = "此言有理，就此交换吧。";
+                                refuseText = "俘虏之事，不必再提。";
+                            }
+
+                            // 目标为玩家时，确认窗口的“目标”栏同步展示口径与武将名
+                            string decisionDesc = string.IsNullOrEmpty(summary) ? modeName : $"{modeName}：{summary}";
+                            PlayAutoNegotiation(openText, proposeText, acceptText, refuseText, decisionDesc);
+                        }
                         break;
                     case DiplomacyActionType.Reinforce:
                         PlayAutoNegotiation(
@@ -343,7 +400,7 @@ namespace Sango.Render
             }
             else
             {
-                GameSystem.GetSystem<DiplomacyManager>().ExecuteDiplomacyMission(person, actionType, receiverForce, resourceValue);
+                GameSystem.GetSystem<DiplomacyManager>().ExecuteDiplomacyMission(person, actionType, receiverForce, resourceValue, captiveId, offerCaptiveId);
                 // 完成任务，返回原城市
                 person.SetReturnHomeMission();
                 IsDone = true;
@@ -367,7 +424,8 @@ namespace Sango.Render
         /// <param name="proposeText">使者提出请求</param>
         /// <param name="acceptText">对方答应</param>
         /// <param name="refuseText">对方拒绝</param>
-        void PlayAutoNegotiation(string openText, string proposeText, string acceptText, string refuseText)
+        /// <param name="decisionDesc">玩家确认窗口里“目标”栏的自定义说明（为空则沿用行动名）</param>
+        void PlayAutoNegotiation(string openText, string proposeText, string acceptText, string refuseText, string decisionDesc = null)
         {
             List<GameDialog.TalkData> talkDatas = new List<GameDialog.TalkData>
             {
@@ -400,7 +458,7 @@ namespace Sango.Render
                     };
 
                     Window.Instance.Open("window_city_diplomacy_player_check_dialog",
-                        actionType, person, receiverForce, resourceValue, sureAction, cancelAction);
+                        actionType, person, receiverForce, resourceValue, sureAction, cancelAction, decisionDesc);
                 });
                 return;
             }
@@ -410,7 +468,7 @@ namespace Sango.Render
             // 是"拒绝后回合卡死"的两个根因之一
             DiplomacyManager diplomacyManager = GameSystem.GetSystem<DiplomacyManager>();
             DiplomacyActionBase action = diplomacyManager.CreateDiplomacyAction(
-                actionType, person.BelongForce, receiverForce, person, resourceValue);
+                actionType, person.BelongForce, receiverForce, person, resourceValue, captiveId, offerCaptiveId);
 
             bool success = ResolveCutsceneResult(action);
             Settle(success);

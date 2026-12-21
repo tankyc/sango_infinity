@@ -1526,7 +1526,17 @@ namespace Sango.Core
         [JsonProperty] public int missionParams1;
         [JsonProperty] public int missionParams2;
         [JsonProperty] public int missionParams3;
+        /// <summary>
+        /// 外交任务扩展参数：俘虏交换/赎回时记录本次索要（赎回）的俘虏 Id。
+        /// 与 <see cref="missionParams3"/> 的资源值分开，供任务描述与外交事件还原武将名字。
+        /// </summary>
         [JsonProperty] public int missionParams4;
+        /// <summary>
+        /// 外交任务扩展参数：俘虏交换时记录我方交还的俘虏 Id。
+        /// 0 表示本次没有交还筹码（纯赎回），两者组合用于区分“交换 / 赎回 / 归还”。
+        /// 新增字段对旧存档默认读为 0，不影响既有任务解析。
+        /// </summary>
+        [JsonProperty] public int missionParams5;
 
         /// <summary>
         /// 在当前城市的停留回合数
@@ -2600,12 +2610,14 @@ namespace Sango.Core
                             if (this.IsPlayer || receiverForce.IsPlayer)
                             {
                                 Sango.Render.DiplomacyEvent diplomacyEvent = RenderEvent.Instance.Create<Sango.Render.DiplomacyEvent>();
-                                diplomacyEvent.Init(this, actionType, receiverForce, targetCity, missionParams3, missionParams4);
+                                // 任务参数约定：p4 = 索要/赎回的俘虏 Id，p5 = 交换时我方交还的俘虏 Id
+                                diplomacyEvent.Init(this, actionType, receiverForce, targetCity, missionParams3, missionParams4, missionParams5);
                                 RenderEvent.Instance.Add(diplomacyEvent);
                             }
                             else
                             {
-                                GameSystem.GetSystem<DiplomacyManager>().ExecuteDiplomacyMission(this, actionType, receiverForce, missionParams3);
+                                // AI 之间同样带上俘虏参数，确保结算释放的是当初约定的俘虏而不是重新按默认值挑选
+                                GameSystem.GetSystem<DiplomacyManager>().ExecuteDiplomacyMission(this, actionType, receiverForce, missionParams3, missionParams4, missionParams5);
                             }
 
                             // 完成任务，返回原城市
@@ -2645,9 +2657,25 @@ namespace Sango.Core
                     break;
             }
         }
+        /// <summary>
+        /// 完整任务参数版本：供外交俘虏交换额外记录交还俘虏 Id（p5）。
+        /// </summary>
+        /// <param name="missionType">任务类型</param>
+        /// <param name="missionTarget">任务目标对象</param>
+        /// <param name="missionCounter">任务计数（外交为路途天数）</param>
+        /// <param name="p1">参数1（外交：接收方势力 Id）</param>
+        /// <param name="p2">参数2（外交：行动类型）</param>
+        /// <param name="p3">参数3（外交：资源值）</param>
+        /// <param name="p4">参数4（外交：索要/赎回的俘虏 Id）</param>
+        /// <param name="p5">参数5（外交：交还的俘虏 Id）</param>
+        public void SetMission(MissionType missionType, SangoObject missionTarget, int missionCounter, int p1, int p2, int p3, int p4, int p5)
+        {
+            SetMissionInternal(missionType, missionTarget, missionCounter, p1, p2, p3, p4, p5);
+        }
+
         public void SetMission(MissionType missionType, SangoObject missionTarget, int missionCounter, int p1, int p2, int p3, int p4)
         {
-            SetMissionInternal(missionType, missionTarget, missionCounter, p1, p2, p3, p4);
+            SetMissionInternal(missionType, missionTarget, missionCounter, p1, p2, p3, p4, 0);
         }
 
         public void SetMission(MissionType missionType, SangoObject missionTarget, int missionCounter, int p1, int p2, int p3)
@@ -2681,7 +2709,7 @@ namespace Sango.Core
         /// 对应 Open311 的 person_change_order（末尾 set_actor）。
         /// 收口到一处是为了保证"有任务 = 在在途表里"这条不变式不会被某个重载漏掉。
         /// </summary>
-        private void SetMissionInternal(MissionType missionType, SangoObject missionTarget, int missionCounter, int p1, int p2, int p3, int p4)
+        private void SetMissionInternal(MissionType missionType, SangoObject missionTarget, int missionCounter, int p1, int p2, int p3, int p4, int p5 = 0)
         {
             this.missionType = (int)missionType;
             this.missionTarget = missionTarget != null ? missionTarget.Id : 0;
@@ -2690,6 +2718,7 @@ namespace Sango.Core
             this.missionParams2 = p2;
             this.missionParams3 = p3;
             this.missionParams4 = p4;
+            this.missionParams5 = p5;
             NotifyMissionChanged();
         }
 
@@ -2702,6 +2731,7 @@ namespace Sango.Core
             this.missionParams2 = 0;
             this.missionParams3 = 0;
             this.missionParams4 = 0;
+            this.missionParams5 = 0;
             NotifyMissionChanged();
         }
 

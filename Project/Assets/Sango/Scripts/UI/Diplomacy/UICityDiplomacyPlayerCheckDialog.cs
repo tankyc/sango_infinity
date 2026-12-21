@@ -17,6 +17,8 @@ namespace Sango.UI
         Person person;
         Force receiverForce;
         int resourceValue;
+        /// <summary>目标栏自定义说明（如俘虏交换时列出具体武将名），为空则显示行动名</summary>
+        string actionDesc;
 
 
         public override void OnOpen(params object[] objects)
@@ -29,13 +31,16 @@ namespace Sango.UI
             sureAction = (System.Action)objects[4];
             if (objects.Length > 5)
                 cancelAction = (System.Action)objects[5];
+            actionDesc = objects.Length > 6 ? objects[6] as string : null;
             UpdateContent();
         }
 
         public void UpdateContent()
         {
             who.text = $"{person.BelongForce.Name}";
-            target.text = $"{GameSystem.GetSystem<DiplomacyManager>().GetActionName(actionType)}";
+            target.text = string.IsNullOrEmpty(actionDesc)
+                ? $"{GameSystem.GetSystem<DiplomacyManager>().GetActionName(actionType)}"
+                : actionDesc;
             relationship.text = DiplomacyRules.FormatLike(person.BelongForce.GetLike(receiverForce));
             gold.text = $"{resourceValue}";
         }

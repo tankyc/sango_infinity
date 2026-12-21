@@ -1560,7 +1560,16 @@ namespace Sango.Core
 
                 case MissionType.PersonTransform: return "调动";
                 case MissionType.PersonRecruitPerson: return "登用";
-                case MissionType.PersonDiplomacy: return "外交";
+                case MissionType.PersonDiplomacy:
+                    {
+                        // 俘虏交换类外交进一步区分口径：交换俘虏 / 赎回俘虏 / 归还俘虏
+                        // 任务参数 p4 = 索要/赎回的俘虏，p5 = 我方交还的俘虏（见 DiplomacyManager.DispatchDiplomat）
+                        if (person.missionParams2 == (int)DiplomacyActionType.Exchange)
+                        {
+                            return DiplomacyActionExchange.GetExchangeModeName(person.missionParams5 > 0, person.missionParams4 > 0);
+                        }
+                        return "外交";
+                    }
                 case MissionType.PersonCityStrategy: return "计略";
                 case MissionType.PersonBuild: return "建造";
                 case MissionType.PersonWork: return "工作";
@@ -1572,6 +1581,19 @@ namespace Sango.Core
                 default:
                     return ((MissionType)person.missionType).ToString();
             }
+        }
+
+        /// <summary>
+        /// 按 Id 从当前剧本取武将，取不到时返回 null（供任务描述解析俘虏名字）。
+        /// </summary>
+        /// <param name="scenario">当前剧本</param>
+        /// <param name="personId">武将 Id</param>
+        /// <returns>武将对象或 null</returns>
+        static Person GetMissionPersonOrNull(Scenario scenario, int personId)
+        {
+            if (scenario == null || scenario.personSet == null || personId <= 0)
+                return null;
+            return scenario.personSet.Get(personId);
         }
 
         /// <summary>
@@ -1594,11 +1616,26 @@ namespace Sango.Core
             switch ((MissionType)person.missionType)
             {
                 case MissionType.PersonReturn:
-                case MissionType.PersonDiplomacy:
                 case MissionType.PersonCityStrategy:
                     {
                         City city = scenario.citySet.Get(person.missionTarget);
                         return city != null ? city.Name : person.missionTarget.ToString();
+                    }
+
+                case MissionType.PersonDiplomacy:
+                    {
+                        City city = scenario.citySet.Get(person.missionTarget);
+                        string cityName = city != null ? city.Name : person.missionTarget.ToString();
+                        // 俘虏交换/赎回任务在目标城后附上具体武将名，让玩家一眼看出押谁去换谁回来
+                        if (person.missionParams2 == (int)DiplomacyActionType.Exchange)
+                        {
+                            Person offer = GetMissionPersonOrNull(scenario, person.missionParams5);
+                            Person request = GetMissionPersonOrNull(scenario, person.missionParams4);
+                            string summary = DiplomacyActionExchange.GetCaptiveSummary(offer, request);
+                            if (!string.IsNullOrEmpty(summary))
+                                return $"{cityName}（{summary}）";
+                        }
+                        return cityName;
                     }
 
                 case MissionType.PersonRecruitPerson:

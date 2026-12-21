@@ -624,5 +624,121 @@ namespace Sango.Tests.EditMode
             Assert.IsNull(bCaptiveInC.BelongCorps);
             Assert.AreEqual(0, GovernanceValidator.ValidateAll(scenario, repair: false));
         }
+
+        /// <summary>
+        /// 外交俘虏任务的描述测试：必须展示具体武将名，并正确区分“交换俘虏 / 赎回俘虏 / 归还俘虏”。
+        /// </summary>
+        [Test]
+        public void TestDiplomacyExchangeMissionDescription_ShowsNamesAndDistinguishesModes()
+        {
+            Scenario scenario = CreateTestScenario();
+            CreateForceAndCorps(scenario, 1, "曹魏", 1, out Force forceA, out Corps corpsA);
+            CreateForceAndCorps(scenario, 2, "蜀汉", 2, out Force forceB, out Corps corpsB);
+
+            City cityA = CreateCity(scenario, 1, "许昌", forceA, corpsA);
+            City cityB = CreateCity(scenario, 2, "成都", forceB, corpsB);
+            ConnectCities(cityA, cityB);
+
+            Person govA = CreateServicePerson(scenario, 1, "曹操", cityA, corpsA, PersonStateType.Governor);
+            forceA.mGovernor = govA;
+            cityA.Leader = govA;
+            Person govB = CreateServicePerson(scenario, 2, "刘备", cityB, corpsB, PersonStateType.Governor);
+            forceB.mGovernor = govB;
+            cityB.Leader = govB;
+
+            // 我方（A）关押的 B 势力俘虏黄忠；对方（B）关押的 A 势力俘虏夏侯霸
+            Person offerCaptive = CreateServicePerson(scenario, 4, "黄忠", cityB, corpsB, PersonStateType.Normal);
+            PersonStateSystem.ToCaptive(offerCaptive, cityA, PersonChangeReason.Captured);
+            Person requestCaptive = CreateServicePerson(scenario, 6, "夏侯霸", cityA, corpsA, PersonStateType.Normal);
+            PersonStateSystem.ToCaptive(requestCaptive, cityB, PersonChangeReason.Captured);
+
+            Person diplomatA = CreateServicePerson(scenario, 8, "荀彧", cityA, corpsA, PersonStateType.Normal);
+
+            // 口径与摘要的静态辅助：交换 / 赎回 / 归还三种组合
+            Assert.AreEqual("交换俘虏", DiplomacyActionExchange.GetExchangeModeName(offerCaptive, requestCaptive));
+            Assert.AreEqual("交还黄忠，赎回夏侯霸", DiplomacyActionExchange.GetCaptiveSummary(offerCaptive, requestCaptive));
+            Assert.AreEqual("赎回俘虏", DiplomacyActionExchange.GetExchangeModeName(null, requestCaptive));
+            Assert.AreEqual("赎回夏侯霸", DiplomacyActionExchange.GetCaptiveSummary(null, requestCaptive));
+            Assert.AreEqual("归还俘虏", DiplomacyActionExchange.GetExchangeModeName(offerCaptive, null));
+            Assert.AreEqual("归还黄忠", DiplomacyActionExchange.GetCaptiveSummary(offerCaptive, null));
+
+            // 交换：任务列显示“交换俘虏”，目标列同时带出两名武将名
+            diplomatA.SetMission(MissionType.PersonDiplomacy, cityB, 1, forceB.Id, (int)DiplomacyActionType.Exchange, 1000,
+                requestCaptive.Id, offerCaptive.Id);
+            Assert.AreEqual(requestCaptive.Id, diplomatA.missionParams4, "p4 应记录索要/赎回的俘虏 Id");
+            Assert.AreEqual(offerCaptive.Id, diplomatA.missionParams5, "p5 应记录我方交还的俘虏 Id");
+            Assert.AreEqual("交换俘虏", PersonSortFunction.GetMissionTypeName(diplomatA));
+            string exchangeTarget = PersonSortFunction.GetMissionTargetName(diplomatA);
+            StringAssert.Contains("成都", exchangeTarget);
+            StringAssert.Contains("交还黄忠", exchangeTarget);
+            StringAssert.Contains("赎回夏侯霸", exchangeTarget);
+
+            // 赎回：没有交还筹码（p5=0），任务名与目标描述不得出现“交换”或交出武将名
+            diplomatA.SetMission(MissionType.PersonDiplomacy, cityB, 1, forceB.Id, (int)DiplomacyActionType.Exchange, 1000,
+                requestCaptive.Id, 0);
+            Assert.AreEqual("赎回俘虏", PersonSortFunction.GetMissionTypeName(diplomatA));
+            string redeemTarget = PersonSortFunction.GetMissionTargetName(diplomatA);
+            StringAssert.Contains("赎回夏侯霸", redeemTarget);
+            StringAssert.DoesNotContain("交换", redeemTarget);
+            StringAssert.DoesNotContain("黄忠", redeemTarget);
+
+            // 归还：只交还对方俘虏（p4=0）
+            diplomatA.SetMission(MissionType.PersonDiplomacy, cityB, 1, forceB.Id, (int)DiplomacyActionType.Exchange, 1000,
+                0, offerCaptive.Id);
+            Assert.AreEqual("归还俘虏", PersonSortFunction.GetMissionTypeName(diplomatA));
+            string returnTarget = PersonSortFunction.GetMissionTargetName(diplomatA);
+            StringAssert.Contains("归还黄忠", returnTarget);
+            StringAssert.DoesNotContain("夏侯霸", returnTarget);
+
+            // 清空任务必须同步清掉新增的 p5
+            diplomatA.ClearMission();
+            Assert.AreEqual(0, diplomatA.missionParams5);
+            Assert.AreEqual(0, GovernanceValidator.ValidateAll(scenario, repair: false));
+        }
+
+        /// <summary>
+        /// 外交俘虏任务参数还原测试：按任务参数 p4/p5 还原出的 Action 必须持有指定俘虏，而不是重新默认挑选。
+        /// </summary>
+        [Test]
+        public void TestDiplomacyExchangeMissionCaptives_RestoresSelectedCaptives()
+        {
+            Scenario scenario = CreateTestScenario();
+            CreateForceAndCorps(scenario, 1, "曹魏", 1, out Force forceA, out Corps corpsA);
+            CreateForceAndCorps(scenario, 2, "蜀汉", 2, out Force forceB, out Corps corpsB);
+
+            City cityA = CreateCity(scenario, 1, "许昌", forceA, corpsA);
+            City cityB = CreateCity(scenario, 2, "成都", forceB, corpsB);
+            ConnectCities(cityA, cityB);
+
+            Person govA = CreateServicePerson(scenario, 1, "曹操", cityA, corpsA, PersonStateType.Governor);
+            forceA.mGovernor = govA;
+            cityA.Leader = govA;
+            Person govB = CreateServicePerson(scenario, 2, "刘备", cityB, corpsB, PersonStateType.Governor);
+            forceB.mGovernor = govB;
+            cityB.Leader = govB;
+
+            Person offerCaptive = CreateServicePerson(scenario, 4, "黄忠", cityB, corpsB, PersonStateType.Normal);
+            PersonStateSystem.ToCaptive(offerCaptive, cityA, PersonChangeReason.Captured);
+            Person requestCaptive = CreateServicePerson(scenario, 6, "夏侯霸", cityA, corpsA, PersonStateType.Normal);
+            PersonStateSystem.ToCaptive(requestCaptive, cityB, PersonChangeReason.Captured);
+            Person diplomatA = CreateServicePerson(scenario, 8, "荀彧", cityA, corpsA, PersonStateType.Normal);
+
+            DiplomacyManager manager = new DiplomacyManager();
+            DiplomacyActionBase action = manager.CreateDiplomacyAction(DiplomacyActionType.Exchange, forceA, forceB, diplomatA, 1000,
+                requestCaptive.Id, offerCaptive.Id);
+            DiplomacyActionExchange exchange = action as DiplomacyActionExchange;
+            Assert.IsNotNull(exchange, "应创建俘虏交换行为");
+            Assert.AreSame(offerCaptive, exchange.OfferCaptive, "应按任务参数 p5 还原我方交出的俘虏");
+            Assert.AreSame(requestCaptive, exchange.RequestCaptive, "应按任务参数 p4 还原我方索要的俘虏");
+
+            // 纯赎回：p5=0 时交还侧必须为空，不能被构造器的默认挑选重新补上
+            DiplomacyActionBase redeemAction = manager.CreateDiplomacyAction(DiplomacyActionType.Exchange, forceA, forceB, diplomatA, 1000,
+                requestCaptive.Id, 0);
+            DiplomacyActionExchange redeem = redeemAction as DiplomacyActionExchange;
+            Assert.IsNotNull(redeem);
+            Assert.IsNull(redeem.OfferCaptive, "纯赎回任务不应凭空出现交还筹码");
+            Assert.AreSame(requestCaptive, redeem.RequestCaptive);
+            Assert.AreEqual(0, GovernanceValidator.ValidateAll(scenario, repair: false));
+        }
     }
 }
