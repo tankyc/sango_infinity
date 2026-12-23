@@ -150,15 +150,12 @@ namespace Sango.Core.Event
             {
                 if (boundSlots[i].Key == key)
                 {
-                    BoundSlotRef updated = boundSlots[i];
-                    updated.Type = type;
-                    updated.Id = obj.Id;
-                    boundSlots[i] = updated;
+                    boundSlots[i] = BoundSlotRef.Capture(key, type, obj);
                     return;
                 }
             }
 
-            boundSlots.Add(new BoundSlotRef { Key = key, Type = type, Id = obj.Id });
+            boundSlots.Add(BoundSlotRef.Capture(key, type, obj));
         }
 
         /// <summary>

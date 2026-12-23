@@ -363,7 +363,20 @@ namespace Sango.UI
             Log.Info("打开头像选择窗口");
             Window.Instance.Open("window_create_person_image", snapshot.headIconID, (Action<int>)((headId) =>
             {
+                int prevHeadId = snapshot.headIconID;
                 snapshot.headIconID = headId;
+                string cur = snapshot.image;
+                if (headId > 0 && !string.IsNullOrEmpty(Sango.Path.FindFile($"Assets/CriticalImage/{headId}.png")))
+                {
+                    string stem = string.IsNullOrEmpty(cur) ? string.Empty : System.IO.Path.GetFileNameWithoutExtension(cur);
+                    if (string.IsNullOrEmpty(cur) || (int.TryParse(stem, out _) && stem == cur.Replace(".png", string.Empty)))
+                        snapshot.image = $"{headId}.png";
+                }
+                else if (prevHeadId > 0 && !string.IsNullOrEmpty(cur)
+                    && string.Equals(cur, $"{prevHeadId}.png", StringComparison.OrdinalIgnoreCase))
+                {
+                    snapshot.image = string.Empty;
+                }
                 RefreshImage();
                 // 容貌ID变更后刷新确认按钮状态
             }));
@@ -413,17 +426,30 @@ namespace Sango.UI
         void OnSexChange()
         {
             CheckVoiceValid();
+            var list = GameCustomEdit.Instance.headDataList;
+            if (list == null || list.Count == 0)
+                return;
+
             int headIndex;
             if (snapshot.sex == 0)
             {
-                headIndex = GameRandom.Range(0, GameCustomEdit.Instance.femaleStartIndex);
+                int maleEnd = GameCustomEdit.Instance.femaleStartIndex > 0
+                    ? Math.Min(GameCustomEdit.Instance.femaleStartIndex, list.Count)
+                    : list.Count;
+                headIndex = GameRandom.Range(0, maleEnd);
             }
             else
             {
-                headIndex = GameRandom.Range(GameCustomEdit.Instance.femaleStartIndex, GameCustomEdit.Instance.headDataList.Count);
+                int femaleStart = Mathf.Clamp(GameCustomEdit.Instance.femaleStartIndex, 0, list.Count - 1);
+                int femaleEnd = GameCustomEdit.Instance.femaleEndIndex > femaleStart
+                    ? Math.Min(GameCustomEdit.Instance.femaleEndIndex, list.Count)
+                    : list.Count;
+                headIndex = femaleEnd > femaleStart
+                    ? GameRandom.Range(femaleStart, femaleEnd)
+                    : femaleStart;
             }
 
-            snapshot.headIconID = GameCustomEdit.Instance.headDataList[headIndex];
+            snapshot.headIconID = list[Mathf.Clamp(headIndex, 0, list.Count - 1)];
             RefreshImage();
         }
 

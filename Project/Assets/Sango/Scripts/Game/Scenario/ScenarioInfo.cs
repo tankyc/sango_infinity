@@ -93,7 +93,8 @@ namespace Sango.Core
         /// 取 -1（默认）时才回落到剧本参数，保持老剧本与老存档的既有行为。
         /// 解析入口统一在 <see cref="PersonLifeCycle.GetLifeMode"/>。
         /// </summary>
-        [JsonProperty]
+        // 导出时全局忽略 0，但本字段的 0 是“史实”，字段缺失才表示跟随参数。
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Include)]
         public int lifeMode = -1;
 
         /// <summary>

@@ -29,6 +29,7 @@ Shader "Sango/outline_urp" {
 				#pragma target 3.0
 				#pragma vertex outline_vert
 				#pragma fragment outline_frag
+				#pragma multi_compile_instancing
 				ENDHLSL
 			}
 		}

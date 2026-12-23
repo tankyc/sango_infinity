@@ -31,6 +31,41 @@ namespace Sango.UI
                 PersonLibSortFunction.SortByPolitics,
                 PersonLibSortFunction.SortByGlamour,
              };
+            EnsurePortraitEditorButton();
+        }
+
+        private void EnsurePortraitEditorButton()
+        {
+            Transform btnNode = transform.Find("root/btnNode");
+            if (btnNode == null) return;
+
+            Transform target = btnNode.Find("menuButton_3");
+            if (target == null)
+            {
+                if (btnNode.Find("portraitEditorBtn") != null) return;
+                Transform template = btnNode.Find("menuButton");
+                if (template == null) return;
+                target = Instantiate(template.gameObject, btnNode, false).transform;
+                target.name = "portraitEditorBtn";
+            }
+
+            target.gameObject.SetActive(true);
+            Text txt = target.GetComponentInChildren<Text>(true);
+            if (txt != null)
+                txt.text = "肖像编辑";
+            Button btn = target.GetComponent<Button>();
+            if (btn != null)
+            {
+                btn.interactable = true;
+                btn.onClick = new Button.ButtonClickedEvent();
+                btn.onClick.AddListener(OnPortraitEditor);
+            }
+        }
+
+        public void OnPortraitEditor()
+        {
+            GameMedia.Instance.PlayButtonSfx();
+            UIPortraitEditor.Open();
         }
 
         public override void OnOpen()

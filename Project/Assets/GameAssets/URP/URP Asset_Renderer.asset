@@ -62,7 +62,7 @@ MonoBehaviour:
       RenderQueueType: 1
       LayerMask:
         serializedVersion: 2
-        m_Bits: 2560
+        m_Bits: 512
       PassNames: []
     overrideMaterial: {fileID: 2100000, guid: 9345668ad26b4ef40a6c4dee065b61a2, type: 2}
     overrideMaterialPassIndex: 0

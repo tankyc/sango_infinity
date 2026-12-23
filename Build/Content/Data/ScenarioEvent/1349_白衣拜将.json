@@ -1,0 +1,78 @@
+[
+  {
+    "Id": 1349,
+    "Name": "历史·白衣拜将",
+    "Category": "History",
+    "Description": "吴下阿蒙之后，孙权与陆逊同城，势力拥有至少两城。陆逊获得功绩 150。 演出参考 64 号事件包第 49 块（从 0 计），条件与结算按本作设定。",
+    "Enabled": true,
+    "Priority": 170,
+    "Mode": "Semihistorical",
+    "Level": "Normal",
+    "Interrupt": true,
+    "Trigger": {
+      "Kind": "MonthStart",
+      "Scope": "PlayerForce",
+      "Once": true,
+      "Chance": 100
+    },
+    "Slots": [
+      {"Key": "ActionForce", "Type": "Force", "Source": "PlayerForce"},
+      {"Key": "Quan", "Type": "Person", "Source": "Fixed", "SourceArg": "368", "Label": "孙权"},
+      {"Key": "Lu", "Type": "Person", "Source": "Fixed", "SourceArg": "603", "Label": "陆逊"},
+      {"Key": "Town", "Type": "City", "Source": "DerivedOfSlot", "SourceArg": "Quan.CurrentCity"}
+    ],
+    "Conditions": {
+      "Type": "and",
+      "Children": [
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Quan",
+            "Name": "孙权",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Lu",
+            "Name": "陆逊",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "EventFired",
+          "Params": {
+            "EventId": 1344
+          }
+        },
+        {
+          "Type": "ForceCityCount",
+          "Params": {
+            "Min": 2
+          }
+        }
+      ]
+    },
+    "Stages": [
+      {"Op": "Camera", "Params": {"Slot": "Town", "Seconds": 0.55}},
+      {"Op": "Wait", "Params": {"Seconds": 0.55}},
+      {"Op": "Bgm", "Params": {"EveBgmId": 16}},
+      {"Op": "SceneChange", "Params": {"EveScene": 2, "Fade": 0.4}},
+      {"Op": "Talk", "Params": {"Slot": "Quan", "Text": "此番江防，我想交给伯言。诸将以为如何？"}},
+      {"Op": "TalkWindow", "Params": {"Text": "席间有人低声道，陆逊年少，军中老将凭什么听他号令？"}},
+      {"Op": "Bgm", "Params": {"EveBgmId": 17}},
+      {"Op": "Talk", "Params": {"Slot": "Lu", "Text": "诸位将军都比我熟悉战阵。我只问一句，若三处烽火同起，哪一处先救？"}},
+      {"Op": "Talk", "Params": {"Slot": "Quan", "Text": "这便是要有人统筹全局的缘故。往后各营军报，先送伯言。"}},
+      {"Op": "SceneChange", "Params": {"EveScene": -1}},
+      {"Op": "Picture", "Params": {"EvePicture": 21, "Title": "白衣拜将", "Text": "{:Lu}接过江防图，逐一走访沿岸各营。", "MinSeconds": 1.5, "EveSeId": 612}},
+      {"Op": "Effect", "Params": {"Effects": [{"Type": "PersonAddMerit", "Params": {"Slot": "Lu", "Value": 150}}]}},
+      {"Op": "InfoPanel", "Params": {"Title": "委以重任", "Rows": ["{:Lu}功绩增加 150。"]}},
+      {"Op": "End"}
+    ]
+  }
+]

@@ -38,6 +38,7 @@ namespace Sango.Core.Action
         {
             base.Init(p, sangoObjects);
 
+            buffIds = buffKinds = null;
             JArray idArray = p.Value<JArray>("buffIds");
             if (idArray != null && idArray.Count > 0)
             {
@@ -99,6 +100,7 @@ namespace Sango.Core.Action
             if (!MatchId(buffId))
             {
                 // ID 未命中时：若没配 kinds，说明"未配白名单"→ 全免疫
+                if (buffKinds == null && buffIds != null) return;
                 if (buffKinds != null)
                 {
                     Buff buff = Scenario.Cur.GetObject<Buff>(buffId);

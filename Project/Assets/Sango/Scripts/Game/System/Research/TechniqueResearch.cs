@@ -140,10 +140,15 @@ namespace Sango.Core
         public static int[] JobResearch(City city, Person[] personList, Technique technique, bool isTest)
         {
             if (personList == null || personList.Length == 0 || technique == null) return null;
-            Scenario scenario = Scenario.Cur;
-            ScenarioVariables variables = scenario.Variables;
+            if (city?.BelongForce == null || city.BelongCorps == null) return null;
             int jobId = (int)CityJobType.Research;
 
+            if (!isTest)
+            {
+                var selected = new HashSet<Person>();
+                foreach (var person in personList)
+                    if (person == null || !selected.Add(person) || !city.freePersons.Contains(person)) return null;
+            }
             int[] values = technique.GetCost(personList, city);
 
             // 【人才府】研究工期 -2
@@ -160,10 +165,15 @@ namespace Sango.Core
             {
                 return values;
             }
+            if (values == null || values.Length < 3 || city.BelongForce.ResearchTechnique > 0
+                || !technique.CanResearch(city.BelongForce)) return null;
+            int ap = JobType.GetJobCostAP(jobId);
+            if (city.BelongCorps.ActionPoint < ap) return null;
+
             int goldNeed = values[0];
             int tpNeed = values[1];
             int turnCount = values[2];
-            if (city.gold < goldNeed || city.BelongForce.TechniquePoint < tpNeed)
+            if (ap < 0 || goldNeed < 0 || tpNeed < 0 || city.gold < goldNeed || city.BelongForce.TechniquePoint < tpNeed)
             {
                 return null;
             }
@@ -200,14 +210,14 @@ namespace Sango.Core
             city.BelongForce.ResearchLeftCounter = turnCount;
             city.BelongForce.ResearchMaxCounter = turnCount;
 
-            city.BelongCorps.ReduceActionPoint(JobType.GetJobCostAP(jobId));
+            city.BelongCorps.ReduceActionPoint(ap);
 
 #if SANGO_DEBUG
             Sango.Log.Info($"@内政@[{city.BelongForce.Name}]{stringBuilder}在<{city.Name}>开始研究科技: [{technique.Name}], 研究需要{turnCount}回合!");
 #endif
 
             city.ClearJobFeature();
-            return null;
+            return values;
         }
 
         public bool IsValid
@@ -248,10 +258,12 @@ namespace Sango.Core
 
         public void DoResearch()
         {
-            if (TargetTechnique == null || !TargetTechnique.CanResearch(TargetCity.BelongForce))
+            if (JobResearch(TargetCity, personList.ToArray(), TargetTechnique, false) == null)
+            {
+                Player.PlayerMessage.AddTextMessage("研究未开始，请检查研究条件、可用武将、资金和行动力。",
+                    TargetCity.BelongForce, TargetCity.x, TargetCity.y);
                 return;
-
-            TechniqueResearch.JobResearch(TargetCity, personList.ToArray(), TargetTechnique, false);
+            }
             Done();
         }
 

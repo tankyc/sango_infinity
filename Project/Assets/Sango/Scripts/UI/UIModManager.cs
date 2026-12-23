@@ -54,6 +54,7 @@ namespace Sango.UI
 
         List<Mod.Mod> allMods = new List<Mod.Mod>();
         List<Mod.Mod> enabledMods = new List<Mod.Mod>();
+        bool isInstallingLocalMod = false;
 
         protected override void Awake()
         {
@@ -65,6 +66,48 @@ namespace Sango.UI
             // 二维码默认不显示：绝大多数模组没有收款码，
             // 不能等选中第一个模组时再隐藏，否则开窗瞬间会露出一个空图框
             HideDonateImage();
+
+            // 动态新增「本地安装」按钮（不改动 prefab，无需重打 Content.pkg）
+            EnsureInstallFromFileButton();
+        }
+
+        private void EnsureInstallFromFileButton()
+        {
+            if (rootNode == null) return;
+            Transform rootTr = rootNode.transform;
+            if (rootTr.Find("button_install_file") != null) return;
+
+            Transform template = rootTr.Find("button_5") ?? rootTr.Find("button_4");
+            if (template == null) return;
+
+            GameObject go = Instantiate(template.gameObject, rootTr, false);
+            go.name = "button_install_file";
+            go.SetActive(true);
+
+            RectTransform rt = go.GetComponent<RectTransform>();
+            RectTransform templateRt = template.GetComponent<RectTransform>();
+            Transform refTr = rootTr.Find("button_4") ?? template;
+            RectTransform refRt = refTr.GetComponent<RectTransform>();
+            if (rt != null && templateRt != null && refRt != null)
+            {
+                rt.anchorMin = templateRt.anchorMin;
+                rt.anchorMax = templateRt.anchorMax;
+                rt.pivot = templateRt.pivot;
+                rt.sizeDelta = templateRt.sizeDelta;
+                rt.anchoredPosition = new Vector2(refRt.anchoredPosition.x - 108f, templateRt.anchoredPosition.y);
+            }
+
+            Text txt = go.GetComponentInChildren<Text>(true);
+            if (txt != null)
+                txt.text = "本地安装";
+
+            Button btn = go.GetComponent<Button>();
+            if (btn != null)
+            {
+                btn.onClick = new Button.ButtonClickedEvent();
+                btn.interactable = true;
+                btn.onClick.AddListener(OnInstallModFromFile);
+            }
         }
 
         public override void OnOpen()
@@ -132,19 +175,49 @@ namespace Sango.UI
                 () => { });
         }
 
+        void RefreshScrollbarState()
+        {
+            totalCount = allMods.Count;
+            if (sliderRect != null)
+            {
+                if (totalCount <= itemCount)
+                {
+                    sliderRect.gameObject.SetActive(false);
+                }
+                else
+                {
+                    sliderRect.gameObject.SetActive(true);
+                    if (scrollbar != null)
+                    {
+                        scrollbar.size = System.Math.Max(0.1f, (float)itemCount / (float)totalCount);
+                        int maxStart = totalCount - itemCount;
+                        scrollbar.SetValueWithoutNotify(maxStart > 0 ? (float)startIndex / maxStart : 0f);
+                    }
+                }
+            }
+        }
+
         void OnModUpdate(Mod.Mod mod)
         {
+            if (mod == null) return;
             if (!ModManager.Instance.HasMod(mod))
             {
                 allMods.Remove(mod);
                 enabledMods.Remove(mod);
-                totalCount = allMods.Count;
             }
+            else if (!allMods.Contains(mod))
+            {
+                allMods.Add(mod);
+            }
+            totalCount = allMods.Count;
             // 有模组被删除时,选中下标可能越界,这里做一次收敛
             if (totalCount <= 0)
                 selectedIndex = 0;
             else if (selectedIndex >= totalCount)
                 selectedIndex = totalCount - 1;
+            int maxStart = totalCount > itemCount ? totalCount - itemCount : 0;
+            startIndex = UnityEngine.Mathf.Clamp(startIndex, 0, maxStart);
+            RefreshScrollbarState();
             UpdateItemStartIndex(startIndex);
         }
 
@@ -927,6 +1000,225 @@ namespace Sango.UI
         public void OpenWorkshop()
         {
             Application.OpenURL("http://139.155.98.66/browse");
+        }
+
+        /// <summary>
+        /// 从本地文件安装模组：全平台零临时 zip 副本流式直解。
+        /// Android 端在原生层用 ZipInputStream 直接解压到 Mods/.tmp_local_xxx 并回传字节进度；
+        /// iOS / Windows / Editor 原地打开文件由 C# 64KB 缓冲流式直解。
+        /// </summary>
+        public void OnInstallModFromFile()
+        {
+            if (isInstallingLocalMod) return;
+            isInstallingLocalMod = true;
+            GameMedia.Instance.PlayButtonSfx();
+
+            if (NativeFilePicker.SupportsDirectZipStreamExtract)
+            {
+                string tempDir = null;
+                try
+                {
+                    tempDir = ModManager.Instance.CreateLocalModTempDir();
+                }
+                catch (System.Exception e)
+                {
+                    isInstallingLocalMod = false;
+                    GameDialog.Instance.Open(GameDialog.DialogStyle.Normal,
+                        $"无法创建临时解压目录:\n{e.Message}",
+                        () => { });
+                    return;
+                }
+
+                NativeFilePicker.PickAndStreamExtractZip(
+                    tempDir,
+                    onStarted: () =>
+                    {
+                        if (this == null) return;
+                        if (loandingTxt != null)
+                            loandingTxt.text = "正在流式解压模组.....0%";
+                        if (loadingNode != null)
+                            loadingNode.SetActive(true);
+                    },
+                    onProgress: p =>
+                    {
+                        if (this == null) return;
+                        if (loandingTxt != null)
+                            loandingTxt.text = $"正在流式解压模组.....{(int)(p * 100)}%";
+                    },
+                    onExtracted: dir =>
+                    {
+                        if (this == null)
+                        {
+                            CleanupLocalTempDir(dir);
+                            return;
+                        }
+                        if (loandingTxt != null)
+                            loandingTxt.text = "正在校验并安装模组.....98%";
+                        ModManager.Instance.CommitPreExtractedModTempDir(dir, HandleLocalInstallComplete);
+                    },
+                    onCancel: () =>
+                    {
+                        CleanupLocalTempDir(tempDir);
+                        if (this == null) return;
+                        isInstallingLocalMod = false;
+                        if (loadingNode != null)
+                            loadingNode.SetActive(false);
+                    },
+                    onError: err =>
+                    {
+                        CleanupLocalTempDir(tempDir);
+                        if (this == null) return;
+                        isInstallingLocalMod = false;
+                        if (loadingNode != null)
+                            loadingNode.SetActive(false);
+                        if (gameObject != null && gameObject.activeInHierarchy)
+                        {
+                            GameDialog.Instance.Open(GameDialog.DialogStyle.Normal,
+                                $"安装模组失败:\n{err}",
+                                () => { });
+                        }
+                    });
+                return;
+            }
+
+            NativeFilePicker.PickZipFile(
+                onSuccess: zipPath =>
+                {
+                    if (this == null)
+                    {
+                        NativeFilePicker.ReleasePickedFile();
+                        return;
+                    }
+                    if (string.IsNullOrEmpty(zipPath))
+                    {
+                        NativeFilePicker.ReleasePickedFile();
+                        isInstallingLocalMod = false;
+                        return;
+                    }
+                    StartLocalZipInstall(zipPath);
+                },
+                onCancel: () =>
+                {
+                    if (this == null) return;
+                    isInstallingLocalMod = false;
+                },
+                onError: err =>
+                {
+                    if (this == null) return;
+                    isInstallingLocalMod = false;
+                    if (gameObject != null && gameObject.activeInHierarchy)
+                    {
+                        GameDialog.Instance.Open(GameDialog.DialogStyle.Normal,
+                            $"选择文件失败:\n{err}",
+                            () => { });
+                    }
+                });
+        }
+
+        private static void CleanupLocalTempDir(string tempDir)
+        {
+            if (string.IsNullOrEmpty(tempDir)) return;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    if (System.IO.Directory.Exists(tempDir))
+                        System.IO.Directory.Delete(tempDir, true);
+                }
+                catch { }
+            });
+        }
+
+        private void StartLocalZipInstall(string zipPath)
+        {
+            isInstallingLocalMod = true;
+            if (loandingTxt != null)
+                loandingTxt.text = "正在流式解压模组.....0%";
+            if (loadingNode != null)
+                loadingNode.SetActive(true);
+
+            ModManager.Instance.InstallModFromZip(
+                zipPath,
+                progress =>
+                {
+                    if (this == null) return;
+                    if (loandingTxt != null)
+                        loandingTxt.text = $"正在流式解压模组.....{(int)(progress * 100)}%";
+                },
+                HandleLocalInstallComplete,
+                deleteSourceZip: false);
+        }
+
+        private void HandleLocalInstallComplete(GitDownloader.LocalModInstallResult result, List<Mod.Mod> installedMods)
+        {
+            if (this == null) return;
+            isInstallingLocalMod = false;
+            if (loadingNode != null)
+                loadingNode.SetActive(false);
+
+            bool uiActive = gameObject != null && gameObject.activeInHierarchy;
+
+            if (result == null || !result.IsSuccess)
+            {
+                string msg = result != null && !string.IsNullOrEmpty(result.ErrorMessage)
+                    ? result.ErrorMessage
+                    : "未知错误";
+                if (uiActive)
+                {
+                    GameDialog.Instance.Open(GameDialog.DialogStyle.Normal,
+                        $"安装模组失败:\n{msg}",
+                        () => { });
+                }
+                return;
+            }
+
+            // 合并到当前列表（保留玩家当前已勾选但尚未应用的 enabledMods 状态）
+            int focusIndex = -1;
+            List<string> installedNames = new List<string>();
+            List<string> missingDeps = new List<string>();
+
+            for (int i = 0; i < installedMods.Count; i++)
+            {
+                Mod.Mod mod = installedMods[i];
+                if (mod == null) continue;
+                int idx = allMods.IndexOf(mod);
+                if (idx < 0)
+                {
+                    allMods.Add(mod);
+                    idx = allMods.Count - 1;
+                }
+                if (focusIndex < 0)
+                    focusIndex = idx;
+
+                string display = string.IsNullOrEmpty(mod.Name) ? mod.Id : $"{mod.Name} [{mod.Id}]";
+                installedNames.Add(display);
+
+                List<string> missing = ModManager.Instance.GetMissingDepends(mod);
+                for (int j = 0; j < missing.Count; j++)
+                {
+                    if (!missingDeps.Contains(missing[j]))
+                        missingDeps.Add(missing[j]);
+                }
+            }
+
+            totalCount = allMods.Count;
+            if (focusIndex >= 0)
+            {
+                selectedIndex = focusIndex;
+                ScrollToSelected();
+            }
+            RefreshScrollbarState();
+            UpdateItemStartIndex(startIndex);
+            ShowModInfo(selectedIndex);
+
+            if (uiActive)
+            {
+                string tip = $"模组安装成功：\n{string.Join("\n", installedNames)}\n\n请在列表中勾选后点击确定并重启游戏生效。";
+                if (missingDeps.Count > 0)
+                    tip += $"\n\n提示：以下前置依赖尚未找到：\n{string.Join("、", missingDeps)}";
+
+                GameDialog.Instance.Open(GameDialog.DialogStyle.Normal, tip, () => { });
+            }
         }
 
         /// <summary>

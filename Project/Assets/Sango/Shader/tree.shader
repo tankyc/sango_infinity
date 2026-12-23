@@ -8,6 +8,9 @@ Shader "Sango/tree_urp" {
 		_Cutoff("cutoff", float) = 0.5
 		_BaseColorIntensity("BaseColorFactor", float) = 0.7
 		_Alpha("Alpha", float) = 1
+		_TreeWindAmp("Wind Amplitude", Float) = 0.35
+		_TreeWindSpeed("Wind Speed", Float) = 1.5
+		_TreeWindHeight("Wind Height", Float) = 8.0
 		}
 		SubShader{
 			Tags { "RenderPipeline" = "UniversalPipeline" "Queue" = "Transparent" "RenderType" = "TransparentCutout" }
@@ -29,6 +32,7 @@ Shader "Sango/tree_urp" {
 				#define SANGO_FOG 1
 				#define SANGO_ALPHA_TEST 1
 				#define SANGO_TERRAIN_TYPE 1
+				#define SANGO_TREE_WIND 1
 				#include "sango_outlineLib.hlsl"
 				//#pragma multi_compile_fwdbase
 				#pragma multi_compile_fog
@@ -58,6 +62,7 @@ Shader "Sango/tree_urp" {
 				#define SANGO_FOG 1
 				#define SANGO_ALPHA_TEST 1
 				#define SANGO_TERRAIN_TYPE 1
+				#define SANGO_TREE_WIND 1
 				#include "sango_shaderLib.hlsl"
 			
 				#pragma skip_variants DIRLIGHTMAP_COMBINED
@@ -85,7 +90,7 @@ Shader "Sango/tree_urp" {
 					ZWrite On
 					ZTest LEqual
 					ColorMask 0
-					Cull[_Cull]
+					Cull Off
 
 					HLSLPROGRAM
 					#pragma exclude_renderers xbox360 ps3 
@@ -96,29 +101,76 @@ Shader "Sango/tree_urp" {
 					#define SANGO_FOG 1
 					#define SANGO_ALPHA_TEST 1
 					#define SANGO_TERRAIN_TYPE 1
+					#define SANGO_TREE_WIND 1
 					#define _ALPHATEST_ON
 					#include "sango_shaderLib.hlsl"
-					// -------------------------------------
-					// Material Keywords
-					#pragma shader_feature_local_fragment _ALPHATEST_ON
-					#pragma shader_feature_local_fragment _SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A
 
 					//--------------------------------------
 					// GPU Instancing
 					#pragma multi_compile_instancing
 					#pragma multi_compile _ DOTS_INSTANCING_ON
 
-					// -------------------------------------
-					// Universal Pipeline keywords
-
 					// This is used during shadow map generation to differentiate between directional and punctual light shadows, as they use different formulas to apply Normal Bias
 					#pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
 
-					#pragma vertex ShadowPassVertex
-					#pragma fragment ShadowPassFragment
+					#pragma vertex TreeShadowPassVertex
+					#pragma fragment TreeShadowPassFragment
 
-					//#include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
-					#include "Packages/com.unity.render-pipelines.universal/Shaders/ShadowCasterPass.hlsl"
+					float3 _LightDirection;
+					float3 _LightPosition;
+
+					struct TreeShadowAttributes
+					{
+						UNITY_VERTEX_INPUT_INSTANCE_ID
+						float4 positionOS : POSITION;
+						float3 normalOS : NORMAL;
+						float2 uv : TEXCOORD0;
+					};
+
+					struct TreeShadowVaryings
+					{
+						UNITY_VERTEX_INPUT_INSTANCE_ID
+						float4 positionCS : SV_POSITION;
+						float2 uv : TEXCOORD0;
+					};
+
+					TreeShadowVaryings TreeShadowPassVertex(TreeShadowAttributes v)
+					{
+						TreeShadowVaryings o = (TreeShadowVaryings)0;
+						UNITY_SETUP_INSTANCE_ID(v);
+						UNITY_TRANSFER_INSTANCE_ID(v, o);
+
+						float3 posOS = v.positionOS.xyz;
+						SangoApplyTreeWind(posOS);
+
+						float3 positionWS = TransformObjectToWorld(posOS);
+						float3 normalWS = TransformObjectToWorldNormal(v.normalOS);
+
+						#if _CASTING_PUNCTUAL_LIGHT_SHADOW
+							float3 lightDirectionWS = normalize(_LightPosition - positionWS);
+						#else
+							float3 lightDirectionWS = _LightDirection;
+						#endif
+
+						float4 positionCS = TransformWorldToHClip(ApplyShadowBias(positionWS, normalWS, lightDirectionWS));
+						#if UNITY_REVERSED_Z
+							positionCS.z = min(positionCS.z, UNITY_NEAR_CLIP_VALUE);
+						#else
+							positionCS.z = max(positionCS.z, UNITY_NEAR_CLIP_VALUE);
+						#endif
+
+						o.positionCS = positionCS;
+						o.uv = TRANSFORM_TEX(v.uv, _BaseMap);
+						return o;
+					}
+
+					half4 TreeShadowPassFragment(TreeShadowVaryings i) : SV_TARGET
+					{
+						UNITY_SETUP_INSTANCE_ID(i);
+						half alpha = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).a;
+						clip(alpha - _Cutoff);
+						return 0;
+					}
 					ENDHLSL
 				}
 					

@@ -13,6 +13,7 @@
  */
 
 using System.Collections.Generic;
+using Sango.Core.San11;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -27,7 +28,11 @@ namespace Sango.Core.Duel
     ///   · 窗口打开时通过 OnOpen 走一遍刷新，关闭时由基类的 Close 负责隐藏。
     /// 逻辑层仍然只认识 IDuelView，换 3D 表现不受影响。
     /// </summary>
-    public class CardDuelView : UGUIWindow, IDuelView
+    public class CardDuelView : DuelWindowBase { }
+
+    // Both presenters share the existing prefab fields, command and stat bindings.
+    // The default presentation is also the fallback for a failed asynchronous load.
+    public abstract class DuelWindowBase : UGUIWindow, IDuelView
     {
         #region 单步动画时长
 
@@ -838,7 +843,21 @@ namespace Sango.Core.Duel
         public override void OnOpen()
         {
             base.OnOpen();
+            MatchCameraScope.Open(gameObject);
             RefreshAll();
+        }
+
+        protected virtual bool SwitchBusy => false;
+        bool CanChooseReplacement => m_ReplaceSelecting && m_Paused && !m_PlayPushed &&
+            CommandUIVisible && !m_SpecialSelecting && !SwitchBusy;
+        int dialogueGeneration;
+
+        public override void OnClose()
+        {
+            MatchCameraScope.Close(gameObject);
+            dialogueGeneration++;
+            m_Duel = null;
+            base.OnClose();
         }
 
         protected override void OnDestroy()
@@ -850,6 +869,11 @@ namespace Sango.Core.Duel
         /// <summary>把表现层与某场单挑绑定</summary>
         public virtual void Bind(Duel duel)
         {
+            if (duel != null) MatchCameraScope.Open(gameObject);
+            else MatchCameraScope.Close(gameObject);
+            dialogueGeneration++;
+            ResetCardFx(cardLeft);
+            ResetCardFx(cardRight);
             m_Duel = duel;
             m_AnimTimer = 0f;
             m_AnimDeadline = 0f;
@@ -884,9 +908,6 @@ namespace Sango.Core.Duel
             // 第 0 合先在第一个指令阶段停住等玩家按「决定」，不自动开打
             m_StopPushed = true;
 
-            // 卡牌演出状态复位：位置/缩放/配色还原成 prefab 原样，原值下次刷新时重新缓存
-            ResetCardFx(cardLeft);
-            ResetCardFx(cardRight);
             for (int i = 0; i < m_BlowValues.Length; i++) m_BlowValues[i] = -1;
             m_CardHits.Clear();
 
@@ -1176,13 +1197,18 @@ namespace Sango.Core.Duel
             if (m_Duel == null || side == null) return;
 
             int team = side.team;
-            if (!m_Duel.IsManual(team)) return;      // 这一侧不归玩家管
+            if (!m_Duel.IsManual(team))
+            {
+                San11Sound.Play(8); // 512FF1 -> 513047
+                return;
+            }
 
             // 上界是方针的条数（DuelStance_Max = 4）。
             // 注意别拿 m_PendingStance.Length 当界——那是"阵营数"(2)，
             // 会把「重视斗志」「重视一击」这两条直接挡掉，点了没反应、界面随后还被刷回旧值。
             if (index < 0 || index >= (int)DuelStance.DuelStance_Max) return;
 
+            San11Sound.Play(152);
             SetStance(team, index);
 
             // 立刻同步这一侧的四条方针：选中项与它上面的特效要马上跟着走，
@@ -1210,15 +1236,13 @@ namespace Sango.Core.Duel
         /// </summary>
         public virtual void OnSwitchClick(DuelCommandSide side, int index)
         {
-            if (m_Duel == null || side == null) return;
+            if (m_Duel == null || side == null || !CanChooseReplacement) return;
 
             int team = side.team;
-            if (!m_Duel.IsManual(team)) return;
+            if (!m_Duel.IsManual(team) || !CanSwitchTo(team, index)) return;
 
             // 按钮下标是"副将位"，换算成部队里第几位武将
             int chara = GetSubSlotChara(team, index);
-            if (chara < 0) return;
-            if (!m_Duel.IsJoined(team, chara)) return;
 
             int oldChara = m_Duel.GetCurrentChara(team);
             if (chara == oldChara) return;
@@ -1272,7 +1296,7 @@ namespace Sango.Core.Duel
         /// </summary>
         public virtual void OnSpecialClick(DuelCommandSide side)
         {
-            if (m_Duel == null || side == null) return;
+            if (m_Duel == null || side == null || SwitchBusy || m_ReplaceSelecting && !m_Paused) return;
 
             int team = side.team;
             if (!m_Duel.IsManual(team)) return;
@@ -1285,10 +1309,13 @@ namespace Sango.Core.Duel
             }
 
             // 集气不足一层，必杀技按钮本来就点不动，这里再兜一次
+            if (m_SpecialSelecting || m_PendingSpecial >= 0 || m_ResultPending || m_ResultReady) return;
             if (!HasSpiritForSpecial(team)) return;
 
+            San11Sound.Play(150); // 50A1D6 -> 4FF1D5
             m_SpecialSelecting = true;
             m_SpecialSelectingSide = side;
+            m_SpecialCancelPushed = false;
             m_SpecialPushed = true;      // 通知逻辑层：下一回合把本方排进必杀指令阶段
 
             RefreshAll();
@@ -1318,6 +1345,7 @@ namespace Sango.Core.Duel
             int special = specialCellTypes[cellIndex];
             if (!IsSpecialSelectable(team, special)) return;   // 逻辑层不允许，点了也不算
 
+            San11Sound.Play(152);
             m_PendingSpecial = special;
             m_PendingSpecialTeam = team;
             m_SpecialSelecting = false;                        // 选完收起面板，进入释放阶段
@@ -1405,6 +1433,7 @@ namespace Sango.Core.Duel
         public virtual void OnPlayClick()
         {
             if (m_Duel == null) return;
+            if (!m_ResultReady && (SwitchBusy || m_ReplaceSelecting && !m_Paused)) return;
 
             switch (GetButtonAction())
             {
@@ -1506,14 +1535,13 @@ namespace Sango.Core.Duel
 
         /// <summary>
         /// 第 slot 个副将位上的武将此刻能否换上场。
-        /// 必须已经入场（未入场的副将按原版规则不参战）、且还没倒下——
-        /// IsJoined 对「未参战 / 已倒下」都返回 false，所以一个判定就够。
+        /// IsJoined 只检查参战状态，体力需另外检查。
         /// </summary>
         public virtual bool CanSwitchTo(int team, int slot)
         {
             int member = GetSubSlotChara(team, slot);
             if (member < 0) return false;
-            return m_Duel.IsJoined(team, member);
+            return m_Duel.IsJoined(team, member) && m_Duel.GetHp(team, member) > 0;
         }
 
         /// <summary>某个阵营是否还有可以交替上场的武将（决定底部按钮给「替换」还是「停止 / 决定」）</summary>
@@ -1536,12 +1564,12 @@ namespace Sango.Core.Duel
         protected virtual void Update()
         {
             if (m_AnimTimer > 0f && !m_Paused)
-                m_AnimTimer -= Time.deltaTime;
+                m_AnimTimer -= Time.unscaledDeltaTime;
 
             // 卡牌演出逐帧推进。演出是纯表现，暂停中也要把已经开始的那段播完，
             // 否则停在指令阶段时卡牌会卡在半路上。
-            TickCards(Time.deltaTime);
-            TickResultStamp(Time.deltaTime);
+            TickCards(Time.unscaledDeltaTime);
+            TickResultStamp(Time.unscaledDeltaTime);
         }
 
         protected void SetAnimTimer(float duration)
@@ -1616,9 +1644,9 @@ namespace Sango.Core.Duel
         protected virtual void RefreshCharaPanels()
         {
             if (m_Duel == null) return;
+            RefreshCards();
             RefreshTeamPanel((int)DuelTeam.DuelTeam_Challenger, leftCharaSlots);
             RefreshTeamPanel((int)DuelTeam.DuelTeam_Challenged, rightCharaSlots);
-            RefreshCards();
         }
 
         /// <summary>
@@ -1774,7 +1802,7 @@ namespace Sango.Core.Duel
         /// headIconType &gt; 0 时用它当 <see cref="GameRenderHelper.LoadHeadIcon(int, int)"/> 的第二个参数
         /// （卡面 CardLeft/face/head、CardRight/face/head 走 1 号图），否则用默认图（武将条）。
         /// </summary>
-        protected static void ApplyHead(Transform slot, Person person, int headIconType = 0)
+        protected virtual void ApplyHead(Transform slot, Person person, int headIconType = 0)
         {
             RawImage head = FindComponent<RawImage>(FindDeep(slot, "head"));
             if (head == null) return;
@@ -1919,7 +1947,9 @@ namespace Sango.Core.Duel
         {
             get
             {
-                if (!m_IntroDone || m_Duel == null) return false;
+                if (m_Duel == null) return false;
+                if (m_ResultReady) return true;
+                if (!m_IntroDone) return false;
                 if (!m_ResultPending) return true;
                 return m_ResultReady;
             }
@@ -1932,7 +1962,7 @@ namespace Sango.Core.Duel
             bool anyManual = m_Duel.IsManual();
 
             // 寒暄期间什么都不给点；打完进入结算时只留「离开」
-            bool ready = anyManual && PlayButtonVisible;
+            bool ready = (anyManual || m_ResultReady) && PlayButtonVisible;
 
             RefreshSide(leftSide);
             RefreshSide(rightSide);
@@ -1944,7 +1974,7 @@ namespace Sango.Core.Duel
             if (btnPlay != null)
             {
                 btnPlay.gameObject.SetActive(ready);
-                btnPlay.interactable = ready;
+                btnPlay.interactable = ready && (m_ResultReady || !SwitchBusy && (!m_ReplaceSelecting || m_Paused));
 
                 Text label = FindComponent<Text>(FindDeep(btnPlay.transform, "Label"));
                 if (label != null) label.text = GetButtonLabel();
@@ -1997,7 +2027,7 @@ namespace Sango.Core.Duel
                     Button btn = side.switchButtons[i];
                     if (btn == null) continue;
 
-                    bool usable = manual && m_ReplaceSelecting && CanSwitchTo(team, i);
+                    bool usable = manual && CanChooseReplacement && CanSwitchTo(team, i);
                     btn.gameObject.SetActive(usable);
                     btn.interactable = usable;
                 }
@@ -2044,7 +2074,9 @@ namespace Sango.Core.Duel
         {
             if (side.btnSpecial == null) return;
 
-            side.btnSpecial.interactable = !selecting && m_Duel.IsManual(team) && HasSpiritForSpecial(team);
+            side.btnSpecial.interactable = !SwitchBusy && (!m_ReplaceSelecting || m_Paused) &&
+                !m_SpecialSelecting && m_PendingSpecial < 0 &&
+                !m_ResultPending && !m_ResultReady && m_Duel.IsManual(team) && HasSpiritForSpecial(team);
 
             // 按钮上挂的特效跟着"能不能点"走：气满一层亮起来，用掉/不足就关掉
             // （整个按钮被收起时特效是它的子节点，自然也看不见）
@@ -2491,6 +2523,37 @@ namespace Sango.Core.Duel
             }
         }
 
+        internal static Cue SpecialCue(int special) => (DuelSpecial)special switch
+        {
+            DuelSpecial.DuelSpecial_FightingSpirit => Cue.Spirit,
+            DuelSpecial.DuelSpecial_Steadfast => Cue.Guard,
+            DuelSpecial.DuelSpecial_Retreat => Cue.Retreat,
+            DuelSpecial.DuelSpecial_WeakPoint => Cue.WeakPoint,
+            DuelSpecial.DuelSpecial_Peerless => Cue.Peerless,
+            DuelSpecial.DuelSpecial_HiddenWeapon => Cue.Hidden,
+            DuelSpecial.DuelSpecial_FeintRetreat => Cue.Feint,
+            _ => Cue.Special
+        };
+
+        internal (Cue attack, Cue reaction) CardCues(Duel.HPAnim hit, int i)
+        {
+            bool dodged = hit.actionResult >= 0 ? hit.actionResult == (int)DuelActionResult.DuelActionResult_Dodged :
+                i < m_BlowValues.Length && m_BlowValues[i] == 0;
+            var attack = (uint)hit.actionType < 5 ? Cue.StrikeA + hit.actionType :
+                hit.actionType == (int)DuelAction.DuelAction_AttackCritical ? Cue.StrikeE : Cue.Attack;
+            var reaction = dodged ? Cue.Dodge :
+                hit.actionResult == (int)DuelActionResult.DuelActionResult_Blocked ?
+                    (hit.actionType == 3 ? Cue.HighBlock : Cue.Block) :
+                m_Duel.GetHp(hit.defTeam,hit.defChara) <= 0 && i == m_CardHits.Count-1 ? Cue.Knockdown :
+                (DuelSpecial)hit.specialType switch
+                {
+                    DuelSpecial.DuelSpecial_HiddenWeapon => Cue.HiddenHit,
+                    DuelSpecial.DuelSpecial_FeintRetreat => Cue.FeintHit,
+                    _ => hit.specialType >= 0 ? Cue.HeavyHit : Cue.Hit
+                };
+            return (attack, reaction);
+        }
+
         /// <summary>
         /// 把这一合的体力结算翻译成卡牌演出：
         ///   命中 → 攻方出招，守方受击（序列帧特效 + 伤害飘字，挨了必杀再飘一个「负伤」）；
@@ -2503,13 +2566,20 @@ namespace Sango.Core.Duel
             for (int i = 0; i < m_CardHits.Count; i++)
             {
                 Duel.HPAnim hit = m_CardHits[i];
-                bool dodged = i < m_BlowValues.Length && m_BlowValues[i] == 0;
+                if (hit.actionType == (int)DuelAction.DuelAction_DefenseCritical ||
+                    hit.actionType == (int)DuelAction.DuelAction_SpiritCritical)
+                {
+                    San11Sound.Duel(Cue.Guard);
+                    continue;
+                }
 
+                var (attack, reaction) = CardCues(hit, i);
+                San11Sound.Duel(reaction, attack);
                 PlayCardFx(CardOf(hit.atkTeam), DuelCardFx.Attack, cardAttackDuration, Color.white, null);
 
                 DuelCard defCard = CardOf(hit.defTeam);
 
-                if (dodged)
+                if (reaction == Cue.Dodge)
                 {
                     PlayCardFx(defCard, DuelCardFx.Dodge, cardHitDuration, CardDodgeTint, "闪避");
                     continue;
@@ -2666,7 +2736,7 @@ namespace Sango.Core.Duel
                 Sango.Log.Info($"*[单挑]演出计时兜底放行（timer={m_AnimTimer:F2}）");
                 m_AnimTimer = 0f;
             }
-            return m_AnimTimer > 0f;
+            return m_AnimTimer > 0f || SwitchBusy;
         }
 
         public virtual bool DuelIsMessageBoxVisible(Duel duel)
@@ -2690,7 +2760,7 @@ namespace Sango.Core.Duel
             GameDialog dialog = GameDialog.Instance;
             if (dialog == null)
                 return false;
-            return dialog.HasCurrent || dialog.dialogDatas.Count > 0;
+            return dialog.IsDialogAlive();
         }
 
         /// <summary>
@@ -2711,9 +2781,10 @@ namespace Sango.Core.Duel
             // sure / cancel 挂同一个回调，并用一次性标记保证只减一次：
             // 任何一种关闭方式漏掉都会让 m_LineCount 一直大于 0，整场单挑就此卡住。
             bool done = false;
+            int generation = dialogueGeneration;
             System.Action onDialogClosed = () =>
             {
-                if (done) return;
+                if (done || generation != dialogueGeneration) return;
                 done = true;
                 m_LineCount = Mathf.Max(0, m_LineCount - 1);
                 CheckIntroFinished();     // 最后一句开场寒暄可能就是这一句
@@ -2819,6 +2890,7 @@ namespace Sango.Core.Duel
             int winner = m_Duel != null ? m_Duel.WinnerTeam : -1;
             if (m_Duel != null && winner >= 0 && winner < Duel.MaxTeamCount)
             {
+                San11Sound.DuelResult(m_Duel.IsPlayer(winner));
                 PlayCardFx(CardOf(winner), DuelCardFx.Swap, cardResultDuration, CardSpecialTint, "胜");
                 PlayCardFx(CardOf(m_Duel.GetOpponentTeam(winner)), DuelCardFx.Down, cardResultDuration, CardDownTint, "败");
                 PlayResultStamp(winner == PlayerTeam());
@@ -2882,11 +2954,16 @@ namespace Sango.Core.Duel
         /// <summary>玩家是否按过「离开」（DuelManager 据此收场并关窗口）</summary>
         public virtual bool DuelIsLeavePushed(Duel duel)
         {
-            return m_LeavePushed;
+            // ClosingPhase step 6 stops calling IsIdle. Reconcile discarded
+            // dialogue callbacks here too, including AI spectator matches.
+            if (m_ResultPending && !m_ResultReady && !DuelIsMessageBoxVisible(duel))
+                CheckResultFinished();
+            return m_LeavePushed || (m_ResultReady && !btnPlay);
         }
 
         public virtual void DuelDraw(Duel duel)
         {
+            San11Sound.Play(153);
             AppendLog("双方不分胜负。");
 
             // 卡牌演出：两边都轻轻晃一下，中央亮「平局」
@@ -3041,16 +3118,8 @@ namespace Sango.Core.Duel
 
                 queue[i] = new Duel.HPAnim();
 
-                // 卡牌演出要用攻守双方，而上面刚把队列条目清空，所以先留一份拷贝
-                m_CardHits.Add(new Duel.HPAnim
-                {
-                    damage = anim.damage,
-                    atkTeam = anim.atkTeam,
-                    atkChara = anim.atkChara,
-                    defTeam = anim.defTeam,
-                    defChara = anim.defChara,
-                    injuryDamage = anim.injuryDamage,
-                });
+                // The queue now owns a fresh item. Keep the original decision until presentation.
+                m_CardHits.Add(anim);
 
                 if (anim.damage != 0)
                 {
@@ -3108,6 +3177,8 @@ namespace Sango.Core.Duel
 
         public virtual void DuelSwitch(Duel duel, int team, int oldChara)
         {
+            San11Sound.Play(134);
+            if (duel != m_Duel) Bind(duel);
             Person person = m_Duel.GetCurrentPerson(team);
             if (person != null)
                 AppendLog(person.Name + " 交替上场。");
@@ -3117,7 +3188,6 @@ namespace Sango.Core.Duel
             // 否则刚换下去的那位不会重新亮出按钮（就没法再换回来了）
             RefreshCommandPanel();
 
-            // 卡牌演出：换上来的人弹一下
             PlayCardFx(CardOf(team), DuelCardFx.Swap, cardHitDuration, Color.white, "交替");
 
             SetAnimTimer(emphasisDuration);
@@ -3152,6 +3222,7 @@ namespace Sango.Core.Duel
             RefreshCommandPanel();
 
             // 卡牌演出：施放者大幅前冲、卡面泛金，卡片中央亮出必杀名
+            San11Sound.Duel(SpecialCue(special));
             PlayCardFx(CardOf(team), DuelCardFx.Special, cardSpecialDuration, CardSpecialTint, SpecialName(special));
 
             if (!specialLineBothSides && !m_Duel.IsManual(team)) return;
@@ -3199,6 +3270,7 @@ namespace Sango.Core.Duel
         {
             if (duel != m_Duel) Bind(duel);
 
+            San11Sound.Play(San11Sound.Charge(duel.DuelParam?.stage ?? 1));
             bool success = ftkTeam >= 0;
             DuelCardFx fx = success ? DuelCardFx.FtkJudgeHold : DuelCardFx.FtkJudgeBack;
 
@@ -3308,6 +3380,8 @@ namespace Sango.Core.Duel
 
         public virtual bool DuelIsSpecialButtonPushed(Duel duel, int team)
         {
+            int owner = m_SpecialSelectingSide?.team ?? m_PendingSpecialTeam;
+            if (team != owner) return false;
             bool pushed = m_SpecialPushed;
             m_SpecialPushed = false;
             return pushed;

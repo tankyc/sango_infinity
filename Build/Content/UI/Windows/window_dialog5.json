@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "mode": "rebuild",
+  "nodes": [
+    {"name":"window_dialog5","layer":5,"active":true,"min":[0.0,0.0],"max":[1.0,1.0],"pivot":[0.0,0.0],"pos":[0.0,0.0,0.0],"size":[0.0,0.0],"scale":[1.0,1.0,1.0],"rotation":[0.0,0.0,0.0,1.0],"order":550},
+    {"name":"bg","parent":0,"layer":5,"active":true,"raycast":true,"interactable":true,"min":[0.0,0.0],"max":[1.0,1.0],"pivot":[0.5,0.5],"pos":[0.0,0.0,0.0],"size":[0.0,0.0],"scale":[1.0,1.0,1.0],"rotation":[0.0,0.0,0.0,1.0],"rgba":[1.0,1.0,1.0,1.0]},
+    {"name":"bg_panel2","parent":0,"layer":5,"active":true,"min":[0.5,0.0],"max":[0.5,0.0],"pivot":[0.5,0.5],"pos":[11.291687,160.0,0.0],"size":[704.5835,214.0],"scale":[1.0,1.0,1.0],"rotation":[0.0,0.0,0.0,1.0]},
+    {"name":"bg_3","parent":2,"layer":5,"active":true,"raycast":false,"min":[0.0,1.0],"max":[0.0,1.0],"pivot":[0.0,0.5],"pos":[0.0,-107.0,0.0],"size":[512.0,209.0],"scale":[1.0,1.0,1.0],"rotation":[0.0,0.0,0.0,1.0],"rgba":[1.0,1.0,1.0,1.0]},
+    {"name":"bg_2","parent":2,"layer":5,"active":true,"raycast":false,"min":[0.0,1.0],"max":[0.0,1.0],"pivot":[0.0,0.5],"pos":[512.0,-110.0,0.0],"size":[158.0,203.0],"scale":[1.0,1.0,1.0],"rotation":[0.0,0.0,0.0,1.0],"rgba":[1.0,1.0,1.0,1.0]},
+    {"name":"content","parent":2,"layer":5,"active":true,"raycast":false,"min":[0.0,0.0],"max":[1.0,1.0],"pivot":[0.5,0.5],"pos":[-1.13299561,-3.0,0.0],"size":[-42.4984,-95.6696],"scale":[0.8,0.8,0.8],"rotation":[0.0,0.0,0.0,1.0],"rgba":[0.939622641,0.939622641,0.939622641,1.0],"text":"懂得都懂的的的的的的弟弟\n懂得都懂的的的的的的弟弟\n懂得都懂的的的的的的弟弟","fontSize":25,"alignment":0,"outline":"TextOutline","outlineColor":"#1F1F1FFF","outlineWidth":1.0,"gray":false},
+    {"name":"bg_4","parent":2,"layer":5,"active":true,"raycast":false,"min":[1.0,0.5],"max":[1.0,0.5],"pivot":[0.0,0.5],"pos":[-102.4935,-38.2,0.0],"size":[13.0,16.0],"scale":[1.0,1.0,1.0],"rotation":[0.0,0.0,0.0,1.0],"rgba":[1.0,1.0,1.0,1.0]}
+  ]
+}

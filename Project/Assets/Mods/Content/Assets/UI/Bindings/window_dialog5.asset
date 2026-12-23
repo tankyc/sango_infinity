@@ -1,0 +1,154 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 52aba5451f8deef4e93069627a6d8e4d, type: 3}
+  m_Name: window_dialog5
+  m_EditorClassIdentifier: 
+  slots:
+  - name: window_dialog5
+    plainTransform: 0
+    first: 0
+    count: 3
+    canvasPrefix: 1
+    particle: {fileID: 0}
+  - name: bg
+    plainTransform: 0
+    first: 3
+    count: 3
+    canvasPrefix: 0
+    particle: {fileID: 0}
+  - name: bg_panel2
+    plainTransform: 0
+    first: 6
+    count: 1
+    canvasPrefix: 0
+    particle: {fileID: 0}
+  - name: bg_3
+    plainTransform: 0
+    first: 7
+    count: 2
+    canvasPrefix: 0
+    particle: {fileID: 0}
+  - name: bg_2
+    plainTransform: 0
+    first: 9
+    count: 2
+    canvasPrefix: 0
+    particle: {fileID: 0}
+  - name: content
+    plainTransform: 0
+    first: 11
+    count: 3
+    canvasPrefix: 0
+    particle: {fileID: 0}
+  - name: bg_4
+    plainTransform: 0
+    first: 14
+    count: 3
+    canvasPrefix: 0
+    particle: {fileID: 0}
+  entries:
+  - type: UnityEngine.Canvas, UnityEngine.UIModule
+    enabled: 1
+    data: '{"mode":2,"pixelPerfect":false,"overridePixelPerfect":false,"overrideSorting":true,"layer":-1468689581,"order":550,"distance":100.0,"channels":-1}'
+    offsets: 
+    references: 
+  - type: UnityEngine.UI.GraphicRaycaster, UnityEngine.UI
+    enabled: 1
+    data: '{"m_IgnoreReversedGraphics":true,"m_BlockingObjects":0,"m_BlockingMask":{"serializedVersion":"2","m_Bits":32}}'
+    offsets: 
+    references: 
+  - type: Sango.UI.UIDialog, Assembly-CSharp
+    enabled: 1
+    data: '{"content":{"instanceID":0},"panelRect":{"instanceID":0},"btnRect":{"instanceID":0},"headImg":{"instanceID":0},"nameText":{"instanceID":0}}'
+    offsets: 1900000036000000
+    references: 1a00000005000000
+  - type: UnityEngine.CanvasRenderer, UnityEngine.UIModule
+    enabled: 1
+    data: 
+    offsets: 
+    references: 
+  - type: UnityEngine.UI.NonDrawingGraphic, Assembly-CSharp
+    enabled: 1
+    data: '{"m_Material":{"instanceID":0},"m_Color":{"r":1.0,"g":1.0,"b":1.0,"a":1.0},"m_RaycastTarget":true,"m_RaycastPadding":{"x":0.0,"y":0.0,"z":0.0,"w":0.0}}'
+    offsets: 
+    references: 
+  - type: UnityEngine.UI.Button, UnityEngine.UI
+    enabled: 1
+    data: '{"m_Navigation":{"m_Mode":3,"m_WrapAround":false,"m_SelectOnUp":{"instanceID":0},"m_SelectOnDown":{"instanceID":0},"m_SelectOnLeft":{"instanceID":0},"m_SelectOnRight":{"instanceID":0}},"m_Transition":0,"m_Colors":{"m_NormalColor":{"r":1.0,"g":1.0,"b":1.0,"a":1.0},"m_HighlightedColor":{"r":0.9607843160629273,"g":0.9607843160629273,"b":0.9607843160629273,"a":1.0},"m_PressedColor":{"r":0.7843137383460999,"g":0.7843137383460999,"b":0.7843137383460999,"a":1.0},"m_SelectedColor":{"r":0.9607843160629273,"g":0.9607843160629273,"b":0.9607843160629273,"a":1.0},"m_DisabledColor":{"r":0.7843137383460999,"g":0.7843137383460999,"b":0.7843137383460999,"a":0.501960813999176},"m_ColorMultiplier":1.0,"m_FadeDuration":0.10000000149011612},"m_SpriteState":{"m_HighlightedSprite":{"instanceID":0},"m_PressedSprite":{"instanceID":0},"m_SelectedSprite":{"instanceID":0},"m_DisabledSprite":{"instanceID":0}},"m_AnimationTriggers":{"m_NormalTrigger":"Normal","m_HighlightedTrigger":"Highlighted","m_PressedTrigger":"Pressed","m_SelectedTrigger":"Selected","m_DisabledTrigger":"Disabled"},"m_Interactable":true,"m_TargetGraphic":{"instanceID":0},"m_OnClick":{"m_PersistentCalls":{"m_Calls":[{"m_Target":{"instanceID":0},"m_TargetAssemblyTypeName":"Sango.Game.Render.UI.UIDialog,
+      Assembly-CSharp","m_MethodName":"OnSure","m_Mode":1,"m_Arguments":{"m_ObjectArgument":{"instanceID":0},"m_ObjectArgumentAssemblyTypeName":"UnityEngine.Object,
+      UnityEngine","m_IntArgument":0,"m_FloatArgument":0.0,"m_StringArgument":"","m_BoolArgument":false},"m_CallState":2}]}}}'
+    offsets: 67040000b1040000
+    references: 1200000010000000
+  - type: UnityEngine.CanvasRenderer, UnityEngine.UIModule
+    enabled: 1
+    data: 
+    offsets: 
+    references: 
+  - type: UnityEngine.CanvasRenderer, UnityEngine.UIModule
+    enabled: 1
+    data: 
+    offsets: 
+    references: 
+  - type: UnityEngine.UI.Image, UnityEngine.UI
+    enabled: 1
+    data: '{"m_Material":{"instanceID":0},"m_Color":{"r":1.0,"g":1.0,"b":1.0,"a":1.0},"m_RaycastTarget":false,"m_RaycastPadding":{"x":0.0,"y":0.0,"z":0.0,"w":0.0},"m_Maskable":true,"m_OnCullStateChanged":{"m_PersistentCalls":{"m_Calls":[]}},"m_Sprite":{"instanceID":0},"m_Type":0,"m_PreserveAspect":false,"m_FillCenter":true,"m_FillMethod":4,"m_FillAmount":1.0,"m_FillClockwise":true,"m_FillOrigin":0,"m_UseSpriteMesh":false,"m_PixelsPerUnitMultiplier":1.0}'
+    offsets: ff000000
+    references: ffffffff
+  - type: UnityEngine.CanvasRenderer, UnityEngine.UIModule
+    enabled: 1
+    data: 
+    offsets: 
+    references: 
+  - type: UnityEngine.UI.Image, UnityEngine.UI
+    enabled: 1
+    data: '{"m_Material":{"instanceID":0},"m_Color":{"r":1.0,"g":1.0,"b":1.0,"a":1.0},"m_RaycastTarget":false,"m_RaycastPadding":{"x":0.0,"y":0.0,"z":0.0,"w":0.0},"m_Maskable":true,"m_OnCullStateChanged":{"m_PersistentCalls":{"m_Calls":[]}},"m_Sprite":{"instanceID":0},"m_Type":0,"m_PreserveAspect":false,"m_FillCenter":true,"m_FillMethod":4,"m_FillAmount":1.0,"m_FillClockwise":true,"m_FillOrigin":0,"m_UseSpriteMesh":false,"m_PixelsPerUnitMultiplier":1.0}'
+    offsets: ff000000
+    references: feffffff
+  - type: UnityEngine.CanvasRenderer, UnityEngine.UIModule
+    enabled: 1
+    data: 
+    offsets: 
+    references: 
+  - type: UnityEngine.UI.Text, UnityEngine.UI
+    enabled: 1
+    data: "{\"m_Material\":{\"instanceID\":0},\"m_Color\":{\"r\":0.9396226406097412,\"g\":0.9396226406097412,\"b\":0.9396226406097412,\"a\":1.0},\"m_RaycastTarget\":false,\"m_RaycastPadding\":{\"x\":0.0,\"y\":0.0,\"z\":0.0,\"w\":0.0},\"m_Maskable\":true,\"m_OnCullStateChanged\":{\"m_PersistentCalls\":{\"m_Calls\":[]}},\"m_FontData\":{\"m_Font\":{\"instanceID\":0},\"m_FontSize\":25,\"m_FontStyle\":0,\"m_BestFit\":false,\"m_MinSize\":1,\"m_MaxSize\":40,\"m_Alignment\":0,\"m_AlignByGeometry\":false,\"m_RichText\":true,\"m_HorizontalOverflow\":0,\"m_VerticalOverflow\":0,\"m_LineSpacing\":0.800000011920929},\"m_Text\":\"\u61C2\u5F97\u90FD\u61C2\u7684\u7684\u7684\u7684\u7684\u7684\u5F1F\u5F1F\\n\u61C2\u5F97\u90FD\u61C2\u7684\u7684\u7684\u7684\u7684\u7684\u5F1F\u5F1F\\n\u61C2\u5F97\u90FD\u61C2\u7684\u7684\u7684\u7684\u7684\u7684\u5F1F\u5F1F\"}"
+    offsets: 1c00000038010000
+    references: fdfffffffcffffff
+  - type: TextOutline, Assembly-CSharp
+    enabled: 1
+    data: '{"m_OutlineColor":{"r":0.11999999731779099,"g":0.11999999731779099,"b":0.11999999731779099,"a":1.0},"m_OutlineWidth":1.0,"m_gray":false}'
+    offsets: 
+    references: 
+  - type: UnityEngine.CanvasRenderer, UnityEngine.UIModule
+    enabled: 1
+    data: 
+    offsets: 
+    references: 
+  - type: UnityEngine.UI.Image, UnityEngine.UI
+    enabled: 1
+    data: '{"m_Material":{"instanceID":0},"m_Color":{"r":1.0,"g":1.0,"b":1.0,"a":1.0},"m_RaycastTarget":false,"m_RaycastPadding":{"x":0.0,"y":0.0,"z":0.0,"w":0.0},"m_Maskable":true,"m_OnCullStateChanged":{"m_PersistentCalls":{"m_Calls":[]}},"m_Sprite":{"instanceID":0},"m_Type":0,"m_PreserveAspect":false,"m_FillCenter":true,"m_FillMethod":4,"m_FillAmount":1.0,"m_FillClockwise":true,"m_FillOrigin":0,"m_UseSpriteMesh":false,"m_PixelsPerUnitMultiplier":1.0}'
+    offsets: ff000000
+    references: fbffffff
+  - type: Sango.Core.Player.UIImageAnimation, Assembly-CSharp
+    enabled: 1
+    data: '{"sprites":[{"instanceID":0},{"instanceID":0},{"instanceID":0},{"instanceID":0}],"image":{"instanceID":0},"speed":1.0}'
+    offsets: 1a0000002b0000003c0000004d00000067000000
+    references: fbfffffffafffffff9fffffff8ffffff1d000000
+  assets:
+  - {fileID: 21300000, guid: 959d0f794923b0846898a47beef210a8, type: 3}
+  - {fileID: 21300000, guid: cbef2324bfbec5743b28b1dd5c6e8ee5, type: 3}
+  - {fileID: 2100000, guid: dcef2bb2db1e9b243adfba24de0757ae, type: 2}
+  - {fileID: 12800000, guid: 48a0223bfd5afd04c984eb6951bb3eaa, type: 3}
+  - {fileID: 21300000, guid: 9a9f362ea88f195409b42443cd20a261, type: 3}
+  - {fileID: 21300000, guid: cc13ef2a91f0f9b48aa879704b5a1ef2, type: 3}
+  - {fileID: 21300000, guid: d0b2fc8e24c2bcc42aa2722aab0c2c8c, type: 3}
+  - {fileID: 21300000, guid: e45d0f6ccb8ed6d43a6de23c50718287, type: 3}

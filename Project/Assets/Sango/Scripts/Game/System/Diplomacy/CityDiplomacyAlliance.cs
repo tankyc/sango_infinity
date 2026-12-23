@@ -35,7 +35,7 @@ namespace Sango.Core.Player
         public override void OnEnter()
         {
             Activate();     // 复用 window_city_diplomacy_alliance 时，UI 靠它拿到当前命令
-            gold = 0;
+            gold = System.Math.Min(3000, TargetCity.gold);
             targetForces.Clear();
             personList.Clear();
             customBelongForceTitleList = new List<ObjectSortTitle>()
@@ -65,7 +65,7 @@ namespace Sango.Core.Player
 
             DiplomacyManager diplomacyManager = GameSystem.GetSystem<DiplomacyManager>();
             DiplomacyActionBase action = diplomacyManager.CreateDiplomacyAction(DiplomacyActionType.Alliance, TargetCity.BelongForce, targetForces[0], personList[0], gold);
-            diplomacyManager.DispatchDiplomat(action);
+            if (!TryDispatch(diplomacyManager, action)) return;
 
             // 【先退出命令，再播台词】
             // Done() 原先挂在 GameDialog 的点击回调里，而该回调会被静默丢弃

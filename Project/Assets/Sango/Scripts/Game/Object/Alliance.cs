@@ -50,6 +50,9 @@ namespace Sango.Core
         [JsonProperty] public int leftCount;
         [JsonProperty] public AllianceType allianceType;
 
+        /// <summary>原版剧本用同盟标志表示无期限盟约。保留最大回合数作为标记，仍可主动破盟。</summary>
+        public bool IsIndefinite => allianceType == AllianceType.Alliance && leftCount == int.MaxValue;
+
         /// <summary>
         /// 是否为"反玩家合纵"同盟（由 <see cref="PlayerCoalitionSystem"/> 创建）。
         /// 这类同盟承担剧本机制，AI 不会按友好度自行背弃；到期由 <see cref="OnTurnStart"/> 统一摘除。
@@ -64,6 +67,9 @@ namespace Sango.Core
 
         public override bool OnTurnStart(Scenario scenario)
         {
+            if (IsIndefinite)
+                return base.OnTurnStart(scenario);
+
             leftCount--;
             IsAlive = leftCount > 0;
             if(!IsAlive )

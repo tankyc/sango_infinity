@@ -35,6 +35,7 @@ using Sango.Core; namespace Sango.UI
             }
 
             techniqueItem.SetTechnique(technique);
+            Sango.Core.San11.San11Sound.Play(25); // 5D7BFC
             animation.Play();
             Invoke("Close", animation.clip.length);
         }

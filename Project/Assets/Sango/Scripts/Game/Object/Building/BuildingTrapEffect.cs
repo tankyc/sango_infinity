@@ -107,6 +107,8 @@ namespace Sango.Core
             // ---- 落石：方向性滚动伤害（对齐原版 Rockfall 方向性）----
             if (kind == BuildingKindType.Rockfall)
             {
+                if (atk?.AsTroop()?.IsPlayerControl == true && building.Render?.IsEffectVisible() == true)
+                    San11.San11Sound.Play(San11.San11Sound.TrapCutIn(kind));
                 TriggerRockfall(building, atk, center, type);
                 return;
             }
@@ -141,6 +143,10 @@ namespace Sango.Core
             Troop attacker = atk?.AsTroop();
             Scenario scenario = Scenario.Cur;
 
+            bool originVisible = firstTrap.Render?.IsEffectVisible() == true;
+            if (originVisible && attacker?.IsPlayerControl == true)
+                San11.San11Sound.Play(San11.San11Sound.TrapCutIn(firstKind));
+
             Queue<TrapNode> queue = new Queue<TrapNode>();
             HashSet<Cell> visited = new HashSet<Cell>();
 
@@ -157,7 +163,7 @@ namespace Sango.Core
                 IgniteCell(firstCell, scenario);
 
             // 从第一个陷阱向外扩散
-            SpreadChain(queue, firstCell, srcCell, firstKind);
+            SpreadChain(queue, firstCell, srcCell, firstKind, originVisible);
 
             while (queue.Count > 0)
             {
@@ -185,9 +191,10 @@ namespace Sango.Core
                     // 直接 OnFall 而非走 ChangeDurability，避免再次触发 OnHit 造成无限递归；
                     // 手动置 0 对齐 ChangeDurability 的销毁前置（耐久归零 → OnFall）。
                     BuildingKindType kind = (BuildingKindType)building.BuildingType.kind;
+                    bool visible = building.Render?.IsEffectVisible() == true;
                     building.durability = 0;
                     building.OnFall(atk);
-                    SpreadChain(queue, cell, node.srcCell, kind);
+                    SpreadChain(queue, cell, node.srcCell, kind, visible);
                 }
                 else if (building != null)
                 {
@@ -209,8 +216,10 @@ namespace Sango.Core
         ///   火焰球           → 直线 5
         ///   业火球           → 直线 4（可穿内政 / 军事设施）
         /// </summary>
-        static void SpreadChain(Queue<TrapNode> queue, Cell cell, Cell srcCell, BuildingKindType kind)
+        static void SpreadChain(Queue<TrapNode> queue, Cell cell, Cell srcCell, BuildingKindType kind, bool visible)
         {
+            if (visible) San11.San11Sound.Play(San11.San11Sound.TrapImpact(kind));
+            int before = queue.Count;
             switch (kind)
             {
                 case BuildingKindType.Fire:
@@ -242,6 +251,15 @@ namespace Sango.Core
                 case BuildingKindType.InfernoBall:
                     FireballChain(queue, cell, srcCell, 4, BuildingKindType.InfernoBall);
                     break;
+            }
+            int shot = San11.San11Sound.FireballShot(kind);
+            if (visible && shot >= 0 && queue.Count > before)
+            {
+                // 597D7D / 597D9D / 597DBD -> 59683E. The map resolves the
+                // whole chain immediately, without a separate flight animation.
+                var sounds = Sango.Render.TroopCast.ProjectileSounds(shot);
+                San11.San11Sound.Play(sounds.launch);
+                San11.San11Sound.Play(sounds.impact);
             }
         }
 
@@ -457,7 +475,11 @@ namespace Sango.Core
                 // 伤害为 0（火神免疫火焰 / 守城方设施减伤到 0）也要打一行日志，
                 // 否则现场只看到"陷阱炸了但没人掉血"，无法判断是免疫还是配置为 0。
                 if (IsFireImmune(target))
+                {
+                    if (target.Render?.IsEffectVisible() == true)
+                        San11.San11Sound.Play(97); // 59790A
                     Sango.Log.Info($"*陷阱引爆命中 {target.Name}，但该部队免疫火焰伤害（伤害 0）");
+                }
                 return false;
             }
 
@@ -560,6 +582,9 @@ namespace Sango.Core
         {
             if (cell == null)
                 return false;
+
+            if ((cell.troop?.GetRender() ?? cell.building?.GetRender())?.IsEffectVisible() == true)
+                San11.San11Sound.Play(82);
 
             Troop troop = cell.troop;
             if (troop != null && troop.IsAlive)

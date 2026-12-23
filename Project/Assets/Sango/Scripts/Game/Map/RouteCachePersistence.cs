@@ -308,21 +308,8 @@ namespace Sango.Core
                     lock (FileLock)
                     {
                         System.IO.Directory.CreateDirectory(dir);
-                        string tmp = path + ".tmp";
-                        System.IO.File.WriteAllText(tmp, json, new UTF8Encoding(false));
-                        if (System.IO.File.Exists(path))
-                        {
-                            try { System.IO.File.Replace(tmp, path, null); }
-                            catch (Exception)
-                            {
-                                System.IO.File.Delete(path);
-                                System.IO.File.Move(tmp, path);
-                            }
-                        }
-                        else
-                        {
-                            System.IO.File.Move(tmp, path);
-                        }
+                        Scenario.WriteFileSafely(path, tmp =>
+                            System.IO.File.WriteAllText(tmp, json, new UTF8Encoding(false)));
                     }
                     Sango.Log.Info("[路线缓存] 异步保存完成(v" + CacheVersion + ")：" + path, Sango.Log.LogType.World);
                 }

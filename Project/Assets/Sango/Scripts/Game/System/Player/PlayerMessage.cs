@@ -512,6 +512,12 @@ namespace Sango.Core.Player
                 && FogIntel.GetCityVisibility(city) < FogVisibility.Visible)
                 return;
 
+            if (attackForce.IsPlayer || lastForce?.IsPlayer == true || city.Render?.IsEffectVisible() == true)
+            {
+                San11.San11Sound.Play(124); // 4ADEE8
+                San11.San11Sound.Play(attackForce.IsPlayer ? 2 : lastForce?.IsPlayer == true ? 3 : -1);
+            }
+
             bool isAttackCurPlayer = attackForce.IsCurPlayer;
             bool isDefendCurPlayer = lastForce?.IsCurPlayer ?? false;
 
@@ -619,6 +625,7 @@ namespace Sango.Core.Player
             bool isCaptiveCurPlayer = person.IsCurPlayer;
             // 检查斩杀方是否为当前玩家势力
             bool isExecuteCurPlayer = executeForce.IsCurPlayer;
+            if (isCaptiveCurPlayer || isExecuteCurPlayer) San11.San11Sound.Play(5);
 
             string message;
             if (isCaptiveCurPlayer)
@@ -745,6 +752,9 @@ namespace Sango.Core.Player
             // 只播报我方武将：AI 之间的死亡不打扰玩家。
             if (deadForce == null || !deadForce.IsPlayer)
                 return;
+
+            // Person.Dead has cleared the state, but succession runs after this notification.
+            San11.San11Sound.Play(deadForce.Governor == person.Id ? 24 : 4);
 
             string verb;
             if (string.Equals(cause, PersonDeathCause.Battle, System.StringComparison.OrdinalIgnoreCase))

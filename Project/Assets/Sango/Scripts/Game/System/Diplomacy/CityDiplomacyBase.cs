@@ -7,7 +7,7 @@ namespace Sango.Core.Player
     ///
     /// 【为什么抽这一层】`window_city_diplomacy_alliance` 这个 prefab 的界面元素
     /// （标题 / 目标势力 / 使者 / 关系 / 距离 / 金额条 / 确认）对所有"选一个势力 + 一个使者 + 可能带钱"
-    /// 的外交命令都是通用的 —— 结盟、劝降、俘虏交换、请求援军只是标题和金额条可见性不同。
+    /// 的外交命令都是通用的 —— 结盟、劝降、请求援军只是标题和金额条可见性不同。
     ///
     /// 复用的前提是 UI 能拿到"当前正在操作哪个命令"：`GameSystem.GetSystem<T>()` 是按具体类型取的，
     /// 复用同一个窗口时它只能取到 `CityDiplomacyAlliance`，取不到实际命令。
@@ -35,7 +35,17 @@ namespace Sango.Core.Player
         /// </summary>
         public virtual bool NeedGold => true;
 
-        /// <summary>在 OnEnter 里调用，登记为当前命令</summary>
+        /// <summary>派遣失败时保留当前窗口，允许重新选择。</summary>
+        protected bool TryDispatch(DiplomacyManager manager, DiplomacyActionBase action)
+        {
+            // 构造函数会将 0 解释为默认金额，不能让玩家按 0 确认后被扣默认费用。
+            if ((!NeedGold || gold > 0) && action?.Diplomat?.BelongCity == TargetCity
+                && manager.DispatchDiplomat(action)) return true;
+            PlayerMessage.AddTextMessage("使者未派出，请检查目标、使者、资金和行动力。",
+                TargetCity.BelongForce, TargetCity.x, TargetCity.y);
+            return false;
+        }
+
         protected void Activate()
         {
             Current = this;

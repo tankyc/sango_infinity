@@ -1,0 +1,102 @@
+[
+  {
+    "Id": 1324,
+    "Name": "历史·古之恶来",
+    "Category": "History",
+    "Description": "曹操据两城，夏侯惇与典韦同在君主驻城。典韦获功绩 100。 演出参考 64 号事件包第 24 块（从 0 计），条件与结算按本作设定。",
+    "Enabled": true,
+    "Priority": 170,
+    "Mode": "Semihistorical",
+    "Level": "Normal",
+    "Interrupt": true,
+    "Trigger": {
+      "Kind": "MonthStart",
+      "Scope": "PlayerForce",
+      "Once": true,
+      "Chance": 100
+    },
+    "Slots": [
+      {"Key": "ActionForce", "Type": "Force", "Source": "PlayerForce"},
+      {"Key": "Cao", "Type": "Person", "Source": "Fixed", "SourceArg": "344", "Label": "曹操"},
+      {"Key": "Xiahou", "Type": "Person", "Source": "Fixed", "SourceArg": "86", "Label": "夏侯惇"},
+      {"Key": "Dian", "Type": "Person", "Source": "Fixed", "SourceArg": "472", "Label": "典韦"},
+      {"Key": "Town", "Type": "City", "Source": "DerivedOfSlot", "SourceArg": "Cao.CurrentCity"}
+    ],
+    "Conditions": {
+      "Type": "and",
+      "Children": [
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Cao",
+            "Name": "曹操",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Xiahou",
+            "Name": "夏侯惇",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Dian",
+            "Name": "典韦",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "ForceGovernorIs",
+          "Params": {
+            "Slot": "ActionForce",
+            "PersonSlot": "Cao"
+          }
+        },
+        {
+          "Type": "ForceCityCount",
+          "Params": {
+            "Min": 2
+          }
+        }
+      ]
+    },
+    "Stages": [
+      {"Op": "Camera", "Params": {"Slot": "Town", "Seconds": 0.55}},
+      {"Op": "Wait", "Params": {"Seconds": 0.55}},
+      {"Op": "Bgm", "Params": {"EveBgmId": 17}},
+      {"Op": "Se", "Params": {"EveSeId": 600}},
+      {"Op": "SceneChange", "Params": {"EveScene": 2, "Fade": 0.4}},
+      {"Op": "Talk", "Params": {"Slot": "Xiahou", "Lines": [{"Slot": "Xiahou", "Text": "主公，我在山中遇见一个汉子，能空手逐虎。今日把他带来了。"},{"Slot": "Cao", "Text": "是么？眼下风急，辕门那面牙旗快倒了。请他去看看。", "EveSeId": 610}]}},
+      {"Op": "Se", "Params": {"EveSeId": 608, "Loop": true}},
+      {"Op": "SceneChange", "Params": {"EveScene": 3, "Fade": 0.4}},
+      {"Op": "WeatherEffect", "Params": {"Kind": "Wind", "Wind": 80, "Intensity": 38}},
+      {"Op": "TalkWindow", "Params": {"Text": "风卷旗面，七八个军士合力也撑不起旗杆。有人从人群里挤了进来。"}},
+      {"Op": "Talk", "Params": {"Slot": "Dian", "Text": "诸位让一让。旗杆交给我！", "EveSeId": 613}},
+      {"Op": "Se", "Params": {"EveSeId": 607}},
+      {"Op": "Wait", "Params": {"Seconds": 0.38}},
+      {"Op": "Se", "Params": {"EveSeId": 607}},
+      {"Op": "Wait", "Params": {"Seconds": 0.38}},
+      {"Op": "Se", "Params": {"EveSeId": 605}},
+      {"Op": "CloseUp", "Params": {"Slot": "Dian", "Text": "典韦一手扶住牙旗，任由大风吹得旗面猎猎作响。", "MinSeconds": 1}},
+      {"Op": "WeatherEffect", "Params": {"Kind": "Clear"}},
+      {"Op": "Se", "Params": {"EveSeId": 610}},
+      {"Op": "Se", "Params": {"Action": "Stop"}},
+      {"Op": "SceneChange", "Params": {"EveScene": 2, "Fade": 0.4}},
+      {"Op": "Talk", "Params": {"Slot": "Cao", "Text": "好一个古之恶来！以后中军的大旗，便托付给你了。", "EveSeId": 610}},
+      {"Op": "Se", "Params": {"EveSeId": 612}},
+      {"Op": "Effect", "Params": {"Effects": [{"Type": "PersonAddMerit", "Params": {"Slot": "Dian", "Value": 100}}]}},
+      {"Op": "InfoPanel", "Params": {"Title": "帐前校尉", "Rows": ["{:Dian}因扶旗有功，功绩增加 100。"]}},
+      {"Op": "End"}
+    ]
+  }
+]

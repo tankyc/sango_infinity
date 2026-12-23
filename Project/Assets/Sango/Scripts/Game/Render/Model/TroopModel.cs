@@ -9,6 +9,63 @@ namespace Sango.Render.Model
         public TroopsRender troopsRender;
         public Animation animation;
         public ParticleSystem smoke;
+        San11MapUnit pooledUnit, sourceTemplate;
+        internal San11MapUnit Unit => bound ? pooledUnit : null;
+        bool restoreRenderer;
+        bool bound;
+        readonly System.Collections.Generic.List<Renderer> hidden = new System.Collections.Generic.List<Renderer>();
+
+        // The shell stays pooled with its flag, smoke, headbar and buff attachments.
+        internal void BindUnit(Troop troop, San11MapUnit template)
+        {
+            ReleaseUnit();
+            if (!template) return;
+            // Two variants may share the same troopType and shell but use
+            // different sheets. Compare the actual prefab when reusing a shell.
+            if (!pooledUnit || sourceTemplate != template)
+            {
+                if (pooledUnit) Destroy(pooledUnit.gameObject);
+                pooledUnit = Instantiate(template, transform, false);
+                sourceTemplate = template;
+            }
+            bound = true;
+            if (troopsRender)
+            {
+                restoreRenderer = troopsRender.enabled;
+                troopsRender.enabled = false;
+            }
+            else
+            {
+                foreach (var r in GetComponentsInChildren<Renderer>(true))
+                {
+                    if (!r.enabled || r is ParticleSystemRenderer || r.transform.IsChildOf(Unit.transform) ||
+                        (flag && r.transform.IsChildOf(flag.transform))) continue;
+                    r.enabled = false;
+                    hidden.Add(r);
+                }
+            }
+            Unit.transform.localPosition = Vector3.zero;
+            Unit.transform.localRotation = Quaternion.identity;
+            Unit.Terrain = true;
+            Unit.SeedSoldiers(troop.Id);
+            float grid = Scenario.Cur?.Map?.GridSize ?? 20;
+            Unit.WorldScale = grid > 0 ? grid / 20f : 1f;
+            Unit.transform.localScale = Vector3.one * Unit.WorldScale;
+            Unit.gameObject.SetActive(true);
+        }
+
+        void OnDisable() => ReleaseUnit();
+
+        void ReleaseUnit()
+        {
+            if (!bound) return;
+            if (Unit) Unit.gameObject.SetActive(false);
+            bound = false;
+            if (troopsRender && restoreRenderer) troopsRender.enabled = true;
+            restoreRenderer = false;
+            foreach (var r in hidden) if (r) r.enabled = true;
+            hidden.Clear();
+        }
 
         public Renderer[] flashRenderers;
         public bool flashFalg = false;
@@ -44,6 +101,7 @@ namespace Sango.Render.Model
             flashFalg = b;
             if (!flashFalg)
             {
+                if (Unit) Unit.flash = 1;
                 for (int i = 0; i < flashRenderers.Length; i++)
                 {
                     Renderer renderer = flashRenderers[i];
@@ -76,6 +134,7 @@ namespace Sango.Render.Model
                     factorDir = 1;
                 }
                 float v = Mathf.Lerp(flashFactor.x, flashFactor.y, curFactor / flashTime);
+                if (Unit) Unit.flash = v;
 
                 for (int i = 0; i < flashRenderers.Length; i++)
                 {
@@ -115,6 +174,7 @@ namespace Sango.Render.Model
                 p = (1f-p) * (1f-p);
                 p = 1f - p;
                 troopsRender.SetShowPercent(p);
+                if (Unit) Unit.SetStrength(p);
             }
         }
 
@@ -127,10 +187,20 @@ namespace Sango.Render.Model
         {
             if (flag != null)
                 flag.UpdateForce(troop);
+            if (Unit)
+                Unit.team = Color.Lerp(Color.white, troop.BelongForce?.mFlag?.color ?? Color.white, .26f);
         }
 
         public void SetAniShow(int name, bool onlyRenderAni = false)
         {
+            // Existing skill visualizers, construction and timelines still drive the original shell.
+            if (bound && Unit && Unit.Owner == null)
+            {
+                bool legacy = name != 0;
+                Unit.gameObject.SetActive(!legacy);
+                if (restoreRenderer && troopsRender) troopsRender.enabled = legacy;
+                foreach (var r in hidden) if (r) r.enabled = legacy;
+            }
             if (troopsRender != null)
             {
                 troopsRender.SetAniType(name);

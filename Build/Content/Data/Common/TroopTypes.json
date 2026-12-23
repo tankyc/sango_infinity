@@ -382,7 +382,7 @@
         5,
         6
       ],
-      "moveSound": 62
+      "moveSound": 106
     },
     "6": {
       "Id": 6,
@@ -441,7 +441,7 @@
       ],
       "desc": "普通运输队",
       "model": "Assets/Model/Prefab/Troops6.prefab",
-      "moveSound": 62
+      "moveSound": 106
     },
     "7": {
       "Id": 7,
@@ -500,7 +500,7 @@
       ],
       "desc": "木牛流马运输",
       "model": "Assets/Model/Prefab/Troops7.prefab",
-      "moveSound": 62
+      "moveSound": 106
     },
     "8": {
       "Id": 8,
@@ -1022,6 +1022,7 @@
       "Id": 15,
       "Name": "陷阵营",
       "kind": 3,
+      "model": "Assets/San11Troops/Specials/XianZhen.prefab",
       "skills": [
         1,
         6,
@@ -1084,6 +1085,7 @@
       "Id": 20,
       "Name": "虎卫军",
       "kind": 3,
+      "model": "Assets/San11Troops/Specials/HuWei.prefab",
       "skills": [
         1,
         6,
@@ -1146,6 +1148,7 @@
       "Id": 23,
       "Name": "藤甲兵",
       "kind": 3,
+      "model": "Assets/San11Troops/Specials/TengJia.prefab",
       "skills": [
         1,
         6,
@@ -1208,6 +1211,7 @@
       "Id": 16,
       "Name": "青州兵",
       "kind": 2,
+      "model": "Assets/San11Troops/Specials/QingZhou.prefab",
       "skills": [
         1,
         3,
@@ -1270,6 +1274,7 @@
       "Id": 17,
       "Name": "白毦兵",
       "kind": 2,
+      "model": "Assets/San11Troops/Specials/BaiEr.prefab",
       "skills": [
         1,
         3,
@@ -1332,6 +1337,7 @@
       "Id": 19,
       "Name": "大戟士",
       "kind": 2,
+      "model": "Assets/San11Troops/Specials/DaJi.prefab",
       "skills": [
         1,
         3,
@@ -1394,6 +1400,7 @@
       "Id": 18,
       "Name": "虎豹骑",
       "kind": 5,
+      "model": "Assets/San11Troops/Specials/HuBao.prefab",
       "skills": [
         1,
         12,
@@ -1449,12 +1456,13 @@
         -1,
         -1
       ],
-      "moveSound": 62
+      "moveSound": 106
     },
     "21": {
       "Id": 21,
       "Name": "白马义从",
       "kind": 5,
+      "model": "Assets/San11Troops/Specials/BaiMa.prefab",
       "skills": [
         1,
         12,
@@ -1510,12 +1518,13 @@
         -1,
         -1
       ],
-      "moveSound": 62
+      "moveSound": 106
     },
     "22": {
       "Id": 22,
       "Name": "西凉铁骑‌",
       "kind": 5,
+      "model": "Assets/San11Troops/Specials/XiLiang.prefab",
       "skills": [
         1,
         12,
@@ -1571,12 +1580,13 @@
         -1,
         -1
       ],
-      "moveSound": 62
+      "moveSound": 106
     },
     "24": {
       "Id": 24,
       "Name": "象兵",
       "kind": 5,
+      "model": "Assets/San11Troops/Specials/Xiang.prefab",
       "skills": [
         1,
         12,
@@ -1632,12 +1642,13 @@
         -1,
         -1
       ],
-      "moveSound": 62
+      "moveSound": 106
     },
     "25": {
       "Id": 25,
       "Name": "无当飞军",
       "kind": 4,
+      "model": "Assets/San11Troops/Specials/WuDang.prefab",
       "skills": [
         1,
         2,
@@ -1700,6 +1711,7 @@
       "Id": 26,
       "Name": "锦帆军",
       "kind": 4,
+      "model": "Assets/San11Troops/Specials/JinFan.prefab",
       "skills": [
         1,
         2,

@@ -86,6 +86,8 @@ namespace Sango.UI
 #endif
             Window.Instance.Close("window_loading");
             BindEvent();
+            if (!TryGetComponent<UITroopSpeech>(out _))
+                gameObject.AddComponent<UITroopSpeech>();
 
             Window.Instance.Open("window_object_pop_info");
 
@@ -272,7 +274,7 @@ namespace Sango.UI
         {
             var overlay = StrategyMarkers.Child(transform, "StrategyMarkers", Vector2.zero);
             overlay.SetAsFirstSibling();
-            overlay.gameObject.AddComponent<StrategyMarkers>().Init(forceText.font);
+            overlay.gameObject.AddComponent<StrategyMarkers>().Init(this);
             //GameEvent.OnTroopCreated += OnTroopChange;
             //GameEvent.OnTroopDestroyed += OnTroopChange;
             //loopScrollRect.prefabSource = this;

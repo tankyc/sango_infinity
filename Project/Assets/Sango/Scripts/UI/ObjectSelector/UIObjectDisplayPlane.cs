@@ -33,6 +33,10 @@ namespace Sango.UI
         public bool clickMode = false;
         public Action<int> OnSelectCall;
         public Action<List<int>> OnMultiSelectCall;
+        // 编辑器需要在排序、改值后按对象重新映射选中行。未设置时仍由通用列表自行处理。
+        public Action<ObjectSortTitle, bool> OnSortRequest;
+        public Action OnDataRefresh;
+        readonly HashSet<int> uniqueIndexes = new HashSet<int>();
         List<int> multiSelectList = new List<int>();
         public bool hasId = false;
         RectTransform[] uIObjectListItemsRect;
@@ -242,13 +246,7 @@ namespace Sango.UI
                     uIPersonSortButton.gameObject.SetActive(true);
                     uIPersonSortButton.Clear().SetWidth(sortTitle.ContentMaxWidth).SetName(sortTitle.name);
 
-                    uIPersonSortButton.onClick = (up) =>
-                    {
-                        // 走统一的确定性排序：同值项按 Id 兜底，方向由比较器承担
-                        ObjectSortTitle.SortList(Objects, sortTitle.Sort, up);
-                        // 【保持浏览位置】点表头只改排序规则，不应把玩家翻到的行顶回顶部
-                        RefreshKeepScrollPosition();
-                    };
+                    uIPersonSortButton.onClick = up => SortColumn(sortTitle, up);
 
 
                     if (i == 0)
@@ -293,13 +291,7 @@ namespace Sango.UI
                     uIPersonSortButton.gameObject.SetActive(true);
                     uIPersonSortButton.Clear().SetWidth(sortTitle.ContentMaxWidth).SetName(sortTitle.name);
 
-                    uIPersonSortButton.onClick = (up) =>
-                    {
-                        // 走统一的确定性排序：同值项按 Id 兜底，方向由比较器承担
-                        ObjectSortTitle.SortList(Objects, sortTitle.Sort, up);
-                        // 【保持浏览位置】点表头只改排序规则，不应把玩家翻到的行顶回顶部
-                        RefreshKeepScrollPosition();
-                    };
+                    uIPersonSortButton.onClick = up => SortColumn(sortTitle, up);
 
                     if (i > 0)
                     {
@@ -334,6 +326,11 @@ namespace Sango.UI
             {
                 sortBySelectItem.onClick = (up) =>
                 {
+                    if (OnSortRequest != null)
+                    {
+                        OnSortRequest(null, up);
+                        return;
+                    }
                     if (up)
                     {
                         Objects.Sort((a, b) =>
@@ -372,8 +369,51 @@ namespace Sango.UI
             }
         }
 
+        void SortColumn(ObjectSortTitle title, bool ascending)
+        {
+            if (OnSortRequest != null)
+            {
+                OnSortRequest(title, ascending);
+                return;
+            }
+            ObjectSortTitle.SortList(Objects, title.Sort, ascending);
+            RefreshKeepScrollPosition();
+        }
+
+        // 只有数据行改变时复用已有表头与单元格，保留横向位置，候选减少后钳制纵向位置。
+        public void RefreshRows(bool resetScroll = false)
+        {
+            if (Objects == null || itemCount <= 0) return;
+            if (resetScroll) startIndex = 0;
+            int count = Objects.Count;
+            scrollbar.transform.parent.gameObject.SetActive(count > itemCount);
+            scrollbar.size = count <= itemCount ? 1f : Mathf.Max(.1f, (float)itemCount / count);
+            RefreshKeepScrollPosition();
+        }
+
+        // 共享列表切换列后恢复当前分页的排序指示。-1 是选中列，-2 表示未排序。
+        public void ShowSortColumn(int column, bool ascending)
+        {
+            void Show(UISortButton button, int index)
+            {
+                if (!button) return;
+                button.up.enabled = column == index && ascending;
+                button.down.enabled = column == index && !ascending;
+            }
+            Show(sortBySelectItem, -1);
+            if (hasId) Show(idTitleItem, 0);
+            Show(sortTitleItem, hasId ? 1 : 0);
+            int offset = hasId ? 2 : 1;
+            for (int i = 0; i < sortItems.Count - offset; ++i) Show(sortButtonPool[i], i + offset);
+        }
+
         public void OnRefresh()
         {
+            if (OnDataRefresh != null)
+            {
+                OnDataRefresh();
+                return;
+            }
             // 重置状态和位置
             for (int j = 0; j < uIObjectListItems.Length; j++)
             {
@@ -388,8 +428,7 @@ namespace Sango.UI
         {
             if (startIndex > 0)
                 startIndex--;
-            UpdateItemStartIndex(startIndex);
-            scrollbar.SetValueWithoutNotify((float)startIndex / (Objects.Count - itemCount));
+            RefreshKeepScrollPosition();
         }
 
         public void DownShow()
@@ -397,8 +436,7 @@ namespace Sango.UI
             if (startIndex < Objects.Count - itemCount)
                 startIndex++;
 
-            UpdateItemStartIndex(startIndex);
-            scrollbar.SetValueWithoutNotify((float)startIndex / (Objects.Count - itemCount));
+            RefreshKeepScrollPosition();
         }
 
         public void OnScrollBarValueChange(float value)
@@ -575,12 +613,13 @@ namespace Sango.UI
         public void SetMultiSelect(List<int> indexes)
         {
             multiSelectList.Clear();
+            uniqueIndexes.Clear();
             if (indexes != null)
             {
                 for (int i = 0; i < indexes.Count; i++)
                 {
                     int index = indexes[i];
-                    if (Objects != null && index >= 0 && index < Objects.Count && !multiSelectList.Contains(index))
+                    if (Objects != null && index >= 0 && index < Objects.Count && uniqueIndexes.Add(index))
                     {
                         multiSelectList.Add(index);
                     }

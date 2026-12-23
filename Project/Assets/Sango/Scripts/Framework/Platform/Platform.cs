@@ -6,7 +6,6 @@
 using System.Collections;
 using System.IO;
 using System.IO.Compression;
-using System.Threading;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -47,7 +46,7 @@ namespace Sango
         /// <summary>
         /// 资源版本号
         /// </summary>
-        static public string ResourceVersion = "0.0.1";
+        static public string ResourceVersion = "0.0.2";
 
         /// <summary>
         /// 是否使用JIT
@@ -79,29 +78,19 @@ namespace Sango
             return PlatformUtility.GetPlatformName();
         }
 
+        // A content update may ship under the same application version.
+        static string InstalledVersion => PlatformUtility.GetApplicationVersion() + "/" + ResourceVersion;
+
         static public bool CheckAppVersion()
         {
             string versionFilePath = System.IO.Path.Combine(Path.SaveRootPath, VersionFile);
-            if (File.Exists(versionFilePath))
-            {
-                string version = File.ReadAllText(versionFilePath);
-                if (version.Equals(PlatformUtility.GetApplicationVersion()))
-                    return true;
-            }
-            return false;
+            return File.Exists(versionFilePath) && File.ReadAllText(versionFilePath) == InstalledVersion;
         }
 
         static public void SaveAppVersion()
         {
             string versionFilePath = System.IO.Path.Combine(Path.SaveRootPath, VersionFile);
-            if (File.Exists(versionFilePath))
-            {
-                string version = File.ReadAllText(versionFilePath);
-                if (version.Equals(PlatformUtility.GetApplicationVersion()))
-                    return;
-            }
-
-            File.WriteAllText(versionFilePath, PlatformUtility.GetApplicationVersion());
+            File.WriteAllText(versionFilePath, InstalledVersion);
         }
 
         /// <summary>
@@ -193,117 +182,43 @@ namespace Sango
             progress?.Invoke(1);
         }
 
-        static public void CopyContentAndModZipFile(System.Action<float> progress)
+        // Content.zip includes large random-access archives. Stream to disk directly
+        // instead of retaining a download buffer and a second managed byte array.
+        static public UnityWebRequest CopyContentAndModZipFile()
         {
-            string path = System.IO.Path.Combine(Sango.Path.StreamingAssetsPath, ContentZipFile);
-            string uri = new System.Uri(path).AbsoluteUri;
-            UnityWebRequest request = UnityWebRequest.Get(uri);
-            UnityWebRequestAsyncOperation unityWebRequestAsyncOperation = request.SendWebRequest();
-            while (!unityWebRequestAsyncOperation.isDone)
-            {
-                progress?.Invoke(unityWebRequestAsyncOperation.progress * 0.5f);
-                Thread.Sleep(10);
-            }
-
-            if (request.result == UnityWebRequest.Result.Success)
-            {
-                string zipSavePath = System.IO.Path.Combine(Sango.Path.PersistentDataPathPath, ContentZipFile);
-                if (File.Exists(zipSavePath))
-                    File.Delete(zipSavePath);
-
-                File.WriteAllBytes(zipSavePath, request.downloadHandler.data);
-            }
-
-            //path = System.IO.Path.Combine(Sango.Path.StreamingAssetsPath, ModZipFile);
-            //uri = new System.Uri(path).AbsoluteUri;
-            //request = UnityWebRequest.Get(uri);
-            //unityWebRequestAsyncOperation = request.SendWebRequest();
-            //while (!unityWebRequestAsyncOperation.isDone)
-            //{
-            //    progress?.Invoke(0.5f + unityWebRequestAsyncOperation.progress * 0.5f);
-            //    Thread.Sleep(10);
-            //}
-
-            //if (request.result == UnityWebRequest.Result.Success)
-            //{
-            //    string zipSavePath = System.IO.Path.Combine(Sango.Path.PersistentDataPathPath, ModZipFile);
-            //    if (File.Exists(zipSavePath))
-            //        File.Delete(zipSavePath);
-
-            //    File.WriteAllBytes(zipSavePath, request.downloadHandler.data);
-            //}
+            string source = System.IO.Path.Combine(Path.StreamingAssetsPath, ContentZipFile);
+            string target = System.IO.Path.Combine(Path.PersistentDataPathPath, ContentZipFile);
+            return new UnityWebRequest(new System.Uri(source).AbsoluteUri, UnityWebRequest.kHttpVerbGET,
+                new DownloadHandlerFile(target) { removeFileOnAbort = true }, null);
         }
 
-
-        static public void ExtractContentAndModZipFile(System.Action<float> progress)
+        public static void ExtractContentAndModZipFile(System.Action<float> progress, string directory = null)
         {
-            progress?.Invoke(0);
-            string zipSavePath = System.IO.Path.Combine(Sango.Path.PersistentDataPathPath, ContentZipFile);
-            ZipArchive source = ZipFile.Open(zipSavePath, ZipArchiveMode.Read, null);
-            DirectoryInfo directoryInfo = System.IO.Directory.CreateDirectory(Sango.Path.PersistentDataPathPath);
-            string text = directoryInfo.FullName;
-            int length = text.Length;
-            if (length != 0 && text[length - 1] != System.IO.Path.DirectorySeparatorChar)
+            directory ??= Path.PersistentDataPathPath;
+            string target = System.IO.Path.Combine(directory, ContentZipFile);
+            string root = System.IO.Path.GetFullPath(directory).TrimEnd(System.IO.Path.DirectorySeparatorChar)
+                + System.IO.Path.DirectorySeparatorChar;
+            using (ZipArchive source = ZipFile.OpenRead(target))
             {
-                text += System.IO.Path.DirectorySeparatorChar;
-            }
-            int count = source.Entries.Count;
-            int cur_count = 0;
-            if (count > 0)
-            {
+                if (source.Entries.Count == 0) throw new InvalidDataException(ContentZipFile);
+                int n = 0;
                 foreach (ZipArchiveEntry entry in source.Entries)
                 {
-                    string fullPath = System.IO.Path.GetFullPath(System.IO.Path.Combine(text, entry.FullName));
-                    if (System.IO.Path.GetFileName(fullPath).Length == 0)
-                    {
-                        if(!System.IO.Directory.Exists(fullPath))
-                            System.IO.Directory.CreateDirectory(fullPath);
-                    }
+                    string relative = entry.FullName.Replace('\\', '/');
+                    string full = System.IO.Path.GetFullPath(System.IO.Path.Combine(root, relative));
+                    if (!full.StartsWith(root, System.StringComparison.Ordinal))
+                        throw new InvalidDataException(entry.FullName);
+                    if (relative.EndsWith("/", System.StringComparison.Ordinal))
+                        System.IO.Directory.CreateDirectory(full);
                     else
                     {
-                        string dirName = System.IO.Path.GetDirectoryName(fullPath);
-                        if (!System.IO.Directory.Exists(dirName))
-                            System.IO.Directory.CreateDirectory(dirName);
-                        entry.ExtractToFile(fullPath, overwrite: true);
+                        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full));
+                        entry.ExtractToFile(full, overwrite: true);
                     }
-                    cur_count++;
-                    progress?.Invoke((float)cur_count / count);
+                    progress?.Invoke(++n / (float)source.Entries.Count);
                 }
             }
-
-            //zipSavePath = System.IO.Path.Combine(Sango.Path.PersistentDataPathPath, ModZipFile);
-            //source = ZipFile.Open(zipSavePath, ZipArchiveMode.Read, null);
-            //directoryInfo = System.IO.Directory.CreateDirectory(Sango.Path.PersistentDataPathPath);
-            //text = directoryInfo.FullName;
-            //length = text.Length;
-            //if (length != 0 && text[length - 1] != System.IO.Path.DirectorySeparatorChar)
-            //{
-            //    text += System.IO.Path.DirectorySeparatorChar;
-            //}
-            //count = source.Entries.Count;
-            //cur_count = 0;
-            //if (count > 0)
-            //{
-            //    foreach (ZipArchiveEntry entry in source.Entries)
-            //    {
-            //        string fullPath = System.IO.Path.GetFullPath(System.IO.Path.Combine(text, entry.FullName));
-            //        if (System.IO.Path.GetFileName(fullPath).Length == 0)
-            //        {
-            //            if (!System.IO.Directory.Exists(fullPath))
-            //                System.IO.Directory.CreateDirectory(fullPath);
-            //        }
-            //        else
-            //        {
-            //            string dirName = System.IO.Path.GetDirectoryName(fullPath);
-            //            if (!System.IO.Directory.Exists(dirName))
-            //                System.IO.Directory.CreateDirectory(dirName);
-            //            entry.ExtractToFile(fullPath, overwrite: true);
-            //        }
-            //        cur_count++;
-            //        progress?.Invoke(0.7f + (float)cur_count / count * 0.3f);
-            //    }
-            //}
-            progress?.Invoke(1);
+            System.IO.File.Delete(target);
         }
 
 #if UNITY_EDITOR

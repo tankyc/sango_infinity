@@ -62,6 +62,7 @@ namespace Sango.Core
         /// <param name="targetPlatform">目标平台</param>
         public override void Init(MonoBehaviour start, Platform.PlatformName targetPlatform)
         {
+            shutdown = false;
             GameMedia.Instance.Init();
             GameSetting.Instance.Initialize();
             inited = false;
@@ -91,18 +92,22 @@ namespace Sango.Core
             StartCoroutine(GameInit());
         }
 
-        /// <summary>
-        /// 关闭游戏
-        /// </summary>
+        private bool shutdown;
+
+        /// <summary>关闭游戏</summary>
         public override void Shutdown()
         {
+            if (shutdown) return;
+            shutdown = true;
+            inited = false;
             //MapRender.Instance.Clear();
             Sango.Log.Info("游戏关闭");
 
             // 存档是后台落盘的：退出前等排队中的写入完成，避免最后一次存档被进程退出截断
             Sango.Core.Scenario.FlushPendingSaves();
 
-            GameEvent.OnGameShutdown?.Invoke();
+            try { GameEvent.OnGameShutdown?.Invoke(); }
+            finally { Sango.Manager.AudioManager.Instance.Shutdown(); }
         }
 
         /// <summary>
@@ -211,8 +216,8 @@ namespace Sango.Core
             // 驱动资源缓存与资源池的生命周期检查
             // 放在最前面，保证单挑/舌战等独占演出期间以及加载期间也能正常回收资源
             float deltaTime = Time.deltaTime;
-            //AssetStore.Instance.CheckExpired();
-            //PoolManager.Instance.CheckExpired(deltaTime);
+            AssetStore.Instance.CheckExpired();
+            PoolManager.Instance.CheckExpired(deltaTime);
 
             if (!inited) return;
 
@@ -252,6 +257,7 @@ namespace Sango.Core
             if (scenario != null)
             {
                 GameController.Instance.Update();
+                if (Scenario.Cur != scenario) return;
 
                 base.Update();
 
@@ -261,12 +267,13 @@ namespace Sango.Core
                 // 其第 6 步会把 Scenario.Cur 置为 null。
                 // 此处若继续往下走，音效 / 回合推进 / Scenario.Cur.useThreadRun
                 // 都在作用于一个已经销毁的剧本，会在本方法末尾抛 NullReferenceException。
-                if (Scenario.Cur == null) return;
+                if (Scenario.Cur != scenario) return;
 
                 // 更新音效管理器
                 GameMedia.Instance.Update();
 
                 GameEvent.OnScenarioTick?.Invoke(scenario, Time.deltaTime);
+                if (Scenario.Cur != scenario) return;
                 // 控制权交接界面（中途参加 / 委托给AI）打开期间冻结回合推进。
                 // 刻意只在 Scenario.Run 这一层拦，而不像上面单挑 / 舌战那样整帧 return：
                 // 那两个是独占演出，这里只要求"世界别在我选势力的时候继续跑"，

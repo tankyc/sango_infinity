@@ -31,7 +31,9 @@
  */
 
 using System;
+using System.Collections.Generic;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 
@@ -85,6 +87,9 @@ namespace Sango.Core
         /// 源文件路径（不序列化，仅用于推导缓存落盘位置，见 ShortScenarioCache.GetCachePath）。
         /// </summary>
         [JsonIgnore] public string sourcePath;
+
+        // 仅用于拦截编辑保存前生成、尚未完成写盘的快照。磁盘格式不变。
+        [JsonIgnore] internal long revision;
     }
 
     /// <summary>
@@ -107,6 +112,39 @@ namespace Sango.Core
 
         /// <summary>写盘互斥：多个剧本可能在同一帧触发写入</summary>
         static readonly object FileLock = new object();
+
+        // 只为显式失效的文件留记录。其它剧本即使同时在写缓存也无需作废。
+        sealed class Invalidation
+        {
+            public long revision;
+            public bool bypass;
+        }
+        static Dictionary<string, Invalidation> invalidations;
+        static long revision;
+
+        /// <summary>剧本成功保存或删除后调用。只处理该源文件的预览缓存，不影响保存结果。</summary>
+        internal static void Invalidate(string path)
+        {
+            if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(Sango.Path.SaveRootPath)) return;
+            try
+            {
+                string cachePath = GetCachePath(path);
+                lock (FileLock)
+                {
+                    invalidations ??= new Dictionary<string, Invalidation>(StringComparer.Ordinal);
+                    if (!invalidations.TryGetValue(cachePath, out var state))
+                        invalidations.Add(cachePath, state = new Invalidation());
+                    state.revision = Interlocked.Increment(ref revision);
+                    // 删除失败（如文件只读）也不能再命中同长度、同时间戳的旧摘要。
+                    state.bypass = true;
+                    if (System.IO.File.Exists(cachePath)) System.IO.File.Delete(cachePath);
+                }
+            }
+            catch (Exception e)
+            {
+                Sango.Log.Warning("[剧本缓存] 清理失败，将从源文件重建：" + e.Message, Sango.Log.LogType.World);
+            }
+        }
 
         /// <summary>序列化设置（延迟创建，读写共用，保证往返口径一致）</summary>
         static JsonSerializerSettings serializerSettings;
@@ -204,6 +242,8 @@ namespace Sango.Core
                 string json;
                 lock (FileLock)
                 {
+                    if (invalidations != null && invalidations.TryGetValue(cachePath, out var state) && state.bypass)
+                        return false;
                     json = System.IO.File.ReadAllText(cachePath, Encoding.UTF8);
                 }
                 file = JsonConvert.DeserializeObject<ShortScenarioCacheFile>(json, Settings);
@@ -275,11 +315,13 @@ namespace Sango.Core
             if (scenario.loadFullPersons)
                 return null;
 
+            long captured = Interlocked.Read(ref revision);
             ShortScenarioCacheSignature signature;
             if (!TryBuildSignature(sourcePath, out signature))
                 return null;
 
             ShortScenarioCacheFile file = new ShortScenarioCacheFile();
+            file.revision = captured;
             file.version = Version;
             file.signature = signature;
             file.builtAtUtc = DateTime.UtcNow.ToString("o");
@@ -294,18 +336,21 @@ namespace Sango.Core
         /// 异步落盘：主线程序列化（20KB 量级），线程池写文件（与路线缓存同款 tmp + 替换）。
         /// </summary>
         /// <param name="file">CreateSnapshot 生成的快照</param>
-        public static void SaveAsync(ShortScenarioCacheFile file)
+        public static void SaveAsync(ShortScenarioCacheFile file) => _ = QueueSave(file);
+
+        static Task QueueSave(ShortScenarioCacheFile file)
         {
             if (file == null || file.signature == null || string.IsNullOrEmpty(file.sourcePath))
-                return;
+                return Task.CompletedTask;
             // 存档根目录未就绪时不写盘（理由见 TryLoad 里的同名判断）
             if (string.IsNullOrEmpty(Sango.Path.SaveRootPath))
-                return;
+                return Task.CompletedTask;
 
             EnableLogs();
 
             string path = GetCachePath(file.sourcePath);
             string dir = CacheDir;
+            long captured = file.revision;
 
             // 序列化放在调用线程（主线程）完成：
             // 快照里引用的是游戏对象，跨线程边读边写可能与后续流程的改动打架
@@ -318,34 +363,22 @@ namespace Sango.Core
             {
                 Sango.Log.Warning("[剧本缓存] 序列化失败，本次不落盘：" + e.Message,
                     Sango.Log.LogType.World);
-                return;
+                return Task.CompletedTask;
             }
 
-            Task.Run(delegate
+            return Task.Run(delegate
             {
                 try
                 {
                     lock (FileLock)
                     {
+                        Invalidation state = null;
+                        if (invalidations != null && invalidations.TryGetValue(path, out state) && captured < state.revision)
+                            return;
                         System.IO.Directory.CreateDirectory(dir);
-                        string tmp = path + ".tmp";
-                        System.IO.File.WriteAllText(tmp, json, new UTF8Encoding(false));
-                        if (System.IO.File.Exists(path))
-                        {
-                            try
-                            {
-                                System.IO.File.Replace(tmp, path, null);
-                            }
-                            catch (Exception)
-                            {
-                                System.IO.File.Delete(path);
-                                System.IO.File.Move(tmp, path);
-                            }
-                        }
-                        else
-                        {
-                            System.IO.File.Move(tmp, path);
-                        }
+                        Scenario.WriteFileSafely(path, tmp =>
+                            System.IO.File.WriteAllText(tmp, json, new UTF8Encoding(false)));
+                        if (state != null) state.bypass = false;
                     }
                     Sango.Log.Info("[剧本缓存] 已保存(v" + Version + ")：" + path,
                         Sango.Log.LogType.World);
@@ -398,6 +431,8 @@ namespace Sango.Core
         /// </summary>
         static string GetCachePath(string sourcePath)
         {
+            // 目录扫描返回正斜杠，编辑器通过 Path.Combine 得到的同一文件在 Windows 上是反斜杠。
+            if (System.IO.Path.DirectorySeparatorChar == '\\') sourcePath = sourcePath.Replace('\\', '/');
             string name;
             try
             {

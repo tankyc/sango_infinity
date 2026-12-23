@@ -668,6 +668,16 @@ namespace Sango.Core
         [JsonProperty] public int BuildMaxTurn = 10;
 
         /// <summary>
+        /// 建筑建造后直接满级开关。
+        ///
+        /// 【语义】false（默认）= 保持原行为（建造完成后为 1 级，需再升级）；
+        /// true = 建筑建造完成时自动沿 <see cref="BuildingType.nextId"/> 链晋升至最高级形态，
+        /// 并补满最高级耐久，无需再次升级。
+        /// 仅影响新建并完工的建筑；开局 / 存档中已存在的低级建筑不会被静默改动。
+        /// </summary>
+        [JsonProperty] public bool buildDirectMaxLevel = false;
+
+        /// <summary>
         /// 全局和平回合数。
         ///
         /// 开局前若干回合内，所有 AI 势力都不会主动发起攻击行为：

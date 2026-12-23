@@ -1,0 +1,50 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &7920292684061496317
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 5063071580798049653}
+  - component: {fileID: 4342919902830172522}
+  m_Layer: 0
+  m_Name: Fx43
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &5063071580798049653
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7920292684061496317}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &4342919902830172522
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7920292684061496317}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4bd87a55ace7f734ab3f27c42f62068b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  number: 43
+  frames: {fileID: 4900000, guid: d50214457ced1da478b67bf63dc0dd08, type: 3}
+  starts: 010000000b0000001a0000002900000038000000470000005600000065000000740000008300000092000000a1000000b0000000bf000000ce000000dd000000ec000000fb0000000a01000019010000280100003b0100004e0100006101000074010000870100009a010000ad010000c0010000d3010000e6010000f80100000a0200001c0200002e02000040020000520200006402000076020000880200009a020000ac020000be020000d0020000e2020000f40200000603000018030000290300002d0300003103000035030000390300003d0300004103000045030000490300004d0300005103000055030000590300005d0300006103000065030000690300006d0300007103000075030000
+  duration: 1.1166667

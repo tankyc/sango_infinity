@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "mode": "create",
+  "nodes": [
+    {
+      "name": "window_mod_guide", "kind": "image", "order": 300,
+      "min": [0, 0], "max": [1, 1], "size": [0, 0], "color": "#101921A8", "raycast": true
+    },
+    { "name": "Panel", "parent": 0, "kind": "image", "size": [620, 350], "color": "#F5E7CB" },
+    {
+      "name": "Title", "parent": 1, "kind": "text", "pos": [0, 104], "size": [480, 56],
+      "text": "模组说明", "fontSize": 36, "color": "#71392D"
+    },
+    {
+      "name": "Body", "parent": 1, "kind": "text", "pos": [0, 8], "size": [540, 108],
+      "text": "此窗口由模组的 JSON 创建。\n你可以修改文字、配色和按钮位置。", "fontSize": 25, "color": "#293B42"
+    },
+    {
+      "name": "Back", "parent": 1, "kind": "button", "pos": [105, -100], "size": [180, 58],
+      "click": "close", "color": "#79352C"
+    },
+    {
+      "name": "Title", "parent": 4, "kind": "text", "min": [0, 0], "max": [1, 1], "size": [0, 0],
+      "text": "返回", "fontSize": 28, "color": "#FFF4D7"
+    },
+    {
+      "name": "Widgets", "parent": 1, "kind": "ui.button", "pos": [-105, -100], "size": [180, 58],
+      "text": "元件预览", "click": "open:window_mod_widgets"
+    }
+  ]
+}

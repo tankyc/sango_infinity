@@ -96,16 +96,6 @@ namespace Sango.Core.Player
             if (personList.Count <= 0 || targetForces.Count <= 0)
                 return;
 
-            // 【扣资金】UI 滑条上的 `gold` 就是本次援军请求的代价，
-            // 原先只是把它当参数传给行为对象，**实际一分不扣**；
-            // 而门禁（IsValid）也只查了 AP —— 等于可以无限刷援军。
-            if (TargetCity.gold < gold)
-            {
-                Sango.Log.Info($"@外交@{TargetCity.Name} 资金不足，无法请求援军"
-                    + $"（需 {gold}，现有 {TargetCity.gold}）");
-                return;
-            }
-
             DiplomacyManager diplomacyManager = GameSystem.GetSystem<DiplomacyManager>();
             DiplomacyActionBase action = diplomacyManager.CreateDiplomacyAction(
                 DiplomacyActionType.Reinforce, TargetCity.BelongForce, targetForces[0], personList[0], gold);
@@ -117,8 +107,7 @@ namespace Sango.Core.Player
             // 本城是发起方自己的城，不能当目标 —— 这里不指定，交给派发器挑相邻敌城。
             // 若将来要在 UI 上加"请求盟友打哪座城"的选择，把选中的敌方城写进 ReinforceCity 即可。
 
-            TargetCity.gold -= gold;
-            diplomacyManager.DispatchDiplomat(action);
+            if (!TryDispatch(diplomacyManager, action)) return;
 
             // 【先退出命令，再播台词】Done() 挂回调会被 GameDialog 静默丢弃，导致命令不退出、回合卡死
             Done();

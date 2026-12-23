@@ -70,6 +70,7 @@ Shader "Sango/terrain_cell_water"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "PoisonSpringWater.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
@@ -241,7 +242,7 @@ Shader "Sango/terrain_cell_water"
                 half NdotL = saturate(dot(normalWS, mainLight.direction));
                 half3 shadowColor = max(_ShadowColor.rgb, half3(0.2, 0.22, 0.26));
                 half3 directDiffuse = lerp(shadowColor, mainLight.color.rgb, NdotL) + ambient;
-                half3 diffuse = baseMapVar.rgb * directDiffuse * _Color.rgb;
+                half3 diffuse = baseMapVar.rgb * directDiffuse * SangoWaterTint(i.posWorld, _Color.rgb);
 
                 // 近景：alpha = _Alpha * _BaseMap.a * saturate(顶点色.a)
                 // 远景：顶点色.a 由 edgeMask（水域掩码双线性值）等价替代

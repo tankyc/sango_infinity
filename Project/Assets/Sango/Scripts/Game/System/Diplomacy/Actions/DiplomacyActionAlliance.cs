@@ -36,19 +36,7 @@ namespace Sango.Core
                 return false;
 
             // 检查资金：优先检查执行外交的武将所属城市的资金
-            int availableGold = 0;
-            if (Diplomat != null && Diplomat.BelongCity != null)
-            {
-                // 如果有执行外交的武将，检查武将所属城市的资金
-                availableGold = Diplomat.BelongCity.gold;
-            }
-            else if (Sender.CapitalCity != null)
-            {
-                // 否则检查发送方首都的资金
-                availableGold = Sender.CapitalCity.gold;
-            }
-
-            if (availableGold < ResourceValue)
+            if (!CanPayDispatchCost())
                 return false;
 
             // 【原版对齐】原版 can_alliance_command（s11_sys_person_order_diplomacy.cpp:438-473）
@@ -113,39 +101,6 @@ namespace Sango.Core
             LastResult = result;
             SuccessRate = DiplomacyRules.ToSuccessRate(result);
             return SuccessRate;
-        }
-
-        /// <summary>
-        /// 派遣时触发的回调方法
-        /// 处理结盟的资源消耗
-        /// </summary>
-        public override void OnDispatch()
-        {
-            // 调用基类方法
-            base.OnDispatch();
-
-            // 如果不需要资源，直接返回
-            if (ResourceValue <= 0)
-                return;
-
-            // 确定扣除资金的城市：优先武将所属城市，其次首都
-            City paymentCity = null;
-            if (Diplomat != null && Diplomat.BelongCity != null)
-            {
-                paymentCity = Diplomat.BelongCity;
-            }
-            else if (Sender != null && Sender.CapitalCity != null)
-            {
-                paymentCity = Sender.CapitalCity;
-            }
-
-            // 扣除资金
-            if (paymentCity != null && paymentCity.gold >= ResourceValue)
-            {
-                paymentCity.gold -= ResourceValue;
-
-                Sango.Log.Info($"@外交@{Sender.Name} 结盟花费 {ResourceValue} 金");
-            }
         }
 
         /// <summary>

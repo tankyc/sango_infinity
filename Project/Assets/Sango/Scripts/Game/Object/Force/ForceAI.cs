@@ -84,7 +84,7 @@ namespace Sango.Core
         /// 逐项 try，某项成功即止。第一版实现 **alliance / donate / ceasefire** 三项：
         ///   · annex 需要实力评分与"相邻敌对势力数"统计，放下一版；
         ///   · discard 需要"无战事周数"统计，放下一版；
-        ///   · exchange 已并入 <see cref="AICaptives"/>（赎买己方俘虏走 Exchange 的只索要模式）；
+        ///   · exchange 已并入 <see cref="AICaptives"/>（赎回己方俘虏时可同时交换）；
         ///   · reinforce 需要部队部署系统配合（约定出兵后得真的派兵）。
         ///
         /// 【开门条件】起手回合（原版 `get_turn() < 9`，现由
@@ -231,7 +231,7 @@ namespace Sango.Core
                 DiplomacyActionType.Alliance, force, best, diplomat, GetDiplomaticGoldUse(force, best));
             if (action == null || !action.CanPerform()) return false;
 
-            dm.DispatchDiplomat(action);
+            if (!dm.DispatchDiplomat(action)) return false;
             Sango.Log.Info($"@外交AI@{force.Name} 派遣 {diplomat.Name} 向 {best.Name} 提议结盟（友好度 {bestLike}）");
             return true;
         }
@@ -287,7 +287,7 @@ namespace Sango.Core
                 DiplomacyActionType.SendGift, force, best, diplomat, 1000);
             if (action == null || !action.CanPerform()) return false;
 
-            dm.DispatchDiplomat(action);
+            if (!dm.DispatchDiplomat(action)) return false;
             Sango.Log.Info($"@外交AI@{force.Name} 派遣 {diplomat.Name} 向 {best.Name} 送礼（友好度 {bestLike}）");
             return true;
         }
@@ -553,7 +553,7 @@ namespace Sango.Core
             truce.TruceDuration = weeks;
             if (!truce.CanPerform()) return false;
 
-            dm.DispatchDiplomat(truce);
+            if (!dm.DispatchDiplomat(truce)) return false;
             Sango.Log.Info($"@外交AI@{force.Name} 派遣 {diplomat.Name} 向 {target.Name} 提议停战" +
                            $"（友好度 {like}，期限 {weeks} 回合，实力排名 {rank}）");
             return true;
@@ -1156,7 +1156,7 @@ namespace Sango.Core
                     DiplomacyActionType.Annex, force, target, diplomat, 0);
                 if (action == null || !action.CanPerform()) continue;
 
-                dm.DispatchDiplomat(action);
+                if (!dm.DispatchDiplomat(action)) continue;
                 Sango.Log.Info($"@外交AI@{force.Name} 派遣 {diplomat.Name} 劝降 {target.Name}（实力占比 {rank}%）");
                 return true;
             }
@@ -1249,8 +1249,7 @@ namespace Sango.Core
 
         /// <summary>
         /// AI 俘虏交换 —— 原版 `force_exchange`（`:684-775`）。
-        /// 本项目的"赎回自家俘虏"已经由 <see cref="AICaptives"/> 走 Exchange 的只索要模式，
-        /// 这里不再重复实现"双方换俘"，直接让位，避免同一回合两处派使者。
+        /// 赎回和双方换俘统一由 <see cref="AICaptives"/> 发起，避免同一回合两处派使者。
         /// </summary>
         static bool TryAIExchange(Force force, Scenario scenario, int turn)
         {
@@ -1292,7 +1291,7 @@ namespace Sango.Core
                     if (action is DiplomacyActionReinforce reinforce)
                         reinforce.ReinforceCity = target;
 
-                    dm.DispatchDiplomat(action);
+                    if (!dm.DispatchDiplomat(action)) continue;
                     Sango.Log.Info($"@外交AI@{force.Name} 派遣 {diplomat.Name} 向盟友 {ally.Name} 请求援军");
                     return true;
                 }
@@ -1614,7 +1613,7 @@ namespace Sango.Core
             // 处理本势力的俘虏
             ProcessCaptives(force, scenario);
 
-            // 处理其他势力的俘虏赎回请求
+            // 向关押方提出赎回请求
             ProcessRansomRequests(force, scenario);
 
             return true;
@@ -1828,7 +1827,7 @@ namespace Sango.Core
 
         private static void ProcessRansomRequests(Force force, Scenario scenario)
         {
-            // 检查是否有其他势力的俘虏在本势力
+            // 检查我方在外被俘的武将
             if (force.BeCaptiveList == null || force.BeCaptiveList.Count == 0)
                 return;
             force.BeCaptiveList.Sort(PersonSortFunction.SortByMilitaryAbility.Sort);
@@ -1839,14 +1838,14 @@ namespace Sango.Core
             {
                 ransomChance += force.mGovernor.mPersonality.ransomCaptiveTendencyAdd;
             }
-            // 原势力有足够的资金，考虑接受赎回
+            // 选择赎回对象并根据武将能力出价
             if (GameRandom.Chance(ransomChance))
             {
                 Person captive = force.BeCaptiveList[GameRandom.Range(force.BeCaptiveList.Count)];
                 if (captive == null || !captive.IsAlive || !captive.IsPrisoner)
                     return;
 
-                Force holderForce = captive.mBelongTroop?.BelongForce ?? captive.CurrentCity?.BelongForce;
+                Force holderForce = DiplomacyActionExchange.GetHolder(captive);
                 if (holderForce == null || holderForce == force || !holderForce.IsAlive || holderForce.CapitalCity == null)
                     return;
 
@@ -1861,14 +1860,14 @@ namespace Sango.Core
                         {
                             Person person = people[0];
                             DiplomacyManager diplomacyManager = GameSystem.GetSystem<DiplomacyManager>();
-                            // 创建外交行为实例并计算成功率
-                            // 原版没有独立的"赎回"命令，赎买只是俘虏交换的退化形态
-                            // （try_exchange 的 release == nullptr 分支 = 只索要、不带回）。
-                            DiplomacyActionBase action = diplomacyManager.CreateDiplomacyAction(DiplomacyActionType.Exchange, force, holderForce, person, ransom);
+                            // 索要对象必须与估价对象一致。有对方俘虏时保留原来的自动交换选择。
+                            var action = new DiplomacyActionExchange(force, holderForce, person, ransom)
+                            {
+                                RequestCaptive = captive
+                            };
                             int rate = diplomacyManager.CalculateDiplomacySuccessRate(action);
                             if (rate > 50 && diplomacyManager.DispatchDiplomat(action))
                             {
-                                city.AddGold(-ransom);
                                 hasSend = true;
                                 Sango.Log.Info($"{captive.BelongForce?.Name}派遣{person.Name}前往{holderForce.Name}赎回我方俘虏{captive.Name}！");
                                 return;

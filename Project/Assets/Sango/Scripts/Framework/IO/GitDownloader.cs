@@ -592,14 +592,14 @@ namespace Sango
             Directory.Create(targetFolder);
 
             float percent = 0f;
-            bool done = false;
+            int done = 0;
             System.Exception exception = null;
 
             System.Threading.Tasks.Task.Run(() =>
             {
                 try
                 {
-                    ExtractZipToFolder(zipPath, targetFolder, subFolder, (p) => percent = p);
+                    ExtractZipToFolder(zipPath, targetFolder, subFolder, (p) => System.Threading.Volatile.Write(ref percent, p));
                 }
                 catch (System.Exception e)
                 {
@@ -607,13 +607,13 @@ namespace Sango
                 }
                 finally
                 {
-                    done = true;
+                    System.Threading.Volatile.Write(ref done, 1);
                 }
             });
 
-            while (!done)
+            while (System.Threading.Volatile.Read(ref done) == 0)
             {
-                onProgress?.Invoke(progressFrom + progressAmount * UnityEngine.Mathf.Clamp01(percent));
+                onProgress?.Invoke(progressFrom + progressAmount * UnityEngine.Mathf.Clamp01(System.Threading.Volatile.Read(ref percent)));
                 yield return null;
             }
 
@@ -773,9 +773,35 @@ namespace Sango
         /// <param name="targetFolder">解压目标目录</param>
         /// <param name="subFolder">只解压该子目录(为空则解压全部)</param>
         /// <param name="onProgress">进度回调,范围 0~1</param>
+        static ZipArchive OpenZipArchiveForRead(string zipPath)
+        {
+            try
+            {
+                return ZipFile.OpenRead(zipPath);
+            }
+            catch (System.Exception primaryEx) when (primaryEx is InvalidDataException || primaryEx is System.ArgumentException)
+            {
+                FileStream fs = null;
+                try
+                {
+                    System.Text.Encoding gbk = System.Text.Encoding.GetEncoding(936);
+                    fs = new FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    return new ZipArchive(fs, ZipArchiveMode.Read, false, gbk);
+                }
+                catch
+                {
+                    if (fs != null) fs.Dispose();
+                    throw primaryEx;
+                }
+            }
+        }
+
         static void ExtractZipToFolder(string zipPath, string targetFolder, string subFolder, System.Action<float> onProgress)
         {
-            using (ZipArchive archive = ZipFile.OpenRead(zipPath))
+            const int BufferSize = 64 * 1024;
+            const long ReportStepBytes = 256 * 1024;
+
+            using (ZipArchive archive = OpenZipArchiveForRead(zipPath))
             {
                 int count = archive.Entries.Count;
                 if (count <= 0)
@@ -785,19 +811,50 @@ namespace Sango
                     return;
                 }
 
+                // 预统计符合条件条目的未压缩总字节数，用于大文件平滑字节级进度
+                long totalUncompressedBytes = 0L;
+                for (int i = 0; i < count; i++)
+                {
+                    ZipArchiveEntry e = archive.Entries[i];
+                    string name = e.FullName.Replace('\\', '/');
+                    if (IsMacOsxMetadataPath(name)) continue;
+                    if (!string.IsNullOrEmpty(subFolder)
+                        && !name.StartsWith(subFolder + "/", System.StringComparison.OrdinalIgnoreCase)
+                        && !name.Equals(subFolder, System.StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (e.Length > 0)
+                        totalUncompressedBytes += e.Length;
+                }
+
+                string fullTarget = System.IO.Path.GetFullPath(targetFolder);
+                if (!fullTarget.EndsWith(System.IO.Path.DirectorySeparatorChar.ToString()))
+                    fullTarget += System.IO.Path.DirectorySeparatorChar;
+
+                byte[] buffer = new byte[BufferSize];
+                long extractedBytes = 0L;
+                long lastReportedBytes = 0L;
+                int reportEntryStep = System.Math.Max(1, count / 200);
                 int cur = 0;
+
                 foreach (ZipArchiveEntry entry in archive.Entries)
                 {
                     cur++;
                     // GitHub 下载的 zip 顶层会带一个 "repo-branch/" 目录
                     // 如果指定了子目录则裁剪掉;否则保留整个仓库
                     string entryName = entry.FullName.Replace('\\', '/');
+                    if (IsMacOsxMetadataPath(entryName))
+                    {
+                        if (totalUncompressedBytes <= 0 && (cur % reportEntryStep == 0 || cur == count))
+                            onProgress?.Invoke(cur / (float)count);
+                        continue;
+                    }
                     if (!string.IsNullOrEmpty(subFolder))
                     {
                         if (!entryName.StartsWith(subFolder + "/", System.StringComparison.OrdinalIgnoreCase)
                             && !entryName.Equals(subFolder, System.StringComparison.OrdinalIgnoreCase))
                         {
-                            onProgress?.Invoke(cur / (float)count);
+                            if (totalUncompressedBytes <= 0 && (cur % reportEntryStep == 0 || cur == count))
+                                onProgress?.Invoke(cur / (float)count);
                             continue;
                         }
                         entryName = entryName.Substring(subFolder.Length);
@@ -807,15 +864,13 @@ namespace Sango
 
                     if (string.IsNullOrEmpty(entryName))
                     {
-                        onProgress?.Invoke(cur / (float)count);
+                        if (totalUncompressedBytes <= 0 && (cur % reportEntryStep == 0 || cur == count))
+                            onProgress?.Invoke(cur / (float)count);
                         continue;
                     }
 
                     string destPath = System.IO.Path.GetFullPath(System.IO.Path.Combine(targetFolder, entryName));
                     // 防止 zip slip 漏洞
-                    string fullTarget = System.IO.Path.GetFullPath(targetFolder);
-                    if (!fullTarget.EndsWith(System.IO.Path.DirectorySeparatorChar.ToString()))
-                        fullTarget += System.IO.Path.DirectorySeparatorChar;
                     if (!destPath.StartsWith(fullTarget, System.StringComparison.OrdinalIgnoreCase))
                         throw new System.Exception("检测到非法路径(可能的 zip slip 攻击): " + entryName);
 
@@ -830,12 +885,39 @@ namespace Sango
                         if (!string.IsNullOrEmpty(parentDir) && !System.IO.Directory.Exists(parentDir))
                             System.IO.Directory.CreateDirectory(parentDir);
 
-                        // overwrite:Git 仓库内文件可能存在重复条目
-                        entry.ExtractToFile(destPath, true);
+                        // 64KB 缓冲流式解压：内存占用恒定，且单个大文件期间也能平滑上报字节进度
+                        using (Stream src = entry.Open())
+                        using (FileStream dst = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize))
+                        {
+                            int read;
+                            while ((read = src.Read(buffer, 0, buffer.Length)) > 0)
+                            {
+                                dst.Write(buffer, 0, read);
+                                extractedBytes += read;
+                                if (totalUncompressedBytes > 0 && extractedBytes - lastReportedBytes >= ReportStepBytes)
+                                {
+                                    lastReportedBytes = extractedBytes;
+                                    onProgress?.Invoke(UnityEngine.Mathf.Clamp01(extractedBytes / (float)totalUncompressedBytes));
+                                }
+                            }
+                        }
                     }
 
-                    onProgress?.Invoke(cur / (float)count);
+                    if (totalUncompressedBytes > 0)
+                    {
+                        if (extractedBytes - lastReportedBytes >= ReportStepBytes || cur == count)
+                        {
+                            lastReportedBytes = extractedBytes;
+                            onProgress?.Invoke(UnityEngine.Mathf.Clamp01(extractedBytes / (float)totalUncompressedBytes));
+                        }
+                    }
+                    else if (cur % reportEntryStep == 0 || cur == count)
+                    {
+                        onProgress?.Invoke(cur / (float)count);
+                    }
                 }
+
+                onProgress?.Invoke(1f);
             }
         }
 
@@ -1105,6 +1187,370 @@ namespace Sango
             onComplete?.Invoke(result);
         }
 
+        public class LocalModInstallResult
+        {
+            public bool IsSuccess;
+            public string ErrorMessage;
+            public List<string> InstalledModIds = new List<string>();
+            public List<string> InstalledModDirs = new List<string>();
+        }
+
+        static bool IsMacOsxMetadataPath(string entryName)
+        {
+            if (string.IsNullOrEmpty(entryName)) return false;
+            const string seg = "__MACOSX";
+            int idx = 0;
+            int len = entryName.Length;
+            while (idx < len)
+            {
+                int slash = entryName.IndexOf('/', idx);
+                int partLen = (slash >= 0 ? slash : len) - idx;
+                if (partLen == seg.Length && string.Compare(entryName, idx, seg, 0, seg.Length, System.StringComparison.Ordinal) == 0)
+                    return true;
+                if (slash < 0) break;
+                idx = slash + 1;
+            }
+            return false;
+        }
+
+        static bool IsValidModId(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return false;
+            if (id == "." || id == "..") return false;
+            if (id.StartsWith(".tmp_") || id.StartsWith(".old_") || id.StartsWith(".download"))
+                return false;
+            if (id.IndexOf('/') >= 0 || id.IndexOf('\\') >= 0) return false;
+            char[] invalid = System.IO.Path.GetInvalidFileNameChars();
+            for (int i = 0; i < id.Length; i++)
+            {
+                if (System.Array.IndexOf(invalid, id[i]) >= 0)
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// 从本地 .zip 压缩包以"整体替换"方式安装模组（协程版）。
+        /// 兼容平铺根 mod.info、单层子目录包裹以及多模组合包，并自动跳过 __MACOSX。
+        /// </summary>
+        public static IEnumerator InstallModFromLocalZip(string zipPath, string rootFolder,
+            System.Action<float> onProgress, System.Action<LocalModInstallResult> onComplete,
+            bool deleteSourceZip = false)
+        {
+            LocalModInstallResult result = new LocalModInstallResult();
+
+            if (string.IsNullOrEmpty(zipPath) || !File.Exists(zipPath))
+            {
+                result.ErrorMessage = "所选压缩包文件不存在";
+                onComplete?.Invoke(result);
+                yield break;
+            }
+
+            if (!IsZipFile(zipPath))
+            {
+                if (deleteSourceZip) SafeDeleteFile(zipPath);
+                result.ErrorMessage = "所选文件不是有效的 .zip 压缩包（仅支持 .zip 格式）";
+                onComplete?.Invoke(result);
+                yield break;
+            }
+
+            try
+            {
+                if (!Sango.Directory.Exists(rootFolder))
+                    Sango.Directory.Create(rootFolder);
+            }
+            catch (System.Exception e)
+            {
+                if (deleteSourceZip) SafeDeleteFile(zipPath);
+                result.ErrorMessage = "无法创建模组目录(请检查存储写入权限): " + e.Message;
+                Log.Error(result.ErrorMessage, Log.LogType.Download);
+                onComplete?.Invoke(result);
+                yield break;
+            }
+
+            string stamp = System.DateTime.Now.Ticks.ToString();
+            string tempFolder = System.IO.Path.Combine(rootFolder, $".tmp_local_{stamp}");
+
+            bool extractOk = false;
+            string extractError = null;
+            yield return ExtractAsync(zipPath, tempFolder, null, 0f, 0.95f,
+                (ok, err) => { extractOk = ok; extractError = err; }, onProgress);
+
+            if (deleteSourceZip)
+                SafeDeleteFile(zipPath);
+
+            if (!extractOk)
+            {
+                System.Threading.Tasks.Task.Run(() => SafeDeleteDirectory(tempFolder));
+                result.ErrorMessage = extractError;
+                onComplete?.Invoke(result);
+                yield break;
+            }
+
+            onProgress?.Invoke(0.96f);
+            int commitDone = 0;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    CommitExtractedModsFromTempFolder(tempFolder, rootFolder, stamp, result);
+                }
+                catch (System.Exception e)
+                {
+                    result.IsSuccess = false;
+                    result.ErrorMessage = "提交模组安装失败: " + e.Message;
+                }
+                finally
+                {
+                    SafeDeleteDirectory(tempFolder);
+                    System.Threading.Volatile.Write(ref commitDone, 1);
+                }
+            });
+
+            while (System.Threading.Volatile.Read(ref commitDone) == 0)
+                yield return null;
+
+            if (result.IsSuccess)
+                onProgress?.Invoke(1f);
+
+            onComplete?.Invoke(result);
+        }
+
+        /// <summary>
+        /// 异步提交已完成流式解压的临时目录（在后台线程完成校验、原子替换以及大目录清理，不阻塞主线程）。
+        /// </summary>
+        public static IEnumerator CommitExtractedLocalModsAsync(string tempFolder, string rootFolder,
+            System.Action<LocalModInstallResult> onComplete)
+        {
+            LocalModInstallResult result = new LocalModInstallResult();
+            int done = 0;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    result = CommitExtractedLocalMods(tempFolder, rootFolder);
+                }
+                catch (System.Exception e)
+                {
+                    result.IsSuccess = false;
+                    result.ErrorMessage = "提交模组安装失败: " + e.Message;
+                }
+                finally
+                {
+                    System.Threading.Volatile.Write(ref done, 1);
+                }
+            });
+
+            while (System.Threading.Volatile.Read(ref done) == 0)
+                yield return null;
+
+            onComplete?.Invoke(result);
+        }
+
+        /// <summary>
+        /// 提交已完成流式解压的临时目录（如 Android 原生 ZipInputStream 直解产物），
+        /// 执行 mod.info 校验、原子目录替换并清理临时目录。
+        /// </summary>
+        public static LocalModInstallResult CommitExtractedLocalMods(string tempFolder, string rootFolder)
+        {
+            LocalModInstallResult result = new LocalModInstallResult();
+            if (string.IsNullOrEmpty(tempFolder) || !System.IO.Directory.Exists(tempFolder))
+            {
+                result.ErrorMessage = "临时解压目录不存在";
+                return result;
+            }
+
+            string stamp = System.DateTime.Now.Ticks.ToString();
+            try
+            {
+                CommitExtractedModsFromTempFolder(tempFolder, rootFolder, stamp, result);
+            }
+            finally
+            {
+                SafeDeleteDirectory(tempFolder);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 同步版：从本地 .zip 压缩包安装模组（供 EditMode 单元测试或工具脚本调用）。
+        /// </summary>
+        public static LocalModInstallResult InstallModFromLocalZipSync(string zipPath, string rootFolder, bool deleteSourceZip = false)
+        {
+            LocalModInstallResult result = new LocalModInstallResult();
+
+            if (string.IsNullOrEmpty(zipPath) || !File.Exists(zipPath))
+            {
+                result.ErrorMessage = "所选压缩包文件不存在";
+                return result;
+            }
+
+            if (!IsZipFile(zipPath))
+            {
+                if (deleteSourceZip) SafeDeleteFile(zipPath);
+                result.ErrorMessage = "所选文件不是有效的 .zip 压缩包（仅支持 .zip 格式）";
+                return result;
+            }
+
+            try
+            {
+                if (!Sango.Directory.Exists(rootFolder))
+                    Sango.Directory.Create(rootFolder);
+            }
+            catch (System.Exception e)
+            {
+                if (deleteSourceZip) SafeDeleteFile(zipPath);
+                result.ErrorMessage = "无法创建模组目录(请检查存储写入权限): " + e.Message;
+                return result;
+            }
+
+            string stamp = System.DateTime.Now.Ticks.ToString();
+            string tempFolder = System.IO.Path.Combine(rootFolder, $".tmp_local_{stamp}");
+
+            try
+            {
+                Sango.Directory.Create(tempFolder);
+                ExtractZipToFolder(zipPath, tempFolder, null, null);
+            }
+            catch (System.Exception e)
+            {
+                if (deleteSourceZip) SafeDeleteFile(zipPath);
+                SafeDeleteDirectory(tempFolder);
+                result.ErrorMessage = "解压失败(压缩包可能损坏或路径非法): " + e.Message;
+                return result;
+            }
+
+            if (deleteSourceZip)
+                SafeDeleteFile(zipPath);
+
+            CommitExtractedModsFromTempFolder(tempFolder, rootFolder, stamp, result);
+            SafeDeleteDirectory(tempFolder);
+            return result;
+        }
+
+        static void CommitExtractedModsFromTempFolder(string tempFolder, string rootFolder, string stamp, LocalModInstallResult result)
+        {
+            List<string> candidates = new List<string>();
+            CollectModRoots(tempFolder, 0, 3, candidates);
+            if (candidates.Count == 0)
+            {
+                result.ErrorMessage = "压缩包中未找到 mod.info，请确认选择的是有效的模组压缩包";
+                Log.Warning(result.ErrorMessage, Log.LogType.Download);
+                return;
+            }
+
+            // 先校验全部候选模组的 Id 合法性，避免部分安装
+            List<string> modIds = new List<string>(candidates.Count);
+            HashSet<string> seenIds = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                string modId = ReadModInfoValue(candidates[i], "id");
+                if (!IsValidModId(modId))
+                {
+                    result.ErrorMessage = $"mod.info 中的模组 Id 非法或缺失: '{modId}'";
+                    Log.Warning(result.ErrorMessage, Log.LogType.Download);
+                    return;
+                }
+                if (!seenIds.Add(modId))
+                {
+                    result.ErrorMessage = $"压缩包内存在重复的模组 Id: {modId}";
+                    Log.Warning(result.ErrorMessage, Log.LogType.Download);
+                    return;
+                }
+                modIds.Add(modId);
+            }
+
+            // 两阶段原子提交：先备份全部旧目录，再移入全部新目录；任意一步失败则全部回滚
+            var backups = new List<(string finalFolder, string backupFolder)>();
+            var movedPairs = new List<(string modRoot, string finalFolder)>();
+
+            // Phase 1: 备份所有已存在的旧模组目录
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                string modId = modIds[i];
+                string finalFolder = System.IO.Path.Combine(rootFolder, modId);
+                if (!System.IO.Directory.Exists(finalFolder)) continue;
+
+                string backupFolder = System.IO.Path.Combine(rootFolder, $".old_{modId}_{stamp}");
+                try
+                {
+                    System.IO.Directory.Move(finalFolder, backupFolder);
+                    backups.Add((finalFolder, backupFolder));
+                }
+                catch (System.Exception e)
+                {
+                    for (int b = backups.Count - 1; b >= 0; b--)
+                    {
+                        try
+                        {
+                            if (System.IO.Directory.Exists(backups[b].backupFolder) && !System.IO.Directory.Exists(backups[b].finalFolder))
+                                System.IO.Directory.Move(backups[b].backupFolder, backups[b].finalFolder);
+                        }
+                        catch { }
+                    }
+                    result.ErrorMessage = $"旧模组目录无法移动({modId}, 可能文件被占用, 请重启游戏后再安装): {e.Message}";
+                    Log.Warning(result.ErrorMessage, Log.LogType.Download);
+                    return;
+                }
+            }
+
+            // Phase 2: 将全部新模组目录移入正式目录
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                string modRoot = candidates[i];
+                string modId = modIds[i];
+                string finalFolder = System.IO.Path.Combine(rootFolder, modId);
+
+                try
+                {
+                    System.IO.Directory.Move(modRoot, finalFolder);
+                    movedPairs.Add((modRoot, finalFolder));
+                }
+                catch (System.Exception e)
+                {
+                    for (int m = movedPairs.Count - 1; m >= 0; m--)
+                    {
+                        try
+                        {
+                            if (System.IO.Directory.Exists(movedPairs[m].finalFolder) && !System.IO.Directory.Exists(movedPairs[m].modRoot))
+                                System.IO.Directory.Move(movedPairs[m].finalFolder, movedPairs[m].modRoot);
+                        }
+                        catch { }
+                    }
+                    for (int b = backups.Count - 1; b >= 0; b--)
+                    {
+                        try
+                        {
+                            if (System.IO.Directory.Exists(backups[b].backupFolder) && !System.IO.Directory.Exists(backups[b].finalFolder))
+                                System.IO.Directory.Move(backups[b].backupFolder, backups[b].finalFolder);
+                        }
+                        catch { }
+                    }
+                    result.InstalledModIds.Clear();
+                    result.InstalledModDirs.Clear();
+                    result.IsSuccess = false;
+                    result.ErrorMessage = $"安装模组({modId})失败, 已回滚: {e.Message}";
+                    Log.Warning(result.ErrorMessage, Log.LogType.Download);
+                    return;
+                }
+            }
+
+            // Phase 3: 全部提交成功后清理旧备份并记录结果
+            for (int b = 0; b < backups.Count; b++)
+                SafeDeleteDirectory(backups[b].backupFolder);
+
+            for (int i = 0; i < movedPairs.Count; i++)
+            {
+                string modId = modIds[i];
+                string finalFolder = movedPairs[i].finalFolder;
+                result.InstalledModIds.Add(modId);
+                result.InstalledModDirs.Add(finalFolder.Replace("\\", "/"));
+                Log.Info("本地模组已安装完成: " + finalFolder, Log.LogType.Download);
+            }
+
+            result.IsSuccess = result.InstalledModIds.Count > 0;
+        }
+
         /// <summary>
         /// 判断目录名是否是安装过程中的临时目录(临时解压目录 / 旧版本备份目录)
         /// 这类目录不能当作正常模组加载
@@ -1172,6 +1618,10 @@ namespace Sango
         static void CollectModRoots(string dir, int depth, int maxDepth, List<string> result)
         {
             if (depth > maxDepth || !System.IO.Directory.Exists(dir))
+                return;
+
+            string dirName = System.IO.Path.GetFileName(dir.TrimEnd('/', '\\'));
+            if (string.Equals(dirName, "__MACOSX", System.StringComparison.Ordinal))
                 return;
 
             if (System.IO.File.Exists(System.IO.Path.Combine(dir, "mod.info")))

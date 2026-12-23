@@ -125,6 +125,9 @@ namespace Sango.Core
         }
 
         public void AddBuff(int id, int turnCount, SangoObject srcTroop)
+            => TryAddBuff(id, turnCount, srcTroop);
+
+        public bool TryAddBuff(int id, int turnCount, SangoObject srcTroop)
         {
             // 【状态免疫询问】八阵"不受异常状态"、虎喝等设计在这里否决。
             //
@@ -136,11 +139,11 @@ namespace Sango.Core
                 Tools.OverrideData<bool> allowData = Tools.OverrideData<bool>.Create(true);
                 GameEvent.OnTroopCheckBuff.Invoke(Master, id, allowData);
                 bool allow = allowData.ValueAndRecycle;
-                if (!allow)
-                    return;
+                if (!allow) return false;
             }
 
-            Buff buff = Scenario.Cur.GetObject<Buff>(id);
+            Buff buff = Scenario.Cur?.GetObject<Buff>(id);
+            if (buff == null) return false;
 
             // 【叠加】同一 Buff 在部队身上只保留一个实例：
             // 已存在时不新建，而是层数 +1（上限 Buff.maxStack，默认 1 即不可叠加）
@@ -150,7 +153,7 @@ namespace Sango.Core
             if (exist != null)
             {
                 exist.AddStack(turnCount);
-                return;
+                return true;
             }
 
             BuffInstance buffInstance = new BuffInstance()
@@ -160,6 +163,10 @@ namespace Sango.Core
             buffInstance.Init(this, buff, srcTroop);
             _buffs.Add(buffInstance);
             RefreshMasterStateFlags();
+            // 4AEA70 routes only state transitions. Immunity and stack refresh exit above.
+            if (buff != null && id is 1 or 2 && Master?.Render?.IsEffectVisible() == true)
+                San11.San11Sound.Play(id == 1 ? 39 : 40);
+            return true;
         }
 
         /// <summary>按 Buff Id 查找身上的实例（不存在返回 null）</summary>
@@ -184,6 +191,11 @@ namespace Sango.Core
                 {
                     buff.Clear();
                     _buffs.RemoveAt(i);
+                    if (id is 1 or 2 && Master?.Render?.IsEffectVisible() == true)
+                    {
+                        San11.San11Sound.Play(41);
+                        San11.San11Sound.Play(2); // 4AD8EB / 4AD90B
+                    }
                 }
             }
             RefreshMasterStateFlags();

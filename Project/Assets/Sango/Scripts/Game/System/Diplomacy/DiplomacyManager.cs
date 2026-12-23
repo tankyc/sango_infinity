@@ -157,8 +157,8 @@ namespace Sango.Core
         /// <param name="receiver">接收方势力</param>
         /// <param name="diplomat">执行外交的武将</param>
         /// <param name="resourceValue">资源价值</param>
-        /// <param name="requestCaptiveId">索要/赎回的俘虏 Id（仅交换类命令使用，0 表示按默认挑选）</param>
-        /// <param name="offerCaptiveId">我方交还的俘虏 Id（仅交换类命令使用，0 表示按默认挑选）</param>
+        /// <param name="requestCaptiveId">索要/赎回的俘虏 Id。双方 Id 均为 0 时才按默认规则挑选。</param>
+        /// <param name="offerCaptiveId">交还的俘虏 Id。指定索要对象且此值为 0 时为纯赎回。</param>
         /// <returns>外交行为实例</returns>
         public DiplomacyActionBase CreateDiplomacyAction(DiplomacyActionType actionType, Force sender, Force receiver, Person diplomat = null, int resourceValue = 0, int requestCaptiveId = 0, int offerCaptiveId = 0)
         {
@@ -177,13 +177,15 @@ namespace Sango.Core
                     return new DiplomacyActionAnnex(sender, receiver, diplomat, resourceValue);
                 case DiplomacyActionType.Exchange:
                     {
-                        // 俘虏交换（原版 Exchange / 0x14）
-                        // 构造器会按默认规则挑俘虏；若任务参数里记录了具体俘虏 Id，
-                        // 则按记录还原，保证台词展示、成功率计算与实际释放的是同一组武将。
-                        DiplomacyActionExchange exchange = new DiplomacyActionExchange(sender, receiver, diplomat, resourceValue);
-                        if (requestCaptiveId > 0 || offerCaptiveId > 0)
-                            exchange.SetCaptives(ResolveMissionCaptive(offerCaptiveId), ResolveMissionCaptive(requestCaptiveId));
-                        return exchange;
+                        if (requestCaptiveId == 0 && offerCaptiveId == 0)
+                            return new DiplomacyActionExchange(sender, receiver, diplomat, resourceValue);
+
+                        Person offer = ResolveMissionCaptive(offerCaptiveId);
+                        Person request = ResolveMissionCaptive(requestCaptiveId);
+                        // 任一指定人选丢失都不得把双向交换降成单向放人。
+                        if ((offerCaptiveId != 0 && offer == null) || (requestCaptiveId != 0 && request == null))
+                            return null;
+                        return new DiplomacyActionExchange(sender, receiver, diplomat, resourceValue, offer, request);
                     }
                 case DiplomacyActionType.Reinforce:
                     // 援军请求（原版 Reinforce / 0x15）
@@ -227,7 +229,7 @@ namespace Sango.Core
                 resourceValue = intParam;
             }
 
-            DiplomacyActionBase action = CreateDiplomacyAction(actionType, sender, receiver, diplomat, resourceValue);
+            DiplomacyActionBase action = CreateDiplomacyAction(actionType, sender, receiver, diplomat, resourceValue, captiveId);
             if (action != null)
             {
                 return action.Perform();
@@ -601,12 +603,16 @@ namespace Sango.Core
         /// <returns>是否成功派遣</returns>
         public bool DispatchDiplomat(DiplomacyActionBase action)
         {
-            if (action == null || action.Diplomat == null)
+            City fromCity = action?.Diplomat?.BelongCity;
+            if (fromCity?.BelongCorps == null || action.Dispatched || action.ResourceValue < 0
+                || action.Sender?.IsAlive != true || action.Receiver?.IsAlive != true
+                || fromCity.BelongForce != action.Sender || action.Diplomat.BelongForce != action.Sender
+                || !action.Diplomat.IsFree || action.Diplomat.ActionOver
+                || fromCity.gold < action.DispatchCost || !action.CanPerform())
                 return false;
 
-            // 获取目标势力主公所在的城市
             City targetCity = action.Receiver.mGovernor?.BelongCity;
-            if (targetCity == null)
+            if (targetCity == null || targetCity.BelongForce != action.Receiver)
                 return false;
 
             // 计算移动所需时间
@@ -618,55 +624,56 @@ namespace Sango.Core
             // 而各命令的 `IsValid` 却按 `GetJobCostAP` 判了门槛 —— 门禁与扣费彻底脱钩。
             // 这里在派遣时统一扣一次，口径与门禁同源（走 City.GetJobCostAP，含外交府减半）。
             // 弃盟（DiscardAlliance）不派使者，由 CityDiplomacyDiscardAlliance 自己扣。
-            City fromCity = action.Diplomat.BelongCity;
-            if (fromCity != null && fromCity.BelongCorps != null)
-            {
-                CityJobType apJob = action.ActionType == DiplomacyActionType.SendGift
-                    ? CityJobType.SendGift
-                    : CityJobType.Alliance;      // 停战 / 劝降 / 交换 / 援军 复用同盟成本
-                int apCost = fromCity.GetJobCostAP(apJob);
-                if (apCost > 0)
-                {
-                    if (fromCity.BelongCorps.ActionPoint < apCost)
-                        return false;            // 二次防御：兜住"门禁通过后被别处花掉"的情形
-                    fromCity.BelongCorps.ReduceActionPoint(apCost);
-                }
-            }
+            CityJobType apJob = action.ActionType == DiplomacyActionType.SendGift
+                ? CityJobType.SendGift : CityJobType.Alliance;
+            int apCost = fromCity.GetJobCostAP(apJob);
+            if (fromCity.BelongCorps.ActionPoint < apCost) return false;
 
-            // 设置外交任务。
-            // 任务参数 p4/p5 记录本次交换/赎回涉及的俘虏 Id：p4 = 索要/赎回的俘虏，p5 = 我方交还的俘虏。
-            // 记录后，使者抵达时的台词、任务描述与结算都以派遣时选定的俘虏为准。
-            int requestCaptiveId = 0;
+            // p4 按任务类型复用，p5 仅交换俘虏使用。参数在扣款前全部确定。
+            int missionArg = action switch
+            {
+                DiplomacyActionTruce truce => truce.ResolveTruceDuration(),
+                DiplomacyActionReinforce reinforce => reinforce.ReinforceCity?.Id ?? 0,
+                _ => 0
+            };
             int offerCaptiveId = 0;
             if (action is DiplomacyActionExchange exchangeAction)
             {
                 if (exchangeAction.RequestCaptive != null)
-                    requestCaptiveId = exchangeAction.RequestCaptive.Id;
+                    missionArg = exchangeAction.RequestCaptive.Id;
                 if (exchangeAction.OfferCaptive != null)
                     offerCaptiveId = exchangeAction.OfferCaptive.Id;
             }
+            action.Dispatched = true;
+            fromCity.gold -= action.DispatchCost;
+            if (apCost > 0) fromCity.BelongCorps.ReduceActionPoint(apCost);
             action.Diplomat.SetMission(MissionType.PersonDiplomacy, targetCity, distance,
-                action.Receiver.Id, (int)action.ActionType, action.ResourceValue, requestCaptiveId, offerCaptiveId);
+                action.Receiver.Id, (int)action.ActionType, action.ResourceValue, missionArg, offerCaptiveId);
             
             // 将武将从首都的空闲武将列表中移除
-            action.Diplomat.BelongCity.freePersons.Remove(action.Diplomat);
+            fromCity.freePersons.Remove(action.Diplomat);
 
             // 调用外交行为的 OnDispatch 方法，用于对不同外交事件做不同处理
-            action.OnDispatch();
+            try { action.OnDispatch(); }
+            catch (System.Exception e) { Sango.Log.Error($"外交任务已派出，派遣通知失败：{e}"); }
 
             Sango.Log.Info($"@外交@{action.Sender.Name} 对 {action.Receiver.Name} 派遣了使者 {action.Diplomat.Name} 执行{action.GetActionName()}行动！");
 
             return true;
         }
 
-        /// <summary>
-        /// 步骤6和7：武将前往目标城池并返回（由任务系统处理）
-        /// </summary>
-        /// <param name="person">武将</param>
-        /// <param name="actionType">外交行动类型</param>
-        /// <param name="receiverForce">接收方势力</param>
-        /// <param name="resourceValue">资源价值</param>
-        /// <returns>外交结果</returns>
+        internal DiplomacyActionBase CreateMissionAction(DiplomacyActionType type, Force sender, Force receiver,
+            Person envoy, int value, int missionArg, int offerId)
+        {
+            var action = CreateDiplomacyAction(type, sender, receiver, envoy, value, missionArg, offerId);
+            if (action == null) return null;
+            action.Dispatched = true;
+            if (action is DiplomacyActionTruce truce && missionArg > 0) truce.TruceDuration = missionArg;
+            if (action is DiplomacyActionReinforce reinforce && missionArg > 0)
+                reinforce.ReinforceCity = Scenario.Cur?.citySet.Get(missionArg);
+            return action;
+        }
+
         /// <summary>
         /// 执行外交任务（指定执行结果）
         /// </summary>
@@ -687,7 +694,7 @@ namespace Sango.Core
                 return;
 
             // 创建外交行为（带上任务参数里记录的俘虏，确保释放的是出发时约定的武将）
-            DiplomacyActionBase action = CreateDiplomacyAction(actionType, senderForce, receiverForce, person, resourceValue, requestCaptiveId, offerCaptiveId);
+            DiplomacyActionBase action = CreateMissionAction(actionType, senderForce, receiverForce, person, resourceValue, requestCaptiveId, offerCaptiveId);
             if (action == null)
                 return;
 
@@ -707,7 +714,7 @@ namespace Sango.Core
                 return false;
 
             // 创建外交行为（带上任务参数里记录的俘虏）
-            DiplomacyActionBase action = CreateDiplomacyAction(actionType, senderForce, receiverForce, person, resourceValue, requestCaptiveId, offerCaptiveId);
+            DiplomacyActionBase action = CreateMissionAction(actionType, senderForce, receiverForce, person, resourceValue, requestCaptiveId, offerCaptiveId);
             if (action == null)
                 return false;
 
@@ -757,10 +764,10 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 完整外交流程执行方法（支持玩家决策）
+        /// 兼容入口，仅负责派遣。到达时由外交任务决定结果。
         /// </summary>
         /// <param name="action">外交行为</param>
-        /// <param name="playerDecision">玩家决策（如果外交对象是玩家，需要玩家确定）</param>
+        /// <param name="playerDecision">保留参数，实际决策由使者到达后的交涉窗口收集</param>
         /// <returns>外交结果</returns>
         public DiplomacyResult ExecuteDiplomacyFlow(DiplomacyActionBase action, bool? playerDecision = null)
         {
@@ -815,18 +822,9 @@ namespace Sango.Core
                 return result;
             }
 
-            // 步骤7: 武将执行任务到达外交对象主公所在城市（由武将任务系统完成）
-            // 这里只是标记到达，实际移动由任务系统处理
-
-            // 步骤8: 外交对象根据所有外交数据计算外交同意概率
-            bool success = CalculateDiplomacyResult(action, playerDecision);
-            result.Success = success;
-
-            // 步骤9: 拿到外交结果执行外交逻辑
-            ExecuteDiplomacyLogic(action, success);
-
-            // 步骤10: 武将返回（由武将任务系统完成）
-            result.Message = success ? "外交成功" : "外交失败";
+            // 这里只报告派遣结果。使者到达后由任务系统统一判定和结算。
+            result.Success = true;
+            result.Message = "使者已派出";
             return result;
         }
 
@@ -1155,8 +1153,8 @@ namespace Sango.Core
             sender.ForEachPerson(person =>
             {
                 if (person.missionType == (int)MissionType.PersonDiplomacy && 
-                    person.missionTarget == receiver.Id &&
-                    (DiplomacyActionType)person.missionParams1 == actionType)
+                    person.missionParams1 == receiver.Id &&
+                    (DiplomacyActionType)person.missionParams2 == actionType)
                 {
                     inProgress = true;
                 }

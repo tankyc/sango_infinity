@@ -1,0 +1,9 @@
+﻿{
+  "version": 1,
+  "mode": "patch",
+  "nodes": [
+    {"path":"","name":"AtlasSeason","kind":"panel","pos":[0,0],"size":[272,48]},
+    {"path":"AtlasSeason","name":"SeasonIcon","kind":"image","pos":[-111,0],"size":[40,40],"sprite":"Assets/UI/AtlasTexture/4846-6/4846-6_8.png"},
+    {"path":"AtlasSeason","name":"Date","kind":"ui.label","pos":[25,0],"size":[206,42],"text":"建安三年　三月","fontSize":24,"textColor":"#F6D28B","alignment":3}
+  ]
+}

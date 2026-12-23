@@ -191,6 +191,7 @@ namespace Sango.Tools
             {
                 GameObject uiRoot = UnityEngine.GameObject.Instantiate(prefab);
                 uiRoot.transform.SetParent(App.Instance.UIRoot, false);
+                Sango.UI.UIControlSound.BindWindow(uiRoot);
                 uiMapEditor = uiRoot.GetComponent<UIMapEditor>();
                 if (uiMapEditor == null)
                 {

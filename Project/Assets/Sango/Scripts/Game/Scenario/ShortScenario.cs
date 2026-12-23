@@ -250,6 +250,10 @@ namespace Sango.Core
         }
         #endregion Data
         public static ShortScenario Cur { get; private set; }
+        internal static void ForgetPreview(string path)
+        {
+            if (CustomScenarioFiles.SameFile(Cur?.FilePath, path)) Cur = null;
+        }
         public static List<ShortScenario> all_scenario_info_list = new List<ShortScenario>();
         public static ShortScenario CurSelected { get; set; }
         public string ModName { internal set; get; }

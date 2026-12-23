@@ -28,6 +28,26 @@ namespace Sango.Core.Event
 
         /// <summary>对象 Id</summary>
         [JsonProperty] public int Id;
+
+        // 部队编号可以复用，同一局内还需比较原部队的身份标记。
+        [JsonIgnore] internal object troopIdentity;
+
+        internal static BoundSlotRef Capture(string key, EventSlotType type, SangoObject obj)
+        {
+            return new BoundSlotRef
+            {
+                Key = key, Type = type, Id = obj.Id,
+                troopIdentity = (obj as Troop)?.EventBindingIdentity
+            };
+        }
+
+        internal SangoObject Resolve(Scenario scenario)
+        {
+            SangoObject obj = EventConditionEvaluator.ResolveObject(scenario, Type, Id);
+            if (troopIdentity != null && obj is Troop troop &&
+                !ReferenceEquals(troopIdentity, troop.EventBindingIdentity)) return null;
+            return obj;
+        }
     }
 
     /// <summary>
@@ -60,6 +80,19 @@ namespace Sango.Core.Event
 
         /// <summary>登记时继承下来的槽位绑定（只存类型 + Id，理由见类注释）</summary>
         [JsonProperty] public List<BoundSlotRef> BoundSlots;
+
+        // 移除时把失效状态写进原有 Id 字段，跨读档也不能接管后来复用相同编号的部队。
+        internal void InvalidateTroop(int troopId)
+        {
+            if (BoundSlots == null) return;
+            for (int i = 0; i < BoundSlots.Count; i++)
+            {
+                BoundSlotRef slot = BoundSlots[i];
+                if (slot.Type != EventSlotType.Troop || slot.Id != troopId) continue;
+                slot.Id = -1;
+                BoundSlots[i] = slot;
+            }
+        }
 
         /// <summary>
         /// 取消条件（序列化后的条件树 JSON）。

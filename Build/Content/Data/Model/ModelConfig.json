@@ -642,5 +642,23 @@
     "modelType": 1,
     "modelKind": 1,
     "model": "Assets/Model/Prefab/HanTu/HanTuWesternMetropolisAssets_WesternMetropolis.prefab"
+  },
+  "95": {
+    "Id": 95,
+    "Name": "青竹林",
+    "modelType": 6,
+    "model": "Assets/Model/Prefab/p_tree_bamboo.prefab"
+  },
+  "96": {
+    "Id": 96,
+    "Name": "垂柳林",
+    "modelType": 6,
+    "model": "Assets/Model/Prefab/p_tree_willow.prefab"
+  },
+  "97": {
+    "Id": 97,
+    "Name": "枫树林",
+    "modelType": 6,
+    "model": "Assets/Model/Prefab/p_tree_maple.prefab"
   }
 }

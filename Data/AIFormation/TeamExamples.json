@@ -1,0 +1,80 @@
+{
+  "teams": [
+    {
+      "name": "张飞守隘",
+      "desc": "枪兵拦骑。主将固定，尽量补一名高智副将。对照组为张飞单将。",
+      "memberPersonIds": [433],
+      "fill": { "intelligence": 80, "count": 1 },
+      "troopTypeId": 2,
+      "minTroops": 3000,
+      "priority": 60
+    },
+    {
+      "name": "枪将补武",
+      "desc": "枪将配高武副将。检查武力条件和第二队机会成本。",
+      "featureIds": [35],
+      "fill": { "strength": 85, "count": 1 },
+      "troopTypeId": 2,
+      "minTroops": 3000,
+      "priority": 40
+    },
+    {
+      "name": "戟将护卫",
+      "desc": "保护器械或运输队。护卫任务由战役层分配。",
+      "featureIds": [36],
+      "fill": { "command": 75, "count": 1 },
+      "troopTypeId": 3,
+      "minTroops": 3000,
+      "priority": 40
+    },
+    {
+      "name": "吕布陈宫",
+      "desc": "吕布主将、陈宫补智。任一人缺席则整套不成立。",
+      "memberPersonIds": [661, 447],
+      "troopTypeId": 5,
+      "minTroops": 5000,
+      "priority": 60
+    },
+    {
+      "name": "骑将突袭",
+      "desc": "两名不同的特技持有者，测试截击和脱离时的交换比。",
+      "featureIds": [38, 14],
+      "troopTypeId": 5,
+      "minTroops": 3000,
+      "priority": 50
+    },
+    {
+      "name": "鬼谋百出",
+      "desc": "远程控制候选，检查计略范围、气力和友军跟进。",
+      "featureIds": [66, 65],
+      "troopTypeId": 4,
+      "minTroops": 3000,
+      "priority": 50
+    },
+    {
+      "name": "神算百出连环",
+      "desc": "三人控制队。与拆成两队对照，目标稀疏时降低连环价值。",
+      "featureIds": [64, 65, 67],
+      "troopTypeId": 4,
+      "minTroops": 5000,
+      "priority": 60
+    },
+    {
+      "name": "工神攻坚",
+      "desc": "已有护卫、允许器械时参选。补统率，避免占用另一队必要主将。",
+      "featureIds": [47],
+      "fill": { "command": 80, "count": 1 },
+      "troopTypeId": 13,
+      "minTroops": 3000,
+      "priority": 50
+    },
+    {
+      "name": "轻骑截击",
+      "desc": "单将对照。只有满足两个属性下限才可用，仍须检查骑兵适性。",
+      "fill": { "command": 75, "strength": 80, "count": 1 },
+      "troopTypeId": 5,
+      "minTroops": 3000,
+      "priority": 10
+    }
+  ]
+}

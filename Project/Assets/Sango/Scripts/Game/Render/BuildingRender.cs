@@ -79,6 +79,7 @@ namespace Sango.Render
             {
                 BuildingModel.Init(Building);
                 BuildingModel.SetFlash(false);
+                UpdateMaxLevelEffect();
             }
             if (HeadBar != null)
             {
@@ -198,39 +199,29 @@ namespace Sango.Render
             }
 
 
-            //if (Building.isComplte || Building.isUpgrading)
-            //{
-            //    MapObject.ChangeModel(Building.BuildingType.modelCreate);
-            //}
-
-            //if (BuildingModel != null)
-            //{
-            //    BuildingModel.Init(Building);
-            //}
-            if (isComplate == false && Building.isComplate)
+            // 跳过施工帧（快速结算、离屏升级）时也要更新模型编号和预制体。
+            var type = Building.BuildingType;
+            if (type == null || MapObject == null) return;
+            bool completed = !isComplate && Building.isComplate;
+            if (isComplate != Building.isComplate || isUpgrading != Building.isUpgrading ||
+                MapObject.modelId != type.Id)
             {
                 isComplate = Building.isComplate;
-                MapObject.ChangeModel(Building.BuildingType.model);
-                TryCreateLinks();
-            }
-
-            if (isUpgrading != Building.isUpgrading)
-            {
                 isUpgrading = Building.isUpgrading;
-                if (isUpgrading)
-                    MapObject.ChangeModel(Building.BuildingType.modelCreate);
-                else
-                    MapObject.ChangeModel(Building.BuildingType.model);
+                MapObject.modelId = type.Id;
+                MapObject.objType = type.kind;
+                MapObject.ChangeModel(!isComplate || isUpgrading ? type.modelCreate : type.model);
+                if (completed) TryCreateLinks();
             }
+            UpdateMaxLevelEffect();
+        }
 
-            if (BuildingModel != null)
-            {
-                if (BuildingModel.maxLevelEffect != null)
-                {
-                    BuildingModel.maxLevelEffect.SetActive(Building.BuildingType.nextId == 0);
-                }
-            }
-
+        void UpdateMaxLevelEffect()
+        {
+            if (!BuildingModel || !BuildingModel.maxLevelEffect || Building.BuildingType == null) return;
+            bool show = Building.isComplate && !Building.isUpgrading && Building.BuildingType.nextId == 0;
+            if (BuildingModel.maxLevelEffect.activeSelf != show)
+                BuildingModel.maxLevelEffect.SetActive(show);
         }
 
         public override void UpdateRender()
@@ -374,6 +365,7 @@ namespace Sango.Render
 
         public override void Clear()
         {
+            EndAttack(false);
             // 建筑被摧毁时，先删除自己与其他建筑之间的链接模型（对方列表中的同一实例一并移除）
             ClearLinks();
             BuildingModel = null;
@@ -402,6 +394,29 @@ namespace Sango.Render
         {
             if(BuildingModel != null)
                 BuildingModel.SetFlash(b);
+        }
+
+        // 由 BuildingAttackEvent 的结算时钟驱动，未拆分的城防沿用原来的箭矢。
+        public bool SampleAttack(Vector3 target, float progress)
+        {
+            var motion = BuildingModel ? BuildingModel.Motion : null;
+            return motion && motion.SampleAttack(target, progress);
+        }
+
+        public void EndAttack(bool impact)
+        {
+            if (BuildingModel && BuildingModel.Motion) BuildingModel.Motion.EndAttack(impact);
+        }
+
+        public void PlaySupport()
+        {
+            // 支援效果来自数值结算回调，表现缺失不能阻断结算。
+            try
+            {
+                if (BuildingModel && BuildingModel.Motion && IsEffectVisible())
+                    BuildingModel.Motion.PlaySupport();
+            }
+            catch (System.Exception ex) { Debug.LogException(ex); }
         }
     }
 }

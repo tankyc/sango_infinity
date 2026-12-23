@@ -337,6 +337,7 @@ namespace Sango.UI
                 CopyImageStyle(rowSkin, row.background);
                 Button button = row.rect.gameObject.AddComponent<Button>();
                 button.targetGraphic = row.background;
+                UIControlSound.Bind(button);
                 button.onClick.AddListener(() =>
                 {
                     if (row.city != null) Select(row.city);
@@ -687,6 +688,7 @@ namespace Sango.UI
 
         static void Bind(Button button, Action action)
         {
+            UIControlSound.Bind(button);
             button.onClick = new Button.ButtonClickedEvent();
             button.onClick.AddListener(() => action());
         }

@@ -20,10 +20,111 @@ namespace Sango.Render
         private Tools.Rect curViewRect = new Tools.Rect();
 
         /// <summary>
+        /// 内政地的 objType。与 ModelBrush.objectTypeTitle 的下标一致：
+        /// { 所有, 城, 关, 港, 内, 军, 植, 其他 }，4 = 内。
+        /// </summary>
+        public const int ObjTypeInterior = 4;
+
+        internal readonly PoisonSpringBubbles poisonSprings = new PoisonSpringBubbles();
+
+        /// <summary>
         /// 植被的 objType。与 ModelBrush.objectTypeTitle 的下标一致：
         /// { 所有, 城, 关, 港, 内, 军, 植, 其他 }，6 = 植。
         /// </summary>
         public const int ObjTypePlant = 6;
+
+        /// <summary>植被微风摆动配置（按植被模型种类差异化幅度/速度/高度基准）。</summary>
+        public struct PlantWindConfig
+        {
+            public float amplitude;
+            public float speed;
+            public float height;
+
+            public PlantWindConfig(float amplitude, float speed, float height)
+            {
+                this.amplitude = amplitude;
+                this.speed = speed;
+                this.height = height;
+            }
+        }
+
+        /// <summary>全局植被摆动幅度倍率（可在运行时动态调整）。</summary>
+        public static float GlobalPlantWindScale = 1.0f;
+
+        static readonly int TreeWindAmpId = Shader.PropertyToID("_TreeWindAmp");
+        static readonly int TreeWindSpeedId = Shader.PropertyToID("_TreeWindSpeed");
+        static readonly int TreeWindHeightId = Shader.PropertyToID("_TreeWindHeight");
+
+        /// <summary>
+        /// 原有画笔的默认植被风动参数（对应 modelId 5..14）：
+        /// 矮植幅度小且频率略快，松树稳重幅度适中，扇叶/芭叶幅度相对柔和明显。
+        /// </summary>
+        public static readonly PlantWindConfig[] DefaultPlantWindConfigs = new PlantWindConfig[]
+        {
+            new PlantWindConfig(0.18f, 1.85f, 4.2f),   // 5: 矮植1 (maxY 4.11)
+            new PlantWindConfig(0.20f, 1.95f, 4.2f),   // 6: 矮植2 (maxY 4.11)
+            new PlantWindConfig(0.28f, 1.20f, 12.0f),  // 7: 松树1 (maxY 12.11)
+            new PlantWindConfig(0.30f, 1.25f, 12.0f),  // 8: 松树2 (maxY 12.11)
+            new PlantWindConfig(0.48f, 1.55f, 10.0f),  // 9: 扇叶1 (maxY 9.94)
+            new PlantWindConfig(0.42f, 1.70f, 6.2f),   // 10: 扇枝丛 (maxY 6.11)
+            new PlantWindConfig(0.55f, 1.45f, 8.5f),   // 11: 芭叶1 (maxY 8.40)
+            new PlantWindConfig(0.58f, 1.40f, 12.6f),  // 12: 芭叶2 (maxY 12.62)
+            new PlantWindConfig(0.25f, 1.65f, 11.0f),  // 13: 矮植3 (maxY 11.02)
+            new PlantWindConfig(0.22f, 1.10f, 6.0f),   // 14: 高松 (maxY 5.93)
+        };
+
+        public static bool TryGetDefaultPlantWind(int modelId, out PlantWindConfig config)
+        {
+            switch (modelId)
+            {
+                case 95: config = new PlantWindConfig(.42f, 1.74f, 10f); return true;
+                case 96: config = new PlantWindConfig(.57f, 1.48f, 9f); return true;
+                case 97: config = new PlantWindConfig(.31f, 1.30f, 10f); return true;
+            }
+            int idx = modelId - 5;
+            if (idx >= 0 && idx < DefaultPlantWindConfigs.Length)
+            {
+                config = DefaultPlantWindConfigs[idx];
+                return true;
+            }
+            config = default;
+            return false;
+        }
+
+        public static void ApplyPlantWindToPropertyBlock(MaterialPropertyBlock mpb, PlantWindConfig config)
+        {
+            if (mpb == null)
+                return;
+            mpb.SetFloat(TreeWindAmpId, config.amplitude * Mathf.Max(0f, GlobalPlantWindScale));
+            mpb.SetFloat(TreeWindSpeedId, config.speed);
+            mpb.SetFloat(TreeWindHeightId, Mathf.Max(0.5f, config.height));
+        }
+
+        /// <summary>运行时动态修改指定植被模型的摆动参数（不影响材质与合批）。</summary>
+        public void SetPlantWind(int modelId, float amplitude, float speed, float height)
+        {
+            if (modelInstanceDatas == null)
+                return;
+            int idx = ModelSlot(modelId);
+            if (idx < 0 || idx >= modelInstanceDatas.Length || modelInstanceDatas[idx] == null)
+                return;
+            ApplyPlantWindToPropertyBlock(modelInstanceDatas[idx]._mpb, new PlantWindConfig(amplitude, speed, height));
+        }
+
+        /// <summary>当 GlobalPlantWindScale 变更后刷新全部植被批次的风动幅度。</summary>
+        public void RefreshAllPlantWind()
+        {
+            if (modelInstanceDatas == null)
+                return;
+            for (int i = 0; i < modelInstanceDatas.Length; i++)
+            {
+                ModelInstanceData data = modelInstanceDatas[i];
+                if (data == null)
+                    continue;
+                if (!data.hasBuilding && TryGetDefaultPlantWind(data.modelId, out PlantWindConfig windCfg))
+                    ApplyPlantWindToPropertyBlock(data._mpb, windCfg);
+            }
+        }
 
         /// <summary>
         /// 植被实例的纯数据表示。
@@ -51,7 +152,7 @@ namespace Sango.Render
             public float rotY;
             /// <summary>等比缩放</summary>
             public float scale;
-            /// <summary>模型 ID，取值 1..14，对应 modelInstanceDatas 的下标 modelId - 1</summary>
+            /// <summary>地图文件中的原始模型 ID。</summary>
             public int modelId;
         }
 
@@ -82,6 +183,11 @@ namespace Sango.Render
         private int plantBucketRows;
         /// <summary>分桶索引是否需要在下次绘制前重建</summary>
         private bool plantBucketsDirty;
+        private readonly Plane[] plantPlanes = new Plane[6];
+        private readonly Vector4[] plantClip = new Vector4[6];
+        private bool plantViewValid;
+        private Vector4 plantViewRect;
+        private Matrix4x4 plantProjection;
 
         /// <summary>
         /// 单轴向分桶数量。分得越细单帧遍历的无效实例越少，但前缀和数组本身也占内存；
@@ -100,6 +206,7 @@ namespace Sango.Render
 
         public class ModelInstanceData
         {
+            public int modelId;
             /// <summary>
             /// 本帧要绘制的实例矩阵缓冲。容量只与「同时可见的实例数」相关，与全图实例总数无关。
             /// 布局：[0, gameObjectCount) 是视野内的 GameObject 实例（城/关/港/建筑），
@@ -118,6 +225,10 @@ namespace Sango.Render
 
             /// <summary>本模型下是否挂了建筑类实例（objType != 植被）</summary>
             public bool hasBuilding;
+            public ShadowCastingMode shadowCastingMode = ShadowCastingMode.On;
+            public bool receiveShadows = true;
+            public Matrix4x4 localMatrix = Matrix4x4.identity;
+            public bool hasLocalMatrix;
             public Material[] seasonMaterials = new Material[4];
             public int showCount;
             public MaterialPropertyBlock _mpb = new MaterialPropertyBlock();
@@ -126,21 +237,29 @@ namespace Sango.Render
 
             /// <summary>
             /// 挂在本模型上的植被实例总数（纯数据实例，见 MapModels.PlantInstance）。
-            /// 大于 0 说明本模型每帧都要重建可见矩阵。
+            /// 大于 0 时由 DrawPlants 负责重建或复用可见矩阵。
             /// </summary>
             public int plantTotal;
 
             bool needUpdateMatrixes = false;
+            internal bool CanReusePlants => drawObject.Count == 0 && !needUpdateMatrixes;
 
             public void Add(IMapManageObject mapObject)
             {
+                if (drawObject.Contains(mapObject))
+                    return;
                 drawObject.Add(mapObject);
                 needUpdateMatrixes = true;
             }
 
             public void Remove(IMapManageObject mapObject)
             {
-                drawObject.Remove(mapObject);
+                if (drawObject.Remove(mapObject))
+                    needUpdateMatrixes = true;
+            }
+
+            public void MarkDirty()
+            {
                 needUpdateMatrixes = true;
             }
 
@@ -186,6 +305,10 @@ namespace Sango.Render
                     if (!mapManageObject.visible)
                         continue;
 
+                    GameObject go = mapManageObject.GetGameObject();
+                    if (go != null && !go.activeInHierarchy)
+                        continue;
+
                     Transform node = mapManageObject.transform;
                     Matrix4x4 mx = _matrixes[showCount];
                     mx.SetTRS(
@@ -193,6 +316,8 @@ namespace Sango.Render
                         node.rotation,
                         node.lossyScale
                         );
+                    if (hasLocalMatrix)
+                        mx = mx * localMatrix;
                     _matrixes[showCount] = mx;
                     showCount++;
                 }
@@ -218,7 +343,7 @@ namespace Sango.Render
 
             /// <summary>
             /// 本模型是否每帧都得重建可见矩阵。
-            /// 只要挂了植被（MapModels.PlantInstance）就必须每帧重建——相机一移动可见集合就变了；
+            /// 植被可见集变化时必须重建，镜头静止时由 DrawPlants 直接复用；
             /// GameObject 实例则只有超过一批上限时才需要，数量少的（城池、标注）沿用脏标记即可。
             /// </summary>
             private bool NeedRefreshEveryFrame
@@ -228,8 +353,7 @@ namespace Sango.Render
 
             /// <summary>
             /// 本帧绘制准备：先把视野内的 GameObject 实例写进矩阵缓冲。
-            /// 必须在 MapModels.DrawPlants 之前调用——它会重置 showCount 并从 [0] 开始写，
-            /// 而植被是往缓冲尾部追加的。
+            /// 纯静态植被由 DrawPlants 在可见集合发生变化时才调用。
             /// </summary>
             public void PrepareDraw()
             {
@@ -238,19 +362,22 @@ namespace Sango.Render
 
             /// <summary>
             /// 追加一个植被实例的变换矩阵（由 MapModels.DrawPlants 调用）。
-            /// 植被只绕 Y 轴旋转且等比缩放，所以每帧现算 TRS 比常驻存一整份 Matrix4x4（64B）更省内存：
-            /// 十几万棵植被存矩阵要多花约 6MB，而视野内通常只有几百棵，现算的开销可以忽略。
+            /// 植被只绕 Y 轴旋转且等比缩放。只为可见的植被生成矩阵，视野未变时直接复用。
             /// </summary>
             /// <param name="plant">植被实例数据</param>
             public void AppendPlant(PlantInstance plant)
             {
                 EnsureMatrixCapacity(showCount + 1);
 
-                _matrixes[showCount] = Matrix4x4.TRS(
-                    new Vector3(plant.posX, plant.posY, plant.posZ),
-                    Quaternion.Euler(0f, plant.rotY, 0f),
-                    new Vector3(plant.scale, plant.scale, plant.scale));
-                showCount++;
+                float angle = plant.rotY * Mathf.Deg2Rad;
+                float c = Mathf.Cos(angle) * plant.scale;
+                float s = Mathf.Sin(angle) * plant.scale;
+                _matrixes[showCount++] = new Matrix4x4
+                {
+                    m00 = c, m02 = s, m03 = plant.posX,
+                    m11 = plant.scale, m13 = plant.posY,
+                    m20 = -s, m22 = c, m23 = plant.posZ, m33 = 1
+                };
             }
 
             /// <summary>
@@ -270,24 +397,39 @@ namespace Sango.Render
                         {
                             // DrawMeshInstanced 没有起始偏移参数，只能拷一段出去
                             if (drawBatchBuffer == null || drawBatchBuffer.Length < n)
-                                drawBatchBuffer = new Matrix4x4[n];
+                                drawBatchBuffer = new Matrix4x4[MaxInstancesPerDraw];
                             System.Array.Copy(_matrixes, start, drawBatchBuffer, 0, n);
                             batch = drawBatchBuffer;
                         }
-                        Graphics.DrawMeshInstanced(mesh, 0, material, batch, n, _mpb, ShadowCastingMode.On, true, layer);
+                        Graphics.DrawMeshInstanced(mesh, 0, material, batch, n, _mpb, shadowCastingMode, receiveShadows, layer, null, LightProbeUsage.Off);
                     }
                 }
                 else
                 {
                     for (int i = 0; i < showCount; i++)
                     {
-                        Graphics.DrawMesh(mesh, _matrixes[i], material, layer);
+                        Graphics.DrawMesh(mesh, _matrixes[i], material, layer, null, 0, _mpb, shadowCastingMode, receiveShadows);
                     }
                 }
             }
         }
 
         public ModelInstanceData[] modelInstanceDatas;
+        // 原地图的 1..14 保留直接索引。扩展植被只按配置数量追加，跳过中间的标注、建筑等 ID。
+        internal const int BuiltinModelCount = 14;
+        readonly Dictionary<int, int> extraPlantSlots = new Dictionary<int, int>();
+
+        int ModelSlot(int id)
+        {
+            if (id <= BuiltinModelCount) return id > 0 ? id - 1 : -1;
+            return extraPlantSlots.TryGetValue(id, out int slot) ? slot : -1;
+        }
+
+        /// <summary>按模型资源路径索引的实例化合批桶（用于 modelId=0 的预制体，如内政地 4622.prefab）。</summary>
+        private readonly Dictionary<string, ModelInstanceData> assetInstanceDatas = new Dictionary<string, ModelInstanceData>(16);
+        private readonly List<ModelInstanceData> assetInstanceList = new List<ModelInstanceData>(16);
+
+        private static readonly HashSet<string> reportedBadModelAssets = new HashSet<string>();
 
         /// <summary>
         /// 已经报过"模型 Id 越界"的 modelId。
@@ -296,22 +438,123 @@ namespace Sango.Render
         static readonly System.Collections.Generic.HashSet<int> reportedBadModelId
             = new System.Collections.Generic.HashSet<int>();
 
+        ModelInstanceData GetOrCreateAssetInstanceData(string modelAsset)
+        {
+            if (string.IsNullOrEmpty(modelAsset))
+                return null;
+
+            ModelInstanceData data;
+            if (assetInstanceDatas.TryGetValue(modelAsset, out data))
+                return data;
+
+            GameObject obj = ObjectLoader.LoadObject<GameObject>(modelAsset);
+            if (obj == null)
+            {
+                if (reportedBadModelAssets.Add(modelAsset))
+                    Sango.Log.Warning($"*[地图模型]资源 {modelAsset} 加载失败，无法启用实例化渲染");
+                return null;
+            }
+
+            MeshFilter meshFilter = obj.GetComponentInChildren<MeshFilter>(true);
+            MeshRenderer renderer = obj.GetComponentInChildren<MeshRenderer>(true);
+            if (meshFilter == null || meshFilter.sharedMesh == null || renderer == null || renderer.sharedMaterial == null)
+            {
+                if (reportedBadModelAssets.Add(modelAsset))
+                    Sango.Log.Warning($"*[地图模型]资源 {modelAsset} 缺少 MeshFilter/MeshRenderer/Material，无法启用实例化渲染");
+                return null;
+            }
+
+            Material mat = renderer.sharedMaterial;
+            if (!mat.enableInstancing)
+                mat.enableInstancing = true;
+
+            Matrix4x4 localMx = obj.transform.worldToLocalMatrix * meshFilter.transform.localToWorldMatrix;
+            data = new ModelInstanceData
+            {
+                mesh = meshFilter.sharedMesh,
+                material = mat,
+                shadowCastingMode = renderer.shadowCastingMode,
+                receiveShadows = renderer.receiveShadows,
+                localMatrix = localMx,
+                hasLocalMatrix = localMx != Matrix4x4.identity,
+                layer = buildingInstanceLayer,
+                hasBuilding = true,
+                @object = obj
+            };
+
+            assetInstanceDatas[modelAsset] = data;
+            assetInstanceList.Add(data);
+            return data;
+        }
+
+        internal bool TryGetAssetInstanceData(string modelAsset, out ModelInstanceData data)
+        {
+            return assetInstanceDatas.TryGetValue(modelAsset, out data);
+        }
+
+        internal void RegisterAssetInstanceDataForTest(string modelAsset, ModelInstanceData data)
+        {
+            if (string.IsNullOrEmpty(modelAsset) || data == null)
+                return;
+            if (!assetInstanceDatas.ContainsKey(modelAsset))
+                assetInstanceList.Add(data);
+            assetInstanceDatas[modelAsset] = data;
+        }
+
+        ModelInstanceData GetInstanceDataForObject(IMapManageObject obj)
+        {
+            if (obj == null)
+                return null;
+
+            if (obj.modelId == 0 && !string.IsNullOrEmpty(obj.modelAsset))
+            {
+                ModelInstanceData assetData;
+                assetInstanceDatas.TryGetValue(obj.modelAsset, out assetData);
+                return assetData;
+            }
+
+            if (modelInstanceDatas == null)
+                return null;
+            int index = ModelSlot(obj.modelId);
+            if (index < 0 || index >= modelInstanceDatas.Length)
+                return null;
+            return modelInstanceDatas[index];
+        }
+
+        public void MarkInstanceDirty(IMapManageObject obj)
+        {
+            ModelInstanceData data = GetInstanceDataForObject(obj);
+            if (data != null)
+                data.MarkDirty();
+        }
+
         public void AddInstance(IMapManageObject obj)
         {
-            // 【下标边界】modelId 的合法范围是 1..14，对应 modelInstanceDatas 的下标 modelId - 1
-            // （见 Init 里的 new ModelInstanceData[14]）。
-            // 但地图数据里可能残留 0 或越界的 modelId（编辑器手改 / 旧版本地图 / Mod 地图），
-            // CreateModel 只挡了 modelId == 0，没挡上限，这类对象照样会进 staticObjects。
-            // 直接当下标用会抛 IndexOutOfRangeException。
-            // AddPlant（本文件 484-486）与植被绘制（768-769）早就是同样的边界写法，
-            // 这里补齐，保持一致。
+            if (obj == null) return;
+
+            if (obj.modelId == 0 && !string.IsNullOrEmpty(obj.modelAsset))
+            {
+                ModelInstanceData assetData = GetOrCreateAssetInstanceData(obj.modelAsset);
+                if (assetData == null)
+                    return;
+
+                assetData.Add(obj);
+                if (obj.objType != ObjTypePlant)
+                {
+                    assetData.hasBuilding = true;
+                    assetData.layer = buildingInstanceLayer;
+                }
+                return;
+            }
+
+            // 旧地图或模组可能残留未注册的模型 ID。
             if (modelInstanceDatas == null) return;
-            int index = obj.modelId - 1;
+            int index = ModelSlot(obj.modelId);
             if (index < 0 || index >= modelInstanceDatas.Length)
             {
                 // 报一次，方便顺着 objId / modelId 回查是哪张地图、哪条记录写错了
                 if (reportedBadModelId.Add(obj.modelId))
-                    Sango.Log.Warning($"*[地图模型]物件 objId={obj.objId} 的 modelId={obj.modelId} 不在 1..{modelInstanceDatas.Length} 范围内，已跳过实例化渲染");
+                    Sango.Log.Warning($"*[地图模型]物件 objId={obj.objId} 的 modelId={obj.modelId} 未注册，已跳过实例化渲染");
                 return;
             }
             ModelInstanceData data = modelInstanceDatas[index];
@@ -356,7 +599,7 @@ namespace Sango.Render
 
             buildingInstanceLayer = layer;
 
-            // ① 批量提交的模型实例
+            // ① 批量提交的模型实例（modelId 表 + 按资源路径分组的实例）
             if (modelInstanceDatas != null)
             {
                 for (int i = 0; i < modelInstanceDatas.Length; i++)
@@ -367,6 +610,15 @@ namespace Sango.Render
 
                     data.layer = layer;
                 }
+            }
+
+            for (int i = 0; i < assetInstanceList.Count; i++)
+            {
+                ModelInstanceData data = assetInstanceList[i];
+                if (data == null || !data.hasBuilding)
+                    continue;
+
+                data.layer = layer;
             }
 
             // ② 真实 GameObject 建筑（城池 / 关 / 港 / 设施 / 内政地）
@@ -395,11 +647,21 @@ namespace Sango.Render
 
         public void RemoveInstance(IMapManageObject obj)
         {
+            if (obj == null) return;
+
+            if (obj.modelId == 0 && !string.IsNullOrEmpty(obj.modelAsset))
+            {
+                ModelInstanceData assetData;
+                if (assetInstanceDatas.TryGetValue(obj.modelAsset, out assetData))
+                    assetData.Remove(obj);
+                return;
+            }
+
             // 同 AddInstance：退出到主菜单时会走
             // MapRender.Clear → MapModels.ClearAllModels → obj.visible = false
             // → MapObject.ClearModels → 本方法，模型 Id 非法的静态物件在这里越界崩溃。
             if (modelInstanceDatas == null) return;
-            int index = obj.modelId - 1;
+            int index = ModelSlot(obj.modelId);
             if (index < 0 || index >= modelInstanceDatas.Length) return;
             modelInstanceDatas[index].Remove(obj);
         }
@@ -423,27 +685,45 @@ namespace Sango.Render
             // 还是上一张图甚至默认值，用它算出来的网格会盖不全本图植被。
             // 所以分桶推迟到全部植被读完之后，且范围取自实例的实际包围盒，见 BuildPlantBuckets。
             plantCount = 0;
+            plantViewValid = false;
             plantDatas = null;
             plantBucketStart = null;
             plantBucketItems = null;
             plantBucketsDirty = false;
 
-            modelInstanceDatas = new ModelInstanceData[14];
+            assetInstanceDatas.Clear();
+            assetInstanceList.Clear();
+
+            var configs = GameData.Instance.ModelConfigs;
+            var extra = configs.FindAll(x => x.Id > BuiltinModelCount && x.modelType == ObjTypePlant);
+            extraPlantSlots.Clear();
+            modelInstanceDatas = new ModelInstanceData[BuiltinModelCount + extra.Count];
             for (int i = 0; i < modelInstanceDatas.Length; i++)
             {
-                ModelInstanceData instanceData = new ModelInstanceData();
-                // 重新加载地图时可能仍处于远景降级状态（MapRenderLod 不会再次翻转），
-                // 新房建实例要直接沿用当前层档位，否则建筑会退回 Default 层、描边又回来了
-                instanceData.layer = buildingInstanceLayer;
-                modelInstanceDatas[i] = instanceData;
+                ModelConfig config = i < BuiltinModelCount ? configs.Get(i + 1) : extra[i - BuiltinModelCount];
+                if (i >= BuiltinModelCount) extraPlantSlots.Add(config.Id, i);
+                bool isPlant = config != null && config.modelType == ObjTypePlant;
 
-                ModelConfig config = GameData.Instance.ModelConfigs.Get(i + 1);
+                ModelInstanceData instanceData = new ModelInstanceData();
+                // 植被自身 shader（Sango/tree_urp）自带按叶片贴图 Alpha Clip 的 OUTLINEPASS，
+                // 必须保持在 Default 层，避免被 URP Renderer 上无贴图的 outline.mat 覆盖成黑方块。
+                // 建筑类则沿用当前远景降级层档位（Building / BuildingNoOutLine）。
+                instanceData.hasBuilding = !isPlant;
+                instanceData.layer = isPlant ? 0 : buildingInstanceLayer;
+                instanceData.modelId = config != null ? config.Id : i + 1;
+                if (isPlant && TryGetDefaultPlantWind(instanceData.modelId, out PlantWindConfig windCfg))
+                    ApplyPlantWindToPropertyBlock(instanceData._mpb, windCfg);
+                modelInstanceDatas[i] = instanceData;
+                if (config == null || string.IsNullOrEmpty(config.model)) continue;
+
                 GameObject obj = ObjectLoader.LoadObject<GameObject>(config.model);
                 if (obj != null)
                 {
                     MeshFilter meshFilter = obj.GetComponentInChildren<MeshFilter>(true);
-                    instanceData.mesh = meshFilter.sharedMesh;
                     MeshRenderer renderer = obj.GetComponentInChildren<MeshRenderer>(true);
+                    if (meshFilter == null || !meshFilter.sharedMesh || renderer == null || !renderer.sharedMaterial)
+                        continue;
+                    instanceData.mesh = meshFilter.sharedMesh;
                     instanceData.material = renderer.sharedMaterial;
 
                     string name = instanceData.material.name;
@@ -616,8 +896,8 @@ namespace Sango.Render
         /// <param name="scale">缩放（植被是等比缩放，只用 Y 分量）</param>
         private void AddPlant(int modelId, Vector3 position, Vector3 rot, Vector3 scale)
         {
-            int index = modelId - 1;
-            if (index < 0 || index >= modelInstanceDatas.Length)
+            int index = ModelSlot(modelId);
+            if (index < 0 || index >= modelInstanceDatas.Length || modelInstanceDatas[index].hasBuilding)
                 return;
 
             if (plantDatas == null)
@@ -662,6 +942,7 @@ namespace Sango.Render
         /// <summary>释放全部植被实例数据与分桶索引。</summary>
         private void ClearPlants()
         {
+            plantViewValid = false;
             plantCount = 0;
             plantDatas = null;
             plantBucketStart = null;
@@ -669,8 +950,11 @@ namespace Sango.Render
             plantBucketsDirty = false;
 
             if (modelInstanceDatas == null) return;
-            for (int i = 0; i < modelInstanceDatas.Length; i++)
-                modelInstanceDatas[i].plantTotal = 0;
+            foreach (var data in modelInstanceDatas)
+            {
+                if (data.plantTotal > 0) data.showCount = 0;
+                data.plantTotal = 0;
+            }
         }
 
         public void InitModel(int id, Vector2Int coords, float height, Vector3 rot, Vector3 scale)
@@ -680,6 +964,7 @@ namespace Sango.Render
 
         public void ClearAllModels()
         {
+            poisonSprings.Clear();
             foreach (IMapManageObject o in staticObjects)
             {
                 o.visible = false;
@@ -690,6 +975,9 @@ namespace Sango.Render
             staticObjectsQuadTree.Clear();
             staticObjects.Clear();
             dynamicObjects.Clear();
+
+            assetInstanceDatas.Clear();
+            assetInstanceList.Clear();
 
             ClearPlants();
         }
@@ -861,16 +1149,55 @@ namespace Sango.Render
             // 再由植被往缓冲尾部追加，最后统一提交绘制。
             for (int i = 0; i < modelInstanceDatas.Length; i++)
             {
-                modelInstanceDatas[i].PrepareDraw();
+                if (modelInstanceDatas[i].plantTotal == 0)
+                    modelInstanceDatas[i].PrepareDraw();
+            }
+
+            for (int i = 0; i < assetInstanceList.Count; i++)
+            {
+                assetInstanceList[i].PrepareDraw();
             }
 
             DrawPlants(rect);
+            if (!MapRenderLod.IsFar)
+                poisonSprings.Draw(rect, map?.mapCamera?.camera);
 
             for (int i = 0; i < modelInstanceDatas.Length; i++)
             {
                 modelInstanceDatas[i].DrawMesh();
             }
 
+            for (int i = 0; i < assetInstanceList.Count; i++)
+            {
+                assetInstanceList[i].DrawMesh();
+            }
+
+        }
+
+        /// <summary>
+        /// 提前将平面方程除以法向量各分量绝对值之和。这样半边长为 r 的轴对齐立方体
+        /// 完全落在平面外的条件就是中心代入方程后小于 -r，无需逐棵跨到 Unity 原生代码。
+        /// </summary>
+        private void SetPlantPlanes(Matrix4x4 projection)
+        {
+            GeometryUtility.CalculateFrustumPlanes(projection, plantPlanes);
+            for (int i = 0; i < plantPlanes.Length; i++)
+            {
+                Vector3 n = plantPlanes[i].normal;
+                float norm = Mathf.Abs(n.x) + Mathf.Abs(n.y) + Mathf.Abs(n.z);
+                plantClip[i] = norm > 0 ? new Vector4(n.x, n.y, n.z, plantPlanes[i].distance) / norm : Vector4.zero;
+            }
+        }
+
+        private bool OutsidePlantView(in PlantInstance plant)
+        {
+            float edge = -PlantCullMargin * (1f + Mathf.Abs(plant.scale));
+            for (int i = 0; i < plantClip.Length; i++)
+            {
+                ref readonly Vector4 p = ref plantClip[i];
+                if (p.x * plant.posX + p.y * plant.posY + p.z * plant.posZ + p.w < edge) return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -889,6 +1216,25 @@ namespace Sango.Render
                 BuildPlantBuckets();
 
             if (plantBucketItems == null || plantBucketItems.Length == 0) return;
+
+            // 风动在 GPU 上完成。只要视口、相机和植被均未变化，就复用上一帧的矩阵。
+            var camera = map?.mapCamera?.camera;
+            var projection = camera ? camera.cullingMatrix : Matrix4x4.zero;
+            var view = new Vector4(rect.xMin, rect.yMin, rect.xMax, rect.yMax);
+            if (plantViewValid && plantViewRect.Equals(view) && plantProjection.Equals(projection))
+            {
+                bool canReuse = true;
+                foreach (var data in modelInstanceDatas)
+                    if (data.plantTotal > 0 && !data.CanReusePlants) { canReuse = false; break; }
+                if (canReuse) return;
+            }
+            foreach (var data in modelInstanceDatas)
+                if (data.plantTotal > 0) data.PrepareDraw();
+            plantViewValid = true;
+            plantViewRect = view;
+            plantProjection = projection;
+            bool useFrustum = camera != null;
+            if (useFrustum) SetPlantPlanes(projection);
 
             float minZ = rect.xMin - PlantCullMargin;
             float maxZ = rect.xMax + PlantCullMargin;
@@ -909,12 +1255,14 @@ namespace Sango.Render
                     int end = plantBucketStart[bucket + 1];
                     for (int i = plantBucketStart[bucket]; i < end; i++)
                     {
-                        PlantInstance plant = plantDatas[plantBucketItems[i]];
+                        ref readonly PlantInstance plant = ref plantDatas[plantBucketItems[i]];
                         if (plant.posZ < minZ || plant.posZ > maxZ) continue;
                         if (plant.posX < minX || plant.posX > maxX) continue;
 
-                        int index = plant.modelId - 1;
-                        if (index < 0 || index >= modelInstanceDatas.Length) continue;
+                        // 地图查询用的是含相机位置的外包矩形。再剔除斜视时的屏外角落，
+                        // 为边缘树冠、风摆和投影留出余量，不按距离抽掉可见的树。
+                        if (useFrustum && OutsidePlantView(in plant)) continue;
+                        int index = ModelSlot(plant.modelId);
                         modelInstanceDatas[index].AppendPlant(plant);
                     }
                 }
@@ -939,6 +1287,7 @@ namespace Sango.Render
         /// </summary>
         private void BuildPlantBuckets()
         {
+            plantViewValid = false;
             plantBucketsDirty = false;
 
             if (plantCount == 0)

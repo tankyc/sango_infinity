@@ -13,6 +13,12 @@
 
 namespace Sango.Core.Duel
 {
+    /// <summary>一击必杀已在对冲中演完，结算队列可以在本帧直接接到收场镜头。</summary>
+    internal interface IOpeningPassView
+    {
+        bool ResolveFtkOnContact { get; }
+    }
+
     /// <summary>
     /// 单挑表现层接口。对应 C++ Engine。
     /// 逻辑层通过本接口驱动表现，并通过本接口回收玩家的操作输入。
@@ -72,7 +78,7 @@ namespace Sango.Core.Duel
 
         /// <summary>
         /// 一击必杀**判定**演出：寒暄之后、真正结算之前播一次（对应的是一击必杀的判定阶段）。
-        /// ftkTeam &gt;= 0 表示判定命中，紧接着会调到 DuelFtk 播必杀演出（表现层应让两卡停留在中间承接）；
+        /// ftkTeam &gt;= 0 表示判定命中。卡牌在 DuelFtk 继续演出，骑马对冲已表现命中时只需结算。
         /// ftkTeam &lt; 0 表示没命中，表现层把卡牌归位，随后正常进入回合。
         /// 逻辑层会停在原地等这段表演播完（DuelIsAnimating），所以播多久由表现层决定。
         /// </summary>

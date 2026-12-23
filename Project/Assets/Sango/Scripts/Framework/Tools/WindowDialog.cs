@@ -140,7 +140,7 @@ public class WindowDialog
         DialogConfig ofn = new DialogConfig();
 
         ofn.structSize = Marshal.SizeOf(ofn);
-        ofn.filter = filter.Replace("|", "\0") + "\0";
+        ofn.filter = (filter ?? string.Empty).Replace("|", "\0") + "\0\0";
         ofn.fileTitle = new String(new char[MAX_FILE_LENGTH]);
         ofn.maxFileTitle = ofn.fileTitle.Length;
         ofn.initialDir = initDir;
@@ -149,46 +149,56 @@ public class WindowDialog
 
         // Create buffer for file names
         string fileNames = new String(new char[MAX_FILE_LENGTH]);
-        ofn.file = Marshal.StringToBSTR(fileNames);
+        IntPtr origFilePtr = Marshal.StringToBSTR(fileNames);
+        ofn.file = origFilePtr;
         ofn.maxFile = fileNames.Length;
 
         if (allowMultiSelect) {
             ofn.flags |= OFN_ALLOWMULTISELECT;
         }
 
-        if (GetOpenFileName(ofn)) {
-            List<string> selectedFilesList = new List<string>();
+        try {
+            if (GetOpenFileName(ofn)) {
+                List<string> selectedFilesList = new List<string>();
 
-            long pointer = (long)ofn.file;
-            string file = Marshal.PtrToStringAuto(ofn.file);
+                long pointer = (long)origFilePtr;
+                string file = Marshal.PtrToStringAuto(origFilePtr);
 
-            // Retrieve file names
-            while (file.Length > 0) {
-                selectedFilesList.Add(file);
+                // Retrieve file names
+                while (!string.IsNullOrEmpty(file)) {
+                    selectedFilesList.Add(file);
 
-                pointer += file.Length * 2 + 2;
-                ofn.file = (IntPtr)pointer;
-                file = Marshal.PtrToStringAuto(ofn.file);
-            }
-
-            if (selectedFilesList.Count == 1) {
-                // Only one file selected with full path
-                return selectedFilesList.ToArray();
-            }
-            else {
-                // Multiple files selected, add directory
-                string[] selectedFiles = new string[selectedFilesList.Count - 1];
-
-                for (int i = 0; i < selectedFiles.Length; i++) {
-                    selectedFiles[i] = selectedFilesList[0] + "\\" + selectedFilesList[i + 1];
+                    pointer += file.Length * 2 + 2;
+                    file = Marshal.PtrToStringAuto((IntPtr)pointer);
                 }
 
-                return selectedFiles;
+                if (selectedFilesList.Count == 1) {
+                    // Only one file selected with full path
+                    string picked = selectedFilesList[0];
+                    if (!string.IsNullOrEmpty(picked))
+                        lastOpenDir = Path.GetDirectoryName(picked);
+                    return selectedFilesList.ToArray();
+                }
+                else if (selectedFilesList.Count > 1) {
+                    // Multiple files selected, add directory
+                    lastOpenDir = selectedFilesList[0];
+                    string[] selectedFiles = new string[selectedFilesList.Count - 1];
+
+                    for (int i = 0; i < selectedFiles.Length; i++) {
+                        selectedFiles[i] = selectedFilesList[0] + "\\" + selectedFilesList[i + 1];
+                    }
+
+                    return selectedFiles;
+                }
+                return null;
+            }
+            else {
+                // "Cancel" pressed
+                return null;
             }
         }
-        else {
-            // "Cancel" pressed
-            return null;
+        finally {
+            Marshal.FreeBSTR(origFilePtr);
         }
 
 #else
@@ -237,7 +247,7 @@ public class WindowDialog
 
         DialogConfig ofn = new DialogConfig();
         ofn.structSize = Marshal.SizeOf(ofn);
-        ofn.filter = filter.Replace("|", "\0") + "\0";
+        ofn.filter = (filter ?? string.Empty).Replace("|", "\0") + "\0\0";
         ofn.filterIndex = 0;
         var chars = new char[256];
         var it = Path.GetFileName(fileName).GetEnumerator();

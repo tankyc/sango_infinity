@@ -3,7 +3,7 @@
     "Id": 1302,
     "Name": "历史·桃园结义",
     "Category": "History",
-    "Description": "【历史事件】刘备、关羽、张飞三人尚未结义、且此刻同在一座城时触发，桃园祭天结为异姓兄弟。\n\n【触发条件】\n· 三人都「还没有兄弟组」——用 PersonHasBrother + Expect=false 判定，口径是 Person.HasSwornBrother（剧本原设兄弟 BrotherId/Brother 与结义产物 BrotherList 都算），比两两比对 PersonRelation 更准；\n· 三人在同一座城——城池槽 Town 由 DerivedOfSlot 从「LiuBei.CurrentCity」派生，再让三人各自用 PersonBelongCheck + CitySlot 校验，所以不需要写死城 Id，人走到哪座城就在哪座城结义；\n· FireCountCompare==0 与 Trigger.Once 双保险，只播一次。\n\n【注意】\n· 如果希望「三人都在野」才触发，各自再加一条 PersonStateCheck(Wild) 即可（本事件没有强制，剧情上刘备已起兵时也能结义）；\n· 收尾用 Picture 指令播一张 CG（taoyuan_oath），资源放在 Content/Assets/EventPicture/ 下（png/jpg 均可，缺图时自动降级为只显示文字，不会中断事件）；\n· 若要把结义后的人直接并入某个势力，在效果里追加 PersonJoinForce（武将加入势力）；\n· 槽位用的是 Fixed 人物 Id（刘备 636 / 关羽 99 / 张飞 433），换剧本时按新剧本的人物 Id 调整。\n\n针对剧本：测试剧本-英雄集结（Id 999）；正式剧本里请确认三人 Id 与初始状态。",
+    "Description": "刘备、关羽、张飞都没有义兄弟，同在一城且都在野或同属刘备势力时结义。演出取材于 64 号事件包第 22 块（从 0 计）。",
     "Enabled": true,
     "Priority": 300,
     "Level": "Critical",
@@ -18,137 +18,162 @@
       "Chance": 100
     },
     "Slots": [
-      {
-        "Key": "LiuBei",
-        "Type": "Person",
-        "Source": "Fixed",
-        "SourceArg": "636",
-        "Optional": false,
-        "Label": "刘备"
-      },
-      {
-        "Key": "GuanYu",
-        "Type": "Person",
-        "Source": "Fixed",
-        "SourceArg": "99",
-        "Optional": false,
-        "Label": "关羽"
-      },
-      {
-        "Key": "ZhangFei",
-        "Type": "Person",
-        "Source": "Fixed",
-        "SourceArg": "433",
-        "Optional": false,
-        "Label": "张飞"
-      },
-      {
-        "Key": "Town",
-        "Type": "City",
-        "Source": "DerivedOfSlot",
-        "SourceArg": "LiuBei.CurrentCity",
-        "Optional": false,
-        "Label": "结义之地（随刘备当前所在城）"
-      }
+      {"Key": "LiuBei", "Type": "Person", "Source": "Fixed", "SourceArg": "636", "Optional": false, "Label": "刘备"},
+      {"Key": "GuanYu", "Type": "Person", "Source": "Fixed", "SourceArg": "99", "Optional": false, "Label": "关羽"},
+      {"Key": "ZhangFei", "Type": "Person", "Source": "Fixed", "SourceArg": "433", "Optional": false, "Label": "张飞"},
+      {"Key": "Town", "Type": "City", "Source": "DerivedOfSlot", "SourceArg": "LiuBei.CurrentCity", "Optional": false, "Label": "结义之地（随刘备当前所在城）"},
+      {"Key": "LiuForce", "Type": "Force", "Source": "DerivedOfSlot", "SourceArg": "LiuBei.BelongForce", "Optional": true}
     ],
     "Conditions": {
       "Type": "and",
       "Children": [
-        { "Type": "FireCountCompare", "Params": { "Op": "==", "Value": 0 } },
-
         {
-          "_note": "三人各自都还没有兄弟组（原设兄弟 + 结义产物都算）",
+          "Type": "FireCountCompare",
+          "Params": {
+            "Op": "==",
+            "Value": 1
+          }
+        },
+        {
           "Type": "PersonHasBrother",
-          "Params": { "Slot": "LiuBei", "Expect": false }
-        },
-        { "Type": "PersonHasBrother", "Params": { "Slot": "GuanYu", "Expect": false } },
-        { "Type": "PersonHasBrother", "Params": { "Slot": "ZhangFei", "Expect": false } },
-
-        {
-          "_note": "三人在同一座城：Town 由刘备当前所在城派生，其余两人比对自己所在的城",
-          "Type": "PersonBelongCheck",
-          "Params": { "Slot": "LiuBei", "Belong": "Any", "CitySlot": "Town" }
+          "Params": {
+            "Slot": "LiuBei",
+            "Expect": false
+          }
         },
         {
-          "Type": "PersonBelongCheck",
-          "Params": { "Slot": "GuanYu", "Belong": "Any", "CitySlot": "Town" }
+          "Type": "PersonHasBrother",
+          "Params": {
+            "Slot": "GuanYu",
+            "Expect": false
+          }
+        },
+        {
+          "Type": "PersonHasBrother",
+          "Params": {
+            "Slot": "ZhangFei",
+            "Expect": false
+          }
         },
         {
           "Type": "PersonBelongCheck",
-          "Params": { "Slot": "ZhangFei", "Belong": "Any", "CitySlot": "Town" }
+          "Params": {
+            "Slot": "LiuBei",
+            "Name": "刘备",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": null
+          }
+        },
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "GuanYu",
+            "Name": "关羽",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": null
+          }
+        },
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "ZhangFei",
+            "Name": "张飞",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": null
+          }
+        },
+        {
+          "Type": "or",
+          "Children": [
+            {
+              "Type": "and",
+              "Children": [
+                {
+                  "Type": "PersonStateCheck",
+                  "Params": {
+                    "Slot": "LiuBei",
+                    "State": "Wild"
+                  }
+                },
+                {
+                  "Type": "PersonStateCheck",
+                  "Params": {
+                    "Slot": "GuanYu",
+                    "State": "Wild"
+                  }
+                },
+                {
+                  "Type": "PersonStateCheck",
+                  "Params": {
+                    "Slot": "ZhangFei",
+                    "State": "Wild"
+                  }
+                }
+              ]
+            },
+            {
+              "Type": "and",
+              "Children": [
+                {
+                  "Type": "ForceGovernorIs",
+                  "Params": {
+                    "Slot": "LiuForce",
+                    "PersonSlot": "LiuBei"
+                  }
+                },
+                {
+                  "Type": "PersonInForce",
+                  "Params": {
+                    "Slot": "LiuBei",
+                    "ForceSlot": "LiuForce"
+                  }
+                },
+                {
+                  "Type": "PersonInForce",
+                  "Params": {
+                    "Slot": "GuanYu",
+                    "ForceSlot": "LiuForce"
+                  }
+                },
+                {
+                  "Type": "PersonInForce",
+                  "Params": {
+                    "Slot": "ZhangFei",
+                    "ForceSlot": "LiuForce"
+                  }
+                }
+              ]
+            }
+          ]
         }
       ]
     },
     "Stages": [
-      {
-        "Op": "TalkWindow",
-        "Params": {
-          "Text": "桃花盛开，落英缤纷。三人在 {:Town} 相遇，一见如故。"
-        }
-      },
-      {
-        "Op": "Talk",
-        "Params": {
-          "Slot": "ZhangFei",
-          "Style": "ClickPersonSay",
-          "Lines": [
-            { "Text": "此间有一桃园，花开正盛。明日当于园中祭告天地，我三人结为兄弟，协力同心，然后可图大事。" }
-          ]
-        }
-      },
-      {
-        "Op": "Talk",
-        "Params": {
-          "Slot": "GuanYu",
-          "Style": "ClickPersonSay",
-          "Lines": [{ "Text": "如此甚好，关某愿随二位。" }]
-        }
-      },
-      {
-        "Op": "Talk",
-        "Params": {
-          "Slot": "LiuBei",
-          "Style": "ClickPersonSay",
-          "Lines": [
-            { "Text": "念刘备、关羽、张飞，虽然异姓，既结为兄弟，则同心协力，救困扶危；上报国家，下安黎庶。" },
-            { "Text": "不求同年同月同日生，只愿同年同月同日死。皇天后土，实鉴此心。" }
-          ]
-        }
-      },
-      {
-        "Op": "Effect",
-        "Params": {
-          "Effects": [
-            {
-              "_note": "结义：写入兄弟组（BrotherId + 共享 BrotherList），之后自动享援助、不掉忠等收益",
-              "Type": "PersonSwornBrothers",
-              "Params": { "Slots": ["LiuBei", "GuanYu", "ZhangFei"] }
-            },
-            {
-              "Type": "SetFlag",
-              "Params": { "Flag": "SwornBrothersDone", "Value": true }
-            }
-          ]
-        }
-      },
-      {
-        "_note": "收尾 CG：图片放在 Content/Assets/EventPicture/taoyuan_oath.png，缺图时自动降级为只显示文字",
-        "Op": "Picture",
-        "Params": {
-          "Image": "taoyuan_oath",
-          "Title": "桃园结义",
-          "Text": "{:LiuBei}、{:GuanYu}、{:ZhangFei} 于 {:Town} 桃园祭告天地，结为异姓兄弟。\n不求同年同月同日生，只愿同年同月同日死。",
-          "MinSeconds": 2.0,
-          "PauseBgm": true
-        }
-      },
-      {
-        "Op": "Message",
-        "Params": {
-          "Text": "{:LiuBei}、{:GuanYu}、{:ZhangFei} 于 {:Town} 桃园结义！"
-        }
-      },
-      { "Op": "End" }
+      {"Op": "Camera", "Params": {"Slot": "Town", "Seconds": 0.55}},
+      {"Op": "Bgm", "Params": {"EveBgmId": 18}},
+      {"Op": "Wait", "Params": {"Seconds": 0.55}},
+      {"Op": "SceneChange", "Params": {"EveScene": 4, "Fade": 0.4}},
+      {"Op": "Se", "Params": {"EveSeId": 615, "Loop": true}},
+      {"Op": "TalkWindow", "Params": {"Text": "正值募兵，{:Town}市集人声鼎沸。刘备在榜前叹了口气，身后有人拍了拍他的肩。"}},
+      {"Op": "Se", "Params": {"EveSeId": 610}},
+      {"Op": "Talk", "Params": {"Slot": "ZhangFei", "Style": "ClickPersonSay", "Lines": [{"Text": "此间有一桃园，花开正盛。明日当于园中祭告天地，我三人结为兄弟，协力同心，然后可图大事。"}]}},
+      {"Op": "Talk", "Params": {"Slot": "GuanYu", "Style": "ClickPersonSay", "Lines": [{"Text": "如此甚好，关某愿随二位。"}]}},
+      {"Op": "Se", "Params": {"Action": "Stop"}},
+      {"Op": "Bgm", "Params": {"EveBgmId": 17}},
+      {"Op": "Se", "Params": {"EveSeId": 608, "Loop": true}},
+      {"Op": "SceneChange", "Params": {"EveScene": 0, "Fade": 0.4}},
+      {"Op": "Talk", "Params": {"Slot": "LiuBei", "Text": "我刘备，愿与二位同心救困，扶危济世。", "EveSeId": 606}},
+      {"Op": "Talk", "Params": {"Slot": "GuanYu", "Text": "关某今日立誓，与二位生死相托！", "EveSeId": 606}},
+      {"Op": "Talk", "Params": {"Slot": "ZhangFei", "Text": "俺张飞也一样！", "EveSeId": 606}},
+      {"Op": "Se", "Params": {"Action": "Stop"}},
+      {"Op": "Effect", "Params": {"Effects": [{"_note": "结义：写入兄弟组（BrotherId + 共享 BrotherList），之后自动享援助、不掉忠等收益", "Type": "PersonSwornBrothers", "Params": {"Slots": ["LiuBei", "GuanYu", "ZhangFei"]}},{"Type": "SetFlag", "Params": {"Flag": "SwornBrothersDone", "Value": true}}]}},
+      {"Op": "Picture", "Params": {"Image": "taoyuan_oath", "Title": "桃园结义", "Text": "{:LiuBei}、{:GuanYu}、{:ZhangFei} 于 {:Town} 桃园祭告天地，结为异姓兄弟。\n不求同年同月同日生，只愿同年同月同日死。", "MinSeconds": 2, "PauseBgm": false, "EvePicture": 15}},
+      {"Op": "SceneChange", "Params": {"EveScene": -1}},
+      {"Op": "Message", "Params": {"Text": "{:LiuBei}、{:GuanYu}、{:ZhangFei} 于 {:Town} 桃园结义！"}},
+      {"Op": "End"}
     ],
     "Variables": {}
   }

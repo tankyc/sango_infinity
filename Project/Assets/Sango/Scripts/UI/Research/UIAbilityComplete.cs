@@ -43,6 +43,7 @@ namespace Sango.UI
             base.OnOpen(ps);
 
             Ability ability = ps != null && ps.Length > 0 ? ps[0] as Ability : null;
+            if (ability != null) Sango.Core.San11.San11Sound.Play(35); // 5CE746
             if (nameLabel != null)
                 nameLabel.text = ability != null ? ability.Name : "新能力";
             if (kindLabel != null)

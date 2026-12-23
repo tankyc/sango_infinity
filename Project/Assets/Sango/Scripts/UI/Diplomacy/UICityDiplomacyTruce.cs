@@ -20,6 +20,7 @@ using Sango.Core; namespace Sango.UI
         public override void OnOpen()
         {
             currentSystem = GameSystem.GetSystem<CityDiplomacyTruce>();
+            if (currentSystem?.TargetCity?.BelongCorps == null) { Close(); return; }
             windowTitle.text = currentSystem.customTitleName;
             TargetCity = currentSystem.TargetCity;
             personItems.SetPerson(null);
@@ -42,8 +43,8 @@ using Sango.Core; namespace Sango.UI
         public void UpdateContent()
         {
             int count = currentSystem.personList.Count;
-            action_value.text = $"{count * 1}/{TargetCity.BelongCorps.ActionPoint}";
-            sureButton.interactable = count > 0;
+            action_value.text = $"{TargetCity.GetJobCostAP(CityJobType.Alliance)}/{TargetCity.BelongCorps.ActionPoint}";
+            sureButton.interactable = count > 0 && currentSystem.targetForces.Count > 0;
             Person actionPerson = count > 0 ? currentSystem.personList[0] : null;
             personItems.SetPerson(actionPerson);
             statusItem.SetPerson(actionPerson);
@@ -63,7 +64,7 @@ using Sango.Core; namespace Sango.UI
         public void OnSelectPerson()
         {
             GameSystem.GetSystem<PersonSelectSystem>().Start(TargetCity.freePersons,
-               currentSystem.personList, TargetCity.BelongCorps.ActionPoint, OnPersonChange, currentSystem.customTitleList, currentSystem.customTitleName);
+               currentSystem.personList, 1, OnPersonChange, currentSystem.customTitleList, currentSystem.customTitleName);
         }
 
         public virtual void OnPersonChange(List<Person> personList)

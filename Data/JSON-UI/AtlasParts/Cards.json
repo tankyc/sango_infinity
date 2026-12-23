@@ -1,0 +1,17 @@
+﻿{
+  "version": 1,
+  "mode": "patch",
+  "nodes": [
+    {"path":"","name":"AtlasCards","kind":"panel","pos":[0,0],"size":[439,122]},
+    {"path":"AtlasCards","name":"Card0","kind":"panel","pos":[-142,20],"size":[130,64]},
+    {"path":"AtlasCards/Card0","name":"Face","kind":"image","pos":[0,0],"size":[132,58],"sprite":"Assets/UI/AtlasTexture/4848-2/4848-2_12.png"},
+    {"path":"AtlasCards/Card0","name":"Name","kind":"ui.label","pos":[0,0],"size":[120,40],"text":"故事","fontSize":23,"textColor":"#FFEFCC","alignment":4,"outline":"TextOutline","outlineWidth":1,"outlineColor":"#241B14"},
+    {"path":"AtlasCards","name":"Card1","kind":"panel","pos":[0,20],"size":[130,64]},
+    {"path":"AtlasCards/Card1","name":"Face","kind":"image","pos":[0,0],"size":[132,58],"sprite":"Assets/UI/AtlasTexture/4848-2/4848-2_16.png"},
+    {"path":"AtlasCards/Card1","name":"Name","kind":"ui.label","pos":[0,0],"size":[120,40],"text":"道理","fontSize":23,"textColor":"#FFEFCC","alignment":4,"outline":"TextOutline","outlineWidth":1,"outlineColor":"#241B14"},
+    {"path":"AtlasCards","name":"Card2","kind":"panel","pos":[142,20],"size":[130,64]},
+    {"path":"AtlasCards/Card2","name":"Face","kind":"image","pos":[0,0],"size":[132,58],"sprite":"Assets/UI/AtlasTexture/4848-2/4848-2_8.png"},
+    {"path":"AtlasCards/Card2","name":"Name","kind":"ui.label","pos":[0,0],"size":[120,40],"text":"时节","fontSize":23,"textColor":"#FFEFCC","alignment":4,"outline":"TextOutline","outlineWidth":1,"outlineColor":"#241B14"},
+    {"path":"AtlasCards","name":"Note","kind":"ui.label","pos":[0,-36],"size":[430,32],"text":"故事、道理、时节三类话题牌","fontSize":17,"textColor":"#B9D5D4","alignment":4}
+  ]
+}

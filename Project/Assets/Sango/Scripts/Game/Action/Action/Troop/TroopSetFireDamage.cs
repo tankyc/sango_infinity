@@ -24,6 +24,8 @@ namespace Sango.Core.Action
 
         void OnFireAdd(SkillInstance skillInstance, Fire fire)
         {
+            // 剧本直接点燃的格子没有施法技能。
+            if (skillInstance?.master == null || fire == null) return;
             if (Force != null && skillInstance.master.BelongForce != Force) return;
             if (Troop != null && Troop != skillInstance.master) return;
 

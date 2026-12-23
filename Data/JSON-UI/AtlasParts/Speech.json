@@ -1,0 +1,10 @@
+﻿{
+  "version": 1,
+  "mode": "patch",
+  "nodes": [
+    {"path":"","name":"AtlasSpeech","kind":"panel","pos":[0,0],"size":[436,158]},
+    {"path":"AtlasSpeech","name":"Title","kind":"ui.label","pos":[-137,60],"size":[160,34],"text":"军议提案","fontSize":23,"textColor":"#F6D28B","alignment":3},
+    {"path":"AtlasSpeech","name":"Bubble","kind":"image","pos":[0,-10],"size":[416,118],"sprite":"Assets/UI/AtlasTexture/4848-2/4848-2_1.png"},
+    {"path":"AtlasSpeech","name":"Line","kind":"ui.label","pos":[0,-11],"size":[328,58],"text":"粮道未稳，宜先屯田。","fontSize":22,"textColor":"#412B18","alignment":4}
+  ]
+}

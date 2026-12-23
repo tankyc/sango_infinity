@@ -2433,11 +2433,43 @@ namespace Sango.UI
             Log.Info("打开头像选择窗口");
             Window.Instance.Open("window_create_person_image", snapshot.headIconID, (Action<int>)((headId) =>
             {
+                int prevHeadId = snapshot.headIconID;
                 snapshot.headIconID = headId;
+                TrySyncCustomCriticalImage(prevHeadId, headId);
                 RefreshImage();
                 // 容貌ID变更后刷新确认按钮状态
                 RefreshConfirmButton();
             }));
+        }
+
+        private void TrySyncCustomCriticalImage(int prevHeadId, int headId)
+        {
+            string cur = snapshot.image;
+            if (headId > 0 && !string.IsNullOrEmpty(Sango.Path.FindFile($"Assets/CriticalImage/{headId}.png")))
+            {
+                bool canReplace = string.IsNullOrEmpty(cur);
+                if (!canReplace)
+                {
+                    string stem = System.IO.Path.GetFileNameWithoutExtension(cur);
+                    if (int.TryParse(stem, out _) && stem == cur.Replace(".png", string.Empty))
+                        canReplace = true;
+                }
+                if (canReplace)
+                {
+                    snapshot.image = $"{headId}.png";
+                    if (imageInput != null)
+                        imageInput.SetTextWithoutNotify(snapshot.image);
+                }
+                return;
+            }
+
+            if (prevHeadId > 0 && !string.IsNullOrEmpty(cur)
+                && string.Equals(cur, $"{prevHeadId}.png", StringComparison.OrdinalIgnoreCase))
+            {
+                snapshot.image = string.Empty;
+                if (imageInput != null)
+                    imageInput.SetTextWithoutNotify(snapshot.image);
+            }
         }
 
         private void OnModelClick()

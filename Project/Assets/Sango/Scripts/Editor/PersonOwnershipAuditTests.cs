@@ -14,8 +14,12 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using Newtonsoft.Json;
 using NUnit.Framework;
 using Sango.Core;
+using Sango.Core.Player;
+using Sango.UI;
+using UnityEditor;
 
 namespace Sango.Tests.EditMode
 {
@@ -181,6 +185,142 @@ namespace Sango.Tests.EditMode
             if (belongCity != null && !belongCity.allTroops.Contains(troop))
                 belongCity.allTroops.Add(troop);
             return troop;
+        }
+
+        private static Person PrepareCustomPerson(Scenario scenario, int appearance, City assignedCity = null)
+        {
+            return PrepareCustomPerson(scenario, new PersonLib { Id = 20001, yearBorn = 180, appearance = appearance }, assignedCity);
+        }
+
+        private static Person PrepareCustomPerson(Scenario scenario, PersonLib template, City assignedCity = null)
+        {
+            scenario.Variables.EnableAgeAbilityFactor = false;
+            var addon = ShortScenario.FromInfo(scenario.Info, null);
+            var entry = ShortPerson.FormLib(template, addon);
+            if (assignedCity != null)
+            {
+                entry.BelongCityId = assignedCity.Id;
+                entry.BelongForceId = assignedCity.BelongForce?.Id ?? 0;
+                entry.state = (int)(entry.BelongForceId == 0 ? PersonStateType.Unemployed : PersonStateType.Normal);
+                addon.citySet.Add(new ShortCity { Id = assignedCity.Id, BelongCorpsId = assignedCity.BelongCorps?.Id ?? 0 });
+            }
+            addon.personSet.Add(entry);
+            typeof(Scenario).GetMethod("ApplyShortScenario", BindingFlags.Static | BindingFlags.NonPublic)
+                .Invoke(null, new object[] { scenario, addon });
+            Person person = scenario.personSet.Get(entry.Id);
+            person.OnScenarioPrepare(scenario);
+            PersonLifeCycle.EnsureSpawned(scenario);
+            return person;
+        }
+
+        [TestCase(LifeMode.Fictional, 210, 226)]
+        [TestCase(LifeMode.Virtual, 150, 166)]
+        public void TestCustomAppearance_UnrestrictedStartsAtSixteenAndAgesAfterReload(LifeMode mode, int birth, int appearance)
+        {
+            Scenario scenario = CreateTestScenario();
+            scenario.Info.lifeMode = (int)mode;
+            CreateCity(scenario, 1, "许昌", null, null);
+            var template = new PersonLib { Id = 20001, yearBorn = birth, appearance = appearance };
+            Person person = PrepareCustomPerson(scenario, template);
+            Assert.AreEqual(16, person.Age);
+            Assert.AreEqual(0, person.yearDead);
+            Assert.AreEqual(birth, template.yearBorn);
+            Assert.AreEqual(appearance, person.appearance);
+
+            scenario.Info.year++;
+            person.OnYearStart(scenario);
+            Assert.AreEqual(17, person.Age);
+            // 序列化五维会读取成长类型，测试场景没有加载全局武将库。
+            var growth = new AttributeChangeType { Id = 5 };
+            foreach (var stat in new[] { person.command, person.strength, person.intelligence, person.politics, person.glamour })
+                stat.changeType = growth;
+            person.OnScenarioSave(scenario);
+            var restored = JsonConvert.DeserializeObject<Person>(JsonConvert.SerializeObject(person));
+            restored.OnScenarioPrepare(scenario);
+            Assert.AreEqual(17, restored.Age);
+        }
+
+        [TestCase(LifeMode.Historical, 201, PersonStateType.Invalid)]
+        [TestCase(LifeMode.Longevity, 201, PersonStateType.Invalid)]
+        [TestCase(LifeMode.Historical, 200, PersonStateType.Invisible)]
+        [TestCase(LifeMode.Historical, 199, PersonStateType.Invisible)]
+        [TestCase(LifeMode.Historical, 0, PersonStateType.Invisible)]
+        [TestCase(LifeMode.Fictional, 201, PersonStateType.Invisible)]
+        [TestCase(LifeMode.Virtual, 201, PersonStateType.Invisible)]
+        public void TestCustomAppearance_Unassigned(LifeMode mode, int appearance, PersonStateType expected)
+        {
+            Scenario scenario = CreateTestScenario();
+            scenario.Info.lifeMode = (int)mode;
+            City city = CreateCity(scenario, 1, "许昌", null, null);
+            Person person = PrepareCustomPerson(scenario, appearance);
+
+            Assert.AreEqual(expected, (PersonStateType)person.state);
+            if (mode == LifeMode.Historical || mode == LifeMode.Longevity)
+                Assert.AreEqual(20, person.Age);
+            Assert.IsFalse(city.wildPersons.Contains(person));
+            if (expected == PersonStateType.Invalid)
+            {
+                Assert.IsNull(person.CurrentCity);
+                Assert.IsFalse(city.invisiblePersons.Contains(person));
+                scenario.Info.year = appearance;
+                person.OnYearStart(scenario);
+            }
+            Assert.AreEqual(PersonStateType.Invisible, (PersonStateType)person.state);
+            Assert.AreSame(city, person.CurrentCity);
+            Assert.IsTrue(city.invisiblePersons.Contains(person));
+        }
+
+        [Test]
+        public void TestCustomAppearance_AssignedToEmptyCityRemainsWild()
+        {
+            Scenario scenario = CreateTestScenario();
+            scenario.Info.lifeMode = (int)LifeMode.Historical;
+            City city = CreateCity(scenario, 1, "许昌", null, null);
+            Person person = PrepareCustomPerson(scenario, 201, city);
+
+            Assert.IsTrue(person.IsWild);
+            Assert.AreEqual(16, person.Age);
+            Assert.AreSame(city, person.CurrentCity);
+            Assert.IsTrue(city.wildPersons.Contains(person));
+        }
+
+        [TestCase(LifeMode.Historical, 201)]
+        [TestCase(LifeMode.Longevity, 190)]
+        public void TestCustomAppearance_AssignedToForceRemainsInService(LifeMode mode, int appearance)
+        {
+            Scenario scenario = CreateTestScenario();
+            scenario.Info.lifeMode = (int)mode;
+            CreateForceAndCorps(scenario, 1, "魏", 1, out Force force, out Corps corps);
+            City city = CreateCity(scenario, 1, "许昌", force, corps);
+            var template = new PersonLib { Id = 20001, yearBorn = 170, yearDead = 230, appearance = appearance };
+            Person person = PrepareCustomPerson(scenario, template, city);
+
+            Assert.AreEqual(PersonStateType.Normal, (PersonStateType)person.state);
+            Assert.AreEqual(16, person.Age);
+            Assert.AreEqual(60, person.yearDead - person.yearBorn);
+            Assert.AreEqual(230, template.yearDead);
+            Assert.AreSame(force, person.BelongForce);
+            Assert.IsTrue(city.allPersons.Contains(person));
+        }
+
+        [Test]
+        public void TestCustomAppearance_ParentsCannotBringAdultChildInEarly()
+        {
+            Scenario scenario = CreateTestScenario();
+            scenario.Variables.lifeMode = (int)LifeMode.Historical;
+            CreateForceAndCorps(scenario, 1, "魏", 1, out Force force, out Corps corps);
+            City city = CreateCity(scenario, 1, "许昌", force, corps);
+            Person child = PrepareCustomPerson(scenario, 201);
+            Assert.GreaterOrEqual(child.Age, 16);
+            Person wild = new Person { state = (int)PersonStateType.Unemployed, CurrentCity = city };
+            Person serving = CreateServicePerson(scenario, 2, "父", city, corps);
+            wild.sonList.Add(child);
+            serving.sonList.Add(child);
+
+            wild.OnYearStart(scenario);
+            serving.OnForceTurnStart(scenario);
+            Assert.AreEqual(PersonStateType.Invalid, (PersonStateType)child.state);
+            Assert.IsNull(child.CurrentCity);
         }
 
         /// <summary>
@@ -546,8 +686,31 @@ namespace Sango.Tests.EditMode
             Assert.AreSame(aHeldByB, exchange.RequestCaptive, "RequestCaptive 应挑中 B 关押的 A 势力俘虏夏侯霸，而非 C 关押的张辽");
             Assert.IsTrue(exchange.CanPerform());
 
+            var ransom = new CityDiplomacyRansom { TargetCity = cityA };
+            CollectionAssert.AreEquivalent(new[] { aHeldByB, aHeldByC }, ransom.GetCandidates(true));
+            ransom.SelectCaptive(true, aHeldByB);
+            Assert.AreSame(forceB, ransom.OtherForce, "随军俘虏应按部队所属势力交涉");
+            CollectionAssert.AreEqual(new[] { bHeldByA }, ransom.GetCandidates(false));
+            ransom.SelectCaptive(false, bHeldByA);
+            ransom.SelectCaptive(true, aHeldByC);
+            Assert.AreSame(forceC, ransom.OtherForce);
+            Assert.IsNull(ransom.OfferCaptive, "换势力时应清掉旧的交换人选");
+            Assert.IsEmpty(ransom.GetCandidates(false));
+
+            var swap = new CityDiplomacyExchange { TargetCity = cityA };
+            CollectionAssert.AreEqual(new[] { bHeldByA }, swap.GetCandidates(false));
+            swap.SelectCaptive(false, bHeldByA);
+            CollectionAssert.AreEqual(new[] { aHeldByB }, swap.GetCandidates(true));
+            var wrongHolder = new DiplomacyActionExchange(forceA, forceB, diplomatA, 1000, bHeldByA, aHeldByC);
+            wrongHolder.PerformWithoutCheck(true);
+            Assert.IsTrue(bHeldByA.IsPrisoner && aHeldByC.IsPrisoner, "不能放走由第三方关押的俘虏");
+            Assert.AreEqual(5000, cityA.gold);
+
             exchange.PerformWithoutCheck(true);
 
+            Assert.AreEqual(4000, cityA.gold);
+            Assert.AreEqual(6000, cityB.gold);
+            Assert.AreEqual(5000, cityC.gold);
             Assert.IsFalse(bHeldByA.IsPrisoner);
             Assert.AreSame(cityA, bHeldByA.CurrentCity, "#10 交换释放应从关押城许昌出发走回成都");
             Assert.AreEqual((int)MissionType.PersonReturn, bHeldByA.missionType);
@@ -738,7 +901,195 @@ namespace Sango.Tests.EditMode
             Assert.IsNotNull(redeem);
             Assert.IsNull(redeem.OfferCaptive, "纯赎回任务不应凭空出现交还筹码");
             Assert.AreSame(requestCaptive, redeem.RequestCaptive);
+            Assert.IsNull(manager.CreateDiplomacyAction(DiplomacyActionType.Exchange, forceA, forceB, diplomatA, 1000,
+                999, offerCaptive.Id), "丢失索要对象时不得改成单向放人");
             Assert.AreEqual(0, GovernanceValidator.ValidateAll(scenario, repair: false));
+        }
+
+        [TestCase(1732, false, true)]
+        [TestCase(0, true, true)]
+        [TestCase(250, true, true)]
+        [TestCase(1732, false, false)]
+        [TestCase(250, true, false)]
+        public void TestDiplomacyExchangeMission_SettlesAgreedGoldOnlyOnce(int amount, bool swap, bool accept)
+        {
+            Scenario scenario = CreateTestScenario();
+            CreateForceAndCorps(scenario, 1, "魏", 1, out Force a, out Corps ca);
+            CreateForceAndCorps(scenario, 2, "蜀", 2, out Force b, out Corps cb);
+            City capital = CreateCity(scenario, 1, "许昌", a, ca);
+            City destination = CreateCity(scenario, 2, "成都", b, cb);
+            City payer = CreateCity(scenario, 3, "长安", a, ca);
+            ConnectCities(capital, payer);
+            ConnectCities(payer, destination);
+            a.mGovernor = CreateServicePerson(scenario, 1, "曹操", capital, ca, PersonStateType.Governor);
+            b.mGovernor = CreateServicePerson(scenario, 2, "刘备", destination, cb, PersonStateType.Governor);
+            Person envoy = CreateServicePerson(scenario, 3, "荀彧", payer, ca);
+            Person request = CreateServicePerson(scenario, 4, "夏侯霸", payer, ca);
+            Person offer = CreateServicePerson(scenario, 5, "黄忠", destination, cb);
+            Person other = CreateServicePerson(scenario, 6, "张辽", payer, ca);
+            PersonStateSystem.ToCaptive(other, destination);
+            PersonStateSystem.ToCaptive(request, destination);
+            PersonStateSystem.ToCaptive(offer, payer);
+            payer.freePersons.Add(envoy);
+
+            var command = new CityDiplomacyRansom { TargetCity = payer, gold = amount };
+            command.personList.Add(envoy);
+            Assert.IsTrue(command.IsValid);
+            Assert.IsNull(command.CreateAction(), "必须先指定赎回对象");
+            command.SelectCaptive(true, request);
+            if (swap) command.SelectCaptive(false, offer);
+            var manager = new DiplomacyManager();
+            var action = command.CreateAction();
+            Assert.IsNotNull(action);
+            Assert.IsTrue(manager.DispatchDiplomat(action));
+            Assert.AreEqual(amount, envoy.missionParams3);
+            Assert.AreEqual(request.Id, envoy.missionParams4);
+            Assert.AreEqual(swap ? offer.Id : 0, envoy.missionParams5);
+            Assert.AreEqual(5000, payer.gold, "出发时不扣款");
+
+            for (int i = 0; i < 2; i++)
+                manager.ExecuteDiplomacyMission(accept, envoy, DiplomacyActionType.Exchange, b,
+                    envoy.missionParams3, envoy.missionParams4, envoy.missionParams5);
+            int paid = accept ? amount : 0;
+            Assert.AreEqual(5000 - paid, payer.gold);
+            Assert.AreEqual(5000 + paid, destination.gold);
+            Assert.AreEqual(5000, capital.gold);
+            Assert.AreEqual(!accept, request.IsPrisoner);
+            Assert.AreEqual(!swap || !accept, offer.IsPrisoner);
+            Assert.IsTrue(other.IsPrisoner);
+        }
+
+        [Test]
+        public void TestDiplomacyExchange_InvalidOfferCannotReleaseOrCharge()
+        {
+            Scenario scenario = CreateTestScenario();
+            CreateForceAndCorps(scenario, 1, "魏", 1, out Force a, out Corps ca);
+            CreateForceAndCorps(scenario, 2, "蜀", 2, out Force b, out Corps cb);
+            City home = CreateCity(scenario, 1, "许昌", a, ca);
+            City away = CreateCity(scenario, 2, "成都", b, cb);
+            ConnectCities(home, away);
+            a.mGovernor = CreateServicePerson(scenario, 1, "曹操", home, ca, PersonStateType.Governor);
+            b.mGovernor = CreateServicePerson(scenario, 2, "刘备", away, cb, PersonStateType.Governor);
+            Person envoy = CreateServicePerson(scenario, 3, "荀彧", home, ca);
+            Person request = CreateServicePerson(scenario, 4, "夏侯霸", home, ca);
+            Person offer = CreateServicePerson(scenario, 5, "黄忠", away, cb);
+            PersonStateSystem.ToCaptive(request, away);
+            PersonStateSystem.ToCaptive(offer, home);
+            var action = new DiplomacyActionExchange(a, b, envoy, 900, offer, request);
+            Assert.IsTrue(action.CanPerform());
+            home.gold = 899;
+            Assert.IsFalse(new DiplomacyManager().DispatchDiplomat(action));
+            action.PerformWithoutCheck(true);
+            Assert.AreEqual(899, home.gold);
+            Assert.AreEqual(5000, away.gold);
+            Assert.IsTrue(request.IsPrisoner && offer.IsPrisoner);
+
+            home.gold = 5000;
+            PersonStateSystem.Release(offer, home);
+            action.PerformWithoutCheck(true);
+            Assert.IsTrue(request.IsPrisoner, "交换人选已获释，不能再放另一人");
+            Assert.AreEqual(5000, home.gold);
+            Assert.AreEqual(5000, away.gold);
+        }
+
+        [Test]
+        public void TestDiplomacyExchangeWindows_ShowPlayersPerspectiveAndClearOldCard()
+        {
+            Scenario scenario = CreateTestScenario();
+            CreateForceAndCorps(scenario, 1, "魏", 1, out Force a, out Corps ca);
+            CreateForceAndCorps(scenario, 2, "蜀", 2, out Force b, out Corps cb);
+            City home = CreateCity(scenario, 1, "许昌", a, ca);
+            City away = CreateCity(scenario, 2, "成都", b, cb);
+            ConnectCities(home, away);
+            a.mGovernor = CreateServicePerson(scenario, 1, "曹操", home, ca, PersonStateType.Governor);
+            b.mGovernor = CreateServicePerson(scenario, 2, "刘备", away, cb, PersonStateType.Governor);
+            Person envoy = CreateServicePerson(scenario, 3, "荀彧", home, ca);
+            Person request = CreateServicePerson(scenario, 4, "夏侯霸", home, ca);
+            Person offer = CreateServicePerson(scenario, 5, "黄忠", away, cb);
+            PersonStateSystem.ToCaptive(request, away);
+            PersonStateSystem.ToCaptive(offer, home);
+            home.freePersons.Add(envoy);
+            const string path = "Assets/Mods/Content/Assets/UI/Prefab/window_city_diplomacy_exchange";
+            var form = AssetDatabase.LoadAssetAtPath<UICityDiplomacyExchange>(path + ".prefab");
+            Assert.AreSame(form, form.confirm.onClick.GetPersistentTarget(0));
+            Assert.AreEqual(nameof(form.OnSelectRequest), form.requestButton.onClick.GetPersistentMethodName(0));
+            Assert.AreEqual(nameof(form.OnSelectOffer), form.offerButton.onClick.GetPersistentMethodName(0));
+            Assert.AreEqual(nameof(form.OnGoldSliderValueChanged), form.goldSlider.onValueChanged.GetPersistentMethodName(0));
+            var window = UnityEngine.Object.Instantiate(form);
+            var dialog = UnityEngine.Object.Instantiate(
+                AssetDatabase.LoadAssetAtPath<UICityDiplomacyPlayerCheckDialog>(path + "_check.prefab"));
+            try
+            {
+                var command = new CityDiplomacyRansom { TargetCity = home };
+                window.OnOpen(command);
+                Assert.IsFalse(window.confirm.interactable);
+                Assert.IsFalse(window.offerButton.interactable);
+                command.personList.Add(envoy);
+                command.SelectCaptive(true, request);
+                window.Refresh();
+                Assert.AreEqual(b.Name, window.target.text);
+                Assert.AreEqual("10日", window.days.text);
+                Assert.IsTrue(window.offerButton.interactable);
+                Assert.IsFalse(window.confirm.interactable);
+                command.SelectCaptive(false, offer);
+                window.Refresh();
+                Assert.IsTrue(window.confirm.interactable, "零金换人可派遣");
+                window.OnGoldSliderValueChanged(0.46f);
+                Assert.AreEqual("2300/5000", window.gold.text);
+                var action = command.CreateAction();
+                window.OnClearOffer();
+                Assert.IsNull(command.CreateAction().OfferCaptive);
+                Assert.IsTrue(window.offer.empty.gameObject.activeSelf);
+
+                dialog.OnOpen(DiplomacyActionType.Exchange, envoy, b, 2300, null, null, action);
+                Assert.AreEqual("黄忠", dialog.returning.portrait.name.text);
+                Assert.AreEqual("夏侯霸", dialog.releasing.portrait.name.text);
+                Assert.AreEqual("+2300 金", dialog.gold.text);
+                Assert.IsTrue(dialog.returning.stats.gameObject.activeSelf);
+
+                action.SetCaptives(null, request);
+                dialog.OnOpen(DiplomacyActionType.Exchange, envoy, b, 2300, null, null, action);
+                Assert.AreEqual("赎回俘虏", dialog.windowTitle.text);
+                Assert.IsFalse(dialog.returning.stats.gameObject.activeSelf);
+                Assert.IsTrue(dialog.returning.empty.gameObject.activeSelf);
+                Assert.IsEmpty(dialog.returning.portrait.name.text);
+                Assert.AreEqual("夏侯霸", dialog.releasing.portrait.name.text);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(window.gameObject);
+                UnityEngine.Object.DestroyImmediate(dialog.gameObject);
+            }
+        }
+
+        [TestCase(false, true, 7000)]
+        [TestCase(true, true, 1000)]
+        [TestCase(false, false, 1000)]
+        public void TestDiplomacyExchange_OnlyOldAIMissionsRecoverPrepayment(bool player, bool legacy, int expectedGold)
+        {
+            Scenario scenario = CreateTestScenario();
+            CreateForceAndCorps(scenario, 1, "魏", 1, out Force a, out Corps ca);
+            CreateForceAndCorps(scenario, 2, "蜀", 2, out Force b, out Corps cb);
+            a.IsPlayer = player;
+            City home = CreateCity(scenario, 1, "许昌", a, ca);
+            City stop = CreateCity(scenario, 2, "长安", a, ca);
+            City next = CreateCity(scenario, 3, "汉中", b, cb);
+            City away = CreateCity(scenario, 4, "成都", b, cb);
+            ConnectCities(home, stop);
+            ConnectCities(stop, next);
+            ConnectCities(next, away);
+            Person envoy = CreateServicePerson(scenario, 3, "荀彧", home, ca);
+            home.gold = 1000;
+            envoy.SetMission(MissionType.PersonDiplomacy, away, 3, b.Id, (int)DiplomacyActionType.Exchange, 6000, 4, 0);
+            if (legacy)
+                typeof(Person).GetProperty(nameof(Person.exchangePaymentCityId)).SetValue(envoy, null);
+            envoy.UpdateMission(scenario);
+            envoy.UpdateMission(scenario);
+            Assert.AreSame(next, envoy.CurrentCity);
+            Assert.AreEqual(home.Id, envoy.exchangePaymentCityId);
+            Assert.AreEqual(expectedGold, home.gold);
+            envoy.ClearMission();
+            Assert.IsNull(envoy.exchangePaymentCityId);
         }
     }
 }

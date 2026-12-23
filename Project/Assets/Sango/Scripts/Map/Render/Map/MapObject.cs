@@ -538,7 +538,8 @@ namespace Sango.Render
         {
             if (instanceFlag)
             {
-                manager.mapModels.AddInstance(this);
+                if (manager != null && manager.mapModels != null)
+                    manager.mapModels.AddInstance(this);
                 return;
             }
 
@@ -584,7 +585,8 @@ namespace Sango.Render
         {
             if (instanceFlag)
             {
-                manager.mapModels.RemoveInstance(this);
+                if (manager != null && manager.mapModels != null)
+                    manager.mapModels.RemoveInstance(this);
                 return;
             }
 
@@ -616,6 +618,9 @@ namespace Sango.Render
 
         public void OnDisable()
         {
+            if (instanceFlag && manager != null && manager.mapModels != null)
+                manager.mapModels.MarkInstanceDirty(this);
+
             if(MapEditor.IsEditOn)
             {
                 if(isAdded && manager != null)
@@ -634,6 +639,9 @@ namespace Sango.Render
 
         public void OnEnable()
         {
+            if (instanceFlag && manager != null && manager.mapModels != null)
+                manager.mapModels.MarkInstanceDirty(this);
+
             if (MapEditor.IsEditOn)
             {
                 if (!isAdded && manager != null)

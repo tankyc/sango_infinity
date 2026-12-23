@@ -622,17 +622,6 @@ namespace Sango.Core
             }
         }
 
-        struct MoveCostData
-        {
-            public Cell dest;
-            public Cell src;
-            public int cost;
-            public MoveCostData(Cell cell, Cell src, int c)
-            {
-                dest = cell; cost = c; this.src = src;
-            }
-        }
-
         /// <summary>
         /// 获取移动范围
         /// </summary>
@@ -760,15 +749,19 @@ namespace Sango.Core
 
         void GetMovePathCore(Troop troop, Cell dest, List<Cell> cellList)
         {
-            //Cell c = dest;
-            //while (c != null)
-            //{
-            //    cellList.Insert(0, c);
-            //    if (came_from.TryGetValue(c, out Cell parent))
-            //        c = parent;
-            //    else
-            //        c = null;
-            //}
+            cellList.Clear();
+            if (dest == null || (dest != troop.cell && !troop.MoveRange.Contains(dest)))
+                return;
+
+            // 毒泉附近直接做有移动力约束的搜索。免疫只去掉风险，仍要支付正常地形消耗。
+            // 其余区域沿用快速寻路，避免为普通移动展开整片范围。
+            foreach (Cell cell in troop.MoveRange)
+            {
+                if (cell.TerrainType == null || !cell.TerrainType.IsPoisonSpring) continue;
+                FindSaferMovePath(troop, dest, cellList);
+                return;
+            }
+
             // 【性能】原实现每次调用都现建一个捕获 troop 的闭包 + 一个 CellCheck 委托
             // （Profiler: Map.GetMovePath 152 B/次）。GetMovePath 在部队移动与 AI 试走里是高频调用，
             // 这里把 troop 放进字段、过滤器缓存成实例委托，全程只在首次调用时分配一次。
@@ -778,6 +771,62 @@ namespace Sango.Core
             movePathFilterTroop = troop;
             GetDirectPath(troop.cell, dest, cellList, movePathFilter);
             movePathFilterTroop = null;
+        }
+
+        // 同一格可能有两条都要保留的路：绕行安全但费移动力，穿毒危险却够得着终点。
+        // 用不可变的父节点下标回溯，避免后来的捷径覆盖先前绕行的前缀。
+        readonly List<(Cell cell, int parent, int spent, int depth)> moveSteps = new List<(Cell, int, int, int)>(128);
+        readonly PriorityQueue<int, int> moveQueue = new PriorityQueue<int, int>(128, new LowPriorit());
+
+        void FindSaferMovePath(Troop troop, Cell dest, List<Cell> path)
+        {
+            bool player = troop.IsPlayerControl;
+            bool respectFog = player && FogIntel.IsActive;
+            int land = player ? troop.GetRemainingMoveAbility(false) : troop.landMoveAbility;
+            int water = player ? troop.GetRemainingMoveAbility(true) : troop.waterMoveAbility;
+            moveSteps.Clear();
+            moveQueue.Clear();
+            minCostSoFar.Clear();
+            foreach (Cell cell in troop.MoveRange)
+                minCostSoFar[cell] = int.MaxValue;
+            minCostSoFar[troop.cell] = 0;
+            moveSteps.Add((troop.cell, -1, 0, 0));
+            moveQueue.Enqueue(0, 0);
+
+            // 按实际消耗 + 风险出队。进入同一格的增量固定，后生成的路径只有更省
+            // 移动力时才值得保留。范围外不展开，队列和回溯表跨次复用。
+            while (moveQueue.TryDequeue(out int index, out int score))
+            {
+                var current = moveSteps[index];
+                if (current.cell == dest)
+                {
+                    for (int i = index; i >= 0; i = moveSteps[i].parent)
+                        path.Add(moveSteps[i].cell);
+                    path.Reverse();
+                    return;
+                }
+                if (current.depth >= MaxMoveRangeDepth) continue;
+                for (int i = 0; i < 6; i++)
+                {
+                    Cell next = current.cell.GetNeighbor(i);
+                    if (next == null || !minCostSoFar.TryGetValue(next, out int best)
+                        || !next.moveAble || !next.CanMove(troop) || !next.CanPassThrough(troop, respectFog))
+                        continue;
+                    int budget = next.IsWater ? water : land;
+                    if (current.spent >= budget) continue;
+                    int cost = troop.MoveCost(next);
+                    if (cost < 0) continue;
+                    int spent = current.spent + cost;
+                    if (spent >= best) continue;
+                    // 控制区只能作为终点，实际进入时会用尽剩余移动力。
+                    if (IsZOC(troop, next, respectFog) ? next != dest : spent > budget)
+                        continue;
+
+                    minCostSoFar[next] = spent;
+                    moveSteps.Add((next, index, spent, current.depth + 1));
+                    moveQueue.Enqueue(moveSteps.Count - 1, score + cost + PathAlignment.PoisonPenalty(troop, next));
+                }
+            }
         }
 
         /// <summary>
@@ -995,7 +1044,7 @@ namespace Sango.Core
         /// "路上有没有敌人挡着"另判 <see cref="Cell.CanPassThrough"/>）。
         ///
         /// 【代价】每格取 <see cref="Troop.MoveCost"/>（水格用 <c>WaterTroopType</c>、
-        /// 陆格用 <c>LandTroopType</c> 的消耗），起点代价为 0。
+        /// 陆格用 <c>LandTroopType</c> 的消耗），未免疫时另计毒泉风险，起点代价为 0。
         ///
         /// 【与 <see cref="GetDirectMovePath"/> 的区别 · 关键】
         ///   · 那个是"先到先得"的近似 A*：`if (!next._isChecked)` 就入队，**从不做代价松弛**
@@ -1171,7 +1220,7 @@ namespace Sango.Core
                     // 邻居可能为空（地图边界），先判空；一定是目标所占格也可以进判断
                     if (next != null && (next == dest || (next.CanMove(troops) && (action == null || action(next)))))
                     {
-                        int next_move_cost = troops.MoveCost(next);
+                        int next_move_cost = troops.MoveCost(next) + PathAlignment.PoisonPenalty(troops, next);
                         int new_cost = cost_current + next_move_cost;
 
                         if (!next._isChecked)
@@ -1300,7 +1349,7 @@ namespace Sango.Core
                     if (next != dest && !next.CanMove(troops))
                         continue;
 
-                    int new_cost = cur_cost + troops.MoveCost(next);
+                    int new_cost = cur_cost + troops.MoveCost(next) + PathAlignment.PoisonPenalty(troops, next);
                     int old_cost;
                     if (minCostSoFar.TryGetValue(next, out old_cost) && old_cost <= new_cost)
                         continue;                               // 已有更便宜或同样便宜的路 → 不松弛

@@ -105,8 +105,8 @@ namespace Sango.UI
 
             Close();                 // 关窗口；OnClose 里因 m_Closed 已置位，不会重复通知
 
-            tail?.Invoke();          // 台词链收尾（可能又开新对话，会被排到队尾）
-            GameDialog.Instance.OnWindowClosed(m_Seq, sure);
+            try { tail?.Invoke(); }
+            finally { GameDialog.Instance.OnWindowClosed(m_Seq, sure); }
         }
 
         /// <summary>
@@ -187,8 +187,10 @@ namespace Sango.UI
             TalkData data = talkData[index];
             SetPerson(data.person);
             content.text = data.text;
-            GameMedia.Instance.PlaySfx(data.sound);
-            //GameMedia.Instance.PlayBgm(data.bgm);
+            if (data.eveSeId.HasValue)
+                Sango.Core.San11.San11Sound.Play(Sango.Core.San11.San11Sound.FromEventCode(data.eveSeId.Value));
+            else GameMedia.Instance.PlaySfx(data.sound);
+            if (!string.IsNullOrEmpty(data.voice)) AudioManager.Instance.PlayVoice(data.voice);
         }
 
         public void SetPerson(Person person)

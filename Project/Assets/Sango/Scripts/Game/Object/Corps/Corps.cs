@@ -1098,6 +1098,8 @@ namespace Sango.Core
                     return false;
 
                 AICommandQueue.Dequeue();
+                if (AICommandQueue.Count > 0 && AIDecisionScheduler.ShouldYield())
+                    return false;
             }
 
             AIFinished = true;

@@ -23,8 +23,8 @@ namespace Sango.UI
         /// <summary>
         /// 当前活跃的外交命令。
         ///
-        /// 【为什么不是 GetSystem&lt;CityDiplomacyAlliance&gt;】这个窗口被四个命令共用：
-        /// 结盟 / 劝降 / 俘虏交换 / 请求援军 —— 界面元素（目标势力、使者、关系、距离、确认）
+        /// 【为什么不是 GetSystem&lt;CityDiplomacyAlliance&gt;】这个窗口被三个命令共用：
+        /// 结盟 / 劝降 / 请求援军 —— 界面元素（目标势力、使者、关系、距离、确认）
         /// 完全通用，只有标题与金额条不同。具体是哪一个由各命令在 OnEnter 里登记到
         /// <see cref="CityDiplomacyBase.Current"/>。
         /// </summary>
@@ -52,7 +52,7 @@ namespace Sango.UI
             // 两者数值若不同会出现"显示 8、实际扣 10"。现按本命令的真实成本显示，
             // 并走本城口径（外交府可减半）。
             action_value.text = $"{TargetCity.GetJobCostAP(CityJobType.Alliance)}/{TargetCity.BelongCorps.ActionPoint}";
-            sureButton.interactable = currentSystem.personList.Count > 0 && currentSystem.targetForces.Count > 0;
+            RefreshConfirmButton();
             Person actionPerson = count > 0 ? currentSystem.personList[0] : null;
             personItems.SetPerson(actionPerson);
             statusItem.SetPerson(actionPerson);
@@ -111,18 +111,10 @@ namespace Sango.UI
         public void OnSelectForce()
         {
             List<Force> forces = new List<Force>();
-            bool isExchange = currentSystem is CityDiplomacyExchange;
             Scenario.Cur.forceSet.ForEach(x =>
             {
                 if (x.IsAlive && x.mGovernor != null && x != TargetCity.BelongForce && !ForceAI.IsInDiplomacyImmunity(TargetCity.BelongForce, x.Id))
                 {
-                    if (isExchange)
-                    {
-                        bool canExchange = DiplomacyActionExchange.CollectCaptivesHeldBy(TargetCity.BelongForce, x).Count > 0
-                            || DiplomacyActionExchange.CollectCaptivesHeldBy(x, TargetCity.BelongForce).Count > 0;
-                        if (!canExchange)
-                            return;
-                    }
                     forces.Add(x);
                 }
             });
@@ -142,9 +134,17 @@ namespace Sango.UI
 
         }
 
+        void RefreshConfirmButton()
+        {
+            sureButton.interactable = currentSystem.personList.Count > 0 && currentSystem.targetForces.Count > 0
+                && (!currentSystem.NeedGold || currentSystem.gold > 0 && currentSystem.gold <= TargetCity.gold)
+                && TargetCity.BelongCorps.ActionPoint >= TargetCity.GetJobCostAP(CityJobType.Alliance);
+        }
+
         public void OnGoldSliderValueChanged(float p)
         {
             currentSystem.gold = (int)System.Math.Ceiling(TargetCity.gold * p);
+            RefreshConfirmButton();
             gold.text = $"{currentSystem.gold}/{TargetCity.gold}";
         }
     }

@@ -1,0 +1,84 @@
+[
+  {
+    "Id": 1310,
+    "Name": "历史·出师表",
+    "Category": "History",
+    "Description": "刘禅据有成都、汉中并与诸葛亮同城。北伐军议后获得技巧点（默认倍率下 150 点，受上限限制）。 演出参考 64 号事件包第 10 块（从 0 计），条件与结算按本作设定。",
+    "Enabled": true,
+    "Priority": 170,
+    "Mode": "Semihistorical",
+    "Level": "Normal",
+    "Interrupt": true,
+    "Trigger": {
+      "Kind": "MonthStart",
+      "Scope": "PlayerForce",
+      "Once": true,
+      "Chance": 100
+    },
+    "Slots": [
+      {"Key": "ActionForce", "Type": "Force", "Source": "PlayerForce"},
+      {"Key": "Shan", "Type": "Person", "Source": "Fixed", "SourceArg": "630", "Label": "刘禅"},
+      {"Key": "Liang", "Type": "Person", "Source": "Fixed", "SourceArg": "290", "Label": "诸葛亮"},
+      {"Key": "Town", "Type": "City", "Source": "DerivedOfSlot", "SourceArg": "Shan.CurrentCity"}
+    ],
+    "Conditions": {
+      "Type": "and",
+      "Children": [
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Shan",
+            "Name": "刘禅",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Liang",
+            "Name": "诸葛亮",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "ForceGovernorIs",
+          "Params": {
+            "Slot": "ActionForce",
+            "PersonSlot": "Shan"
+          }
+        },
+        {
+          "Type": "ForceHasCity",
+          "Params": {
+            "CityId": 37
+          }
+        },
+        {
+          "Type": "ForceHasCity",
+          "Params": {
+            "CityId": 40
+          }
+        }
+      ]
+    },
+    "Stages": [
+      {"Op": "Camera", "Params": {"Slot": "Town", "Seconds": 0.55}},
+      {"Op": "Wait", "Params": {"Seconds": 0.55}},
+      {"Op": "Bgm", "Params": {"EveBgmId": 16}},
+      {"Op": "SceneChange", "Params": {"EveScene": 1, "Fade": 0.4}},
+      {"Op": "Talk", "Params": {"Slot": "Shan", "Lines": [{"Slot": "Shan", "Text": "相父，案上这封表章为何写了一整夜？"},{"Slot": "Liang", "Text": "臣将远行，惦记的是陛下身边还有谁敢直言。朝中之事，请多听众议。"},{"Slot": "Shan", "Text": "朕记住了。前线粮道绵长，还望相父保重。"}]}},
+      {"Op": "Bgm", "Params": {"EveBgmId": 17}},
+      {"Op": "SceneChange", "Params": {"EveScene": 2, "Fade": 0.4}},
+      {"Op": "Talk", "Params": {"Slot": "Liang", "Text": "诸将听令，先清点汉中各仓，再分军北上。"}},
+      {"Op": "SceneChange", "Params": {"EveScene": -1}},
+      {"Op": "Picture", "Params": {"EvePicture": 24, "Title": "出师表", "Text": "成都的宫门刚刚打开，北上的军报已经送往汉中。", "MinSeconds": 1.5, "EveSeId": 603}},
+      {"Op": "Effect", "Params": {"Effects": [{"Type": "ForceAddTechniquePoint", "Params": {"Slot": "ActionForce", "Value": 300, "ResultVar": "GainedTP"}}]}},
+      {"Op": "InfoPanel", "Params": {"Title": "整军北伐", "Rows": ["{:ActionForce}技巧点增加 {:var:GainedTP}。"]}},
+      {"Op": "End"}
+    ]
+  }
+]

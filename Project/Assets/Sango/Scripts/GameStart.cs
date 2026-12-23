@@ -100,48 +100,45 @@ public class GameStart : MonoBehaviour
     {
 
 #if (UNITY_ANDROID || UNITY_IPHONE) && !UNITY_EDITOR
-        float pogress = 1f;
-        bool appVersionNew = Sango.Platform.CheckAppVersion();
-        if (!appVersionNew)
+        if (!Sango.Platform.CheckAppVersion())
         {
             progressObject.SetActive(true);
-
-            if (Directory.Exists(Path.ContentRootPath))
-                Directory.Delete(Path.ContentRootPath);
-
-            // 从streamingAssets中拷贝zip到存储盘
-            Platform.CopyContentAndModZipFile((f) =>
+            using (var request = Platform.CopyContentAndModZipFile())
             {
-                pogress = f * 0.4f;
-                zipInfo.text = $"第一次启动需要解压资源,请耐心等待解压完成: {(int)(pogress * 100)}%";
-                zipProgress.fillAmount = pogress;
-            });
+                var copy = request.SendWebRequest();
+                while (!copy.isDone)
+                {
+                    zipProgress.fillAmount = 0.4f * copy.progress;
+                    zipInfo.text = $"正在复制资源 {copy.progress:P0}";
+                    yield return null;
+                }
+                if (request.result != UnityWebRequest.Result.Success)
+                {
+                    zipInfo.text = "资源复制失败，请检查存储空间后重新启动。";
+                    Sango.Log.Error(request.error);
+                    yield break;
+                }
+            }
 
-            // 开始解压zip
-            Task task = Task.Run(() =>
+            float progress = 0;
+            Task extract = Task.Run(() => Platform.ExtractContentAndModZipFile(
+                value => System.Threading.Volatile.Write(ref progress, value)));
+            while (!extract.IsCompleted)
             {
-                try
-                {
-                    Platform.ExtractContentAndModZipFile((f) => { pogress = 0.4f + 0.6f * f; });
-                }
-                catch (System.Exception e)
-                {
-                    Sango.Log.Error(e);
-                }
-            });
+                float value = System.Threading.Volatile.Read(ref progress);
+                zipProgress.fillAmount = 0.4f + 0.6f * value;
+                zipInfo.text = $"正在解压资源 {value:P0}";
+                yield return null;
+            }
+            if (extract.IsFaulted || extract.IsCanceled)
+            {
+                zipInfo.text = "资源解压失败，请检查存储空间后重新启动。";
+                Sango.Log.Error(extract.Exception?.ToString() ?? "解压已取消");
+                yield break;
+            }
+            zipProgress.fillAmount = 1;
+            Sango.Platform.SaveAppVersion();
         }
-
-        while (pogress < 1f)
-        {
-            zipInfo.text = $"第一次启动需要解压资源,请耐心等待解压完成: {(int)(pogress * 100)}%";
-            zipProgress.fillAmount = pogress;
-            yield return null;
-        }
-
-        zipInfo.text = $"第一次启动需要解压资源,请耐心等待解压完成: 100%";
-        zipProgress.fillAmount = 1;
-
-        Sango.Platform.SaveAppVersion();
 #endif
 
         progressObject.SetActive(false);
@@ -216,7 +213,9 @@ public class GameStart : MonoBehaviour
     /// </summary>
     void OnDestroy()
     {
-        // 释放资源
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.pauseStateChanged -= OnEditorPause;
+#endif
         Game.Instance.Shutdown();
     }
 

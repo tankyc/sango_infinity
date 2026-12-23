@@ -895,6 +895,7 @@ namespace Sango.Mod
                 mod.LoadAssembly();
             }
 
+            Window.Instance.ReloadLayouts(mEnabledModList);
             Scenario.OnModInitEnd();
         }
 
@@ -1031,6 +1032,120 @@ namespace Sango.Mod
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// 创建一个位于 Mods 根目录下的同盘临时解压目录，供 Android 原生流式直解使用。
+        /// </summary>
+        public string CreateLocalModTempDir()
+        {
+            if (string.IsNullOrEmpty(MOD_ROOT_DIR))
+                MOD_ROOT_DIR = Path.ModRootPath;
+            if (!Sango.Directory.Exists(MOD_ROOT_DIR))
+                Sango.Directory.Create(MOD_ROOT_DIR);
+            return System.IO.Path.Combine(MOD_ROOT_DIR, $".tmp_local_{DateTime.Now.Ticks}").Replace("\\", "/");
+        }
+
+        /// <summary>
+        /// 提交 Android 原生流式直解完成的临时目录：校验 mod.info、原子替换并登记进 mModMap。
+        /// </summary>
+        public void CommitPreExtractedModTempDir(string tempDir,
+            Action<GitDownloader.LocalModInstallResult, List<Mod>> onComplete)
+        {
+            if (string.IsNullOrEmpty(MOD_ROOT_DIR))
+                MOD_ROOT_DIR = Path.ModRootPath;
+            if (mModMap == null)
+                mModMap = new Dictionary<string, Mod>();
+
+            App.Instance.StartCoroutine(GitDownloader.CommitExtractedLocalModsAsync(
+                tempDir,
+                MOD_ROOT_DIR,
+                result =>
+                {
+                    List<Mod> installedMods = new List<Mod>();
+                    if (result != null && result.IsSuccess)
+                    {
+                        for (int i = 0; i < result.InstalledModDirs.Count; i++)
+                        {
+                            Mod mod = RegisterInstalledModDir(result.InstalledModDirs[i]);
+                            if (mod != null)
+                                installedMods.Add(mod);
+                        }
+                    }
+                    onComplete?.Invoke(result, installedMods);
+                }));
+        }
+
+        /// <summary>
+        /// 从本地 .zip 文件安装模组（协程后台流式解压 + 校验 + 原子替换 + 自动登记进 mModMap）。
+        /// 完成后会自动释放 iOS 原地打开的安全作用域资源。
+        /// </summary>
+        public void InstallModFromZip(string zipPath, Action<float> onProgress,
+            Action<GitDownloader.LocalModInstallResult, List<Mod>> onComplete, bool deleteSourceZip = false)
+        {
+            if (string.IsNullOrEmpty(MOD_ROOT_DIR))
+                MOD_ROOT_DIR = Path.ModRootPath;
+            if (mModMap == null)
+                mModMap = new Dictionary<string, Mod>();
+
+            App.Instance.StartCoroutine(GitDownloader.InstallModFromLocalZip(
+                zipPath,
+                MOD_ROOT_DIR,
+                onProgress,
+                result =>
+                {
+                    NativeFilePicker.ReleasePickedFile();
+                    List<Mod> installedMods = new List<Mod>();
+                    if (result != null && result.IsSuccess)
+                    {
+                        for (int i = 0; i < result.InstalledModDirs.Count; i++)
+                        {
+                            Mod mod = RegisterInstalledModDir(result.InstalledModDirs[i]);
+                            if (mod != null)
+                                installedMods.Add(mod);
+                        }
+                    }
+                    onComplete?.Invoke(result, installedMods);
+                },
+                deleteSourceZip));
+        }
+
+        /// <summary>
+        /// 将已落盘的模组目录登记或刷新到 mModMap 中，并通知 UI 刷新。
+        /// 若已存在同 Id 的旧目录且路径不同，自动清理旧冗余目录避免重复加载。
+        /// </summary>
+        public Mod RegisterInstalledModDir(string modDir)
+        {
+            if (string.IsNullOrEmpty(modDir))
+                return null;
+            if (mModMap == null)
+                mModMap = new Dictionary<string, Mod>();
+
+            string normalizedNew = modDir.Replace("\\", "/").TrimEnd('/');
+            Mod loaded = LoadMod(normalizedNew);
+            if (loaded == null || string.IsNullOrEmpty(loaded.Id))
+                return null;
+
+            if (mModMap.TryGetValue(loaded.Id, out Mod existing) && existing != null)
+            {
+                if (!string.IsNullOrEmpty(existing.ModDir))
+                {
+                    string normalizedOld = existing.ModDir.Replace("\\", "/").TrimEnd('/');
+                    if (!string.Equals(normalizedOld, normalizedNew, StringComparison.OrdinalIgnoreCase)
+                        && Sango.Directory.Exists(existing.ModDir))
+                    {
+                        try { Sango.Directory.Delete(existing.ModDir); }
+                        catch (Exception e) { Sango.Log.Warning("清理旧模组目录失败: " + e.Message); }
+                    }
+                }
+                UpdateMod(normalizedNew, existing);
+                return existing;
+            }
+
+            loaded.ModDir = normalizedNew;
+            mModMap[loaded.Id] = loaded;
+            GameEvent.OnModUpdate?.Invoke(loaded);
+            return loaded;
         }
 
         public void RemoveMod(Mod mod)

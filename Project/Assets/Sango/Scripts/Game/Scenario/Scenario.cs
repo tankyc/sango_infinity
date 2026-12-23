@@ -420,6 +420,11 @@ namespace Sango.Core
         /// <returns>移除的部队</returns>
         public Troop Remove(Troop troop)
         {
+            if (troop != null && ScheduledEvents != null && ScheduledEvents.Count > 0 && troopsSet.Get(troop.Id) == troop)
+            {
+                for (int i = 0; i < ScheduledEvents.Count; i++)
+                    ScheduledEvents[i]?.InvalidateTroop(troop.Id);
+            }
             troopsSet.Remove(troop);
             return troop;
         }
@@ -515,6 +520,66 @@ namespace Sango.Core
         /// 待运行的势力队列
         /// </summary>
         private Queue<Force> runForces = new Queue<Force>();
+
+        // null 表示旧档。空 remaining 表示本轮确实已没有待行动势力。
+        sealed class TurnProgress
+        {
+            public int current;
+            public int[] remaining;
+            public bool started;
+            public bool ended;
+            public Dictionary<int, int> pending = new Dictionary<int, int>();
+            public List<int> players = new List<int>();
+        }
+
+        [JsonProperty] TurnProgress turnProgress;
+
+        void CaptureTurnProgress()
+        {
+            turnProgress = new TurnProgress
+            {
+                current = CurRunForce?.Id ?? 0,
+                remaining = runForces.Select(f => f.Id).ToArray(),
+                started = HasTurnStarted,
+                ended = HasTurnEnded
+            };
+            forceSet.ForEach(f =>
+            {
+                if (f.IsPlayer) turnProgress.players.Add(f.Id);
+                if (f.pendingPlayerControl >= 0) turnProgress.pending[f.Id] = f.pendingPlayerControl;
+            });
+        }
+
+        void RestoreTurnProgress()
+        {
+            var progress = turnProgress;
+            turnProgress = null;
+            CurRunForce = null;
+            runForces.Clear();
+            if (progress?.remaining != null)
+            {
+                HasTurnStarted = progress.started;
+                HasTurnEnded = progress.ended;
+                var current = progress.current > 0 ? forceSet.Get(progress.current) : null;
+                if (current?.IsAlive == true) CurRunForce = current;
+                var seen = new HashSet<int> { progress.current };
+                foreach (int id in progress.remaining)
+                {
+                    if (!seen.Add(id)) continue;
+                    var force = forceSet.Get(id);
+                    if (force?.IsAlive == true) runForces.Enqueue(force);
+                }
+                Info.curForceId = CurRunForce?.Id ?? 0;
+                return;
+            }
+
+            MakeForceQuene();
+            // 旧档只有当前势力。未找到时保留完整队列，避免误跳一轮。
+            if (Info == null || Info.curForceId <= 0 || !runForces.Any(f => f.Id == Info.curForceId))
+                return;
+            do { CurRunForce = runForces.Dequeue(); } while (CurRunForce.Id != Info.curForceId);
+            HasTurnStarted = true;
+        }
 
         /// <summary>
         /// 当前正在运行的势力
@@ -1088,6 +1153,15 @@ namespace Sango.Core
         public void CheckPlayer()
         {
 
+            if (turnProgress != null && startPlayerList == null)
+            {
+                forceSet.ForEach(f =>
+                {
+                    f.IsPlayer = turnProgress.players.Contains(f.Id);
+                    f.pendingPlayerControl = turnProgress.pending.TryGetValue(f.Id, out int value) ? value : -1;
+                });
+                return;
+            }
             if (startPlayerList != null)
             {
                 Info.playerForceList = startPlayerList.ToArray();
@@ -1451,7 +1525,7 @@ namespace Sango.Core
             Sango.Log.Error(
                 $"[读档失败] 数据加载中断，已中止并返回开始页面：{e.GetType().Name}: {e.Message}\n{e.StackTrace}",
                 Sango.Log.LogType.World);
-            LoadingProgress.Report("加载失败：存档数据损坏", 1f);
+            LoadingProgress.Report("剧本加载失败", 1f);
 
             try
             {
@@ -1487,8 +1561,7 @@ namespace Sango.Core
             try
             {
                 GameDialog.Instance.Open(GameDialog.DialogStyle.Normal,
-                    "存档加载失败：存档数据已损坏（多为上次保存/自动保存过程中断导致）。\n"
-                    + "该存档无法继续使用，请读取更早的存档。", null);
+                    "剧本加载失败，已返回开始页面。请查看日志了解失败原因。", null);
             }
             catch (System.Exception inner)
             {
@@ -1510,6 +1583,32 @@ namespace Sango.Core
         /// <returns>协程迭代器</returns>
         public static System.Collections.IEnumerator StartScenarioRoutine(Scenario scenario, ShortScenario addData)
         {
+            var stages = LoadScenarioStages(scenario, addData);
+            try
+            {
+                while (true)
+                {
+                    bool more;
+                    try { more = stages.MoveNext(); }
+                    catch (Exception error)
+                    {
+                        AbortLoadOnError(scenario, error);
+                        yield break;
+                    }
+                    if (!more) yield break;
+                    yield return stages.Current;
+                    if (Cur != scenario) yield break;
+                }
+            }
+            finally
+            {
+                (stages as IDisposable)?.Dispose();
+                if (Cur == scenario || Cur == null) LoadingProgress.Reset();
+            }
+        }
+
+        static System.Collections.IEnumerator LoadScenarioStages(Scenario scenario, ShortScenario addData)
+        {
             // 开局前拍一次事件基线（与同步版 StartScenario 保持一致）
             GameEventBaseline.CaptureIfNeeded();
 
@@ -1529,34 +1628,16 @@ namespace Sango.Core
 
             if (needParseContent)
             {
-                // 【协程内的异常传不回 Player.LoadFromFile 的 try/catch】
-                // 所以这里必须自己接住并走失败兜底，否则玩家会留在"只加载了一半"的剧本里，
-                // 之后 AI / 渲染 / UI 会持续空引用（实测一份半截存档能刷出 20+ 种互不相干的堆栈）。
-                System.Exception stageError = null;
-
                 // 阶段1：解析通用数据（Data/Common 全部 JSON + 武将库实例化）
                 LoadingProgress.Report("解析通用数据", 0.05f);
-                try { scenario.LoadCommonDataStage(); }
-                catch (System.Exception e) { stageError = e; }
-                if (stageError != null)
-                {
-                    AbortLoadOnError(scenario, stageError);
-                    yield break;
-                }
+                scenario.LoadCommonDataStage();
                 Sango.Log.Info(string.Format("加载阶段[解析通用数据]耗时:{0}毫秒", stopwatch.ElapsedMilliseconds - lastElapsed));
                 lastElapsed = stopwatch.ElapsedMilliseconds;
                 yield return null;
 
                 // 阶段2：解析剧本本体 JSON
                 LoadingProgress.Report("解析剧本数据", 0.25f);
-                stageError = null;
-                try { scenario.LoadScenarioDataStage(); }
-                catch (System.Exception e) { stageError = e; }
-                if (stageError != null)
-                {
-                    AbortLoadOnError(scenario, stageError);
-                    yield break;
-                }
+                scenario.LoadScenarioDataStage();
                 Sango.Log.Info(string.Format("加载阶段[解析剧本数据]耗时:{0}毫秒", stopwatch.ElapsedMilliseconds - lastElapsed));
                 lastElapsed = stopwatch.ElapsedMilliseconds;
                 yield return null;
@@ -1589,13 +1670,11 @@ namespace Sango.Core
             {
                 // LoadWorld 内部也会兜底返回，但协程如果继续走 OnWorldLoaded，
                 // 就会在半成品地图上初始化世界并持续空引用；这里直接走统一的读档失败收尾。
-                AbortLoadOnError(scenario, new System.InvalidOperationException(
-                    "地图数据缺失（Map / FileName 为空），剧本或存档文件可能已被截断"));
-                yield break;
+                throw new InvalidOperationException("地图缺失，无法初始化世界");
             }
             scenario.deferOnWorldLoaded = true;
-            scenario.LoadWorld();
-            scenario.deferOnWorldLoaded = false;
+            try { scenario.LoadWorld(); }
+            finally { scenario.deferOnWorldLoaded = false; }
             Sango.Log.Info(string.Format("加载阶段[读取地图数据]耗时:{0}毫秒", stopwatch.ElapsedMilliseconds - lastElapsed));
             lastElapsed = stopwatch.ElapsedMilliseconds;
             yield return null;
@@ -1605,8 +1684,6 @@ namespace Sango.Core
             scenario.OnWorldLoaded();
             Sango.Log.Info(string.Format("加载阶段[初始化世界]耗时:{0}毫秒", stopwatch.ElapsedMilliseconds - lastElapsed));
 
-            // 恢复 loading 界面默认文案，供下次加载使用
-            LoadingProgress.Reset();
         }
 
         //public override void Load(BinaryReader reader)
@@ -1634,6 +1711,7 @@ namespace Sango.Core
         public static void OnModInitStart()
         {
             all_scenario_list.Clear();
+            ShortScenario.all_scenario_info_list.Clear();
             string path = $"{Path.ContentRootPath}/Scenario";
             Directory.EnumFiles(path, "*.json", SearchOption.AllDirectories, (file) =>
             {
@@ -1643,14 +1721,7 @@ namespace Sango.Core
             });
 
             path = $"{Path.CustomEditRootPath}/Scenario";
-            Directory.EnumFiles(path, "*.json", SearchOption.AllDirectories, (file) =>
-            {
-                Sango.Log.Info($"Find Scenario: {file}");
-                Add(file);
-                ShortScenario s = ShortScenario.Add(file);
-                s.ModName = "<color=#22ff22>自定义</color>";
-                s.Info.type = 2;
-            });
+            Directory.EnumFiles(path, "*.json", SearchOption.AllDirectories, CustomScenarioFiles.RegisterFromDisk);
 
             // ---------------- 原版（三国志11 PK）剧本 ----------------
             // 约定：把 ScenXXX.S11 与同版本的 Scenario.s11 一起放进 Content/Scenario 目录，
@@ -1691,7 +1762,7 @@ namespace Sango.Core
         /// 剧本列表排序比较器。列表里可能混入 null 项或 Info 尚未解析的条目，
         /// 直接 a.Info.priority 会抛 NRE 并让 List.Sort 变成 InvalidOperationException。
         /// </summary>
-        static int CompareScenarioInfo(ScenarioInfo a, ScenarioInfo b)
+        internal static int CompareScenarioInfo(ScenarioInfo a, ScenarioInfo b)
         {
             if (ReferenceEquals(a, b))
                 return 0;
@@ -1918,12 +1989,10 @@ namespace Sango.Core
                 }
             });
 
-            int invalidStateCount = 0;
             addData.personSet.ForEach(x =>
             {
                 if (x.PersonLib != null)
                 {
-                    //x.PersonLib.Id = x.Id;
                     Person person = Person.FormLib2(x.PersonLib);
                     person.Id = x.Id;
                     scenario.personSet.Add(person);
@@ -1932,13 +2001,20 @@ namespace Sango.Core
                     person.BelongForceId = x.BelongForceId;
                     person.state = x.state;
                     person.type = (int)PersonType.Custom;
-                    // 【state = 0 不再"猜"成未发现武将】0 = PersonStateType.Error，表示身份未初始化，
-                    // 属于非法武将（见 Person.HasValidState / IsInvalidPerson）。
-                    // 早期版本把它当成"未发现"并随机丢进一座城，等于把数据错误兜底成玩法数据，
-                    // 这批占位武将会凭空出现在人才列表里、能被探索和登用。
-                    // 现在保持 state = 0 原样：对象仍留在 personSet（关系表 / 事件按 Id 引用靠它），
-                    // 但 IsInvalidPerson 为 true，登场 / 回合结算 / 编成 / 成长全部跳过。
-                    if (person.state == (int)PersonStateType.Normal || person.state == (int)PersonStateType.Governor)
+                    // 仅在开局时调整本局副本的出生年，保留原寿命，跨年和读档仍按出生年计算年龄。
+                    if (scenario.Info != null && !PersonLifeCycle.UsesCustomAppearanceYear(scenario, person))
+                    {
+                        int birthYear = scenario.Info.year - 16;
+                        if (person.yearBorn > 0 && person.yearDead > person.yearBorn)
+                            person.yearDead += birthYear - person.yearBorn;
+                        person.yearBorn = birthYear;
+                    }
+
+                    if (PersonLifeCycle.ShouldDeferCustomAppearance(scenario, person))
+                    {
+                        person.state = (int)PersonStateType.Invalid;
+                    }
+                    else if (person.state == (int)PersonStateType.Normal || person.state == (int)PersonStateType.Governor)
                     {
                         person.loyalty = 100;
                         // 【防御】归属城在目标剧本 / 自建数据里都可能缺失（删城后的旧自建数据），
@@ -1954,11 +2030,7 @@ namespace Sango.Core
                             Sango.Log.Warning($"*[剧本] 追加武将 Id={x.Id} 的归属城 Id={x.BelongCityId} 不存在，已跳过军团归属修正");
                         }
                     }
-                    else if(person.state == (int)PersonStateType.Unemployed)
-                    {
-
-                    }
-                    else
+                    else if (person.state != (int)PersonStateType.Unemployed)
                     {
                         person.state = (int)PersonStateType.Invisible;
                         person.CurrentCityId = scenario.citySet.RandomGet().Id;
@@ -1970,11 +2042,6 @@ namespace Sango.Core
                     FixReletionship(ref person.HatePersonListId, addData.personSet);
                 }
             });
-
-            if (invalidStateCount > 0)
-            {
-                Sango.Log.Warning($"*[剧本] 追加武将里有 {invalidStateCount} 条身份未初始化（state=0），已按非法武将保留、不参与登场与结算");
-            }
 
             List<Person> list = new List<Person>();
             addData.personSet.ForEach(x =>
@@ -2136,6 +2203,12 @@ namespace Sango.Core
             GameEvent.OnGameResume -= OnGameResume;
             MapRender.Instance.OnMapLoaded -= OnWorldLoaded;
             IsAlive = false;
+            runForces.Clear();
+            CurRunForce = null;
+            HasTurnStarted = HasTurnEnded = false;
+            turnProgress = null;
+            forceCountHistory.Clear();
+            forceCountTurns.Clear();
             forceSet.Clear();
             corpsSet.Clear();
             citySet.Clear();
@@ -2349,30 +2422,7 @@ namespace Sango.Core
             if (MapRender.Instance != null && View != null)
                 MapRender.Instance.SetCamera(View.cameraPosition, View.cameraRotation, View.cameraDistance, View.cameraZoomLevel, View.cameraUserPitch);
 
-            MakeForceQuene();
-            // 恢复游戏
-            if (Info != null && Info.curForceId > 0)
-            {
-                // 【空队列保护】MakeForceQuene() 可能排出空队列：没有存活势力、
-                // playerForceList 为空、或存档里的势力已全部灭亡。
-                // 此时 Dequeue() 会抛 InvalidOperationException: Queue empty。
-                // 另外原写法用 while (force != null) 作循环条件也起不到保护作用：
-                // Queue<Force>.Dequeue() 只会返回入队过的对象（不会是 null），
-                // 一旦队列里找不到 curForceId，循环末尾那次 Dequeue 照样会抛。
-                // 改为按 Count 判断：找到就恢复该势力，找不到就让 CurRunForce 保持 null，
-                // 由后续 RunForces() 重新从队列里取，不在这里崩掉整个开局 / 读档。
-                while (runForces.Count > 0)
-                {
-                    Force force = runForces.Dequeue();
-                    if (force == null) continue;
-                    if (force.Id == Info.curForceId)
-                    {
-                        CurRunForce = force;
-                        HasTurnStarted = true;
-                        break;
-                    }
-                }
-            }
+            RestoreTurnProgress();
 
             GameEvent.OnScenarioStart?.Invoke(this);
 
@@ -2424,13 +2474,15 @@ namespace Sango.Core
             if (Info == null || forceSet == null)
                 return;
 
+            runForces.Clear();
+            var queued = new HashSet<int>();
             // 玩家排到最前面
             if (Info.playerForceList != null)
             {
                 for (int k = 0; k < Info.playerForceList.Length; k++)
                 {
                     Force force = forceSet.Get(Info.playerForceList[k]);
-                    if (force != null && force.IsAlive)
+                    if (force != null && force.IsAlive && queued.Add(force.Id))
                     {
                         force.ActionOver = false;
                         runForces.Enqueue(force);
@@ -2443,7 +2495,7 @@ namespace Sango.Core
             {
                 if (force.IsAlive)
                 {
-                    if (Info.playerForceList == null || !Info.playerForceList.Contains(force.Id))
+                    if (queued.Add(force.Id))
                     {
                         force.ActionOver = false;
                         runForces.Enqueue(force);
@@ -2490,6 +2542,7 @@ namespace Sango.Core
         public bool TurnStart()
         {
             if (HasTurnStarted) return true;
+            EnsureForceCountHistory();
             for (int i = 1; i < personSet.Count; i++)
             {
                 Person person = personSet[i];
@@ -2552,6 +2605,11 @@ namespace Sango.Core
             return true;
         }
 
+        // 同一帧内的回调可能新建演出。先播放完，再开始下个势力或变更日期。
+        static bool PresentationPending() => ScenarioEventManager.IsPlayingNow || RenderEvent.Instance.EventCount > 0
+            || Duel.DuelChallengeFlow.IsPending || Duel.DuelManager.Instance.IsDueling
+            || DebateChallengeFlow.IsPending || DebateManager.Instance.IsDebating;
+
         public bool RunForces()
         {
             // 剧本测试模式：单势力推进时，等待玩家点击"下一势力"
@@ -2578,6 +2636,7 @@ namespace Sango.Core
                 }
             }
             // 完成一轮
+            if (PresentationPending()) return false;
             if (runForces.Count <= 0)
             {
                 return true;
@@ -2658,7 +2717,6 @@ namespace Sango.Core
 
             HasTurnEnded = true;
             GameEvent.OnTurnEnd?.Invoke(this);
-            Info.turnCount++;
             return true;
         }
 
@@ -2740,7 +2798,7 @@ namespace Sango.Core
                 // 不挡的后果：事件停在"等玩家点对话框"时，本方法会继续往下跑完
                 // TurnStart / RunForces / TurnEnd / IncreaseDate —— AI 势力在后台把整个回合推进完，
                 // 玩家点完对话框回来时世界已经变了。
-                if (Sango.Core.Event.ScenarioEventManager.IsPlayingNow)
+                if (PresentationPending())
                     return;
 
                 if (!IsAlive)
@@ -2749,7 +2807,7 @@ namespace Sango.Core
                 if (PauseTrunCount == Info.turnCount)
                     return;
                 //#endif
-                if (!TurnStart())
+                if (!TurnStart() || PresentationPending())
                     return;
 
                 // 帧预算起点：放在 TurnStart 之后、RunForces 之前。
@@ -2760,9 +2818,10 @@ namespace Sango.Core
                 if (!RunForces())
                     return;
 
-                if (!TurnEnd())
+                if (!TurnEnd() || PresentationPending())
                     return;
 
+                Info.turnCount++;
                 if (!IncreaseDate())
                     return;
 
@@ -3185,17 +3244,7 @@ namespace Sango.Core
 
         public static void NextForce()
         {
-            Scenario.Cur.IsAlive = true;
-            //Scenario.Cur.CurRunForce.IsPlayerControlled = false;
-            Force nextForce = Scenario.Cur.runForces.Peek();
-            if (nextForce != null)
-            {
-                //nextForce.IsPlayerControlled = true;
-            }
-            else
-            {
-                Scenario.Cur.IsAlive = false;
-            }
+            if (Cur != null) Cur.IsAlive = Cur.runForces.TryPeek(out var next) && next != null;
         }
 
         public static void NextTurn()
@@ -3205,26 +3254,20 @@ namespace Sango.Core
             Scenario.Cur.IsAlive = true;
         }
 
-        /// <summary>存活势力数历史（最近若干个回合）。运行期缓存，不参与存档。</summary>
-        readonly List<int> forceCountHistory = new List<int>();
-
-        /// <summary>最近一次记录历史时的回合号，用于"同回合只记一次"的惰性记录。</summary>
-        int forceCountHistoryTurn = -1;
-
-        /// <summary>历史长度上限（原版 ScenarioAI::MaxMapInfoCount 的等价物）</summary>
+        // 每轮采样一次。按实际回合号截取窗口，跳过未采样的回合。
+        [JsonProperty] readonly List<int> forceCountHistory = new List<int>();
+        [JsonProperty] readonly List<int> forceCountTurns = new List<int>();
         const int ForceCountHistoryMax = 32;
 
-        /// <summary>
-        /// 惰性记录当前回合的存活势力数（同一回合只记一次）。
-        ///
-        /// 【为什么不做成每回合显式调用】这份历史只服务于劝降 AI 的一条判定，
-        /// 挂在 IncreaseDate 里等于给所有存档路径加一次无用开销；
-        /// 改成"谁读谁记"，第一年读不到历史时自动退化为 0（原版同样如此）。
-        /// </summary>
         void EnsureForceCountHistory()
         {
-            if (forceCountHistoryTurn == TurnCount) return;
-            forceCountHistoryTurn = TurnCount;
+            int count = forceCountTurns.Count;
+            if (count != forceCountHistory.Count || (count > 0 && forceCountTurns[count - 1] > TurnCount))
+            {
+                forceCountHistory.Clear();
+                forceCountTurns.Clear();
+            }
+            else if (count > 0 && forceCountTurns[count - 1] == TurnCount) return;
 
             int alive = 0;
             if (forceSet != null)
@@ -3237,8 +3280,12 @@ namespace Sango.Core
             }
 
             forceCountHistory.Add(alive);
-            if (forceCountHistory.Count > ForceCountHistoryMax)
+            forceCountTurns.Add(TurnCount);
+            while (forceCountHistory.Count > ForceCountHistoryMax)
+            {
                 forceCountHistory.RemoveAt(0);
+                forceCountTurns.RemoveAt(0);
+            }
         }
 
         /// <summary>
@@ -3266,7 +3313,9 @@ namespace Sango.Core
 
             for (int i = 1; i <= turns; i++)
             {
-                int v = forceCountHistory[forceCountHistory.Count - 1 - i];
+                int index = forceCountHistory.Count - 1 - i;
+                if (TurnCount - forceCountTurns[index] > turns) break;
+                int v = forceCountHistory[index];
                 if (v > max) max = v;
                 if (v < min) min = v;
             }
@@ -3393,8 +3442,7 @@ namespace Sango.Core
         // 所以先在主线程把整局数据序列化成一个不可变的字节数组（内存快照），
         // 之后只剩"把字节写进文件"，交给后台线程完成，游戏可以立即继续。
         //
-        // 多个存档请求串成一条链：同一路径共用 .saving 临时文件，并发写会互相覆盖；
-        // 串行化既避免临时文件冲突，也保证"后发起的存档一定是最终落盘的那一份"。
+        // 异步存档串行提交，保证同一路径最后发起的请求最后落盘。
         static readonly object saveWriteLock = new object();
         static System.Threading.Tasks.Task<bool> saveWriteChain = System.Threading.Tasks.Task.FromResult(true);
         // 路径 -> 尚未完成的写盘任务：让 UI 能判断"这个存档文件现在还不能读"
@@ -3403,7 +3451,7 @@ namespace Sango.Core
 
         /// <summary>
         /// 当前等待落盘的存档任务（没有时为已完成的占位任务）。
-        /// 读档前必须等它完成，否则新档还没写出来时可能读到旧文件或直接读不到文件。
+        /// 兼容需要等待整个写入队列的调用者。单槽读档使用 PendingSaveFor。
         /// </summary>
         public static System.Threading.Tasks.Task PendingSave
         {
@@ -3430,6 +3478,7 @@ namespace Sango.Core
             }
 
             Info.isSave = true;
+            Info.curForceId = CurRunForce?.Id ?? 0;
             ScenarioCommonData saveData = CommonData;
             View.cameraPosition = MapRender.Instance.mapCamera.position;
             View.cameraRotation = MapRender.Instance.mapCamera.lookRotate;
@@ -3437,8 +3486,7 @@ namespace Sango.Core
             View.cameraZoomLevel = MapRender.Instance.mapTopView?.ZoomLevel ?? -1;
             View.cameraUserPitch = MapRender.Instance.mapTopView?.UserPitch ?? -1;
             Info.dateTime = DateTime.Now.ToFileTime();
-            if (string.IsNullOrEmpty(Info.curForceName))
-                Info.curForceName = CurRunForce?.Name;
+            Info.curForceName = CurRunForce?.Name;
 
             // 记录存档时启用的模组列表:读档时据此与当前模组对比,
             // 不一致的存档只允许展示基础信息,并且需要玩家确认后才尝试加载
@@ -3458,6 +3506,7 @@ namespace Sango.Core
             // 整局游戏连同存档功能一起失效。
             try
             {
+                CaptureTurnProgress();
                 CommonData = null;
                 Stopwatch snapshotWatch = Stopwatch.StartNew();
                 using (MemoryStream ms = new MemoryStream(1 << 16))
@@ -3476,6 +3525,7 @@ namespace Sango.Core
             }
             finally
             {
+                turnProgress = null;
                 CommonData = saveData;
             }
         }
@@ -3483,38 +3533,13 @@ namespace Sango.Core
         /// <summary>
         /// 把内存快照写入磁盘。
         /// 只用 System.IO，不访问任何 Unity API，可以安全地在后台线程运行。
-        /// 先写 &lt;存档&gt;.saving，成功后再原子替换目标档：
-        /// 中途失败 / 进程被关闭时目标存档保持原样，不会留下半截 JSON。
+        /// 先写独立临时文件，成功后替换目标档。不支持原子替换时保留可恢复的旧档备份。
         /// </summary>
         public static void WriteSaveSnapshot(byte[] snapshot, string path)
         {
             Stopwatch writeWatch = Stopwatch.StartNew();
             Sango.Directory.Create(path, false);
-            string tempPath = path + ".saving";
-            try
-            {
-                System.IO.File.WriteAllBytes(tempPath, snapshot);
-            }
-            catch (System.Exception)
-            {
-                // 清掉半截临时文件，避免占用空间与误导排查
-                TryDeleteFile(tempPath);
-                throw;
-            }
-
-            // 替换目标档：同目录 File.Replace 在 NTFS 上是原子操作，失败再退化为 删除 + 改名
-            try
-            {
-                if (System.IO.File.Exists(path))
-                    System.IO.File.Replace(tempPath, path, null);
-                else
-                    System.IO.File.Move(tempPath, path);
-            }
-            catch (System.Exception)
-            {
-                if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
-                System.IO.File.Move(tempPath, path);
-            }
+            WriteFileSafely(path, tempPath => System.IO.File.WriteAllBytes(tempPath, snapshot));
 
             writeWatch.Stop();
             Sango.Log.Info($"存档已写出：{path}（{snapshot.Length / 1024} KB，耗时 {writeWatch.ElapsedMilliseconds} ms）",
@@ -3539,7 +3564,7 @@ namespace Sango.Core
                         }
                         catch (System.Exception e)
                         {
-                            Sango.Log.Error($"存档写出失败，原存档保持不变：{path}\n{e.GetType().Name}: {e.Message}");
+                            Sango.Log.Error($"存档写出失败：{path}\n{e.GetType().Name}: {e.Message}");
                             return false;
                         }
                     },
@@ -3552,25 +3577,20 @@ namespace Sango.Core
             }
         }
 
-        /// <summary>
-        /// 指定存档是否仍在后台写盘。
-        /// 首次保存时文件还不存在、覆盖保存时文件仍是旧内容，此时任何读取都应推迟到写入完成之后。
-        /// </summary>
-        public static bool IsSavePending(string path)
+        // 等待具体槽位，避免把另一份存档的结果当成本次读档的依据。
+        internal static System.Threading.Tasks.Task<bool> PendingSaveFor(string path)
         {
-            if (string.IsNullOrEmpty(path)) return false;
+            if (string.IsNullOrEmpty(path)) return null;
             lock (saveWriteLock)
             {
-                System.Threading.Tasks.Task<bool> task;
-                if (!pendingSaveWrites.TryGetValue(path, out task)) return false;
-                if (task.IsCompleted)
-                {
-                    pendingSaveWrites.Remove(path);
-                    return false;
-                }
-                return true;
+                if (!pendingSaveWrites.TryGetValue(path, out var task)) return null;
+                if (!task.IsCompleted) return task;
+                pendingSaveWrites.Remove(path);
+                return null;
             }
         }
+
+        public static bool IsSavePending(string path) => PendingSaveFor(path) != null;
 
         /// <summary>
         /// 等待所有排队中的存档写完（退出游戏时调用，避免后台写入被进程退出截断）。
@@ -3580,8 +3600,12 @@ namespace Sango.Core
             System.Threading.Tasks.Task<bool> pending;
             lock (saveWriteLock) pending = saveWriteChain;
             if (pending == null || pending.IsCompleted) return;
-            try { pending.Wait(timeoutMilliseconds); }
-            catch (System.Exception) { }
+            try
+            {
+                if (!pending.Wait(timeoutMilliseconds))
+                    Sango.Log.Warning($"退出时等待存档超时（{timeoutMilliseconds} 毫秒），写入尚未完成");
+            }
+            catch (System.Exception e) { Sango.Log.Error($"等待存档失败：{e}"); }
         }
 
         /// <summary>
@@ -3610,7 +3634,9 @@ namespace Sango.Core
             }
         }
 
-        public void Export(string path)
+        public void Export(string path) => Export(path, false);
+
+        internal void Export(string path, bool createNew)
         {
             ScenarioCommonData saveData = CommonData;
             ScenarioVariables saveVariables = Variables;
@@ -3621,7 +3647,6 @@ namespace Sango.Core
             // 序列化中途抛异常 / 进程被关闭都会留下半截 JSON，下次打开剧本就报
             // "Unexpected end when deserializing object"（实测 personSet.338.ketsuen）。
             // 现在先写 .saving，全部成功后再替换；并且无论成功失败都还原被临时置空的字段。
-            string tempPath = path + ".saving";
             try
             {
                 CommonData = null;
@@ -3636,16 +3661,16 @@ namespace Sango.Core
                 jsonSerializerSettings.ReferenceLoopHandling = ReferenceLoopHandling.Ignore; // 忽略循环引用
                 JsonSerializer serializer = JsonSerializer.CreateDefault(jsonSerializerSettings);
 
-                using (StreamWriter writer = new StreamWriter(tempPath, false, Utf8NoBom, 1 << 16))
+                WriteScenarioFile(path, tempPath =>
                 {
-                    serializer.Serialize(writer, this);
-                }
+                    using (var writer = new StreamWriter(tempPath, false, Utf8NoBom, 1 << 16))
+                        serializer.Serialize(writer, this);
+                }, createNew);
             }
             catch (System.Exception e)
             {
-                Sango.Log.Error($"剧本导出失败，原文件保持不变：{path}\n{e.GetType().Name}: {e.Message}",
+                Sango.Log.Error($"剧本导出失败：{path}\n{e.GetType().Name}: {e.Message}",
                     Sango.Log.LogType.World);
-                TryDeleteFile(tempPath);
                 throw;
             }
             finally
@@ -3655,19 +3680,54 @@ namespace Sango.Core
                 Map = saveMap;
                 View = tempView;
             }
+        }
 
-            // 同目录替换：NTFS 上 File.Replace 是原子操作；失败再退化为删除 + 改名
+        // 每个写入者独占同目录临时文件，写入及替换失败都只清理自己的临时文件。
+        internal static void WriteFileSafely(string path, System.Action<string> write)
+            => WriteScenarioFile(path, write, false);
+
+        static void WriteScenarioFile(string path, System.Action<string> write, bool createNew)
+        {
+            string tempPath = path + "." + Guid.NewGuid().ToString("N") + ".saving";
             try
             {
-                if (System.IO.File.Exists(path))
-                    System.IO.File.Replace(tempPath, path, null);
-                else
-                    System.IO.File.Move(tempPath, path);
+                write(tempPath);
+                // 新剧本选取空闲文件名后，另一写入者仍可能抢先创建同名文件。
+                if (createNew) System.IO.File.Move(tempPath, path);
+                else CommitTemporaryFile(tempPath, path);
             }
-            catch (System.Exception)
+            finally { TryDeleteFile(tempPath); }
+        }
+
+        // 仅在平台明确不支持 Replace 时使用备份。IO 错误直接上报，绝不先删除旧档。
+        static void CommitTemporaryFile(string tempPath, string path)
+        {
+            if (!System.IO.File.Exists(path))
             {
-                if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
                 System.IO.File.Move(tempPath, path);
+                return;
+            }
+            try
+            {
+                System.IO.File.Replace(tempPath, path, null);
+                return;
+            }
+            catch (NotSupportedException)
+            {
+                string backup = path + "." + Guid.NewGuid().ToString("N") + ".bak";
+                System.IO.File.Move(path, backup);
+                try { System.IO.File.Move(tempPath, path); }
+                catch
+                {
+                    // 恢复也失败时，保留完整备份及其位置供恢复。
+                    try { System.IO.File.Move(backup, path); }
+                    catch (Exception restoreError)
+                    {
+                        throw new IOException($"旧存档保留在 {backup}，恢复失败", restoreError);
+                    }
+                    throw;
+                }
+                TryDeleteFile(backup);
             }
         }
 

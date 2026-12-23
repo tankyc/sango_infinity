@@ -121,6 +121,7 @@ namespace Sango.UI
         #endregion
 
         List<int> filteredHeadDataList;
+        private Button deleteCustomPortraitBtn;
 
         #region 生命周期
 
@@ -128,6 +129,187 @@ namespace Sango.UI
         {
             // 绑定UI事件
             BindEvents();
+            EnsurePortraitEditorButton();
+        }
+
+        private void EnsurePortraitEditorButton()
+        {
+            if (transform.Find("portraitEditorBtn") != null || transform.Find("root/portraitEditorBtn") != null)
+                return;
+            if (confirmButton == null || previewImage == null)
+                return;
+
+            Transform host = previewImage.transform.parent;
+            if (host == null) return;
+
+            GameObject go = Instantiate(confirmButton.gameObject, host, false);
+            go.name = "portraitEditorBtn";
+            go.SetActive(true);
+
+            RectTransform rt = (RectTransform)go.transform;
+            RectTransform previewRt = (RectTransform)previewImage.transform;
+            rt.anchorMin = previewRt.anchorMin;
+            rt.anchorMax = previewRt.anchorMax;
+            rt.pivot = new Vector2(0.5f, 1f);
+            float previewH = previewRt.rect.height > 1f ? previewRt.rect.height : Mathf.Max(0f, previewRt.sizeDelta.y);
+            float previewW = previewRt.rect.width > 1f ? previewRt.rect.width : Mathf.Max(140f, previewRt.sizeDelta.x);
+            float previewBottom = previewRt.anchoredPosition.y - previewH * previewRt.pivot.y;
+            rt.anchoredPosition = new Vector2(previewRt.anchoredPosition.x, previewBottom - 10f);
+            rt.sizeDelta = new Vector2(Mathf.Max(140f, previewW), 36f);
+
+            Text txt = go.GetComponentInChildren<Text>(true);
+            if (txt != null)
+                txt.text = "新增/编辑肖像";
+
+            Button btn = go.GetComponent<Button>();
+            if (btn != null)
+            {
+                btn.interactable = true;
+                btn.onClick = new Button.ButtonClickedEvent();
+                btn.onClick.AddListener(OnOpenPortraitEditor);
+            }
+
+            if (host.Find("deleteCustomPortraitBtn") == null)
+            {
+                GameObject delGo = Instantiate(confirmButton.gameObject, host, false);
+                delGo.name = "deleteCustomPortraitBtn";
+                delGo.SetActive(false);
+
+                RectTransform delRt = (RectTransform)delGo.transform;
+                delRt.anchorMin = previewRt.anchorMin;
+                delRt.anchorMax = previewRt.anchorMax;
+                delRt.pivot = new Vector2(0.5f, 1f);
+                delRt.anchoredPosition = new Vector2(previewRt.anchoredPosition.x, previewBottom - 52f);
+                delRt.sizeDelta = new Vector2(Mathf.Max(140f, previewW), 36f);
+
+                Image delImg = delGo.GetComponent<Image>();
+                if (delImg != null)
+                    delImg.color = new Color(0.95f, 0.55f, 0.55f, 1f);
+
+                Text delTxt = delGo.GetComponentInChildren<Text>(true);
+                if (delTxt != null)
+                    delTxt.text = "删除自制肖像";
+
+                deleteCustomPortraitBtn = delGo.GetComponent<Button>();
+                if (deleteCustomPortraitBtn != null)
+                {
+                    deleteCustomPortraitBtn.interactable = true;
+                    deleteCustomPortraitBtn.onClick = new Button.ButtonClickedEvent();
+                    deleteCustomPortraitBtn.onClick.AddListener(OnDeleteCustomPortraitClicked);
+                }
+            }
+            else
+            {
+                deleteCustomPortraitBtn = host.Find("deleteCustomPortraitBtn").GetComponent<Button>();
+            }
+        }
+
+        private void RefreshDeleteCustomButton(int headId)
+        {
+            if (deleteCustomPortraitBtn == null) return;
+            bool canDelete = headId > 0 && GameCustomEdit.Instance != null && GameCustomEdit.Instance.IsCustomFace(headId);
+            deleteCustomPortraitBtn.gameObject.SetActive(canDelete);
+        }
+
+        private void OnDeleteCustomPortraitClicked()
+        {
+            int headId = GetSelectedHeadId();
+            if (headId <= 0 || GameCustomEdit.Instance == null || !GameCustomEdit.Instance.IsCustomFace(headId))
+                return;
+
+            GameMedia.Instance.PlayButtonSfx();
+            string msg = $"确定删除本地自制肖像 ID: {headId} 吗？\n删除后将移除本地头像、半身像、暴击图文件及 FaceConfig 配置。";
+            List<string> usingNames = GameCustomEdit.Instance.GetCustomPersonNamesUsingHead(headId);
+            if (usingNames != null && usingNames.Count > 0)
+            {
+                msg += $"\n\n注意：以下自建武将正在使用该肖像：{string.Join("、", usingNames)}（删除后将回退默认显示）。";
+            }
+
+            if (GameDialog.Instance != null)
+            {
+                GameDialog.Instance.Open(GameDialog.DialogStyle.Normal, msg, () => ExecuteDeleteCustomPortrait(headId));
+            }
+            else
+            {
+                ExecuteDeleteCustomPortrait(headId);
+            }
+        }
+
+        private void ExecuteDeleteCustomPortrait(int headId)
+        {
+            GameCustomEdit.Instance.DeleteCustomPortrait(headId);
+            filteredHeadDataList = GameCustomEdit.Instance.headDataList;
+
+            if (filteredHeadDataList == null || filteredHeadDataList.Count == 0)
+            {
+                currentSelectedIndex = -1;
+                currentPage = 0;
+            }
+            else
+            {
+                int restoredIdx = filteredHeadDataList.IndexOf(headId);
+                if (restoredIdx >= 0)
+                {
+                    currentSelectedIndex = restoredIdx;
+                }
+                else
+                {
+                    if (currentSelectedIndex < 0) currentSelectedIndex = 0;
+                    if (currentSelectedIndex >= filteredHeadDataList.Count)
+                        currentSelectedIndex = filteredHeadDataList.Count - 1;
+                }
+                currentPage = currentSelectedIndex / PAGE_SIZE;
+            }
+
+            RefreshPage();
+            int nextId = GetSelectedHeadId();
+            if (nextId > 0)
+            {
+                RefreshPreview(nextId);
+            }
+            else
+            {
+                if (previewImage != null) previewImage.texture = null;
+                if (selectedIdText != null) selectedIdText.text = string.Empty;
+                RefreshDeleteCustomButton(-1);
+            }
+        }
+
+        private void OnOpenPortraitEditor()
+        {
+            GameMedia.Instance.PlayButtonSfx();
+            UIPortraitEditor.Open(OnPortraitEditorSaved, GetSelectedHeadId());
+        }
+
+        private void OnPortraitEditorSaved(int savedHeadId)
+        {
+            filteredHeadDataList = GameCustomEdit.Instance.headDataList;
+            int totalPages = GetTotalPageCount();
+            if (currentPage >= totalPages)
+                currentPage = Math.Max(0, totalPages - 1);
+
+            if (savedHeadId > 0)
+            {
+                SetSelectedHeadId(savedHeadId);
+                RefreshPreview(savedHeadId);
+            }
+            else if (filteredHeadDataList == null || filteredHeadDataList.Count == 0)
+            {
+                currentSelectedIndex = -1;
+            }
+            else if (currentSelectedIndex >= filteredHeadDataList.Count)
+            {
+                currentSelectedIndex = filteredHeadDataList.Count - 1;
+            }
+            RefreshPage();
+            if (savedHeadId <= 0)
+            {
+                int nextId = GetSelectedHeadId();
+                if (nextId > 0)
+                    RefreshPreview(nextId);
+                else
+                    RefreshDeleteCustomButton(-1);
+            }
         }
 
         public override void OnOpen(params object[] objs)
@@ -427,6 +609,7 @@ namespace Sango.UI
             {
                 selectedIdText.text = $"ID: {headId}";
             }
+            RefreshDeleteCustomButton(headId);
         }
 
         /// <summary>

@@ -67,10 +67,11 @@ namespace Sango.Core.Event
 
         /// <summary>当前正在播放的事件 Id，0 表示空闲</summary>
         int runningEventId;
+        Force pendingWorldUnified;
 
         /// <summary>
         /// 每回合求值预算上限。防止"数百个事件 × 每回合多次 hook"把帧率吃穿。
-        /// 超预算后本回合不再评估剩余候选，下回合继续。
+        /// 超预算后丢弃普通候选，统一天下不依赖下一回合。
         /// </summary>
         const int MaxEventEvalPerTurn = 200;
 
@@ -99,30 +100,41 @@ namespace Sango.Core.Event
         /// </summary>
         const bool DisableScenarioEvents = false;
 
-        /// <summary>候选排序用的临时缓冲（避免每次求值都分配）</summary>
-        readonly List<EventDefinition> sortedBuffer = new List<EventDefinition>();
+        // 存档仍使用 Scenario.EventStates，索引只记录当前列表中首次出现的位置。
+        readonly Dictionary<int, int> statePositions = new Dictionary<int, int>();
+        List<EventRunState> indexedStates;
+        int indexedCount;
+        bool reportedBudgetLimit;
 
         #region 让路与暂缓
 
-        /// <summary>
-        /// 因"别人正在演出"而暂缓的触发。结构里连**结果码**一起存 ——
-        /// JobSettled 类事件的触发过滤依赖它，丢了就退化成"任意结果都触发"。
-        /// </summary>
-        struct DeferredTrigger
+        // 单实体通知直接传引用，免去每格移动的临时数组。暂缓时一并保留格子与工作结果。
+        readonly struct TriggerArgs
         {
-            public EventTriggerKind kind;
+            public readonly EventTriggerKind kind;
+            public readonly SangoObject entity;
+            public readonly SangoObject second;
+            public readonly SangoObject[] entities;
+            public readonly Cell cell;
+            public readonly int jobResult;
 
-            /// <summary>
-            /// 注入的实体数组（索引 0 与旧字段 entity 等价）。
-            /// 暂缓后重试时必须原样还原，否则"多参与方"事件在让路一轮后会丢掉第 2/3 个实体，
-            /// 表现为"第一次能触发、被暂缓一次后再也绑不上槽位"。
-            /// </summary>
-            public SangoObject[] entities;
+            public TriggerArgs(EventTriggerKind kind, SangoObject entity, SangoObject second = null,
+                Cell cell = null, int jobResult = int.MinValue, SangoObject[] entities = null)
+            {
+                this.kind = kind;
+                this.entity = entities != null && entities.Length > 0 ? entities[0] : entity;
+                this.second = second;
+                this.cell = cell;
+                this.jobResult = jobResult;
+                this.entities = entities;
+            }
 
-            /// <summary>注入的格子（可为 null）</summary>
-            public Cell cell;
-
-            public int jobResult;
+            public List<SangoObject> CopyEntities()
+            {
+                if (entities != null) return new List<SangoObject>(entities);
+                if (second != null) return new List<SangoObject>(2) { entity, second };
+                return entity != null ? new List<SangoObject>(1) { entity } : null;
+            }
         }
 
         /// <summary>暂缓上限。旧演出迟迟不结束时不无限堆积，超了明确报错并丢弃。</summary>
@@ -139,22 +151,13 @@ namespace Sango.Core.Event
         int deferredDropCount;
 
         /// <summary>暂缓队列（下一回合开始时重试）</summary>
-        readonly List<DeferredTrigger> deferredTriggers = new List<DeferredTrigger>();
+        List<TriggerArgs> deferredTriggers = new List<TriggerArgs>();
 
         /// <summary>排空暂缓队列时的快照缓冲（复用，避免每次分配）</summary>
-        readonly List<DeferredTrigger> deferBuffer = new List<DeferredTrigger>();
+        List<TriggerArgs> deferBuffer = new List<TriggerArgs>();
 
         /// <summary>排空重入锁。排空过程中又产生新的暂缓项时，本轮不再处理，留到下一回合。</summary>
         bool drainingDeferred;
-
-        /// <summary>
-        /// 本次 hook 携带的工作结果码（仅 <see cref="EventTriggerKind.JobSettled"/> 有意义）。
-        /// <see cref="int.MinValue"/> 表示"本次不是工作结算触发的"。
-        ///
-        /// 为什么用一个字段而不是传参：<see cref="TryFireEvent"/> 是公开方法（调试面板会单独调），
-        /// 它的签名不该被结果码污染。单线程 + 一次只处理一个 hook，字段是安全的。
-        /// </summary>
-        int currentJobResult = int.MinValue;
 
         /// <summary>当前暂缓中的触发数（调试面板用）</summary>
         public int DeferredCount { get { return deferredTriggers.Count; } }
@@ -404,7 +407,8 @@ namespace Sango.Core.Event
             firedThisTurn = 0;
             runningEventId = 0;
             scenarioStartYear = 0;
-            sortedBuffer.Clear();
+            InvalidateStateIndex();
+            reportedBudgetLimit = false;
             ClearDeferredTriggers();
             lastEnabledState = true;    // 换局后重新按"启用"起算，开关变化时才会再打一次日志
 
@@ -432,7 +436,7 @@ namespace Sango.Core.Event
             deferredTriggers.Clear();
             deferBuffer.Clear();
             drainingDeferred = false;
-            currentJobResult = int.MinValue;
+            ClearPendingWorldUnified();
 
             // 换局 / 读档时统计也要归零，否则上一局的丢弃数会算到新局头上
             deferredAddCount = 0;
@@ -441,39 +445,35 @@ namespace Sango.Core.Event
 
         void OnScenarioStart(Scenario scenario)
         {
-            ResetTurnCounters();
-            ClearDeferredTriggers();
-            CaptureStartYear(scenario);
-
-            // 评估"剧本开始"类事件（桃园结义等开场剧情）。
-            // 必须在 CaptureStartYear 之后：ScenarioFilter 的 YearRange 过滤要用开局年份。
-            EvaluateKind(EventTriggerKind.ScenarioStart, null);
+            OnGameLoad(scenario);
+            // 读档也会广播 OnScenarioStart，不重复执行新局开场。
+            if (scenario?.Info?.isSave != true)
+                EvaluateKind(EventTriggerKind.ScenarioStart, null);
         }
 
         void OnGameLoad(Scenario scenario)
         {
             ResetTurnCounters();
             ClearDeferredTriggers();
-
-            // 读档后不重新捕获开局年份：ScenarioInfo.year 已经是"当前年份"，
-            // 用它当开局年份会让"200 年开局"的剧本在游戏进行到 210 年后误判。
-            // 因此从存档里的既有状态恢复——若没存过就保持 0（不过滤）。
-            if (scenarioStartYear <= 0) CaptureStartYear(scenario);
+            InvalidateStateIndex();
+            CaptureStartYear(scenario);
         }
 
         /// <summary>复位每回合计数器</summary>
         void ResetTurnCounters()
         {
             evaluatedThisTurn = 0;
+            reportedBudgetLimit = false;
             firedThisTurn = 0;
             runningEventId = 0;
         }
 
-        /// <summary>捕获剧本开局年份（只在剧本开始时调一次）</summary>
+        /// <summary>新局和读档都使用原始开局年，兼容缺少该字段的旧档。</summary>
         /// <param name="scenario">剧本</param>
         void CaptureStartYear(Scenario scenario)
         {
-            scenarioStartYear = scenario != null && scenario.Info != null ? scenario.Info.year : 0;
+            ScenarioInfo info = scenario?.Info;
+            scenarioStartYear = info == null ? 0 : (info.startYear > 0 ? info.startYear : info.year);
             Log.Info($"剧本事件系统：开局年份 {scenarioStartYear}");
         }
 
@@ -528,14 +528,15 @@ namespace Sango.Core.Event
             EvaluateKind(EventTriggerKind.JobFinished, person);
         }
 
-        void OnTroopEnterCell(Troop troop, Cell from, Cell to)
+        void OnTroopEnterCell(Troop troop, Cell destination, Cell previous)
         {
-            EvaluateKind(EventTriggerKind.TroopEnterCell, troop);
+            // UpdateCell 在写回 troop.cell 前通知。暂缓到下回合的触发也要保留本次目的格。
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.TroopEnterCell, troop, cell: destination));
         }
 
         void OnPersonCaptured(Person person, Troop captor)
         {
-            EvaluateKind(EventTriggerKind.PersonCaptured, person);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.PersonCaptured, person, captor));
         }
 
         /// <summary>
@@ -547,25 +548,17 @@ namespace Sango.Core.Event
         /// <param name="found">发现的武将（结果码为 0 时有效）</param>
         void OnCityJobSearchingSettled(Person person, City city, int result, Person found)
         {
-            currentJobResult = result;
-            try
-            {
-                EvaluateKind(EventTriggerKind.JobSettled, person);
-            }
-            finally
-            {
-                currentJobResult = int.MinValue;
-            }
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.JobSettled, person, city, jobResult: result));
         }
 
         void OnPersonExecute(Person person, Force force)
         {
-            EvaluateKind(EventTriggerKind.PersonExecute, person);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.PersonExecute, person, force));
         }
 
         void OnPersonEscape(Person person, SangoObject captor)
         {
-            EvaluateKind(EventTriggerKind.PersonEscape, person);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.PersonEscape, person, captor));
         }
 
         void OnPersonChangeBelongCity(Person person, City from, City to)
@@ -585,25 +578,36 @@ namespace Sango.Core.Event
             EvaluateKind(EventTriggerKind.ForceFall, force);
         }
 
-        /// <summary>
-        /// 统一天下（天下一统）。
-        ///
-        /// 【为什么走 urgent 模式，绕过让路闸门】
-        /// 抛出这一 hook 的调用点（City 陷落处理的 allInOne 分支）紧接着就调了
-        /// <c>Scenario.OnGamePause()</c>，主循环（<c>Scenario.Run</c> 的后台线程）当场停住。
-        /// 而常规的让路策略是"暂缓到下一回合开始重试"——那个回合永远不会到来，
-        /// 结局事件就会被永久吞掉。因此这里跳过让路闸门，立刻试播。
-        ///
-        /// 【安全边界】<see cref="EvaluateKind"/> 仍会挡住"IsPlaying"，即已有事件在播时不抢；
-        /// 而此刻玩家刚攻陷最后一座城，对话框与旧演出队列都是干净的，抢窗口的风险极低。
-        /// </summary>
-        /// <param name="force">统一天下的势力（通常即玩家势力）</param>
+        // 终局可能在其他事件的效果中产生。等它退栈后再播，不能依赖下一回合。
         void OnWorldUnified(Force force)
         {
-            Log.Info($"剧本事件：检测到【{force?.Name}】统一天下，立即尝试播放结局事件");
+            if (force == null || DisableScenarioEvents) return;
+            if (IsPlaying)
+            {
+                if (pendingWorldUnified == null)
+                    GameEvent.OnScenarioTick += RetryWorldUnified;
+                pendingWorldUnified = force;
+                return;
+            }
 
-            // urgent = true：跳过"让路暂缓"，否则主循环已停，暂缓项永远等不到下一回合
+            ClearPendingWorldUnified();
             EvaluateKind(EventTriggerKind.WorldUnified, force, true);
+        }
+
+        void RetryWorldUnified(Scenario scenario, float elapsed)
+        {
+            if (IsPlaying) return;
+            Force force = pendingWorldUnified;
+            ClearPendingWorldUnified();
+            if (force != null && scenario == Scenario.Cur)
+                EvaluateKind(EventTriggerKind.WorldUnified, force, true);
+        }
+
+        void ClearPendingWorldUnified()
+        {
+            if (pendingWorldUnified == null) return;
+            pendingWorldUnified = null;
+            GameEvent.OnScenarioTick -= RetryWorldUnified;
         }
 
         void OnTroopCreated(Troop troop, Scenario scenario)
@@ -613,7 +617,7 @@ namespace Sango.Core.Event
 
         void OnTroopDestroyed(Troop troop, SangoObject killer, AttackBackInfo atkBack, Scenario scenario)
         {
-            EvaluateKind(EventTriggerKind.TroopDestroyed, troop);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.TroopDestroyed, troop, killer));
         }
 
         void OnTroopLeaveCell(Troop troop, Cell from, Cell to)
@@ -660,39 +664,30 @@ namespace Sango.Core.Event
 
         void OnDiplomacyAlliance(Force a, Force b, bool success)
         {
-            EvaluateKind(EventTriggerKind.DiplomacyAlliance, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DiplomacyAlliance, a, b));
         }
 
         void OnDiplomacyTruce(Force a, Force b, bool success)
         {
-            EvaluateKind(EventTriggerKind.DiplomacyTruce, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DiplomacyTruce, a, b));
         }
 
         void OnDiplomacyDeclareWar(Force a, Force b, bool success)
         {
-            EvaluateKind(EventTriggerKind.DiplomacyDeclareWar, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DiplomacyDeclareWar, a, b));
         }
 
         void OnDiplomacySendGift(Force a, Force b, int amount, bool success)
         {
-            EvaluateKind(EventTriggerKind.DiplomacySendGift, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DiplomacySendGift, a, b));
         }
 
         void OnDiplomacyMarriage(Force a, Force b, bool success)
         {
-            EvaluateKind(EventTriggerKind.DiplomacyMarriage, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DiplomacyMarriage, a, b));
         }
 
-        // ====================================================================
-        // 第二批 hook 入口（EventTriggerKind 31~67）
-        //
-        // 【统一写法】每个回调只做一件事：把 hook 里"最有代表性的那个对象"
-        // 作为事件实体交给 EvaluateKind，剩下的参与方由事件自己的槽位声明去解析。
-        // 为什么不做多实体注入：现有的 EventSlotSource.EventEntity 是单实体模型，
-        // 多实体需要改 EventContext / EventSlotResolver / 槽位命名规则三处，
-        // 属于独立一轮改造；本批先保证"事件能按时机触发"，
-        // 需要第二个参与方时用 ForceSlot / TargetForce 等固定槽位表达即可。
-        // ====================================================================
+        // 多参与方通知保持第一个实体不变，后续槽位按参数顺序读取。
 
         void OnForceTurnEnd(Force force, Scenario scenario)
         {
@@ -811,40 +806,36 @@ namespace Sango.Core.Event
             EvaluateKind(EventTriggerKind.DiscoverEnemyTroop, force);
         }
 
-        /// <summary>
-        /// 火势蔓延：hook 参数是战法实例与 Fire 对象，都不是 SangoObject，
-        /// 因此不注入实体，参与方由事件槽位自己声明。
-        /// </summary>
-        /// <param name="skill">引发火势的战法</param>
-        /// <param name="fire">火对象</param>
+        // 战法点火和事件点火都注入起火格。事件直接点火时没有战法实例。
         void OnFireAdd(SkillInstance skill, Fire fire)
         {
-            EvaluateKind(EventTriggerKind.FireAdd, null);
+            Troop source = skill?.master ?? fire?.srcCell?.troop;
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.FireAdd, source, skill, fire?.cell));
         }
 
         void OnSkillActionEnd(SkillInstance skill, Cell cell, Troop troop, BuildingBase building)
         {
-            EvaluateKind(EventTriggerKind.SkillActionEnd, troop);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.SkillActionEnd, troop, building, cell));
         }
 
         void OnDuelStart(Troop a, Troop b)
         {
-            EvaluateKind(EventTriggerKind.DuelStart, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DuelStart, a, b));
         }
 
         void OnDuelChallengeRequest(Troop a, Troop b)
         {
-            EvaluateKind(EventTriggerKind.DuelChallenge, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DuelChallenge, a, b));
         }
 
         void OnDebateStart(Person a, Person b)
         {
-            EvaluateKind(EventTriggerKind.DebateStart, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DebateStart, a, b));
         }
 
         void OnDebateChallengeRequest(Person a, Person b)
         {
-            EvaluateKind(EventTriggerKind.DebateChallenge, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DebateChallenge, a, b));
         }
 
         /// <summary>
@@ -879,37 +870,37 @@ namespace Sango.Core.Event
 
         void OnDiplomacyBreakAlliance(Force a, Force b, bool success)
         {
-            EvaluateKind(EventTriggerKind.DiplomacyBreakAlliance, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DiplomacyBreakAlliance, a, b));
         }
 
         void OnDiplomacyAllianceRequest(Force a, Force b, bool success)
         {
-            EvaluateKind(EventTriggerKind.DiplomacyAllianceRequest, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DiplomacyAllianceRequest, a, b));
         }
 
         void OnDiplomacyTruceRequest(Force a, Force b, bool success)
         {
-            EvaluateKind(EventTriggerKind.DiplomacyTruceRequest, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DiplomacyTruceRequest, a, b));
         }
 
         void OnDiplomacyRequestTechnique(Force a, Force b, int amount, bool success)
         {
-            EvaluateKind(EventTriggerKind.DiplomacyRequestTechnique, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DiplomacyRequestTechnique, a, b));
         }
 
         void OnDiplomacyRequestTroops(Force a, Force b, int amount, bool success)
         {
-            EvaluateKind(EventTriggerKind.DiplomacyRequestTroops, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DiplomacyRequestTroops, a, b));
         }
 
         void OnDiplomacyTrade(Force a, Force b, bool success)
         {
-            EvaluateKind(EventTriggerKind.DiplomacyTrade, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DiplomacyTrade, a, b));
         }
 
         void OnDiplomacyRansom(Force a, Force b, int amount, bool success)
         {
-            EvaluateKind(EventTriggerKind.DiplomacyRansom, a);
+            EvaluateKindInternal(new TriggerArgs(EventTriggerKind.DiplomacyRansom, a, b));
         }
 
         #endregion
@@ -919,9 +910,7 @@ namespace Sango.Core.Event
         /// <summary>
         /// 评估某个触发时机的全部候选事件，命中即播放。
         ///
-        /// 【一次只播一个】hook 触发时若同时命中多个事件，只播优先级最高的那个，
-        /// 其余留到下个回合。原因是演出独占输入与对话框，并行播放会互相覆盖窗口；
-        /// 且一回合连播 5 个事件对玩家是灾难。
+        /// 命中后停止本次遍历，其余候选在下一次同类通知时重新评估。
         /// </summary>
         /// <param name="kind">触发时机</param>
         /// <param name="entity">hook 注入的事件实体（可为 null）</param>
@@ -945,7 +934,7 @@ namespace Sango.Core.Event
         /// <returns>是否成功播放了一个事件</returns>
         public bool EvaluateKind(EventTriggerKind kind, SangoObject[] entities, Cell cell)
         {
-            return EvaluateKindInternal(kind, entities, cell, false);
+            return EvaluateKindInternal(new TriggerArgs(kind, null, cell: cell, entities: entities));
         }
 
         /// <summary>
@@ -958,82 +947,53 @@ namespace Sango.Core.Event
         /// <returns>是否成功播放了一个事件</returns>
         public bool EvaluateKind(EventTriggerKind kind, SangoObject entity, bool urgent)
         {
-            SangoObject[] entities = entity != null ? new SangoObject[] { entity } : null;
-            return EvaluateKindInternal(kind, entities, null, urgent);
+            return EvaluateKindInternal(new TriggerArgs(kind, entity), urgent);
         }
 
-        /// <summary>
-        /// 评估的统一实现（多实体 + 格子）。
-        ///
-        /// 【为什么单开一个 Internal】旧的单实体入口有两个（带 / 不带 urgent），
-        /// 若各自复制一份实现，日后加一道闸门就得改两处、必漏一处。
-        /// 因此全部收敛到这里，旧入口只做参数打包。
-        /// </summary>
-        /// <param name="kind">触发时机</param>
-        /// <param name="entities">注入的实体数组（可为 null）</param>
-        /// <param name="cell">注入的格子（可为 null）</param>
-        /// <param name="urgent">true = 跳过让路暂缓</param>
-        /// <returns>是否成功播放了一个事件</returns>
-        bool EvaluateKindInternal(EventTriggerKind kind, SangoObject[] entities, Cell cell, bool urgent)
+        bool EvaluateKindInternal(in TriggerArgs args, bool urgent = false)
         {
-            // 【临时硬关】剧情整体停用期间，所有触发时机在入口直接短路。
-            // 这一句是关键：Profiler 里 EvaluateKind 的 3632ms / 50.4MB 全部花在
-            // "遍历 200 个候选 + 逐条求值条件树"上，短路后连一次条件树都不会编译。
-            if (DisableScenarioEvents) return false;
+            if (DisableScenarioEvents || !database.Loaded || IsPlaying) return false;
 
-            // 作用域过滤 / 工作类型过滤仍按"第一个实体"判定，与旧行为一致
-            SangoObject entity = (entities != null && entities.Length > 0) ? entities[0] : null;
-
-            if (!database.Loaded || IsPlaying) return false;
-
-            // 总开关：所有 hook 驱动的自动触发都从这里进来，闸门放这一处即可覆盖全部触发时机。
-            //
-            // 但**不能直接 return** —— 关掉后仍要放行"固定游戏事件"
-            // （EventDefinition.AlwaysEnabled，如统一天下结局）。
-            // 因此这里只取一次开关值，真正的过滤放到候选循环里按事件自己的标记做。
             bool switchOn = Enabled;
+            var candidates = database.GetOrdered(args.kind, !switchOn);
+            // 全库无此类型时无需占用暂缓队列。仅开关关闭时仍保留原有重试机会。
+            if (candidates.Length == 0 && (switchOn || database.GetByKind(args.kind).Count == 0))
+                return false;
 
-            // 让路：旧体系（RenderEvent）或对话框正在占用时，本轮不启动新演出。
-            //
-            // 两套体系共用 GameDialog 的同一个对话队列，同时投递会让窗口互相覆盖、
-            // GameController.Enabled 被反复开关，退 Play 模式时队列积压还会触发窗口泄漏。
-            // 最典型的撞车：City.DoJobSearching 在旧演出执行期间抛出 OnPersonActionOver，
-            // 事件若在此刻启动，就会和旧演出抢对话框。
-            //
-            // 刻意**不丢弃而是暂缓** —— 与"一次 hook 只播一个事件、其余留到下回合"是同一策略。
-            //
-            // urgent 时**不暂缓**：调用方（统一天下）抛出 hook 之后主循环就停了，
-            // 暂缓到"下一回合"等于这件事永远不会发生。此时宁可冒抢窗口的风险也要立刻试播。
             if (!urgent && IsBlockedByOtherPresentation())
             {
-                Defer(kind, entities, cell, currentJobResult);
+                // 调用者可在返回后复用传入数组，跨回合前保留独立副本。
+                if (args.entities != null)
+                    Defer(new TriggerArgs(args.kind, null, cell: args.cell, jobResult: args.jobResult,
+                        entities: (SangoObject[])args.entities.Clone()));
+                else
+                    Defer(args);
                 return false;
             }
 
-            if (evaluatedThisTurn >= MaxEventEvalPerTurn)
+            // 单独限制终局通知，常规预算耗尽时仍能处理结局。
+            bool ending = urgent && args.kind == EventTriggerKind.WorldUnified;
+            int endingChecks = 0;
+            for (int i = 0; i < candidates.Length; i++)
             {
-                Log.Info($"剧本事件：本回合求值预算已用尽（{MaxEventEvalPerTurn}），剩余候选延后到下回合");
-                return false;
+                EventDefinition candidate = candidates[i];
+                if (!candidate.Enabled) continue;
+                if (ending)
+                {
+                    if (++endingChecks > MaxEventEvalPerTurn) return false;
+                }
+                else if (evaluatedThisTurn >= MaxEventEvalPerTurn)
+                {
+                    if (!reportedBudgetLimit)
+                    {
+                        reportedBudgetLimit = true;
+                        Log.Info($"剧本事件：本回合求值预算已用尽（{MaxEventEvalPerTurn}），跳过剩余候选");
+                    }
+                    return false;
+                }
+                if (!ending) evaluatedThisTurn++;
+                if (TryFireCandidate(candidate, args)) return true;
             }
-
-            List<EventDefinition> candidates = database.GetByKind(kind);
-            if (candidates.Count == 0) return false;
-
-            EventDatabase.SortByPriority(candidates, sortedBuffer);
-
-            for (int i = 0; i < sortedBuffer.Count; i++)
-            {
-                if (evaluatedThisTurn >= MaxEventEvalPerTurn) return false;
-
-                // 总开关关闭时跳过常规剧本事件：连条件树都不求值（"关掉就等于零开销"）。
-                // 只留下 AlwaysEnabled 的固定游戏事件继续往下过闸。
-                EventDefinition candidate = sortedBuffer[i];
-                if (!switchOn && (candidate == null || !candidate.AlwaysEnabled)) continue;
-
-                evaluatedThisTurn++;
-                if (TryFireEvent(candidate, kind, entities, cell)) return true;
-            }
-
             return false;
         }
 
@@ -1063,11 +1023,7 @@ namespace Sango.Core.Event
         /// <summary>
         /// 把一次触发放进暂缓队列，等下一回合开始重试。
         /// </summary>
-        /// <param name="kind">触发时机</param>
-        /// <param name="entities">hook 注入的实体数组（可为 null）</param>
-        /// <param name="cell">hook 注入的格子（可为 null）</param>
-        /// <param name="jobResult">工作结果码（非 JobSettled 时传 int.MinValue）</param>
-        void Defer(EventTriggerKind kind, SangoObject[] entities, Cell cell, int jobResult)
+        void Defer(in TriggerArgs args)
         {
             if (deferredTriggers.Count >= MaxDeferredTriggers)
             {
@@ -1078,7 +1034,7 @@ namespace Sango.Core.Event
                 return;
             }
 
-            deferredTriggers.Add(new DeferredTrigger { kind = kind, entities = entities, cell = cell, jobResult = jobResult });
+            deferredTriggers.Add(args);
             deferredAddCount++;
         }
 
@@ -1093,35 +1049,25 @@ namespace Sango.Core.Event
             drainingDeferred = true;
             try
             {
-                // 先做快照再清空：重试过程中若又产生暂缓项，它们是"新的"，
-                // 不能被本轮循环吃掉，留到下一回合。
-                deferBuffer.Clear();
-                deferBuffer.AddRange(deferredTriggers);
-                deferredTriggers.Clear();
+                // 新通知写入另一份列表。重试结束后释放已消费的对象引用。
+                var snapshot = deferredTriggers;
+                deferredTriggers = deferBuffer;
+                deferBuffer = snapshot;
 
                 for (int i = 0; i < deferBuffer.Count; i++)
                 {
-                    if (IsPlaying)
+                    if (IsPlaying || IsBlockedByOtherPresentation())
                     {
-                        Defer(deferBuffer[i].kind, deferBuffer[i].entities, deferBuffer[i].cell, deferBuffer[i].jobResult);
-                        continue;
-                    }
-
-                    if (IsBlockedByOtherPresentation())
-                    {
-                        // 仍然被占着：整批留在暂缓里，本轮不再尝试
                         for (int j = i; j < deferBuffer.Count; j++)
-                            Defer(deferBuffer[j].kind, deferBuffer[j].entities, deferBuffer[j].cell, deferBuffer[j].jobResult);
+                            Defer(deferBuffer[j]);
                         break;
                     }
-
-                    currentJobResult = deferBuffer[i].jobResult;
-                    EvaluateKindInternal(deferBuffer[i].kind, deferBuffer[i].entities, deferBuffer[i].cell, false);
+                    EvaluateKindInternal(deferBuffer[i]);
                 }
             }
             finally
             {
-                currentJobResult = int.MinValue;
+                deferBuffer.Clear();
                 drainingDeferred = false;
             }
         }
@@ -1164,8 +1110,7 @@ namespace Sango.Core.Event
         /// <returns>是否已开始播放</returns>
         public bool TryFireEvent(EventDefinition def, EventTriggerKind kind, SangoObject entity)
         {
-            SangoObject[] entities = entity != null ? new SangoObject[] { entity } : null;
-            return TryFireEvent(def, kind, entities, null);
+            return TryFireCandidate(def, new TriggerArgs(kind, entity));
         }
 
         /// <summary>
@@ -1179,7 +1124,12 @@ namespace Sango.Core.Event
         /// <returns>是否已开始播放</returns>
         public bool TryFireEvent(EventDefinition def, EventTriggerKind kind, SangoObject[] entities, Cell cell)
         {
-            SangoObject entity = (entities != null && entities.Length > 0) ? entities[0] : null;
+            return TryFireCandidate(def, new TriggerArgs(kind, null, cell: cell, entities: entities));
+        }
+
+        bool TryFireCandidate(EventDefinition def, in TriggerArgs args)
+        {
+            SangoObject entity = args.entity;
 
             if (def == null) return false;
 
@@ -1231,22 +1181,23 @@ namespace Sango.Core.Event
                 && curTurn - state.LastFireTurn < trigger.CooldownTurns)
             {
                 return Fail(state, "②冷却",
-                    $"冷却中（还需 {trigger.CooldownTurns - (curTurn - state.LastFireTurn)} 回合）");
+                    state.DescribeFailure(EventRunState.Failure.Cooldown, trigger.CooldownTurns - (curTurn - state.LastFireTurn)));
             }
 
             // ②-2 工作类型 / 结果过滤。
             // 调试面板的强制触发走 FireEventNow（它不经过本方法），因此不需要额外的跳过开关。
-            if (!MatchJobFilter(def, entity, out string jobReason))
+            if (!MatchJobFilter(def, entity, args.jobResult, out string jobReason))
                 return Fail(state, "②工作类型/结果过滤", jobReason);
 
             // ③ 年份索引（二级裁剪：把大部分历史事件在本年份直接排除）
             int curYear = Scenario.Cur != null && Scenario.Cur.Info != null ? Scenario.Cur.Info.year : 0;
             if (!trigger.MatchYear(curYear))
-                return Fail(state, "③年份索引", $"当前年份 {curYear} 不在 {trigger.EarliestYear}~{trigger.LatestYear} 区间");
+                return Fail(state, "③年份索引", state.DescribeFailure(EventRunState.Failure.Year,
+                    curYear, trigger.EarliestYear, trigger.LatestYear));
 
             // ④ 作用域
-            if (!MatchScope(def, entity))
-                return Fail(state, "④作用域", $"触发作用域不匹配（要求 {def.Trigger.Scope}）");
+            if (!MatchScope(def, entity, args.cell))
+                return Fail(state, "④作用域", state.DescribeFailure(EventRunState.Failure.Scope, (int)trigger.Scope));
 
             // ⑤ 剧本绑定过滤
             int scenarioId = Scenario.Cur != null && Scenario.Cur.Info != null ? Scenario.Cur.Info.id : 0;
@@ -1255,7 +1206,7 @@ namespace Sango.Core.Event
 
             // ⑥ 密度控制（Critical 级不受限）
             if (def.Level != EventLevel.Critical && firedThisTurn >= MaxEventFirePerTurn)
-                return Fail(state, "⑥密度控制", $"本回合事件密度已达上限（{MaxEventFirePerTurn}）");
+                return Fail(state, "⑥密度控制", state.DescribeFailure(EventRunState.Failure.Density, MaxEventFirePerTurn));
 
             // ⑦ 槽位绑定（失败即放弃，且不改任何世界状态）
             EventContext context = new EventContext
@@ -1263,11 +1214,10 @@ namespace Sango.Core.Event
                 definition = def,
                 state = state,
                 fireCount = state.FireCount + 1,
-                fireKind = kind,
+                fireKind = args.kind,
                 eventEntity = entity,
-                // 多实体与格子：单实体场景下 entities 只有一个元素，行为与改造前完全一致
-                eventEntities = entities != null ? new List<SangoObject>(entities) : null,
-                eventCell = cell,
+                eventEntities = args.CopyEntities(),
+                eventCell = args.cell,
             };
 
             if (!EventSlotResolver.ResolveAll(def, context))
@@ -1295,7 +1245,7 @@ namespace Sango.Core.Event
             if (trigger.Chance < 100)
             {
                 if (trigger.Chance <= 0 || !GameRandom.Chance(trigger.Chance))
-                    return Fail(state, "⑨触发概率", $"触发概率未命中（{trigger.Chance}%）");
+                    return Fail(state, "⑨触发概率", state.DescribeFailure(EventRunState.Failure.Chance, trigger.Chance));
             }
 
             // ⑩ 延迟播放。前置条件**全部满足之后**才登记，因为 DelayTurns 的语义是
@@ -1450,9 +1400,10 @@ namespace Sango.Core.Event
         /// </summary>
         /// <param name="def">事件定义</param>
         /// <param name="entity">hook 注入的实体</param>
+        /// <param name="currentJobResult">当前通知的工作结果，未提供时为 int.MinValue</param>
         /// <param name="reason">不通过时的中文原因</param>
         /// <returns>是否通过</returns>
-        bool MatchJobFilter(EventDefinition def, SangoObject entity, out string reason)
+        bool MatchJobFilter(EventDefinition def, SangoObject entity, int currentJobResult, out string reason)
         {
             reason = null;
             EventTriggerDef trigger = def.Trigger;
@@ -1483,36 +1434,21 @@ namespace Sango.Core.Event
                 return false;
             }
 
-            bool anyValid = false;
-            for (int i = 0; i < trigger.JobTypes.Count; i++)
-            {
-                string name = trigger.JobTypes[i];
-                if (!System.Enum.TryParse(name, out MissionType mission))
-                {
-                    Log.Warning($"事件 {def} 的 JobTypes 含无法识别的任务名 \"{name}\"，该项已忽略（请检查拼写；探索类事件应改用 JobResults）");
-                    continue;
-                }
+            int[] missions = trigger.GetMissionTypes(def);
+            if (missions.Length == 0) return true;
+            for (int i = 0; i < missions.Length; i++)
+                if (missions[i] == person.missionType) return true;
 
-                anyValid = true;
-                if (person.missionType == (int)mission) return true;
-            }
-
-            if (anyValid)
-            {
-                reason = $"武将当前任务 {person.missionType} 不在 JobTypes 列表内";
-                return false;
-            }
-
-            // 所有名称都无法识别 → 视为没配过滤，宁可多播也不要静默失效
-            Log.Warning($"事件 {def} 的 JobTypes 没有任何一项能识别，已按\"不过滤\"处理");
-            return true;
+            reason = $"武将当前任务 {person.missionType} 不在 JobTypes 列表内";
+            return false;
         }
 
         /// <summary>作用域匹配</summary>
         /// <param name="def">事件定义</param>
         /// <param name="entity">hook 注入的实体</param>
+        /// <param name="cell">事件发生时的格子</param>
         /// <returns>是否匹配</returns>
-        bool MatchScope(EventDefinition def, SangoObject entity)
+        bool MatchScope(EventDefinition def, SangoObject entity, Cell cell)
         {
             EventTriggerScope scope = def.Trigger.Scope;
 
@@ -1543,18 +1479,28 @@ namespace Sango.Core.Event
                     }
 
                 case EventTriggerScope.SpecificForce:
+                {
+                    Force owner = entity switch
                     {
-                        Force force = entity as Force;
-                        if (force != null) return force.Id == def.Trigger.ScopeId;
-                        return true;
-                    }
-
+                        Force f => f,
+                        Person p => p.BelongForce,
+                        Troop t => t.BelongForce,
+                        City c => c.BelongForce,
+                        _ => null
+                    };
+                    return owner != null && owner.Id == def.Trigger.ScopeId;
+                }
                 case EventTriggerScope.SpecificCity:
+                {
+                    City location = entity switch
                     {
-                        City city = entity as City;
-                        if (city != null) return city.Id == def.Trigger.ScopeId;
-                        return true;
-                    }
+                        City c => c,
+                        Person p => p.CurrentCity,
+                        Troop t => (cell ?? t.cell)?.BelongCity,
+                        _ => null
+                    };
+                    return location != null && location.Id == def.Trigger.ScopeId;
+                }
 
                 default:
                     return true;
@@ -1607,11 +1553,19 @@ namespace Sango.Core.Event
             runningEventId = eventId;
             firedThisTurn++;
 
-            bool started = runner.Play(def, context, () => OnEventFinished(eventId, cooldown));
-            if (!started)
+            try
             {
-                if (runningEventId == eventId) runningEventId = 0;
-                firedThisTurn--;
+                if (!runner.PlayWithResult(def, context, ok => OnEventFinished(eventId, cooldown, ok)))
+                {
+                    OnEventFinished(eventId, cooldown, false);
+                    return false;
+                }
+            }
+            catch (System.Exception error)
+            {
+                OnEventFinished(eventId, cooldown, false);
+                if (runner.Context == context) runner.Finish(false, "启动异常");
+                Log.Error($"事件 {eventId} 启动失败：{error}");
                 return false;
             }
 
@@ -1625,12 +1579,13 @@ namespace Sango.Core.Event
         /// </summary>
         /// <param name="eventId">事件 Id</param>
         /// <param name="cooldown">冷却回合数</param>
-        void OnEventFinished(int eventId, int cooldown)
+        /// <param name="success">是否正常结束</param>
+        void OnEventFinished(int eventId, int cooldown, bool success)
         {
-            MarkFired(eventId, cooldown);
-
-            if (runningEventId == eventId)
-                runningEventId = 0;
+            if (runningEventId != eventId) return;
+            runningEventId = 0;
+            if (success) MarkFired(eventId, cooldown);
+            else if (firedThisTurn > 0) firedThisTurn--;
         }
 
         /// <summary>
@@ -1754,6 +1709,25 @@ namespace Sango.Core.Event
 
         #region 运行时状态
 
+        void InvalidateStateIndex()
+        {
+            indexedStates = null;
+            indexedCount = 0;
+            statePositions.Clear();
+        }
+
+        void RebuildStateIndex(List<EventRunState> states)
+        {
+            statePositions.Clear();
+            for (int i = 0; i < states.Count; i++)
+            {
+                EventRunState item = states[i];
+                if (item != null) statePositions.TryAdd(item.EventId, i);
+            }
+            indexedStates = states;
+            indexedCount = states.Count;
+        }
+
         /// <summary>
         /// 取某个事件的运行时状态。
         /// </summary>
@@ -1772,16 +1746,25 @@ namespace Sango.Core.Event
             }
 
             List<EventRunState> states = scenario.EventStates;
-            for (int i = 0; i < states.Count; i++)
+            // 全局旗标与小型剧本常命中表头。
+            if (states.Count != 0 && states[0]?.EventId == eventId) return states[0];
+            if (indexedStates != states || indexedCount != states.Count)
+                RebuildStateIndex(states);
+
+            if (statePositions.TryGetValue(eventId, out int index))
             {
-                if (states[i] != null && states[i].EventId == eventId)
-                    return states[i];
+                EventRunState existing = states[index];
+                if (existing != null && existing.EventId == eventId) return existing;
+                // 防御外部原地重排。正常写入只走下方追加路径。
+                RebuildStateIndex(states);
+                if (statePositions.TryGetValue(eventId, out index)) return states[index];
             }
 
             if (!createIfMissing) return null;
-
-            EventRunState state = new EventRunState { EventId = eventId };
+            var state = new EventRunState { EventId = eventId };
             states.Add(state);
+            statePositions.Add(eventId, states.Count - 1);
+            indexedCount = states.Count;
             return state;
         }
 
@@ -1896,7 +1879,7 @@ namespace Sango.Core.Event
                 FireTurn = curTurn + (delayTurns < 0 ? 0 : delayTurns),
                 ChainId = chainId,
                 Stage = stage,
-                BoundSlots = boundSlots,
+                BoundSlots = boundSlots == null ? null : new List<BoundSlotRef>(boundSlots),
                 CancelConditionJson = cancelConditionJson,
                 SourceEventId = sourceEventId,
             };
@@ -1975,18 +1958,14 @@ namespace Sango.Core.Event
                 fireKind = EventTriggerKind.ManualCall,
             };
 
-            if (!EventSlotResolver.ResolveAll(def, context))
+            // 先恢复原实体，后续派生槽位才能读到它。已继承槽位不再抽签。
+            InheritBoundSlots(item, context);
+            if (!EventSlotResolver.ResolveAll(def, context, item.BoundSlots))
             {
                 state.LastFailReason = context.slotFailReason ?? "槽位绑定失败";
                 Log.Warning($"定时事件 {def} 因槽位失效放弃：{state.LastFailReason}");
                 return false;
             }
-
-            // 定时待办继承上一阶段的对象：覆盖到手动解析的结果上，
-            // 保证"官渡之战阶段 7"用的还是阶段 1 选定的那些人。
-            // 按 item.BoundSlots 里的原始类型逐个重建，而不是笼统当成 Person——
-            // 势力 / 城池槽若按 Person 解析会全部失效（这是很容易埋进去的坑）。
-            InheritBoundSlots(item, context);
 
             context.database.fireCount = context.fireCount;
             context.database.eventId = def.Id;
@@ -2024,7 +2003,9 @@ namespace Sango.Core.Event
                 BoundSlotRef slotRef = item.BoundSlots[i];
                 if (string.IsNullOrEmpty(slotRef.Key)) continue;
 
-                SangoObject obj = EventConditionEvaluator.ResolveObject(scenario, slotRef.Type, slotRef.Id);
+                var target = context.definition?.GetSlot(slotRef.Key);
+                if (target != null && target.Type != slotRef.Type) continue;
+                SangoObject obj = slotRef.Resolve(scenario);
                 if (obj == null)
                 {
                     failed++;

@@ -21,6 +21,8 @@ namespace Sango.Tools
 
         public void OnPointerClick(PointerEventData eventData)
         {
+            if (eventData.button == PointerEventData.InputButton.Left)
+                Sango.Core.GameMedia.Instance.PlayMenuClickSfx();
             rootUI.currentTopMenu = this;
             if (action != null)
             {

@@ -126,6 +126,7 @@ namespace Sango.Core
         static void Denpa(Scenario scenario, City.DisasterType type, int month,
             bool firstOfQuarter, int elapsedYears, int m1, int m4, int m10, int m7)
         {
+            bool notifyPlayer = false;
             // ① 传播：邻城有同种灾害 → 本城有概率被传染 —— :74-105
             for (int i = 0; i < scenario.citySet.Count; i++)
             {
@@ -152,6 +153,7 @@ namespace Sango.Core
 
                 city.SetDisaster(type, true);
                 HantuPopulation.OnDisaster(city, type, scenario);
+                notifyPlayer |= city.IsPlayer;
                 Sango.Log.Info($"*[灾害]{city.Name} 从邻城传染到{GetDisasterName(type)}");
             }
 
@@ -171,9 +173,12 @@ namespace Sango.Core
                         continue;
                     city.SetDisaster(type, true);
                     HantuPopulation.OnDisaster(city, type, scenario);
+                    notifyPlayer |= city.IsPlayer;
                     ApplyDisasterEffect(city, type);
                 }
             }
+
+            if (notifyPlayer) San11.San11Sound.Play(San11.San11Sound.Disaster(type));
 
             // ③ 感染：开局满 1 年的季度首月，按概率给若干城置"下季度爆发" —— :126-148
             if (elapsedYears < 1 || !firstOfQuarter)
@@ -328,6 +333,7 @@ namespace Sango.Core
         /// <param name="scenario">场景对象</param>
         static void ApplyHousaku(Scenario scenario)
         {
+            bool notifyPlayer = false;
             for (int i = 0; i < scenario.citySet.Count; i++)
             {
                 City city = scenario.citySet[i];
@@ -337,8 +343,10 @@ namespace Sango.Core
                     continue;
                 city.SetDisaster(City.DisasterType.Housaku, false, true);
                 city.SetDisaster(City.DisasterType.Housaku, true);
+                notifyPlayer |= city.IsPlayer;
                 Sango.Log.Info($"*[灾害]{city.Name} 迎来丰收");
             }
+            if (notifyPlayer) San11.San11Sound.Play(San11.San11Sound.Disaster(City.DisasterType.Housaku));
         }
 
         /// <summary>灾害名（日志用）</summary>

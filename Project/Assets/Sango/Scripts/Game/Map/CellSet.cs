@@ -1,4 +1,5 @@
 using Sango.Render;
+using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json;
 using System.Text;
@@ -110,15 +111,21 @@ namespace Sango.Core
         /// <param name="map">地图对象</param>
         public void Init(Map map)
         {
+            List<Cell> springs = null;
             for (ushort x = 0; x < width; x++)
             {
                 Cell[] cells = Cells[x];
                 for (ushort y = 0; y < height; y++)
                 {
-                    cells[y].Init(map);
+                    Cell cell = cells[y];
+                    cell.Init(map);
+                    // 合并到原有的格位初始化，使用读档和地图修订后的实际地形、高度。
+                    if (cell.TerrainType.IsPoisonSpring)
+                        (springs ??= new List<Cell>()).Add(cell);
                 }
             }
-
+            MapRender render = MapRender.Instance;
+            render.mapModels?.poisonSprings.Rebuild(springs, map.GridSize, render.mapGrid);
         }
 
         /// <summary>

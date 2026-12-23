@@ -7,7 +7,7 @@ namespace Sango.Render
         public string windowName;
         public object[] args;
 
-        Window.WindowInterface targetWindow;
+        UGUIWindow.OpenSession session;
 
         public void Init(string windowName, object[] args)
         {
@@ -17,19 +17,19 @@ namespace Sango.Render
         }
         public override void Enter(Scenario scenario)
         {
-            targetWindow = Window.Instance.Open(windowName, args);
-            if (targetWindow == null)
-            {
-                IsDone = true; 
-                return;
-            }
-            targetWindow.ugui_instance.OnCloseAction = OnWindowHide;
+            WaitFor(Window.Instance.Open(windowName, args));
         }
 
-        void OnWindowHide()
+        protected void WaitFor(Window.WindowInterface window)
         {
-            targetWindow.ugui_instance.OnCloseAction = null;
-            IsDone = true;
+            session = new UGUIWindow.OpenSession(window?.ugui_instance);
+            IsDone = !session.IsOpen;
+        }
+
+        public override bool Update(Scenario scenario, float deltaTime)
+        {
+            if (!session.IsOpen) IsDone = true;
+            return IsDone;
         }
     }
 }

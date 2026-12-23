@@ -265,8 +265,7 @@ namespace Sango.Core
         /// <summary>
         /// 「盟约」列：显示 target 与每一行势力之间生效中的盟约类型（同盟 / 停战 / —）。
         ///
-        /// 【取值口】统一走 <see cref="Force.GetActiveAgreement"/>：它判了 IsAlive 与 leftCount，
-        /// 且同盟优先于停战，因此不会再出现"同盟那一列说停战、停战那一列说同盟"的分叉。
+        /// 与剩余回合列统一使用 <see cref="Force.GetBestAgreement"/>，同盟优先于停战。
         /// </summary>
         /// <param name="target">视角势力（外交情报的目标势力）</param>
         /// <returns>列定义</returns>
@@ -286,7 +285,7 @@ namespace Sango.Core
         /// <summary>
         /// 「剩余回合」列：显示 target 与每一行势力之间盟约的剩余回合数（无盟约显示 —）。
         ///
-        /// 【单位】<see cref="Alliance.leftCount"/> 每回合 -1（<see cref="Alliance.OnTurnStart"/>），
+        /// 【单位】限时协议的 <see cref="Alliance.leftCount"/> 每回合 -1（<see cref="Alliance.OnTurnStart"/>），
         /// 一回合 = 一旬（10 天），一月三回合、一年 36 回合，所以这里直接按"回合"展示，
         /// 不再换算成月（换算会丢失不足一月的尾巴）。
         /// </summary>
@@ -301,7 +300,8 @@ namespace Sango.Core
                 valueStrGetCall = x =>
                 {
                     Alliance alliance = target == null ? null : target.GetBestAgreement(x);
-                    return alliance == null ? "—" : alliance.leftCount.ToString();
+                    if (alliance == null) return "—";
+                    return alliance.IsIndefinite ? "无期限" : alliance.leftCount.ToString();
                 },
                 valueSortFunc = (a, b) =>
                     GetAgreementLeftCount(target, a).CompareTo(GetAgreementLeftCount(target, b)),

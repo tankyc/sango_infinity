@@ -48,12 +48,129 @@ namespace Sango.Tests.EditMode
             AudioManager.Instance.SfxVolume = previousVolume;
         }
 
-        static Cell Plain(int x)
+        static Cell Plain(int x, int y = 1)
         {
-            Cell cell = Scenario.Cur.Map.GetCell(x, 1);
+            Cell cell = Scenario.Cur.Map.GetCell(x, y);
             cell.TerrainType = new TerrainType { Id = 0, moveable = true };
             cell.moveAble = true;
             return cell;
+        }
+
+        static Cell Spring(int x, int y)
+        {
+            Cell spring = Plain(x, y);
+            // 与平地同消耗，确保选路差异只来自毒泉及免疫。
+            spring.TerrainType.posKind = 3;
+            spring.TerrainType.moveImmunityFlag = (int)PathFlag.IgnorePoison;
+            spring.TerrainType.moveDamageBase = 200;
+            return spring;
+        }
+
+        [TestCase(false, 3)]
+        [TestCase(true, 2)]
+        public void PoisonDetourMatchesPreviewAndActualMovement(bool immune, int steps)
+        {
+            var mover = Place(Plain(2, 0));
+            var spring = Spring(2, 1);
+            var dest = Plain(2, 2);
+            Plain(3, 0);
+            Plain(3, 1);
+            var map = Scenario.Cur.Map;
+            var path = new List<Cell>();
+            map.GetMoveRange(mover, mover.MoveRange);
+            Assert.Contains(spring, mover.MoveRange);
+            mover.ignorePoison = immune;
+            map.GetMovePath(mover, dest, path);
+            Assert.AreEqual(immune, path.Contains(spring));
+            Assert.AreEqual(steps + 1, path.Count);
+            Assert.IsTrue(RunPath(mover, path));
+            Assert.AreSame(dest, mover.cell);
+            Assert.AreEqual(steps, mover.moveDistanceThisTurn);
+            Assert.AreEqual(1000, mover.troops);
+        }
+
+        [Test]
+        public void PoisonPenaltyNeverConsumesMovementOrBlocksRequiredCrossings()
+        {
+            var mover = Place(Plain(2, 0));
+            var spring = Spring(2, 1);
+            var merge = Plain(2, 2);
+            var dest = Plain(2, 3);
+            Plain(3, 0);
+            Plain(3, 1);
+            mover.moveCostUsedThisTurn = 7; // 剩 3 点，绕行能到汇合处，但无法再走最后一步。
+            var map = Scenario.Cur.Map;
+            var path = new List<Cell>();
+            map.GetMoveRange(mover, mover.MoveRange);
+            Assert.Contains(dest, mover.MoveRange);
+            map.GetMovePath(mover, spring, path);
+            CollectionAssert.AreEqual(new[] { mover.cell, spring }, path);
+            map.GetMovePath(mover, merge, path);
+            CollectionAssert.DoesNotContain(path, spring);
+            Assert.AreEqual(4, path.Count);
+            map.GetMovePath(mover, dest, path);
+            CollectionAssert.AreEqual(new[] { mover.cell, spring, merge, dest }, path);
+            Assert.AreEqual(1, mover.MoveCost(spring));
+            Assert.AreEqual(7, mover.moveCostUsedThisTurn);
+        }
+
+        [Test]
+        public void LongAndReversePathsFollowCurrentPoisonImmunity()
+        {
+            var mover = Place(Plain(2, 0));
+            var spring = Spring(2, 1);
+            var dest = Plain(2, 2);
+            Plain(3, 0);
+            Plain(3, 1);
+            var map = Scenario.Cur.Map;
+            var path = new List<Cell>();
+            foreach (bool immune in new[] { false, true, false })
+            {
+                mover.ignorePoison = immune;
+                int steps = immune ? 2 : 3;
+                map.GetMinCostDirectPath(mover, dest, path, Sango.Core.Map.AiPathNodeBudget);
+                Assert.AreEqual(steps + 1, path.Count);
+                Assert.AreEqual(immune, path.Contains(spring));
+                Assert.AreEqual(steps, map.GetPathReverseAStar(mover, dest, path));
+                Assert.AreEqual(immune, path.Contains(spring));
+                Assert.AreEqual(immune ? 1 : 1 + PathAlignment.CostPoisonOrCliffroad,
+                    PathAlignment.GetStepCost(mover, spring));
+            }
+        }
+
+        [Test]
+        public void ImmuneTroopStillPaysTheSpringsNormalTerrainCost()
+        {
+            var mover = Place(Plain(2, 0));
+            var spring = Spring(2, 1);
+            var dest = Plain(2, 2);
+            Plain(3, 0);
+            Plain(3, 1);
+            mover.ignorePoison = true;
+            mover.landMoveAbility = 3;
+            mover.LandTroopType.moveCost = new[] { 1, 3 };
+            spring.TerrainType.Id = 1;
+            var map = Scenario.Cur.Map;
+            map.GetMoveRange(mover, mover.MoveRange);
+            var path = new List<Cell>();
+            map.GetMovePath(mover, dest, path);
+            Assert.AreEqual(4, path.Count);
+            CollectionAssert.DoesNotContain(path, spring);
+        }
+
+        [Test]
+        public void OnlyRoadThroughPoisonRemainsUsable()
+        {
+            var mover = Place(Plain(2, 0));
+            var spring = Spring(2, 1);
+            var dest = Plain(2, 2);
+            var path = new List<Cell>();
+            var map = Scenario.Cur.Map;
+            map.GetMoveRange(mover, mover.MoveRange);
+            map.GetMovePath(mover, dest, path);
+            CollectionAssert.AreEqual(new[] { mover.cell, spring, dest }, path);
+            map.GetMinCostDirectPath(mover, dest, path);
+            CollectionAssert.AreEqual(new[] { mover.cell, spring, dest }, path);
         }
 
         Troop Place(Cell cell)

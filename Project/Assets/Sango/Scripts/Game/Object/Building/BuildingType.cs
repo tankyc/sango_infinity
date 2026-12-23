@@ -399,5 +399,28 @@ namespace Sango.Core
             return IsIntrior && level == 1 && canBuild && IsValid(city);
         }
 
+        /// <summary>
+        /// 沿 <see cref="nextId"/> 链解析本建筑类型的最高级形态。
+        /// 已是满级（<c>nextId &lt;= 0</c>）或无法解析下一级时返回自身；带防环保护（最多 16 级）。
+        /// </summary>
+        /// <param name="scenario">目标剧本，为 null 时回落到 <see cref="Scenario.Cur"/></param>
+        /// <returns>最高级建筑类型（永不为 null）</returns>
+        public BuildingType GetMaxLevelType(Scenario scenario = null)
+        {
+            Scenario s = scenario ?? Scenario.Cur;
+            if (s == null)
+                return this;
+
+            BuildingType cur = this;
+            for (int guard = 0; cur.nextId > 0 && guard < 16; guard++)
+            {
+                BuildingType next = s.GetObject<BuildingType>(cur.nextId);
+                if (next == null || next == cur || next == this)
+                    break;
+                cur = next;
+            }
+            return cur;
+        }
+
     }
 }

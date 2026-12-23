@@ -49,8 +49,12 @@ namespace Sango.UI
             // 设置暴击图
             if (critImage != null && _criticalEvent.troop != null && _criticalEvent.troop.Leader != null)
             {
-                // 使用部队首领的 imageID 加载对应的暴击图
-                critImage.texture = Sango.Core.GameRenderHelper.LoadCriticalImage(_criticalEvent.troop.Leader.image);
+                // 优先使用部队首领的 image；为空时若存在与 headIconID 同名的自建暴击图则回落使用
+                var leader = _criticalEvent.troop.Leader;
+                string critId = leader.image;
+                if (string.IsNullOrEmpty(critId) && leader.headIconID > 0)
+                    critId = leader.headIconID.ToString();
+                critImage.texture = Sango.Core.GameRenderHelper.LoadCriticalImage(critId);
                 critImage.SetNativeSize();
             }
         }

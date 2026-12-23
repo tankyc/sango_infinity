@@ -1,0 +1,85 @@
+[
+  {
+    "Id": 1306,
+    "Name": "历史·汉中议王",
+    "Category": "History",
+    "Description": "刘备据有汉中、成都并与诸葛亮同城。议定守汉中之策，获得技巧点（默认倍率下 120 点，受上限限制），不改写爵位。 演出参考 64 号事件包第 6 块（从 0 计），条件与结算按本作设定。",
+    "Enabled": true,
+    "Priority": 170,
+    "Mode": "Semihistorical",
+    "Level": "Normal",
+    "Interrupt": true,
+    "Trigger": {
+      "Kind": "MonthStart",
+      "Scope": "PlayerForce",
+      "Once": true,
+      "Chance": 100
+    },
+    "Slots": [
+      {"Key": "ActionForce", "Type": "Force", "Source": "PlayerForce"},
+      {"Key": "Liu", "Type": "Person", "Source": "Fixed", "SourceArg": "636", "Label": "刘备"},
+      {"Key": "Liang", "Type": "Person", "Source": "Fixed", "SourceArg": "290", "Label": "诸葛亮"},
+      {"Key": "Town", "Type": "City", "Source": "DerivedOfSlot", "SourceArg": "Liu.CurrentCity"}
+    ],
+    "Conditions": {
+      "Type": "and",
+      "Children": [
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Liu",
+            "Name": "刘备",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Liang",
+            "Name": "诸葛亮",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "ForceGovernorIs",
+          "Params": {
+            "Slot": "ActionForce",
+            "PersonSlot": "Liu"
+          }
+        },
+        {
+          "Type": "ForceHasCity",
+          "Params": {
+            "CityId": 37
+          }
+        },
+        {
+          "Type": "ForceHasCity",
+          "Params": {
+            "CityId": 40
+          }
+        }
+      ]
+    },
+    "Stages": [
+      {"Op": "Camera", "Params": {"Slot": "Town", "Seconds": 0.55}},
+      {"Op": "Wait", "Params": {"Seconds": 0.55}},
+      {"Op": "Bgm", "Params": {"EveBgmId": 16}},
+      {"Op": "Se", "Params": {"EveSeId": 601}},
+      {"Op": "SceneChange", "Params": {"EveScene": 2, "Fade": 0.4}},
+      {"Op": "Talk", "Params": {"Slot": "Liang", "Lines": [{"Slot": "Liang", "Text": "汉中已定，群臣联名请主公进位。表章就在案上。"},{"Slot": "Liu", "Text": "百姓才从山中归来，先问问他们，今冬的粮够不够。", "EveSeId": 12},{"Slot": "Liang", "Text": "臣已核过各县粮簿。若将大军分屯关隘，平地还给百姓耕种，来年可省一半转运。", "EveSeId": 11}]}},
+      {"Op": "Bgm", "Params": {"EveBgmId": 17}},
+      {"Op": "SceneChange", "Params": {"EveScene": 1, "Fade": 0.4}},
+      {"Op": "Talk", "Params": {"Slot": "Liu", "Text": "好。今日先定下屯田守关之议，表章容我再读。"}},
+      {"Op": "SceneChange", "Params": {"EveScene": -1}},
+      {"Op": "Picture", "Params": {"EvePicture": 27, "Title": "汉中议王", "Text": "群臣退去，刘备和诸葛亮又在地图前站了许久。", "MinSeconds": 1.5, "EveSeId": 612}},
+      {"Op": "Effect", "Params": {"Effects": [{"Type": "ForceAddTechniquePoint", "Params": {"Slot": "ActionForce", "Value": 240, "ResultVar": "GainedTP"}}]}},
+      {"Op": "InfoPanel", "Params": {"Title": "屯田守关", "Rows": ["{:ActionForce}技巧点增加 {:var:GainedTP}。"]}},
+      {"Op": "End"}
+    ]
+  }
+]

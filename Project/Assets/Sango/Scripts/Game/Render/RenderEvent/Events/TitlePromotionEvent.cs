@@ -87,6 +87,8 @@ namespace Sango.Render
                 + $"【{oldTitleName}】晋升为【{newTitleName}】。\n"
                 + "君主爵位已提升，可任命的官职范围随之扩大。";
 
+            // Our title IDs ascend to 10 (emperor), opposite the original table.
+            Sango.Core.San11.San11Sound.Play(newTitleId == 10 ? 176 : 184);
             GameDialog.Instance.Open(GameDialog.DialogStyle.Normal, text,
                 closeAction, closeAction, force.mGovernor);
         }

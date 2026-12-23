@@ -58,6 +58,89 @@ namespace Sango.Tests.EditMode
             finally { UnityEngine.Object.DestroyImmediate(go); }
         }
 
+        static Touch Finger(int id, float x, TouchPhase phase)
+            => new Touch { fingerId = id, position = new Vector2(x, 80), phase = phase };
+
+        [Test]
+        public void TwoFingerTapUsesInitialMidpointOnceAfterBothLift()
+        {
+            var tap = new TwoFingerTap();
+            Assert.IsFalse(tap.Step(Finger(3, 100, TouchPhase.Began), Finger(7, 300, TouchPhase.Began), 0, 1000, out _));
+            Assert.IsTrue(tap.Pending);
+            var a = Finger(3, 102, TouchPhase.Ended);
+            var b = Finger(7, 301, TouchPhase.Ended);
+            Assert.IsTrue(tap.Step(b, a, .1f, 1000, out var center));
+            Assert.AreEqual(new Vector2(200, 80), center);
+            Assert.IsFalse(tap.Step(b, a, .11f, 1000, out _));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TwoFingerTapAllowsStaggeredPressAndReleaseInEitherOrder(bool firstLiftsFirst)
+        {
+            var tap = new TwoFingerTap();
+            tap.Step(Finger(3, 100, TouchPhase.Began), null, 0, 1000, out _);
+            Assert.IsTrue(tap.WaitingForSecond);
+            var a = Finger(3, 100, TouchPhase.Stationary);
+            var b = Finger(7, 300, TouchPhase.Began);
+            Assert.IsFalse(tap.Step(b, a, .06f, 1000, out _));
+            a.phase = firstLiftsFirst ? TouchPhase.Ended : TouchPhase.Stationary;
+            b.phase = firstLiftsFirst ? TouchPhase.Stationary : TouchPhase.Ended;
+            Assert.IsFalse(tap.Step(a, b, .13f, 1000, out _));
+            var last = firstLiftsFirst ? b : a;
+            Assert.IsFalse(tap.Step(last, null, .15f, 1000, out _));
+            last.phase = TouchPhase.Ended;
+            Assert.IsTrue(tap.Step(last, null, .18f, 1000, out var center));
+            Assert.AreEqual(new Vector2(200, 80), center);
+            Assert.IsFalse(tap.Pending);
+        }
+
+        [TestCase(97, 303, TouchPhase.Moved, 7)] // 捏合，每指移动量都小于拖动阈值
+        [TestCase(110, 310, TouchPhase.Moved, 7)] // 同向旋转
+        [TestCase(100, 300, TouchPhase.Canceled, 7)]
+        [TestCase(100, 300, TouchPhase.Began, 9)] // 换指
+        public void RejectedGestureCannotTurnBackIntoTap(float firstX, float secondX, TouchPhase phase, int id)
+        {
+            var tap = new TwoFingerTap();
+            tap.Step(Finger(3, 100, TouchPhase.Began), Finger(7, 300, TouchPhase.Began), 0, 1000, out _);
+            Assert.IsFalse(tap.Step(Finger(3, firstX, TouchPhase.Moved), Finger(id, secondX, phase), .05f, 1000, out _));
+            Assert.IsFalse(tap.Pending);
+            Assert.IsFalse(tap.Step(Finger(3, 100, TouchPhase.Ended), Finger(7, 300, TouchPhase.Ended), .1f, 1000, out _));
+        }
+
+        [TestCase(TouchPhase.Ended, 100, .04f)]
+        [TestCase(TouchPhase.Moved, 110, .04f)]
+        [TestCase(TouchPhase.Stationary, 100, .15f)]
+        public void SingleFingerStopsWaitingOnReleaseDragOrTimeout(TouchPhase phase, float x, float time)
+        {
+            var tap = new TwoFingerTap();
+            tap.Step(Finger(3, 100, TouchPhase.Began), null, 0, 1000, out _);
+            Assert.IsFalse(tap.Step(Finger(3, x, phase), null, time, 1000, out _));
+            Assert.IsFalse(tap.WaitingForSecond);
+            Assert.IsFalse(tap.Pending);
+        }
+
+        [TestCase(TouchPhase.Canceled, 100)]
+        [TestCase(TouchPhase.Ended, 115)]
+        public void LastFingerCanStillCancelTap(TouchPhase phase, float x)
+        {
+            var tap = new TwoFingerTap();
+            tap.Step(Finger(3, 100, TouchPhase.Began), Finger(7, 300, TouchPhase.Began), 0, 1000, out _);
+            tap.Step(Finger(3, 100, TouchPhase.Stationary), Finger(7, 300, TouchPhase.Ended), .05f, 1000, out _);
+            Assert.IsFalse(tap.Step(Finger(3, x, phase), null, .1f, 1000, out _));
+            Assert.IsFalse(tap.Pending);
+        }
+
+        [TestCase(.2f, .25f)]
+        [TestCase(.05f, .4f)]
+        public void LateSecondFingerOrLongPressIsNotATap(float join, float release)
+        {
+            var tap = new TwoFingerTap();
+            tap.Step(Finger(3, 100, TouchPhase.Began), null, 0, 1000, out _);
+            tap.Step(Finger(3, 100, TouchPhase.Stationary), Finger(7, 300, TouchPhase.Began), join, 1000, out _);
+            Assert.IsFalse(tap.Step(Finger(3, 100, TouchPhase.Ended), Finger(7, 300, TouchPhase.Ended), release, 1000, out _));
+        }
+
         [TestCase(720, 30, 0)]
         [TestCase(1080, 60, 90)]
         [TestCase(1440, 120, 45)]

@@ -30,6 +30,11 @@ namespace Sango.Tools
             }
 
             // 如果是Toggle类型的菜单项
+            if (eventData.button == PointerEventData.InputButton.Left)
+            {
+                if (menuData.isToggle) Sango.Core.GameMedia.Instance.PlayMenuClickSfx();
+                else Sango.Core.GameMedia.Instance.PlaySubMenuClickSfx();
+            }
             if (menuData.isToggle)
             {
                 // 如果有toggleGroup且当前是开启状态，则不关闭（保持开启）

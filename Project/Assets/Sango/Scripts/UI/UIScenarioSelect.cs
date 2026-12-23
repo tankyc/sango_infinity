@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 using Sango.Core;
@@ -41,36 +40,126 @@ namespace Sango.UI
         public Action OnReturnAction;
         public Action<ShortScenario> OnNextAction;
 
-        protected override void Awake()
-        {
-            base.Awake();
-            CreatePool = new CreatePool<UIScenarioItem>(uIScenarioItem);
-        }
+        ScenarioEdit manager;
+        string defaultHint;
+        Text heading, instruction;
+        string originalHeading, originalInstruction;
+        readonly List<Toggle> lockedTabs = new List<Toggle>(2);
 
-        public override void OnOpen()
-        {
-            all_scenario_list = ShortScenario.all_scenario_info_list;
-            firstToggle?.SetIsOnWithoutNotify(true);
-            customToggle?.SetIsOnWithoutNotify(false);
-            ShowScenarioByType(1);
-        }
+        public override void OnOpen() => Begin(ShortScenario.all_scenario_info_list, 1, null);
 
         public override void OnOpen(params object[] objects)
         {
-            all_scenario_list = objects[0] as List<ShortScenario>;
-            int showType = 0;
-            if(objects.Length > 1)
+            if (objects == null || objects.Length == 0) { OnOpen(); return; }
+            int type = objects.Length > 1 && objects[1] is int value ? value : 0;
+            Begin(objects[0] as List<ShortScenario>, type, objects.Length > 2 ? objects[2] as ScenarioEdit : null);
+        }
+
+        void Begin(List<ShortScenario> source, int type, ScenarioEdit edit)
+        {
+            ResetSession();
+            CreatePool ??= new CreatePool<UIScenarioItem>(uIScenarioItem);
+            if (infoText) defaultHint ??= infoText.text;
+            all_scenario_list = source;
+            manager = edit;
+            if (manager != null)
             {
-                showType = (int)objects[1];
+                type = 2;
+                ShowEditorLabels(false);
             }
-            firstToggle?.SetIsOnWithoutNotify(false); 
-            customToggle?.SetIsOnWithoutNotify(true);
-            ShowScenarioByType(showType);
+
+            // 三个页签由同一 ToggleGroup 驱动。仅「加载自建剧本」限制切换，新建模板仍可自由选择。
+            if (firstToggle) firstToggle.SetIsOnWithoutNotify(type == 1);
+            if (customToggle) customToggle.SetIsOnWithoutNotify(type == 2);
+            var group = customToggle ? customToggle.group : null;
+            if (group && (manager != null || type == 0))
+            {
+                foreach (var tab in group.GetComponentsInChildren<Toggle>(true))
+                {
+                    if (tab.group != group || tab == customToggle) continue;
+                    if (type == 0 && tab != firstToggle) tab.SetIsOnWithoutNotify(true);
+                    if (manager == null || !tab.interactable) continue;
+                    lockedTabs.Add(tab);
+                    tab.interactable = false;
+                }
+            }
+            ShowScenarioByType(type);
+        }
+
+        // 与新游戏共用窗口。关闭后恢复窗口原有文案，兼容模组替换的标题和提示。
+        internal void ShowEditorLabels(bool fromTemplate)
+        {
+            if (!heading) heading = transform.Find("menu_frame/rt/title")?.GetComponent<Text>();
+            if (!instruction) instruction = transform.Find("menu_frame/bc/title")?.GetComponent<Text>();
+            if (heading)
+            {
+                originalHeading = heading.text;
+                heading.text = fromTemplate ? "选择剧本原型" : "管理自建剧本";
+            }
+            if (instruction)
+            {
+                originalInstruction = instruction.text;
+                instruction.text = fromTemplate ? "选择原型，保存时创建副本" : "选择剧本修改，或点击删除";
+            }
+        }
+
+        public override void OnClose()
+        {
+            Clear();
+            base.OnClose();
         }
 
         public void Clear()
         {
+            ResetSession();
+            ResetRows();
+        }
 
+        void ResetSession()
+        {
+            if (heading && originalHeading != null) heading.text = originalHeading;
+            if (instruction && originalInstruction != null) instruction.text = originalInstruction;
+            originalHeading = originalInstruction = null;
+            OnNextAction = null;
+            OnReturnAction = null;
+            manager = null;
+            all_scenario_list = null;
+            foreach (var tab in lockedTabs) if (tab) tab.interactable = true;
+            lockedTabs.Clear();
+        }
+
+        void ResetRows()
+        {
+            foreach (var item in selectedItems) item.Unbind();
+            selectedItems.Clear();
+            CreatePool?.Reset();
+            show_scenario_list.Clear();
+            curSelectIndex = -1;
+            ClearPreview();
+        }
+
+        void ClearPreview()
+        {
+            if (scenarioInfoText) scenarioInfoText.text = "";
+            if (scenarioDescText) scenarioDescText.text = "";
+            if (scenarioPosterImg) scenarioPosterImg.texture = null;
+            if (mapBoundsImg)
+            {
+                mapBoundsImg.texture = null;
+                mapBoundsImg.enabled = false;
+            }
+            if (mapBounds) mapBounds.anchoredPosition = Vector2.zero;
+            if (mapScaleSlider)
+            {
+                mapScaleSlider.SetValueWithoutNotify(0);
+                mapScaleSlider.interactable = false;
+            }
+            foreach (var city in cityList)
+            {
+                if (!city.activeSelf) continue;
+                if (city.TryGetComponent<UIMapCitySelectItem>(out var marker)) marker.shortCity = null;
+                city.SetActive(false);
+            }
         }
 
         /// <summary>
@@ -89,136 +178,47 @@ namespace Sango.UI
 
         public void OnSelectScenario(int index)
         {
-            if (curSelectIndex != index)
-            {
-                if (curSelectIndex >= 0 && curSelectIndex < selectedItems.Count)
-                    selectedItems[curSelectIndex].SetSelected(false);
-            }
-            if (index < selectedItems.Count)
-                selectedItems[index].SetSelected(true);
+            if ((uint)curSelectIndex < selectedItems.Count && curSelectIndex != index)
+                selectedItems[curSelectIndex].SetSelected(false);
+            if ((uint)index < selectedItems.Count) selectedItems[index].SetSelected(true);
             ShowScenario(index);
         }
 
         public void ShowScenario(int index)
         {
-            if (index == curSelectIndex)
-                return;
-
-            // 列表可能被 ShowScenarioByType 换短（切换剧本类型标签），越界时降级为"未选中"，
-            // 否则下面的 show_scenario_list[curSelectIndex] 会抛 ArgumentOutOfRangeException
-            if (show_scenario_list == null || index >= show_scenario_list.Count)
-                index = -1;
+            if ((uint)index >= show_scenario_list.Count) index = -1;
+            if (index == curSelectIndex) return;
 
             curSelectIndex = index;
-            if (index < 0)
-            {
-                scenarioInfoText.text = "";
-                scenarioDescText.text = "";
-                for (int j = 0; j < cityList.Count; j++)
-                {
-                    cityList[j].SetActive(false);
-                }
-                return;
-            }
-
-            if (show_scenario_list.Count == 0)
-                return;
-
-            ShortScenario scenario = show_scenario_list[curSelectIndex];
+            ClearPreview();
+            if (index < 0) return;
+            var scenario = show_scenario_list[index];
             scenario.LoadContent();
-            if (scenario.loadFailed)
+            if (scenario.loadFailed || scenario.Info == null || scenario.Map == null)
             {
-                scenarioInfoText.text = "";
-                scenarioDescText.text = "剧本文件损坏，无法预览";
-                for (int j = 0; j < cityList.Count; j++)
-                    cityList[j].SetActive(false);
-                return;
-            }
-            ScenarioInfo scenarioInfo = scenario.Info;
-            if (scenarioInfo == null || scenario.Map == null)
-            {
-                // 剧本缺少 Info / Map 段时不能继续取子属性，按不可预览处理
-                scenarioInfoText.text = "";
-                scenarioDescText.text = "剧本数据不完整，无法预览";
-                for (int j = 0; j < cityList.Count; j++)
-                    cityList[j].SetActive(false);
+                scenarioDescText.text = scenario.loadFailed ? "剧本文件损坏，无法预览" : "剧本数据不完整，无法预览";
                 return;
             }
 
             mapBoundsImg.texture = Render.MapRender.LoadBoundTex(scenario.Map.WorkContent);
-
+            mapBoundsImg.enabled = true;
             scenarioInfoText.text = scenario.GetDateName();
-            scenarioDescText.text = LimitDescription(scenarioInfo.description);
-            //int i = 0;
-            //foreach (ShortCity city in scenario.citySet)
-            //{
-            //    if (city == null) continue;
-            //    if (!city.IsCity()) continue;
-            //    if (city.Id == 0) continue;
-
-            //    GameObject cityObj;
-            //    if (i >= cityList.Count)
-            //    {
-            //        cityObj = GameObject.Instantiate(cityObject, cityObject.transform.parent);
-            //        cityList.Add(cityObj);
-            //        cityObj.name = city.Id.ToString();
-            //    }
-            //    else
-            //    {
-            //        cityObj = cityList[i];
-            //        cityObj.name = city.Id.ToString();
-            //    }
-
-            //    i++;
-            //    RectTransform rectTransform = cityObj.GetComponent<RectTransform>();
-            //    float x = city.x * mapBounds.sizeDelta.x / scenario.Map.Width - mapBounds.sizeDelta.x / 2;
-            //    float y = mapBounds.sizeDelta.y / 2 - city.y * mapBounds.sizeDelta.y / scenario.Map.Height;
-            //    rectTransform.anchoredPosition = new Vector2((int)(x + 0.5f), (int)(y + 0.5f));
-
-            //    Image bgImg = cityObj.transform.GetChild(0).GetComponent<Image>();
-            //    if (city.BelongForceId > 0 && scenario.forceSet[city.BelongForceId] != null)
-            //    {
-            //        ShortForce shortForce = scenario.forceSet[city.BelongForceId];
-            //        Flag flag = scenario.CommonData.Flags[shortForce.Flag];
-            //        bgImg.color = flag.color;
-            //    }
-            //    else
-            //    {
-            //        bgImg.color = Color.white;
-            //    }
-
-            //    cityObj.SetActive(true);
-            //}
-
-            for (int j = 0; j < cityList.Count; j++)
-            {
-                cityList[j].SetActive(false);
-            }
-            mapScaleSlider.SetValueWithoutNotify(0);
+            scenarioDescText.text = LimitDescription(scenario.Info.description);
+            mapScaleSlider.interactable = true;
             UpdateMap(scenario, 0);
         }
 
         public void OnMapScale(float scale)
         {
-            // 【下标保护】curSelectIndex 并不保证有效：
-            //   · PC 平台上 ShowScenarioByType 会把它置成 -1（UIScenarioSelect.cs:289），
-            //     表示"玩家还没点选剧本"，此时界面已经可见；
-            //   · 过滤后列表可能为空（某个类型一个剧本都没有）；
-            //   · 极端情况下索引可能大于列表长度。
-            // 缩放滑条在没选中剧本时依然可以拖动，直接按下标取就会抛
-            // ArgumentOutOfRangeException（实战崩在拖动地图缩放条）。
-            // 没有可绘制的剧本时直接忽略本次缩放，等玩家选中剧本后再生效。
-            if (show_scenario_list == null || show_scenario_list.Count == 0)
-                return;
-            if (curSelectIndex < 0 || curSelectIndex >= show_scenario_list.Count)
-                return;
+            // 页签切换、删除或首次打开后可能尚未选中剧本。
+            if ((uint)curSelectIndex >= show_scenario_list.Count) return;
 
             UpdateMap(show_scenario_list[curSelectIndex], scale);
         }
 
         public void UpdateMap(ShortScenario scenario, float scale)
         {
-            // 【判空】Update 每帧会按鼠标悬停项调用本方法，而列表项对应的剧本可能
+            // 【判空】悬停预览的剧本可能
             // 尚未加载完成 / 加载失败（Map 为空）。此时直接取 scenario.Map.Width
             // 会抛 NullReferenceException（实战崩栈：OnMapScale → UpdateMap）。
             if (scenario == null || scenario.Map == null)
@@ -314,103 +314,112 @@ namespace Sango.UI
         public void OnReturn()
         {
             GameMedia.Instance.PlayCancelSfx();
-            Clear();
-            if (OnReturnAction != null)
-            {
-                OnReturnAction.Invoke();
-                OnReturnAction = null;
-            }
-            else
-            {
-                Window.Instance.Open("window_start");
-            }
+            var back = OnReturnAction;
             Window.Instance.Close("window_scenario_select");
+            if (back != null) back();
+            else Window.Instance.Open("window_start");
         }
 
         void ShowScenarioByType(int type)
         {
-            show_scenario_list.Clear();
-
-            for (int i = 0; i < all_scenario_list.Count; i++)
+            ResetRows();
+            if (all_scenario_list != null)
             {
-                ShortScenario shortScenario = all_scenario_list[i];
-                if (type == shortScenario.Info.type)
-                    show_scenario_list.Add(shortScenario);
+                foreach (var scenario in all_scenario_list)
+                {
+                    if (scenario?.Info == null) continue;
+                    if (manager != null ? manager.CanDeleteScenario(scenario) : scenario.Info.type == type)
+                        show_scenario_list.Add(scenario);
+                }
             }
-           // show_scenario_list.Sort((a, b) =>
-           //{
-           //    if (a.Info.year == b.Info.year)
-           //    {
-           //        return a.Info.month.CompareTo(b.Info.month);
-           //    }
-           //    else
-           //        return a.Info.year.CompareTo(b.Info.year);
 
-           // });
-            infoText.enabled = show_scenario_list.Count == 1;
-            curSelectIndex = -1;
+            bool manage = manager != null;
+            int count = show_scenario_list.Count;
+            if (infoText)
+            {
+                infoText.text = manage ? "暂无自建剧本\n请先新建并保存剧本" : defaultHint;
+                infoText.enabled = manage ? count == 0 : count == 1;
+            }
 #if UNITY_EDITOR || UNITY_STANDALONE_WIN
             sureButton.SetActive(false);
 #else
-            sureButton.SetActive(true);
+            sureButton.SetActive(count > 0);
 #endif
-            selectedItems.Clear();
-            CreatePool.Reset();
-            int count = show_scenario_list.Count;
             for (int i = 0; i < count; i++)
             {
-                ShortScenario scenario = show_scenario_list[i];
-                UIScenarioItem item = CreatePool.Create();
+                var scenario = show_scenario_list[i];
+                var item = CreatePool.Create();
                 item.transform.SetAsLastSibling();
-                item.gameObject.SetActive(true);
-                int selIndex = i;
-                item.targetIndex = selIndex;
-                item.SetName(scenario.GetIDName()).SetSelected(i == curSelectIndex);
+                item.Bind(this, i, manage);
+                string title = scenario.GetIDName();
+                item.SetName(manage ? PromptText(title, 26) : title).SetSelected(false);
+                item.SetModName(manage ? "" : scenario.ModName ?? "");
                 selectedItems.Add(item);
-                if (!string.IsNullOrEmpty(scenario.ModName))
-                    item.SetModName(scenario.ModName);
-                else
-                    item.SetModName("");
-
-#if UNITY_EDITOR || UNITY_STANDALONE_WIN
-                // PC 上点条目 = 选中并进入。必须先把自己这一项写进 curSelectIndex：
-                // 否则 OnNext 读到的要么是 ShowScenarioByType 刚置的 -1（点了没反应），
-                // 要么是切换标签前遗留的旧下标（列表换短后直接越界崩溃）。
-                item.BindCall(() => { OnSelectScenario(selIndex); OnNext(); });
-#else
-                item.BindCall(() => { OnSelectScenario(selIndex); });
-#endif
             }
-
-#if UNITY_EDITOR || UNITY_STANDALONE_WIN
-            ShowScenario(curSelectIndex);
-#else
-            ShowScenario(0);
+#if !UNITY_EDITOR && !UNITY_STANDALONE_WIN
+            if (count > 0) OnSelectScenario(0);
 #endif
         }
 
-        public void OnToggleScenarioType(bool index)
+        bool CurrentItem(UIScenarioItem item) =>
+            (uint)item.targetIndex < selectedItems.Count && selectedItems[item.targetIndex] == item;
+
+        internal void PreviewItem(UIScenarioItem item)
         {
-            if (index)
-            {
-                ShowScenarioByType(1);
-            }
+            if (CurrentItem(item)) ShowScenario(item.targetIndex);
         }
 
-        public void OnToggleScenarioTypePlayer(bool index)
+        internal void ChooseItem(UIScenarioItem item)
         {
-            if (index)
-            {
-                ShowScenarioByType(0);
-            }
+            if (!CurrentItem(item)) return;
+            OnSelectScenario(item.targetIndex);
+#if UNITY_EDITOR || UNITY_STANDALONE_WIN
+            OnNext();
+#endif
         }
 
-        public void OnToggleScenarioTypeCustom(bool index)
+        internal void RequestDelete(UIScenarioItem item)
         {
-            if (index)
+            if (manager == null || !IsOpen || !CurrentItem(item) || ScenarioTestMode.ShouldAutoConfirmDialog ||
+                GameDialog.Instance.HasCurrent) return;
+            var scenario = show_scenario_list[item.targetIndex];
+            var session = new OpenSession(this);
+            var edit = manager;
+            string title = PromptText(scenario.Info?.name ?? scenario.Name ?? "", 13);
+            string file = PromptText(System.IO.Path.GetFileName(scenario.FilePath), 23);
+            GameDialog.Instance.Open(GameDialog.DialogStyle.Normal,
+                $"确定删除自建剧本「{title}」？\n{file}\n可从回收目录 CustomEdit/ScenarioTrash 恢复。",
+                () => ConfirmDelete(session, edit, scenario), (Action)null);
+        }
+
+        // 确认框保留文件名和恢复说明的空间，避免名称中的换行或富文本干扰提示。
+        static string PromptText(string value, int limit)
+        {
+            if (value.Length > limit) value = value.Substring(0, limit) + "…";
+            return value.Replace('<', '＜').Replace('>', '＞').Replace('\n', ' ').Replace('\r', ' ');
+        }
+
+        // 确认可能在窗口关闭、复用或列表刷新之后才返回。不能用原行下标删除另一个剧本。
+        void ConfirmDelete(OpenSession session, ScenarioEdit edit, ShortScenario scenario)
+        {
+            if (!session.IsOpen || manager != edit || edit == null || ScenarioTestMode.ShouldAutoConfirmDialog ||
+                !show_scenario_list.Contains(scenario)) return;
+            if (!edit.TryDeleteScenario(scenario, out string error))
             {
-                ShowScenarioByType(2);
+                GameDialog.Instance.Open(GameDialog.DialogStyle.ClickSay, error ?? "删除剧本失败", null);
+                return;
             }
+            all_scenario_list = ShortScenario.all_scenario_info_list;
+            ShowScenarioByType(2);
+        }
+
+        public void OnToggleScenarioType(bool index) => SwitchTab(index, 1);
+        public void OnToggleScenarioTypePlayer(bool index) => SwitchTab(index, 0);
+        public void OnToggleScenarioTypeCustom(bool index) => SwitchTab(index, 2);
+
+        void SwitchTab(bool active, int type)
+        {
+            if (active && manager == null && all_scenario_list != null) ShowScenarioByType(type);
         }
 
         public void OnNext()
@@ -428,16 +437,18 @@ namespace Sango.UI
             }
             GameMedia.Instance.PlayButtonSfx();
 
-            Clear();
             ShortScenario scenario = show_scenario_list[curSelectIndex];
-            ShortScenario.CurSelected = scenario;
             if (OnNextAction != null)
             {
-                OnNextAction.Invoke(scenario);
-                OnNextAction = null;
+                var next = OnNextAction;
+                Window.Instance.Close("window_scenario_select");
+                next(scenario);
+                return;
             }
             else
             {
+                if (manager != null) return;
+                ShortScenario.CurSelected = scenario;
                 // 原版剧本没有 Sango 的 JSON：先用骨架 Scenario.json 加载，
                 // 再把 .s11 的数值覆盖进去（CreateFromOpen311 内部完成）。
                 Scenario.CurSelected = scenario.IsOpen311
@@ -483,22 +494,5 @@ namespace Sango.UI
 
             Window.Instance.Close("window_scenario_select");
         }
-#if UNITY_EDITOR || UNITY_STANDALONE_WIN
-        private void Update()
-        {
-            for (int i = 0; i < selectedItems.Count; i++)
-            {
-                UIScenarioItem uIScenarioItem = selectedItems[i];
-                if (RectTransformUtility.RectangleContainsScreenPoint(uIScenarioItem.root, Input.mousePosition, Game.Instance.UICamera))
-                {
-                    ShowScenario(uIScenarioItem.targetIndex);
-                    return;
-                }
-            }
-
-            //ShowScenario(-1);
-
-        }
-#endif
     }
 }

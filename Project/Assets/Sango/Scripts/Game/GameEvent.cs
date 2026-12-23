@@ -983,6 +983,12 @@ namespace Sango.Core
         /// </summary>
         public static EventDelegate<SkillInstance, Cell, Troop, BuildingBase> OnSkillActionEnd;
 
+        /// <summary>对部队施法失败并结算完毕（施法方、原目标、是否计略）。</summary>
+        public static EventDelegate<Troop, Troop, bool> OnTroopSkillFailed;
+
+        /// <summary>援攻开始演出（援军、敌军）。已取消的援攻不触发。</summary>
+        public static EventDelegate<Troop, Troop> OnTroopAssistAttack;
+
         /// <summary>
         /// 放火
         /// </summary>

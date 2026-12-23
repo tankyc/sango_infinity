@@ -97,6 +97,8 @@ namespace Sango.Render
                 else
                 {
                     troop.BelongCity.BuildBuilding(targetCell, troop, buildingType);
+                    if (targetCell.building != null && troop.Render?.IsEffectVisible() == true)
+                        Sango.Core.San11.San11Sound.Play(64);
                     isNewBuild = true;
                 }
             }

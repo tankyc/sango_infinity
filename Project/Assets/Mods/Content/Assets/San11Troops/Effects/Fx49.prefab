@@ -1,0 +1,50 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &3539492729789845832
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 5463032670771903417}
+  - component: {fileID: 5620728387138594793}
+  m_Layer: 0
+  m_Name: Fx49
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &5463032670771903417
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3539492729789845832}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &5620728387138594793
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3539492729789845832}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4bd87a55ace7f734ab3f27c42f62068b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  number: 49
+  frames: {fileID: 4900000, guid: 1e730087695f6584ebbc0b5a7558c610, type: 3}
+  starts: 010000000800000014000000200000002c0000003800000044000000500000005c0000006b0000008b000000ac000000cd000000ee0000000f01000030010000510100007201000093010000b4010000d3010000f10100000c020000250200003b02000052020000670200007b0200008e020000c6020000fe02000033030000680300009d030000d103000004040000340400006404000093040000bf040000ea040000120500003a050000620500008a050000b2050000da050000020600002a060000520600007a060000a2060000ca060000f2060000190700003e07000062070000810700009f070000bb070000d2070000e5070000f607000005080000110800001a08000022080000290800003008000036080000390800003b0800003d0800003f080000
+  duration: 1.2166667

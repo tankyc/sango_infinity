@@ -181,7 +181,7 @@ namespace Sango.UI
         /// </summary>
         public Text monthText;
 
-        // 剧本日期不开放修改,固定为0
+        // 日期不开放修改，沿用原剧本的开局日。
 
         /// <summary>
         /// 剧本类型下拉框(0普通剧本 1玩家剧本)
@@ -218,57 +218,36 @@ namespace Sango.UI
         /// <summary>
         /// 当前分页索引(0剧本信息 1武将 2势力 3军团 4城池)
         /// </summary>
-        private int currentTab = 0;
+        private int currentTab = -1;
 
         /// <summary>
         /// 触发刷新时的标识 - 防止OnValueChanged循环触发
         /// </summary>
         private bool refreshing;
 
-        /// <summary>
-        /// 武将列表数据(过滤后,用于展示)
-        /// </summary>
-        private List<SangoObject> personDatas = new List<SangoObject>();
+        // 每个分页保留自己的查询和排序。共用一个列表时只需保留当前页的源数据与展示数据。
+        private sealed class ListPage
+        {
+            public string query = "";
+            public SangoObjectFilter filter;
+            public List<ObjectSortTitle> titles;
+            public int sortColumn = -2; // -2 未排序，-1 按选中状态排序
+            public bool ascending;
+        }
 
-        /// <summary>
-        /// 势力列表数据(过滤后,用于展示)
-        /// </summary>
-        private List<SangoObject> forceDatas = new List<SangoObject>();
-
-        /// <summary>
-        /// 军团列表数据(过滤后,用于展示)
-        /// </summary>
-        private List<SangoObject> corpsDatas = new List<SangoObject>();
-
-        /// <summary>
-        /// 城池列表数据(过滤后,用于展示)
-        /// </summary>
-        private List<SangoObject> cityDatas = new List<SangoObject>();
-
-        /// <summary>
-        /// 武将源数据(未过滤)
-        /// </summary>
-        private List<SangoObject> personSourceDatas = new List<SangoObject>();
-
-        /// <summary>
-        /// 势力源数据(未过滤)
-        /// </summary>
-        private List<SangoObject> forceSourceDatas = new List<SangoObject>();
-
-        /// <summary>
-        /// 军团源数据(未过滤)
-        /// </summary>
-        private List<SangoObject> corpsSourceDatas = new List<SangoObject>();
-
-        /// <summary>
-        /// 城池源数据(未过滤)
-        /// </summary>
-        private List<SangoObject> citySourceDatas = new List<SangoObject>();
-
-        /// <summary>
-        /// 当前过滤文本(条目以空格分隔,条件类型与条件值以:分隔,支持比较符)
-        /// </summary>
-        private string currentFilterText = "";
+        private readonly ListPage[] pages = { null, new ListPage(), new ListPage(), new ListPage(), new ListPage() };
+        private readonly List<SangoObject> sourceRows = new List<SangoObject>();
+        private readonly List<SangoObject> displayRows = new List<SangoObject>();
+        private readonly Dictionary<SangoObject, int> rowByObject = new Dictionary<SangoObject, int>();
+        private readonly HashSet<SangoObject> selectedObjects = new HashSet<SangoObject>();
+        private readonly List<int> selectedRows = new List<int>();
+        private readonly Dictionary<Force, int> cityCounts = new Dictionary<Force, int>();
+        private int boundTab = -1;
+        private Scenario infoScenario;
+        private readonly List<string> mapOptions = new List<string>();
+        private readonly HashSet<string> mapNames = new HashSet<string>(StringComparer.Ordinal);
+        private static readonly List<string> TypeOptions = new List<string> { "玩家剧本", "普通剧本" };
+        private static readonly List<string> LifeOptions = new List<string> { "跟随剧本参数", "史实", "长寿", "虚构", "无死亡" };
 
         /// <summary>
         /// 当前选中的武将(多选时的主选中项,即最后选中的一项)
@@ -325,25 +304,46 @@ namespace Sango.UI
         {
             menuObject.SetActive(true);
             contentObject.SetActive(false);
-            objectList.hasId = true;
+            if (objectList) objectList.hasId = true;
         }
 
         public void OnScenarioLoaded()
         {
+            ResetEditorPages();
             menuObject.SetActive(false);
             contentObject.SetActive(true);
-            currentTab = 0;
+            RefreshScenarioName();
             SetTab(0);
-            RefreshAll();
         }
 
-        /// <summary>
-        /// 窗口关闭 - 清理监听器和引用
-        /// </summary>
         public override void OnClose()
         {
+            ResetSaveFeedback();
             base.OnClose();
-            //RemoveListeners();
+            ResetEditorPages();
+        }
+
+        private void ResetEditorPages()
+        {
+            currentTab = boundTab = -1;
+            infoScenario = null;
+            mapNames.Clear();
+            mapOptions.Clear();
+            sourceRows.Clear();
+            displayRows.Clear();
+            selectedRows.Clear();
+            selectedObjects.Clear();
+            rowByObject.Clear();
+            cityCounts.Clear();
+            for (int i = 1; i < pages.Length; ++i)
+            {
+                var page = pages[i];
+                page.query = "";
+                page.filter = null;
+                page.sortColumn = -2;
+                page.ascending = false;
+            }
+            if (filterInput) filterInput.SetTextWithoutNotify("");
             selectedPerson = null;
             selectedForce = null;
             selectedCorps = null;
@@ -352,15 +352,6 @@ namespace Sango.UI
             selectedForces.Clear();
             selectedCorpsList.Clear();
             selectedCities.Clear();
-            personDatas.Clear();
-            forceDatas.Clear();
-            corpsDatas.Clear();
-            cityDatas.Clear();
-            personSourceDatas.Clear();
-            forceSourceDatas.Clear();
-            corpsSourceDatas.Clear();
-            citySourceDatas.Clear();
-            currentFilterText = "";
         }
 
         /// <summary>
@@ -412,6 +403,14 @@ namespace Sango.UI
             {
                 objectList.OnSelectCall = null;
                 objectList.OnMultiSelectCall = OnObjectListMultiSelect;
+                objectList.OnSortRequest = OnSortRequest;
+                objectList.OnDataRefresh = RefreshCurrentPage;
+                // 旧预制件只有 selectSortBtn 引用，选中列表头没有绑定按钮事件。
+                if (!objectList.sortBySelectItem && objectList.selectSortBtn)
+                    objectList.sortBySelectItem = objectList.selectSortBtn.GetComponent<UISortButton>();
+                var selectSort = objectList.sortBySelectItem;
+                if (selectSort && selectSort.button && selectSort.button.onClick.GetPersistentEventCount() == 0)
+                    selectSort.button.onClick.AddListener(selectSort.OnButtonClick);
             }
         }
 
@@ -451,231 +450,142 @@ namespace Sango.UI
             {
                 objectList.OnSelectCall = null;
                 objectList.OnMultiSelectCall = null;
+                objectList.OnSortRequest = null;
+                objectList.OnDataRefresh = null;
+                var selectSort = objectList.sortBySelectItem;
+                if (selectSort && selectSort.button) selectSort.button.onClick.RemoveListener(selectSort.OnButtonClick);
             }
         }
 
-        /// <summary>
-        /// 武将列表多选回调 - 更新多选列表,主选中项为最后选中的武将
-        /// </summary>
-        /// <param name="indexes">选中索引集合</param>
-        private void OnMultiSelectPersons(List<int> indexes)
+        // 用展示顺序解析下标，保持用户点选顺序及最后一个主选中对象。
+        private T ReadSelection<T>(List<int> indexes, List<T> selected) where T : SangoObject
         {
-            selectedPersons.Clear();
-            Person primary = null;
+            selected.Clear();
             if (indexes != null)
-            {
-                for (int i = 0; i < indexes.Count; i++)
-                {
-                    int index = indexes[i];
-                    if (personDatas != null && index >= 0 && index < personDatas.Count)
-                    {
-                        Person person = personDatas[index] as Person;
-                        if (person != null)
-                        {
-                            selectedPersons.Add(person);
-                            primary = person;
-                        }
-                    }
-                }
-            }
-            selectedPerson = primary;
+                foreach (int index in indexes)
+                    if ((uint)index < (uint)displayRows.Count && displayRows[index] is T item)
+                        selected.Add(item);
+            return selected.Count == 0 ? null : selected[selected.Count - 1];
         }
 
-        /// <summary>
-        /// 势力列表多选回调 - 更新多选列表,主选中项为最后选中的势力
-        /// </summary>
-        /// <param name="indexes">选中索引集合</param>
-        private void OnMultiSelectForces(List<int> indexes)
-        {
-            selectedForces.Clear();
-            Force primary = null;
-            if (indexes != null)
-            {
-                for (int i = 0; i < indexes.Count; i++)
-                {
-                    int index = indexes[i];
-                    if (forceDatas != null && index >= 0 && index < forceDatas.Count)
-                    {
-                        Force force = forceDatas[index] as Force;
-                        if (force != null)
-                        {
-                            selectedForces.Add(force);
-                            primary = force;
-                        }
-                    }
-                }
-            }
-            selectedForce = primary;
-        }
-
-        /// <summary>
-        /// 军团列表多选回调 - 更新多选列表,主选中项为最后选中的军团
-        /// </summary>
-        /// <param name="indexes">选中索引集合</param>
-        private void OnMultiSelectCorps(List<int> indexes)
-        {
-            selectedCorpsList.Clear();
-            Corps primary = null;
-            if (indexes != null)
-            {
-                for (int i = 0; i < indexes.Count; i++)
-                {
-                    int index = indexes[i];
-                    if (corpsDatas != null && index >= 0 && index < corpsDatas.Count)
-                    {
-                        Corps corps = corpsDatas[index] as Corps;
-                        if (corps != null)
-                        {
-                            selectedCorpsList.Add(corps);
-                            primary = corps;
-                        }
-                    }
-                }
-            }
-            selectedCorps = primary;
-        }
-
-        /// <summary>
-        /// 城池列表多选回调 - 更新多选列表,主选中项为最后选中的城池
-        /// </summary>
-        /// <param name="indexes">选中索引集合</param>
-        private void OnMultiSelectCities(List<int> indexes)
-        {
-            selectedCities.Clear();
-            City primary = null;
-            if (indexes != null)
-            {
-                for (int i = 0; i < indexes.Count; i++)
-                {
-                    int index = indexes[i];
-                    if (cityDatas != null && index >= 0 && index < cityDatas.Count)
-                    {
-                        City city = cityDatas[index] as City;
-                        if (city != null)
-                        {
-                            selectedCities.Add(city);
-                            primary = city;
-                        }
-                    }
-                }
-            }
-            selectedCity = primary;
-        }
-
-        /// <summary>
-        /// 共享列表多选回调 - 根据当前分页分发到对应的处理
-        /// </summary>
-        /// <param name="indexes">选中索引集合</param>
         private void OnObjectListMultiSelect(List<int> indexes)
         {
             switch (currentTab)
             {
-                case 1: OnMultiSelectPersons(indexes); break;
-                case 2: OnMultiSelectForces(indexes); break;
-                case 3: OnMultiSelectCorps(indexes); break;
-                case 4: OnMultiSelectCities(indexes); break;
-                default: break;
+                case 1: selectedPerson = ReadSelection(indexes, selectedPersons); break;
+                case 2: selectedForce = ReadSelection(indexes, selectedForces); break;
+                case 3: selectedCorps = ReadSelection(indexes, selectedCorpsList); break;
+                case 4: selectedCity = ReadSelection(indexes, selectedCities); break;
+            }
+            RefreshCommonButtons();
+        }
+
+        private IReadOnlyList<SangoObject> CurrentSelection()
+        {
+            switch (currentTab)
+            {
+                case 1: return selectedPersons;
+                case 2: return selectedForces;
+                case 3: return selectedCorpsList;
+                case 4: return selectedCities;
+                default: return Array.Empty<SangoObject>();
             }
         }
         #endregion
 
         #region 过滤器与多选操作
-        /// <summary>
-        /// 应用过滤按钮 - 按输入的过滤文本刷新当前分页列表
-        /// </summary>
-        private void OnFilterApply()
-        {
-            currentFilterText = filterInput != null ? filterInput.text : "";
-            RefreshCurrentPage();
-        }
+        private void OnFilterApply() => SetFilter(filterInput ? filterInput.text : "");
 
-        /// <summary>
-        /// 过滤输入框输入结束 - 自动应用过滤
-        /// </summary>
-        /// <param name="text">过滤文本</param>
         private void OnFilterInputEndEdit(string text)
         {
-            if (refreshing)
-            {
-                return;
-            }
-            currentFilterText = text;
-            RefreshCurrentPage();
+            if (!refreshing && (!filterInput || !filterInput.wasCanceled)) SetFilter(text);
         }
 
-        /// <summary>
-        /// 清除过滤按钮 - 清空过滤条件并刷新当前分页列表
-        /// </summary>
         private void OnFilterClear()
         {
-            currentFilterText = "";
-            if (filterInput != null) filterInput.text = "";
-            RefreshCurrentPage();
+            if (filterInput) filterInput.SetTextWithoutNotify("");
+            SetFilter("");
         }
 
-        /// <summary>
-        /// 一键全选按钮 - 选中当前分页列表中的全部对象
-        /// </summary>
+        private void SetFilter(string text)
+        {
+            if (refreshing || currentTab <= 0) return;
+            var page = pages[currentTab];
+            text = (text ?? "").Trim().Replace('：', ':').Replace('＞', '>').Replace('＜', '<').Replace('＝', '=');
+            // 输入框失焦和点击“筛选”可能连续到达，同一查询只执行一次。
+            if (page.query == text) return;
+            page.query = text;
+            page.filter = text.Length == 0 ? null : SangoObjectFilter.Parse(text);
+            ApplyFilter(true);
+        }
+
         private void OnSelectAllClick()
         {
-            if (currentTab <= 0 || objectList == null)
-            {
-                return;
-            }
-            objectList.SelectAll();
+            if (currentTab > 0 && objectList) objectList.SelectAll();
         }
 
-        /// <summary>
-        /// 一键取消按钮 - 清空当前分页列表的全部选中
-        /// </summary>
         private void OnUnSelectAllClick()
         {
-            if (currentTab <= 0 || objectList == null)
-            {
-                return;
-            }
-            objectList.UnSelectAll();
+            if (currentTab > 0 && objectList) objectList.UnSelectAll();
         }
 
-        /// <summary>
-        /// 按当前过滤文本过滤源数据到展示列表
-        /// 过滤条目以空格分隔,条件类型与条件值以:分隔,支持比较符(如 类型:势力 统率&gt;70)
-        /// </summary>
-        /// <param name="source">源数据(未过滤)</param>
-        /// <param name="dest">展示数据(过滤后)</param>
-        /// <param name="sortTitles">当前分页的排序标题(中文字段名的数据来源)</param>
-        private void ApplyFilter(List<SangoObject> source, List<SangoObject> dest, List<ObjectSortTitle> sortTitles)
+        private void ApplyFilter(bool resetScroll)
         {
-            SangoObjectFilter filter = SangoObjectFilter.Parse(currentFilterText);
-            filter.Filter(source, dest, sortTitles);
+            var page = pages[currentTab];
+            displayRows.Clear();
+            if (page.filter == null) displayRows.AddRange(sourceRows);
+            else if (!page.filter.IsEmpty) page.filter.Filter(sourceRows, displayRows, page.titles);
+            // 解析后没有有效条件的非空输入不展示任何条目，避免意外全选。
+            SortAndBind(resetScroll);
         }
 
-        /// <summary>
-        /// 列表刷新后恢复多选选中状态 - 保留仍在展示列表中的选中项
-        /// </summary>
-        /// <typeparam name="T">对象类型</typeparam>
-        /// <param name="selectedList">多选列表</param>
-        /// <param name="displayDatas">展示数据(过滤后)</param>
-        private void RestoreMultiSelect<T>(List<T> selectedList, List<SangoObject> displayDatas) where T : SangoObject
+        private void OnSortRequest(ObjectSortTitle title, bool ascending)
         {
-            if (objectList == null)
-            {
-                return;
-            }
-            // 剔除已被过滤掉或失效的选中项
-            selectedList.RemoveAll(x => x == null || !displayDatas.Contains(x));
+            if (currentTab <= 0) return;
+            var page = pages[currentTab];
+            page.sortColumn = title == null ? -1 : page.titles.IndexOf(title);
+            page.ascending = ascending;
+            SortAndBind(false);
+        }
 
-            List<int> indexes = new List<int>();
-            for (int i = 0; i < selectedList.Count; i++)
+        private int CompareSelected(SangoObject a, SangoObject b) =>
+            selectedObjects.Contains(a).CompareTo(selectedObjects.Contains(b));
+
+        private void SortAndBind(bool resetScroll)
+        {
+            var page = pages[currentTab];
+            var selection = CurrentSelection();
+            if (page.sortColumn == -1)
             {
-                int index = displayDatas.IndexOf(selectedList[i]);
-                if (index >= 0)
-                {
-                    indexes.Add(index);
-                }
+                selectedObjects.Clear();
+                for (int i = 0; i < selection.Count; ++i) selectedObjects.Add(selection[i]);
+                ObjectSortTitle.SortList(displayRows, CompareSelected, page.ascending);
+                selectedObjects.Clear();
             }
-            // SetMultiSelect会触发多选回调,同步主选中项
-            objectList.SetMultiSelect(indexes);
+            else if (page.sortColumn >= 0)
+                ObjectSortTitle.SortList(displayRows, page.titles[page.sortColumn].Sort, page.ascending);
+
+            if (!objectList) return;
+            // 只有列发生变化时才重建表头和单元格，筛选、排序和同页改值只重绘可见行。
+            if (boundTab != currentTab)
+            {
+                objectList.Init(displayRows, page.titles);
+                boundTab = currentTab;
+            }
+            else objectList.RefreshRows(resetScroll);
+            objectList.ShowSortColumn(page.sortColumn, page.ascending);
+
+            // 行号不等于对象 Id。按引用恢复可见对象，已过滤掉或删除的对象不再参与批量操作。
+            selectedRows.Clear();
+            if (selection.Count > 0)
+            {
+                for (int i = 0; i < displayRows.Count; ++i) rowByObject[displayRows[i]] = i;
+                for (int i = 0; i < selection.Count; ++i)
+                    if (selection[i] != null && rowByObject.TryGetValue(selection[i], out int row))
+                        selectedRows.Add(row);
+                rowByObject.Clear();
+            }
+            objectList.SetMultiSelect(selectedRows);
         }
         #endregion
 
@@ -686,7 +596,9 @@ namespace Sango.UI
         /// <param name="index">分页索引(0剧本信息 1武将 2势力 3军团 4城池)</param>
         private void SetTab(int index)
         {
+            if (refreshing || index == currentTab || (uint)index >= (uint)pages.Length) return;
             currentTab = index;
+            if (filterInput) filterInput.SetTextWithoutNotify(index > 0 ? pages[index].query : "");
             if (infoTabPage != null) infoTabPage.SetActive(index == 0);
             if (personTabPage != null) personTabPage.SetActive(index == 1);
             if (forceTabPage != null) forceTabPage.SetActive(index == 2);
@@ -700,7 +612,7 @@ namespace Sango.UI
             if (corpsTabButton != null) corpsTabButton.SetIsOnWithoutNotify(index == 3);
             if (cityTabButton != null) cityTabButton.SetIsOnWithoutNotify(index == 4);
 
-            objectList.gameObject.SetActive(index > 0);
+            if (objectList) objectList.gameObject.SetActive(index > 0);
 
             // 按分页刷新公共按钮可用状态
             RefreshCommonButtons();
@@ -715,37 +627,93 @@ namespace Sango.UI
         /// </summary>
         private void RefreshCommonButtons()
         {
-            if (createButton != null) createButton.interactable = currentTab >= 1 && currentTab <= 3;
-            if (deleteButton != null) deleteButton.interactable = currentTab >= 1 && currentTab <= 3;
-            if (importButton != null) importButton.interactable = currentTab == 4;
+            bool isList = currentTab > 0;
+            bool editable = isList && currentTab != 4;
+            int count = CurrentSelection().Count;
+            if (createButton) createButton.interactable = editable;
+            if (deleteButton) deleteButton.interactable = editable && count > 0;
+            if (importButton) importButton.interactable = currentTab == 4;
+            if (filterInput) filterInput.interactable = isList;
+            if (filterButton) filterButton.interactable = isList;
+            if (filterClearButton) filterClearButton.interactable = isList;
+            if (selectAllButton) selectAllButton.interactable = isList && count < displayRows.Count;
+            if (unSelectAllButton) unSelectAllButton.interactable = isList && count > 0;
         }
         #endregion
 
         #region 数据刷新
-        /// <summary>
-        /// 刷新全部数据
-        /// </summary>
         private void RefreshAll()
         {
             RefreshScenarioName();
-            RefreshInfoPage();
             RefreshCurrentPage();
         }
 
-        /// <summary>
-        /// 刷新当前分页 - 通过共享对象列表刷新对应分页的数据
-        /// 各分页数据在切换到该分页时才重建,保证共享列表展示内容与分页一致
-        /// </summary>
-        private void RefreshCurrentPage()
+        // 全量刷新只采集可见页。SangoObjectSet 的第 0 槽是默认值，删除后允许存在空槽。
+        private void ReadRows<T>(SangoObjectSet<T> set) where T : SangoObject, new()
         {
+            if (set == null) return;
+            var entries = set.objects;
+            for (int i = 1; i < entries.Length; ++i)
+            {
+                var item = entries[i];
+                if (item != null && (!(item is City city) || city.IsCity())) sourceRows.Add(item);
+            }
+        }
+
+        private void RefreshCurrentPage() => RefreshPage(null);
+
+        private void RefreshPage(SangoObject created)
+        {
+            if (currentTab < 0) return;
+            if (currentTab == 0)
+            {
+                RefreshInfoPage();
+                return;
+            }
+            var scenario = GameSystem.GetSystem<ScenarioEdit>()?.Scenario;
+            var page = pages[currentTab];
+            sourceRows.Clear();
             switch (currentTab)
             {
-                case 1: RefreshPersonPage(); break;
-                case 2: RefreshForcePage(); break;
-                case 3: RefreshCorpsPage(); break;
-                case 4: RefreshCityPage(); break;
-                default: break; // 剧本信息页不包含共享对象列表
+                case 1:
+                    page.titles ??= GetPersonSortTitles();
+                    ReadRows(scenario?.personSet);
+                    break;
+                case 2:
+                    page.titles ??= GetForceSortTitles();
+                    ReadRows(scenario?.forceSet);
+                    // 过滤、排序和可见行取值共用一次统计，避免比较器反复扫描全部城池。
+                    cityCounts.Clear();
+                    var cities = scenario?.citySet;
+                    if (cities != null)
+                        for (int i = 1; i < cities.Count; ++i)
+                        {
+                            var owner = cities[i]?.BelongForce;
+                            if (owner == null) continue;
+                            cityCounts.TryGetValue(owner, out int count);
+                            cityCounts[owner] = count + 1;
+                        }
+                    break;
+                case 3:
+                    page.titles ??= GetCorpsSortTitles();
+                    ReadRows(scenario?.corpsSet);
+                    break;
+                case 4:
+                    page.titles ??= GetCitySortTitles();
+                    ReadRows(scenario?.citySet);
+                    break;
             }
+            // 新建后保留能命中的筛选；若会把新对象隐藏，先清空当前页条件再定位到它。
+            if (created != null && page.filter != null &&
+                (page.filter.IsEmpty || !page.filter.Match(created, page.titles)))
+            {
+                page.query = "";
+                page.filter = null;
+                if (filterInput) filterInput.SetTextWithoutNotify("");
+            }
+            ApplyFilter(false);
+            if (created != null && objectList && selectedRows.Count == 1)
+                objectList.SelectIndex(selectedRows[0]);
         }
 
         /// <summary>
@@ -767,376 +735,189 @@ namespace Sango.UI
         /// </summary>
         private void RefreshInfoPage()
         {
-            ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            Scenario scenario = edit != null ? edit.Scenario : null;
-            if (scenario == null)
-            {
-                return;
-            }
+            var scenario = GameSystem.GetSystem<ScenarioEdit>()?.Scenario;
+            if (scenario == null) return;
             refreshing = true;
-            if (infoNameInput != null) infoNameInput.text = scenario.Info.name;
-            if (descriptionInput != null) descriptionInput.text = scenario.Info.description;
-            if (yearText != null) yearText.text = scenario.Info.year.ToString();
-            if (monthText != null) monthText.text = scenario.Info.month.ToString();
-            // 日期不开放修改,固定为0
-            scenario.Info.day = 0;
-
-            // 剧本类型下拉框(1普通剧本 0玩家剧本)
-            if (typeDropdownField != null)
+            try
             {
-                List<string> typeOptions = new List<string>() { "玩家剧本", "普通剧本",  };
-                typeDropdownField.Set("剧本类型", scenario.Info.type, typeOptions, (v) =>
-                {
-                    scenario.Info.type = v;
-                });
-            }
+                var info = scenario.Info;
+                if (infoNameInput) infoNameInput.SetTextWithoutNotify(info.name ?? "");
+                if (descriptionInput) descriptionInput.SetTextWithoutNotify(info.description ?? "");
+                if (yearText) yearText.text = info.year.ToString();
+                if (monthText) monthText.text = info.month.ToString();
+                if (idText) idText.text = info.id.ToString();
 
-            // 剧本Id显示文本
-            if (idText != null) idText.text = scenario.Info.id.ToString();
-
-            // 地图类型下拉框(枚举Mod下Map目录的bin文件名)
-            if (mapTypeDropdownField != null)
-            {
-                List<string> mapOptions = GetMapTypeOptions();
-                int mapIndex = mapOptions.IndexOf(scenario.Info.mapType);
-                if (mapIndex < 0)
+                // 日期等单项修改不重复扫描模组目录，也不重新创建下拉选项与监听器。
+                bool changed = infoScenario != scenario;
+                if (typeDropdownField)
                 {
-                    mapIndex = 0;
+                    if (changed) typeDropdownField.Set("剧本类型", info.type, TypeOptions, SetScenarioType);
+                    else SyncDropdown(typeDropdownField, info.type);
                 }
-                mapTypeDropdownField.Set("地图类型", mapIndex, mapOptions, (v) =>
+                if (mapTypeDropdownField)
                 {
-                    if (v >= 0 && v < mapOptions.Count)
+                    if (changed) ReadMapOptions();
+                    int index = mapOptions.IndexOf(info.mapType);
+                    if (index < 0 && !string.IsNullOrEmpty(info.mapType))
                     {
-                        scenario.Info.mapType = mapOptions[v];
+                        // 缺少相关模组时仍显示剧本中的真实地图键，不误显示第一个候选。
+                        index = mapOptions.Count;
+                        mapOptions.Add(info.mapType);
+                        changed = true;
                     }
-                });
-            }
-
-            // 寿命模式下拉框：剧本信息级的史实设定。
-            // 选"跟随剧本参数"写 -1（不锁定），其他项写对应的 LifeMode 值；
-            // 一旦锁定，剧本参数界面里的「寿命模式」会变成只读（见 UIScenarioVariables.ShowVariables）。
-            if (lifeModeDropdownField != null)
-            {
-                List<string> lifeOptions = new List<string>() { "跟随剧本参数", "史实", "长寿", "虚构", "无死亡" };
-                int lifeIndex = scenario.Info.HasLifeMode
-                    ? Mathf.Clamp(scenario.Info.lifeMode, 0, lifeOptions.Count - 2) + 1
-                    : 0;
-                lifeModeDropdownField.Set("寿命模式", lifeIndex, lifeOptions, (v) =>
-                {
-                    scenario.Info.lifeMode = v <= 0 ? -1 : v - 1;
-                });
-            }
-            refreshing = false;
-        }
-
-        /// <summary>
-        /// 枚举地图类型选项 - 所有Mod下Map目录及内容目录Map下的bin文件名(去重)
-        /// </summary>
-        /// <returns>地图文件名列表(不含扩展名)</returns>
-        private List<string> GetMapTypeOptions()
-        {
-            List<string> names = new List<string>();
-            // 枚举所有Mod下Map目录的bin文件
-            string modRoot = Sango.Path.ModRootPath;
-            if (!string.IsNullOrEmpty(modRoot) && System.IO.Directory.Exists(modRoot))
-            {
-                string[] modDirs = System.IO.Directory.GetDirectories(modRoot);
-                for (int i = 0; i < modDirs.Length; i++)
-                {
-                    CollectMapFiles(string.Format("{0}/Map", modDirs[i]), names);
+                    if (changed) mapTypeDropdownField.Set("地图类型", Mathf.Max(0, index), mapOptions, SetScenarioMap);
+                    else SyncDropdown(mapTypeDropdownField, Mathf.Max(0, index));
                 }
+                if (lifeModeDropdownField)
+                {
+                    int index = info.HasLifeMode ? Mathf.Clamp(info.lifeMode, 0, LifeOptions.Count - 2) + 1 : 0;
+                    if (changed) lifeModeDropdownField.Set("寿命模式", index, LifeOptions, SetLifeMode);
+                    else SyncDropdown(lifeModeDropdownField, index);
+                }
+                infoScenario = scenario;
             }
-            // 枚举内容目录Map下的bin文件
-            string contentRoot = Sango.Path.ContentRootPath;
-            if (!string.IsNullOrEmpty(contentRoot))
-            {
-                CollectMapFiles(string.Format("{0}/Map", contentRoot), names);
-            }
-            return names;
+            finally { refreshing = false; }
         }
 
-        /// <summary>
-        /// 收集指定目录下所有bin地图文件名并去重追加
-        /// </summary>
-        /// <param name="mapDir">地图目录</param>
-        /// <param name="names">文件名列表</param>
-        private void CollectMapFiles(string mapDir, List<string> names)
+        private static void SyncDropdown(UIDropdownField field, int index)
         {
-            if (!System.IO.Directory.Exists(mapDir))
+            field.value = index;
+            field.dropdown.SetValueWithoutNotify(index);
+        }
+
+        private void SetScenarioType(int value)
+        {
+            if (!refreshing && infoScenario != null) infoScenario.Info.type = value;
+        }
+
+        private void SetScenarioMap(int value)
+        {
+            if (!refreshing && infoScenario != null && (uint)value < (uint)mapOptions.Count)
+                infoScenario.Info.mapType = mapOptions[value];
+        }
+
+        private void SetLifeMode(int value)
+        {
+            if (!refreshing && infoScenario != null) infoScenario.Info.lifeMode = value <= 0 ? -1 : value - 1;
+        }
+
+        private void ReadMapOptions()
+        {
+            mapOptions.Clear();
+            mapNames.Clear();
+            string root = Sango.Path.ModRootPath;
+            try
             {
-                return;
+                if (System.IO.Directory.Exists(root))
+                    foreach (string folder in System.IO.Directory.EnumerateDirectories(root)) CollectMapFiles(folder);
             }
-            string[] files = System.IO.Directory.GetFiles(mapDir, "*.bin");
-            for (int i = 0; i < files.Length; i++)
+            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException)
             {
-                string name = System.IO.Path.GetFileNameWithoutExtension(files[i]);
-                if (!names.Contains(name))
+                Log.Warning("无法读取模组地图目录 " + e.Message);
+            }
+            CollectMapFiles(Sango.Path.ContentRootPath);
+            mapOptions.Sort(StringComparer.Ordinal);
+        }
+
+        private void CollectMapFiles(string root)
+        {
+            if (string.IsNullOrEmpty(root)) return;
+            string folder = System.IO.Path.Combine(root, "Map");
+            try
+            {
+                if (!System.IO.Directory.Exists(folder)) return;
+                foreach (string file in System.IO.Directory.EnumerateFiles(folder, "*.bin"))
                 {
-                    names.Add(name);
+                    string name = System.IO.Path.GetFileNameWithoutExtension(file);
+                    if (mapNames.Add(name)) mapOptions.Add(name);
                 }
             }
-        }
-
-        /// <summary>
-        /// 刷新武将分页 - 过滤并刷新武将列表
-        /// </summary>
-        private void RefreshPersonPage()
-        {
-            personSourceDatas.Clear();
-            ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            Scenario scenario = edit != null ? edit.Scenario : null;
-            if (scenario != null && scenario.personSet != null)
+            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException)
             {
-                scenario.personSet.ForEach(person =>
-                {
-                    if (person != null)
-                    {
-                        personSourceDatas.Add(person);
-                    }
-                });
-            }
-
-            // 应用过滤条件,刷新展示列表
-            List<ObjectSortTitle> sortTitles = GetPersonSortTitles();
-            ApplyFilter(personSourceDatas, personDatas, sortTitles);
-            if (objectList != null)
-            {
-                objectList.Init(personDatas, sortTitles);
-                // 恢复多选选中状态(SetMultiSelect会触发多选回调)
-                RestoreMultiSelect(selectedPersons, personDatas);
-            }
-        }
-
-        /// <summary>
-        /// 刷新势力分页 - 过滤并刷新势力列表
-        /// </summary>
-        private void RefreshForcePage()
-        {
-            forceSourceDatas.Clear();
-            ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            Scenario scenario = edit != null ? edit.Scenario : null;
-            if (scenario != null && scenario.forceSet != null)
-            {
-                scenario.forceSet.ForEach(force =>
-                {
-                    if (force != null)
-                    {
-                        forceSourceDatas.Add(force);
-                    }
-                });
-            }
-
-            // 应用过滤条件,刷新展示列表
-            List<ObjectSortTitle> sortTitles = GetForceSortTitles();
-            ApplyFilter(forceSourceDatas, forceDatas, sortTitles);
-            if (objectList != null)
-            {
-                objectList.Init(forceDatas, sortTitles);
-                // 恢复多选选中状态(SetMultiSelect会触发多选回调)
-                RestoreMultiSelect(selectedForces, forceDatas);
-            }
-        }
-
-        /// <summary>
-        /// 刷新军团分页 - 过滤并刷新军团列表
-        /// </summary>
-        private void RefreshCorpsPage()
-        {
-            corpsSourceDatas.Clear();
-            ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            Scenario scenario = edit != null ? edit.Scenario : null;
-            if (scenario != null && scenario.corpsSet != null)
-            {
-                scenario.corpsSet.ForEach(corps =>
-                {
-                    if (corps != null)
-                    {
-                        corpsSourceDatas.Add(corps);
-                    }
-                });
-            }
-
-            // 应用过滤条件,刷新展示列表
-            List<ObjectSortTitle> sortTitles = GetCorpsSortTitles();
-            ApplyFilter(corpsSourceDatas, corpsDatas, sortTitles);
-            if (objectList != null)
-            {
-                objectList.Init(corpsDatas, sortTitles);
-                // 恢复多选选中状态(SetMultiSelect会触发多选回调)
-                RestoreMultiSelect(selectedCorpsList, corpsDatas);
-            }
-        }
-
-        /// <summary>
-        /// 刷新城池分页 - 过滤并刷新城池列表
-        /// </summary>
-        private void RefreshCityPage()
-        {
-            citySourceDatas.Clear();
-            ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            Scenario scenario = edit != null ? edit.Scenario : null;
-            if (scenario != null && scenario.citySet != null)
-            {
-                scenario.citySet.ForEach(city =>
-                {
-                    if (city != null && city.IsCity())
-                    {
-                        citySourceDatas.Add(city);
-                    }
-                });
-            }
-
-            // 应用过滤条件,刷新展示列表
-            List<ObjectSortTitle> sortTitles = GetCitySortTitles();
-            ApplyFilter(citySourceDatas, cityDatas, sortTitles);
-            if (objectList != null)
-            {
-                objectList.Init(cityDatas, sortTitles);
-                // 恢复多选选中状态(SetMultiSelect会触发多选回调)
-                RestoreMultiSelect(selectedCities, cityDatas);
+                Log.Warning("无法读取地图目录 " + e.Message);
             }
         }
         #endregion
 
         #region 顶部工具栏事件
-        /// <summary>
-        /// 新建剧本按钮 - 确认后新建空白剧本
-        /// </summary>
-        private void OnNewClick()
+        private void OnNewClick() => OpenScenarioPicker(true);
+
+        private void OnLoadClick() => OpenScenarioPicker(false);
+
+        private void OpenScenarioPicker(bool fromTemplate)
         {
             ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            if (edit == null)
-            {
-                return;
-            }
+            if (edit == null) return;
 
-            // 打开剧本选择界面,设置返回与确认回调
-            UIScenarioSelect select = Window.Instance.Open<UIScenarioSelect>("window_scenario_select");
+            // 修改 / 删除和新游戏共用实时目录。只有修改入口传入管理权限。
+            UIScenarioSelect select = fromTemplate
+                ? Window.Instance.Open<UIScenarioSelect>("window_scenario_select")
+                : Window.Instance.Open<UIScenarioSelect>("window_scenario_select", ShortScenario.all_scenario_info_list, 2, edit);
             if (select == null)
             {
                 Log.Warning("剧本选择界面打开失败");
                 return;
             }
+
+            if (fromTemplate) select.ShowEditorLabels(true);
             select.OnReturnAction = OnLoadSelectReturn;
-            select.OnNextAction = OnLoadSelectNext;
-            // 隐藏主窗口,避免与全屏选择界面叠加
+            select.OnNextAction = item =>
+            {
+                OnLoadSelectReturn();
+                if (item == null || item.IsOpen311 || !edit.LoadScenario(item.FilePath, fromTemplate))
+                {
+                    GameDialog.Instance.Open(GameDialog.DialogStyle.ClickSay,
+                        item != null && item.IsOpen311 ? "原版 S11 文件无法直接编辑，请选择 JSON 剧本原型。"
+                            : "加载剧本失败，请检查文件是否存在、内容是否完整。", null);
+                    return;
+                }
+                ResetSaveFeedback();
+                OnScenarioLoaded();
+            };
             Window.Instance.SetVisible("window_scenario_edit", false);
         }
 
-        /// <summary>
-        /// 加载剧本按钮 - 打开剧本选择界面(UIScenarioSelect)选择要加载的剧本
-        /// </summary>
-        private void OnLoadClick()
-        {
-            ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            if (edit == null)
-            {
-                return;
-            }
-
-            List<ShortScenario> show_scenario_list = ShortScenario.all_scenario_info_list.FindAll(x => x.Info.type == 2);
-
-            // 打开剧本选择界面,设置返回与确认回调
-            UIScenarioSelect select = Window.Instance.Open<UIScenarioSelect>("window_scenario_select", show_scenario_list, 2);
-            if (select == null)
-            {
-                Log.Warning("剧本选择界面打开失败");
-                return;
-            }
-            select.OnReturnAction = OnLoadSelectReturn;
-            select.OnNextAction = OnLoadSelectNext2;
-            // 隐藏主窗口,避免与全屏选择界面叠加
-            Window.Instance.SetVisible("window_scenario_edit", false);
-        }
-
-        /// <summary>
-        /// 剧本选择界面返回 - 恢复剧本编辑器主窗口
-        /// </summary>
         private void OnLoadSelectReturn()
         {
             Window.Instance.SetVisible("window_scenario_edit", true);
         }
 
-        /// <summary>
-        /// 剧本选择界面确认 - 将选择的剧本(ShortScenario)转换成Scenario并加载到编辑器
-        /// </summary>
-        /// <param name="scenario">选择的剧本</param>
-        private void OnLoadSelectNext(ShortScenario scenario)
-        {
-            ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            if (edit == null || scenario == null || string.IsNullOrEmpty(scenario.FilePath))
-            {
-                Log.Warning("加载剧本失败:选择的剧本数据无效");
-                Window.Instance.SetVisible("window_scenario_edit", true);
-                return;
-            }
+        private Text saveCaption;
+        private string saveCaptionText;
 
-            if (!edit.LoadScenario(scenario.FilePath, true))
-            {
-                Log.Warning("加载剧本失败:文件损坏或解析异常，已返回剧本选择界面");
-                Window.Instance.SetVisible("window_scenario_edit", true);
-                return;
-            }
-            selectedPerson = null;
-            selectedForce = null;
-            selectedCorps = null;
-            selectedCity = null;
-            selectedPersons.Clear();
-            selectedForces.Clear();
-            selectedCorpsList.Clear();
-            selectedCities.Clear();
-            OnScenarioLoaded();
-            // 恢复剧本编辑器主窗口(选择界面由UIScenarioSelect自行关闭)
-            Window.Instance.SetVisible("window_scenario_edit", true);
-        }
-
-        /// <summary>
-        /// 剧本选择界面确认 - 将选择的剧本(ShortScenario)转换成Scenario并加载到编辑器
-        /// </summary>
-        /// <param name="scenario">选择的剧本</param>
-        private void OnLoadSelectNext2(ShortScenario scenario)
-        {
-            ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            if (edit == null || scenario == null || string.IsNullOrEmpty(scenario.FilePath))
-            {
-                Log.Warning("加载剧本失败:选择的剧本数据无效");
-                Window.Instance.SetVisible("window_scenario_edit", true);
-                return;
-            }
-
-            if (!edit.LoadScenario(scenario.FilePath))
-            {
-                Log.Warning("加载剧本失败:文件损坏或解析异常，已返回剧本选择界面");
-                Window.Instance.SetVisible("window_scenario_edit", true);
-                return;
-            }
-            selectedPerson = null;
-            selectedForce = null;
-            selectedCorps = null;
-            selectedCity = null;
-            selectedPersons.Clear();
-            selectedForces.Clear();
-            selectedCorpsList.Clear();
-            selectedCities.Clear();
-            OnScenarioLoaded();
-            // 恢复剧本编辑器主窗口(选择界面由UIScenarioSelect自行关闭)
-            Window.Instance.SetVisible("window_scenario_edit", true);
-        }
-
-        /// <summary>
-        /// 保存剧本按钮 - 通过文件对话框选择保存路径
-        /// </summary>
         private void OnSaveClick()
         {
             ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            if (edit == null || edit.Scenario == null)
+            if (edit?.Scenario == null) return;
+            // 键盘触发按钮时输入框可能还没收到 onEndEdit。
+            if (currentTab == 0)
             {
-                Log.Warning("当前没有可保存的剧本");
+                if (infoNameInput != null && infoNameInput.isFocused) OnInfoNameEndEdit(infoNameInput.text);
+                if (descriptionInput != null && descriptionInput.isFocused) OnDescriptionEndEdit(descriptionInput.text);
+            }
+
+            ResetSaveFeedback();
+            if (!edit.TrySaveScenario(out string error))
+            {
+                GameDialog.Instance.Open(GameDialog.DialogStyle.ClickSay, error, null);
                 return;
             }
 
-            edit.SaveScenario();
-            RefreshScenarioName();
+            RefreshAll();
+            saveCaption = saveButton != null ? saveButton.GetComponentInChildren<Text>(true) : null;
+            if (saveCaption != null)
+            {
+                saveCaptionText = saveCaption.text;
+                saveCaption.text = "已保存";
+                Invoke(nameof(ResetSaveFeedback), 1.5f);
+            }
+        }
+
+        private void ResetSaveFeedback()
+        {
+            CancelInvoke(nameof(ResetSaveFeedback));
+            if (saveCaption != null) saveCaption.text = saveCaptionText;
+            saveCaption = null;
         }
         #endregion
 
@@ -1195,6 +976,7 @@ namespace Sango.UI
                 (System.Action<int>)((val) =>
                 {
                     edit.Scenario.Info.year = val;
+                    edit.Scenario.Info.startYear = val;
                     RefreshInfoPage();
                 }),
                 null);
@@ -1284,7 +1066,7 @@ namespace Sango.UI
             {
                 selectedPersons.Clear();
                 selectedPersons.Add(person);
-                RefreshCurrentPage();
+                RefreshPage(person);
             }
         }
 
@@ -1313,7 +1095,7 @@ namespace Sango.UI
                 force.OnScenarioPrepare(edit.Scenario);
                 selectedForces.Clear();
                 selectedForces.Add(force);
-                RefreshCurrentPage();
+                RefreshPage(force);
             }
         }
 
@@ -1370,7 +1152,7 @@ namespace Sango.UI
             {
                 selectedCorpsList.Clear();
                 selectedCorpsList.Add(corps);
-                RefreshCurrentPage();
+                RefreshPage(corps);
             }
         }
 
@@ -1402,7 +1184,15 @@ namespace Sango.UI
             }
 
             // 拷贝多选列表,过滤掉君主
-            List<Person> targets = new List<Person>();
+            var governors = new HashSet<Person>();
+            var forces = GameSystem.GetSystem<ScenarioEdit>()?.Scenario?.forceSet;
+            if (forces != null)
+                for (int i = 1; i < forces.Count; ++i)
+                {
+                    var governor = forces[i]?.mGovernor;
+                    if (governor != null) governors.Add(governor);
+                }
+            var targets = new List<Person>(selectedPersons.Count);
             int skipCount = 0;
             for (int i = 0; i < selectedPersons.Count; i++)
             {
@@ -1411,7 +1201,7 @@ namespace Sango.UI
                 {
                     continue;
                 }
-                if (IsPersonGovernor(person))
+                if (governors.Contains(person))
                 {
                     skipCount++;
                     continue;
@@ -1702,7 +1492,6 @@ namespace Sango.UI
                 CorpsSortFunction.SortByGold,
                 CorpsSortFunction.SortByFood,
                 CorpsSortFunction.SortByTroop,
-                CorpsSortFunction.SortByPersonCount,
             };
         }
 
@@ -1746,57 +1535,9 @@ namespace Sango.UI
         /// </summary>
         /// <param name="force">目标势力</param>
         /// <returns>城市数量</returns>
-        private int CountForceCity(Force force)
-        {
-            if (force == null)
-            {
-                return 0;
-            }
-            ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            Scenario scenario = edit != null ? edit.Scenario : null;
-            if (scenario == null || scenario.citySet == null)
-            {
-                return 0;
-            }
-            int count = 0;
-            for (int i = 0; i < scenario.citySet.Count; i++)
-            {
-                City city = scenario.citySet[i];
-                if (city != null && city.BelongForce == force)
-                {
-                    count++;
-                }
-            }
-            return count;
-        }
+        private int CountForceCity(Force force) =>
+            force != null && cityCounts.TryGetValue(force, out int count) ? count : 0;
 
-        /// <summary>
-        /// 判断武将是否为某势力的君主
-        /// </summary>
-        /// <param name="person">目标武将</param>
-        /// <returns>是否为君主</returns>
-        private bool IsPersonGovernor(Person person)
-        {
-            if (person == null)
-            {
-                return false;
-            }
-            ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            Scenario scenario = edit != null ? edit.Scenario : null;
-            if (scenario == null || scenario.forceSet == null)
-            {
-                return false;
-            }
-            bool isGovernor = false;
-            scenario.forceSet.ForEach(force =>
-            {
-                if (force != null && force.mGovernor == person)
-                {
-                    isGovernor = true;
-                }
-            });
-            return isGovernor;
-        }
         #endregion
 
 
@@ -1811,6 +1552,9 @@ namespace Sango.UI
 
         public void OnBackToMenu()
         {
+            ResetSaveFeedback();
+            ResetEditorPages();
+            GameSystem.GetSystem<ScenarioEdit>()?.CloseScenario();
             menuObject.SetActive(true);
             contentObject.SetActive(false);
         }

@@ -33,6 +33,19 @@ namespace Sango.Core
         /// </summary>
         public int ResourceValue { get; protected set; }
 
+        // 交换/赎回成功后才付款。其余有费用的派遣只在出发时扣一次。
+        internal bool Dispatched { get; set; }
+        internal int DispatchCost => ActionType is DiplomacyActionType.Truce or DiplomacyActionType.Alliance
+            or DiplomacyActionType.SendGift or DiplomacyActionType.Reinforce ? ResourceValue : 0;
+
+        protected bool CanPayDispatchCost()
+        {
+            if (DispatchCost < 0) return false;
+            if (Dispatched || DispatchCost == 0) return true;
+            City payer = Diplomat?.BelongCity ?? Sender?.CapitalCity;
+            return payer != null && payer.BelongForce == Sender && payer.gold >= DispatchCost;
+        }
+
         /// <summary>
         /// 外交成功率
         /// </summary>
@@ -140,7 +153,7 @@ namespace Sango.Core
         /// 各 Action 的 <see cref="Perform"/> 在算出判定结果后调用本方法；
         /// 返回 true 表示舌战已接管，调用方**直接 return**，不要落地失败结算。
         /// </summary>
-        protected bool TryHandOverToDebate()
+        protected internal bool TryHandOverToDebate()
         {
             if (LastResult != DiplomacyRules.Result.Debate)
                 return false;

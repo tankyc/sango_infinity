@@ -40,6 +40,33 @@ namespace Sango.Core.Event
         /// </summary>
         [JsonProperty] public List<string> JobTypes;
 
+        // 定义可由编辑器原地修改。保留名称快照，只有名称发生变化才重新解析枚举。
+        string[] parsedNames;
+        int[] parsedMissions;
+
+        internal int[] GetMissionTypes(EventDefinition definition)
+        {
+            if (parsedNames != null && parsedNames.Length == JobTypes.Count)
+            {
+                int i = 0;
+                while (i < parsedNames.Length && parsedNames[i] == JobTypes[i]) i++;
+                if (i == parsedNames.Length) return parsedMissions;
+            }
+
+            parsedNames = JobTypes.ToArray();
+            var valid = new List<int>(parsedNames.Length);
+            foreach (string name in parsedNames)
+            {
+                if (System.Enum.TryParse(name, out MissionType mission))
+                    valid.Add((int)mission);
+                else
+                    Log.Warning($"事件 {definition} 的 JobTypes 含无法识别的任务名 \"{name}\"，该项已忽略");
+            }
+            if (valid.Count == 0)
+                Log.Warning($"事件 {definition} 的 JobTypes 没有任何一项能识别，已按不过滤处理");
+            return parsedMissions = valid.ToArray();
+        }
+
         /// <summary>
         /// 仅 Kind = JobSettled 时生效：只关心这些工作**结果码**。
         ///

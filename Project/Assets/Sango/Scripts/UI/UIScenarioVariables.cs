@@ -307,6 +307,7 @@ namespace Sango.UI
             AddNumberItem("每一月治安下降最大数", variables.securityChangeOnMonthStart, -100, 0, (v) => { variables.securityChangeOnMonthStart = v; });
             AddNumberItem("每一季度治安下降最大数", variables.securityChangeOnSeasonStart, -100, 0, (v) => { variables.securityChangeOnSeasonStart = v; });
             AddNumberItem("建筑建造最大回合数", variables.BuildMaxTurn, 0, 100, (v) => { variables.BuildMaxTurn = v; });
+            AddToggleItem("建筑建造后直接满级(无需升级)", variables.buildDirectMaxLevel, (v) => { variables.buildDirectMaxLevel = v; });
 
             //AddNumberItem("每一点农业带来的粮食收入", variables.agriculture_add_food, 0, 100, (v) => { variables.agriculture_add_food = v; });
             //AddNumberItem("每一点商业点带来的金币收入", variables.commerce_add_gold, 0, 100, (v) => { variables.commerce_add_gold = v; });
@@ -982,6 +983,7 @@ namespace Sango.UI
             if (button == null)
             {
                 button = obj.AddComponent<UnityEngine.UI.Button>();
+                UIControlSound.Bind(button);
                 button.targetGraphic = graphic;
             }
             else if (button.targetGraphic == null)
@@ -1084,6 +1086,7 @@ namespace Sango.UI
             if (button == null)
             {
                 button = obj.AddComponent<UnityEngine.UI.Button>();
+                UIControlSound.Bind(button);
                 button.targetGraphic = image;
             }
             // 复用对象时必须先清空旧监听，否则上一次刷新挂的回调还在

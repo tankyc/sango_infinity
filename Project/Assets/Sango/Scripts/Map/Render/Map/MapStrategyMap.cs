@@ -453,7 +453,7 @@ namespace Sango.Render
         /// <summary>
         /// 优先采用当前行动玩家，AI 行动期间使用首个存活玩家。
         /// </summary>
-        static Force FindPlayer(Scenario scenario)
+        internal static Force FindPlayer(Scenario scenario)
         {
             if (scenario.CurRunForce?.IsPlayer == true) return scenario.CurRunForce;
             for (int i = 0; i < scenario.forceSet.Count; i++)
@@ -494,16 +494,29 @@ namespace Sango.Render
         /// <summary>
         /// 无玩家的观察模式保留旗色。未建交的第三方使用低饱和灰色。
         /// </summary>
-        Color32 DisplayColor(Force f, out byte flag)
+        internal Color32 DisplayColor(Force f, out byte flag)
         {
             flag = 0;
             if (f == null) return neutralColor;
             if (_player == null) return GetForceColor(f);
-            if (f == _player) { flag = 1; return new Color32(36, 225, 148, 255); }
-            if (_player.IsAlliance(f)) { flag = 2; return new Color32(60, 174, 255, 255); }
-            if (_player.IsTruce(f)) { flag = 3; return new Color32(188, 185, 255, 255); }
-            if (_player.IsEnemy(f)) { flag = 4; return new Color32(246, 60, 66, 255); }
-            return new Color32(191, 195, 198, 255);
+            if (f == _player) flag = 1;
+            else if (_player.IsAlliance(f)) flag = 2;
+            else if (_player.IsTruce(f)) flag = 3;
+            else if (_player.IsEnemy(f)) flag = 4;
+            return RelationColor(flag);
+        }
+
+        // 地表调色板、战略标记和图例共用同一组外交分类。
+        internal static Color32 RelationColor(byte flag)
+        {
+            switch (flag)
+            {
+                case 1: return new Color32(36, 225, 148, 255);
+                case 2: return new Color32(60, 174, 255, 255);
+                case 3: return new Color32(188, 185, 255, 255);
+                case 4: return new Color32(246, 60, 66, 255);
+                default: return new Color32(191, 195, 198, 255);
+            }
         }
 
         /// <summary>

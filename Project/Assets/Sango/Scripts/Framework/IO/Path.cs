@@ -187,7 +187,17 @@ namespace Sango
                 return ModAssetPath.Resolve(fileName);
 
             string fullPath;
-            // ① 普通搜索路径(各模组目录,后加载的模组优先)
+            // ① 玩家自建/编辑目录(肖像编辑器等直接写入 CustomEdit, 优先命中)
+            if (!string.IsNullOrEmpty(CustomEditRootPath))
+            {
+                fullPath = string.Format("{0}/{1}", CustomEditRootPath, fileName);
+                if (System.IO.File.Exists(fullPath))
+                {
+                    return fullPath;
+                }
+            }
+
+            // ② 普通搜索路径(各模组目录,后加载的模组优先)
             for (int i = 0; i < searchPaths.Count; i++)
             {
                 fullPath = string.Format("{0}/{1}", searchPaths[i], fileName);
@@ -197,7 +207,7 @@ namespace Sango
                 }
             }
 
-            // ② 内容根目录兜底
+            // ③ 内容根目录兜底
             fullPath = $"{ContentRootPath}/{fileName}";
             if (System.IO.File.Exists(fullPath))
             {
@@ -224,7 +234,22 @@ namespace Sango
                 }
             }
 
-            // ② 普通搜索路径(跳过私有协议引用,它们只走上面的私有解析)
+            // ② 玩家自建/编辑目录(跳过私有协议引用)
+            if (!string.IsNullOrEmpty(CustomEditRootPath))
+            {
+                for (int j = 0; j < fileName.Length; j++)
+                {
+                    if (ModAssetPath.IsModUri(fileName[j]))
+                        continue;
+                    fullPath = string.Format("{0}/{1}", CustomEditRootPath, fileName[j]);
+                    if (System.IO.File.Exists(fullPath))
+                    {
+                        return fullPath;
+                    }
+                }
+            }
+
+            // ③ 普通搜索路径(跳过私有协议引用,它们只走上面的私有解析)
             for (int i = 0; i < searchPaths.Count; i++)
             {
                 for (int j = 0; j < fileName.Length; j++)
@@ -273,7 +298,17 @@ namespace Sango
                 return ModAssetPath.ResolveDirectory(dirName);
 
             string fullPath;
-            // ① 普通搜索路径(各模组目录,后加载的模组优先)
+            // ① 玩家自建/编辑目录
+            if (!string.IsNullOrEmpty(CustomEditRootPath))
+            {
+                fullPath = string.Format("{0}/{1}", CustomEditRootPath, dirName);
+                if (System.IO.Directory.Exists(fullPath))
+                {
+                    return fullPath;
+                }
+            }
+
+            // ② 普通搜索路径(各模组目录,后加载的模组优先)
             for (int i = 0; i < searchPaths.Count; i++)
             {
                 fullPath = string.Format("{0}/{1}", searchPaths[i], dirName);
@@ -283,7 +318,7 @@ namespace Sango
                 }
             }
 
-            // ② 内容根目录兜底
+            // ③ 内容根目录兜底
             fullPath = $"{ContentRootPath}/{dirName}";
             if (System.IO.Directory.Exists(fullPath))
             {

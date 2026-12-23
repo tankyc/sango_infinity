@@ -2747,7 +2747,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: "\u4FEE\u6539\u5267\u672C"
+  m_Text: "\u4FEE\u6539\u6216\u5220\u9664\u81EA\u5EFA\u5267\u672C"
 --- !u!114 &5608567798849317614
 MonoBehaviour:
   m_ObjectHideFlags: 0

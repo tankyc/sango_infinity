@@ -11,6 +11,7 @@ namespace Sango.Core.Player
     {
         public ShortScenario[] all_saved_scenario_list = new ShortScenario[40];
         public ShortScenario[] all_auto_saved_scenario_list = new ShortScenario[10];
+        private bool loading;
         private int autoSaveIndex = -1;
         private long autoSaveTime = 0;
         public int autoSave = 0;
@@ -87,11 +88,7 @@ namespace Sango.Core.Player
         ///
         /// 为什么仍然挂在"势力回合开始（<see cref="GameEvent.OnForceTurnStart"/>）"而不是"大回合开始"：
         /// <see cref="AutoSave"/> 会把 <see cref="ScenarioInfo.curForceId"/> 一起写进存档，
-        /// 而读档恢复的做法是"重建队列后从队首逐个出队，直到撞上 curForceId"，撞中之前的势力全部丢弃。
-        /// 大回合开始时 curForceId 还是**上一轮最后行动的那支 AI 势力**（玩家势力被排在队首），
-        /// 在那一刻存档会让玩家势力在读档时被整批丢掉、白等一整个大回合；
-        /// 那支 AI 势力若在存档期间灭亡，恢复循环还会因为队列被取空而直接抛异常。
-        /// 所以存档点必须落在"某支势力刚出队开始行动"的时刻 —— 此时 curForceId 正是队首，读档什么都不丢。
+        /// 新存档另记实际待行动队列。继续在首支势力开始行动后保存，确保回合准备已完成。
         ///
         /// 计时口径改按大回合去重（一个回合只在最先开始行动的势力这里累加一次），于是同时修好两件事：
         ///   · 上帝放置模式（场上没有玩家势力）以前永远不计进度 → 放置几小时也不会自动存档；
@@ -279,19 +276,37 @@ namespace Sango.Core.Player
         /// <param name="fileName">存档文件完整路径</param>
         void LoadFromFile(string fileName)
         {
-            // 存档改成后台落盘后，刚保存就立刻读档时文件可能还没写完：
-            // 先等排队中的写入结束，再走原有读档流程（协程等待，不阻塞主线程）。
+            if (loading) return;
             App.Instance.StartCoroutine(LoadFromFileRoutine(fileName));
         }
 
         IEnumerator LoadFromFileRoutine(string fileName)
         {
-            Task pending = Scenario.PendingSave;
-            if (pending != null && !pending.IsCompleted)
-                yield return new WaitUntil(() => pending.IsCompleted);
-
+            loading = true;
             try
             {
+                Task<bool> pending;
+                while ((pending = Scenario.PendingSaveFor(fileName)) != null)
+                {
+                    while (!pending.IsCompleted) yield return null;
+                    if (pending.Status != TaskStatus.RanToCompletion || !pending.Result)
+                    {
+                        GameDialog.Instance.Open(GameDialog.DialogStyle.Normal,
+                            "本次存档未写入，已取消读档并保留当前游戏。", null);
+                        yield break;
+                    }
+                }
+                yield return StartGameRoutine(fileName);
+            }
+            finally { loading = false; }
+        }
+
+        IEnumerator StartGameRoutine(string fileName)
+        {
+            Scenario selected;
+            try
+            {
+                GameDialog.Instance.Reset();
                 Window.Instance.CloseAll();
 
                 // 【顺序】必须先让旧剧本收尾，再显示 loading。
@@ -301,32 +316,31 @@ namespace Sango.Core.Player
                 // 之后 Scenario.Start 里的 Close("window_loading") 就可能因为实例失效而落空 ——
                 // 表现就是"loading 遮罩关不掉，剧本却在跑"。
                 Quit();
-                //Window.Instance.Open("window_loading");
-
-                Scenario.CurSelected = new Scenario(fileName);
-                //Scenario.StartScenario(Scenario.CurSelected);
-                App.Instance.StartCoroutine(StartGameRoutine());
+                selected = new Scenario(fileName);
+                Scenario.CurSelected = selected;
+                Window.Instance.Open("window_loading");
             }
             catch (System.Exception e)
             {
                 OnLoadFailed(fileName, e);
+                yield break;
             }
-        }
-
-        IEnumerator StartGameRoutine()
-        {
-            // 1.先显示 loading 界面
-            Window.Instance.Open("window_loading");
 
             // 2.等待一帧,确保 loading 界面已经显示成功(渲染到屏幕上)之后,再执行后续逻辑
             yield return null;
 
             // 3.关闭剧本参数界面
-            Window.Instance.Close("window_scenario_variables");
+            if (Scenario.CurSelected != selected) yield break;
+            try { Window.Instance.Close("window_scenario_variables"); }
+            catch (System.Exception e)
+            {
+                OnLoadFailed(fileName, e);
+                yield break;
+            }
 
             // 4.分帧加载剧本:解析通用数据 → 解析剧本数据 → 构建开局势力 → 读取地图数据 → 初始化世界,
             // 加载成功后由 Scenario.Start() 移除 loading 界面并进入游戏
-            yield return Scenario.StartScenarioRoutine(Scenario.CurSelected, null);
+            yield return Scenario.StartScenarioRoutine(selected, null);
         }
 
         /// <summary>

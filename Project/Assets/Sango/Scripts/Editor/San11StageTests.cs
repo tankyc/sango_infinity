@@ -1,0 +1,1505 @@
+using System;
+using System.Collections;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using NUnit.Framework;
+using Sango.Core;
+using Sango.Core.Debate;
+using Sango.Core.Duel;
+using Sango.Core.San11;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+
+namespace Sango.Tests.EditMode
+{
+    public class San11StageTests
+    {
+        ScenarioAddon library;
+        string archive;
+
+        [OneTimeSetUp]
+        public void Load()
+        {
+            if (string.IsNullOrEmpty(Sango.Path.ContentRootPath)) Sango.Path.Init();
+            archive = Sango.Path.FindFileExact("Assets/san11pkres.bin");
+            library = new ScenarioAddon();
+            library.Load(Sango.Path.ContentRootPath + "/Data/PersonLibrary.json");
+        }
+
+        [Test]
+        public void LibraryUsesOriginalIdPlusOneAndIndependentParts()
+        {
+            for (int id = 1; id <= 832; id++)
+            {
+                var entry = library.PersonLibrary.Get(id);
+                Assert.AreEqual(id, entry.Id);
+                Assert.AreEqual(8, entry.san11Model.parts.Length);
+                Assert.GreaterOrEqual(new Look(entry, true, 0).Parts.Count, 10, $"Id {id}");
+            }
+            var mixed = library.PersonLibrary.Get(122);
+            CollectionAssert.AreEqual(new[] { 11, 0, 121, 121, 112, 111, -1, -1 }, mixed.san11Model.parts);
+            var person = Person.FormLib2(library.PersonLibrary.Get(396));
+            person.Name = "改名测试";
+            var look = new Look(person, true, 0);
+            Assert.AreEqual(1083, look.Face);
+            Assert.AreEqual(857, look.Parts[4]);
+            Assert.AreNotSame(person.san11Model.parts, library.PersonLibrary.Get(396).san11Model.parts);
+            Assert.AreEqual(3, library.PersonLibrary.Get(290).san11Model.skeleton);
+        }
+
+        [Test]
+        public void ExistingSaveUsesLibraryIdAfterRename()
+        {
+            var edit = GameCustomEdit.Instance;
+            var old = edit.CoreScenarioAddon;
+            var property = typeof(GameCustomEdit).GetProperty(nameof(GameCustomEdit.CoreScenarioAddon));
+            try
+            {
+                property.SetValue(edit, library);
+                Person a = Person.FormLib(library.PersonLibrary.Get(396));
+                Person b = Person.FormLib(library.PersonLibrary.Get(99));
+                a.Name = b.Name = "同名武将";
+                a.headIconID = b.headIconID = 99;
+                Assert.IsNull(a.san11Model);
+                Assert.AreEqual(1083, new Look(a, true, 0).Face);
+                Assert.AreEqual(1085, new Look(b, true, 1).Face);
+                a.EquippedWeaponId = 38;
+                b.EquippedWeaponId = 37;
+                Assert.AreEqual(1, new Look(a, true, 0).Weapon);
+                Assert.AreEqual(2, new Look(b, true, 1).Weapon);
+            }
+            finally { property.SetValue(edit, old); }
+        }
+
+        [Test]
+        public void MobileContentExtractsArchiveAndReleasesZip()
+        {
+            string dir = "Temp/San11-" + Guid.NewGuid().ToString("N");
+            System.IO.Directory.CreateDirectory(dir);
+            try
+            {
+                string path = dir + "/Content.zip";
+                using (var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create))
+                using (var output = zip.CreateEntry("Content/Assets/san11pkres.bin").Open())
+                    output.WriteByte(42);
+                float progress = 0;
+                Sango.Platform.ExtractContentAndModZipFile(value => progress = value, dir);
+                Assert.AreEqual(1f, progress);
+                Assert.AreEqual(42, System.IO.File.ReadAllBytes(dir + "/Content/Assets/san11pkres.bin")[0]);
+                Assert.IsFalse(System.IO.File.Exists(path));
+            }
+            finally { System.IO.Directory.Delete(dir, true); }
+        }
+
+        [Test]
+        public void InvalidIndexIsRejectedAndFileReleased()
+        {
+            string path = System.IO.Path.GetTempFileName();
+            try
+            {
+                using (var writer = new BinaryWriter(System.IO.File.Create(path)))
+                {
+                    writer.Write(0x4B4E494C); writer.Write(1); writer.Write(1); writer.Write(0);
+                    writer.Write(24); writer.Write(1);
+                }
+                Assert.Throws<InvalidDataException>(() => new San11Archive(path));
+            }
+            finally { System.IO.File.Delete(path); }
+        }
+
+        [Test]
+        public void MatchWindowsPauseWorldButKeepTheOverlayAndRestoreOnlyOnce()
+        {
+            var root = new GameObject("Camera test") { hideFlags = HideFlags.HideAndDontSave };
+            try
+            {
+                var world = root.AddComponent<Camera>();
+                var hud = new GameObject("HUD", typeof(Camera)).GetComponent<Camera>();
+                hud.transform.SetParent(root.transform);
+                var overlay = hud.GetUniversalAdditionalCameraData();
+                overlay.renderType = CameraRenderType.Overlay;
+                var map = world.GetUniversalAdditionalCameraData();
+                map.cameraStack.Add(hud);
+                var duel = root.AddComponent<MatchCameraScope>();
+                var debate = hud.gameObject.AddComponent<MatchCameraScope>();
+                duel.Acquire(world,hud);
+                duel.Acquire(world,hud);
+                Assert.IsFalse(world.enabled);
+                var proxy = root.transform.Find("Match UI Base").GetComponent<Camera>();
+                Assert.IsTrue(proxy.enabled && hud.enabled);
+                Assert.AreEqual(0,proxy.cullingMask);
+                Assert.Contains(hud,proxy.GetUniversalAdditionalCameraData().cameraStack);
+                debate.Acquire(world,hud);
+                duel.Release();
+                Assert.IsFalse(world.enabled);
+                debate.Release();
+                Assert.IsTrue(world.enabled);
+                Assert.IsTrue(proxy == null);
+                Assert.AreEqual(CameraRenderType.Overlay, overlay.renderType);
+                Assert.Contains(hud,map.cameraStack);
+                world.enabled = false;
+                duel.Acquire(world,hud);
+                duel.Release();
+                Assert.IsFalse(world.enabled);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
+        [TestCase(true, 396, 99)]
+        [TestCase(false, 290, 246)]
+        [TestCase(true, 433, 425)]
+        [TestCase(false, 1, 122)]
+        public void RealArchiveRendersTwoMovingActors(bool duel, int a, int b)
+        {
+            if (archive == null) Assert.Ignore("Requires Content/Assets/san11pkres.bin");
+            using var renderer = new San11Renderer(duel, 768);
+            for (int side = 0; side < 2; side++)
+            {
+                int id = side == 0 ? a : b;
+                var person = Person.FormLib2(library.PersonLibrary.Get(id));
+                if (a == 433) person.EquippedWeaponId = side == 0 ? 38 : 36;
+                var look = new Look(person, duel, side);
+                var actor = Task.Run(() => new San11Actor(archive, look, duel, side, CancellationToken.None))
+                    .GetAwaiter().GetResult();
+                if (id == 396 || id == 99)
+                    Assert.AreEqual(id == 396 ? 2947 : 3814, actor.Parts.Take(5).Sum(p => p.Triangles.Count / 3));
+                if (duel) Assert.AreEqual(1497, actor.Mount.Triangles.Count / 3);
+                renderer.Set(side, actor);
+            }
+            renderer.Draw(0);
+            var idle = Capture(renderer.Target, $"San11-{a}");
+            Light key = renderer.StageLight;
+            Assert.AreEqual(LightType.Directional, key.type);
+            Assert.AreEqual(0,key.cullingMask);
+            Assert.AreEqual(duel ? "San11 Duel Light" : "San11 Debate Light",key.name);
+            key.enabled = false;
+            renderer.Draw(0);
+            var unlit = Capture(renderer.Target, $"San11-{a}-ambient");
+            Assert.Greater(idle.Where((p,i) => p.r > unlit[i].r + 3).Count(), 100);
+            key.enabled = true;
+            renderer.Play(0, Cue.Attack, 1);
+            renderer.Play(1, Cue.Hit, 1);
+            renderer.Draw(0.5f);
+            var hit = Capture(renderer.Target, $"San11-{a}-hit");
+            Assert.Greater(idle.Where((color, i) => color.a > 200 && i % 768 < 384).Count(), 2500);
+            Assert.Greater(idle.Where((color, i) => color.a > 200 && i % 768 >= 384).Count(), 2500);
+            Assert.Greater(idle.Where((color, i) => color.a != hit[i].a).Count(), 1000);
+        }
+
+        static Color32[] Capture(RenderTexture target, string name)
+        {
+            var old = RenderTexture.active;
+            var tex = new Texture2D(target.width, target.height, TextureFormat.RGBA32, false);
+            try
+            {
+                RenderTexture.active = target;
+                tex.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+                System.IO.File.WriteAllBytes("Temp/" + name + ".png", tex.EncodeToPNG());
+                return tex.GetPixels32();
+            }
+            finally
+            {
+                RenderTexture.active = old;
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator SwitchAndCloseRestoreBothCards()
+        {
+            if (archive == null) Assert.Ignore("Requires Content/Assets/san11pkres.bin");
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Mods/Content/Assets/UI/Prefab/window_duel.prefab");
+            var root = UnityEngine.Object.Instantiate(prefab.transform.Find("CardArea").gameObject);
+            try
+            {
+                var a = (RectTransform)root.transform.Find("CardLeft");
+                var b = (RectTransform)root.transform.Find("CardRight");
+                using (var stage = San11Stage.Open(a, b, true))
+                {
+                    Assert.NotNull(stage);
+                    stage.SetPerson(0, library.PersonLibrary.Get(396));
+                    stage.SetPerson(1, library.PersonLibrary.Get(99));
+                    stage.SetPerson(0, library.PersonLibrary.Get(433));
+                    double timeout = EditorApplication.timeSinceStartup + 10;
+                    while (!stage.Ready)
+                    {
+                        Assert.Less(EditorApplication.timeSinceStartup, timeout);
+                        yield return null;
+                    }
+                    stage.Tick(0.1f);
+                    Assert.IsTrue(root.transform.Find("San11 stage").GetComponent<RawImage>().enabled);
+                    stage.SetPerson(0, library.PersonLibrary.Get(122));
+                    Assert.IsFalse(a.gameObject.activeSelf || b.gameObject.activeSelf);
+                }
+                Assert.IsTrue(a.gameObject.activeSelf && b.gameObject.activeSelf);
+                Assert.IsTrue(a.GetComponent<Image>().enabled && b.GetComponent<Image>().enabled);
+                Assert.IsNull(root.transform.Find("San11 stage"));
+                yield return null;
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
+        [Test]
+        public void AllOriginalPartAndFaceCombinationsDecode()
+        {
+            if (archive == null) Assert.Ignore("Requires Content/Assets/san11pkres.bin");
+            var seen = new System.Collections.Generic.HashSet<int>();
+            using var source = new San11Archive(archive);
+            for (int id = 1; id <= 832; id++)
+            {
+                var look = new Look(library.PersonLibrary.Get(id), true, 0);
+                if (seen.Add(look.Face))
+                    new FaceMotion(source.Read(look.Face, "TOD20053"), source.Read(841, "PAC02_00M400"));
+                for (int j = 0; j < look.Parts.Count; j += 2)
+                {
+                    int mesh = look.Parts[j], tex = look.Parts[j + 1];
+                    if (seen.Add(mesh * 10000 + tex))
+                        new San11Part(source.Read(mesh, "WKMD0010"), source.Read(tex, "WFTX0010"), 57);
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator DuelPrefabShowsStage() => RenderWindow(true);
+
+        [Test]
+        public void HorsesRunAbreastAfterTheApproach()
+        {
+            Vector3 Heading(int side,bool charge,Cue cue) =>
+                San11Renderer.DuelRotation(side,charge,cue,.4f) * Vector3.forward;
+            Assert.Greater(Vector3.Dot(Heading(0,true,Cue.Charge),Vector3.right),.999f);
+            Assert.Greater(Vector3.Dot(Heading(1,true,Cue.Charge),Vector3.left),.999f);
+            foreach (var cue in new[] { Cue.Idle, Cue.Charge, Cue.StrikeA, Cue.Hit, Cue.Block, Cue.Peerless })
+                for (int side=0;side<2;side++)
+                    Assert.Greater(Vector3.Dot(Heading(side,false,cue),Vector3.left),.999f,$"{side} {cue}");
+        }
+
+        [TestCase(0, 19560)]
+        [TestCase(1, 20000)]
+        [TestCase(2, 20000)]
+        public void DuelCameraAndSceneryLoopIndependently(int field, int span)
+        {
+            if (archive == null) Assert.Ignore("Requires Assets/san11pkres.bin");
+            Camera lens;
+            Light key;
+            using (var renderer = new San11Renderer(true,768))
+            {
+                var scene = new San11Scenery(archive,true,CancellationToken.None,field);
+                renderer.Install(scene);
+                lens = renderer.StageCamera;
+                key = renderer.StageLight;
+                Assert.IsTrue(lens && !lens.orthographic && !lens.enabled);
+                Assert.AreSame(renderer.Target,lens.targetTexture);
+                Assert.AreEqual(0,lens.cullingMask);
+                Assert.AreEqual(span,renderer.GroundSpan);
+                renderer.Draw(0);
+                Vector3 initial = lens.transform.position;
+                // Exclude all character and effect animation from the pixel comparison.
+                var start = Capture(renderer.Target,"San11-track-start" + field);
+                renderer.Draw(.5f);
+                var moving = Capture(renderer.Target,"San11-track-moving" + field);
+                Assert.AreEqual(initial,lens.transform.position);
+                Assert.Greater(start.Where((p,i) => p.r != moving[i].r).Count(), start.Length / 5);
+                float halfPeriod = span * .5f / San11Renderer.RideSpeed;
+                renderer.Draw(halfPeriod - .5f - .01f);
+                Assert.Greater(renderer.GroundOffset,0);
+                var before = Capture(renderer.Target,"San11-track-before" + field);
+                renderer.Draw(.02f);
+                Assert.Less(renderer.GroundOffset,0);
+                var after = Capture(renderer.Target,"San11-track-after" + field);
+                Assert.Less(before.Where((p,i) => Mathf.Abs(p.r - after[i].r) > 60).Count(), start.Length / 5);
+                renderer.Draw(halfPeriod - .01f);
+                Assert.AreEqual(0,renderer.GroundOffset,.01f);
+                var loop = Capture(renderer.Target,"San11-track-loop" + field);
+                Assert.Less(start.Where((p,i) => Mathf.Abs(p.r - loop[i].r) > 4).Count(), start.Length / 100);
+
+                renderer.Play(0,Cue.Charge,3);
+                renderer.Draw(.5f);
+                Assert.Greater(lens.transform.position.z,8000);
+                Assert.AreEqual(0,renderer.GroundOffset,.01f);
+                renderer.Draw(1.85f);
+                Assert.AreEqual(San11Renderer.RideSpeed * (2.35f-San11Camera.ChargeEnd),renderer.GroundOffset,.02f);
+                for (int side=0; side<2; side++)
+                {
+                    renderer.Play(side,Cue.StrikeA,.72f);
+                    renderer.Draw(.6f);
+                    Assert.AreEqual(initial,lens.transform.position);
+                    Assert.AreEqual(scene.Camera.Eye,lens.transform.position);
+                    Assert.Greater(Vector3.Dot(lens.transform.forward,
+                        (scene.Camera.Target - scene.Camera.Eye).normalized),.9999f);
+                    renderer.Play(1-side,Cue.StrikeB,.72f);
+                    renderer.Draw(.5f);
+                    Assert.AreEqual(0,scene.Camera.Slot);
+                    renderer.Arrange(2 + side);
+                    renderer.Draw(1);
+                    Assert.AreEqual(side == 0 ? 5 : 8,scene.Camera.Slot);
+                    Assert.Greater(Vector3.Distance(initial,lens.transform.position),100);
+                    renderer.Depart();
+                    renderer.Draw(1);
+                    renderer.Draw(1);
+                    Assert.AreEqual(initial,lens.transform.position);
+                }
+                float end = renderer.GroundOffset;
+                renderer.Play(0,Cue.Win,1);
+                renderer.Draw(.5f);
+                Assert.AreEqual(end,renderer.GroundOffset);
+                Assert.Less(lens.transform.forward.y,0);
+            }
+            Assert.IsTrue(lens == null);
+            Assert.IsTrue(key == null);
+        }
+
+        [Test]
+        public void DuelChargeAndNonlethalReactionsKeepRidersMounted()
+        {
+            if (archive == null) Assert.Ignore("Requires Assets/san11pkres.bin");
+            using var renderer = new San11Renderer(true,768);
+            var scene = new San11Scenery(archive,true,CancellationToken.None);
+            renderer.Install(scene);
+            var riders = new San11Actor[2];
+            for (int side = 0; side < 2; side++)
+            {
+                var look = new Look(library.PersonLibrary.Get(side==0 ? 396 : 99),true,side);
+                riders[side] = new San11Actor(archive,look,true,side,CancellationToken.None);
+                renderer.Set(side,riders[side]);
+                renderer.Play(side,Cue.Charge,3);
+            }
+            float previous = float.MaxValue;
+            for (int frame=0; frame<126; frame++)
+            {
+                renderer.Draw(frame==0 ? 0 : 1f/60);
+                foreach (var rider in riders)
+                    Assert.Less(Mathf.Abs(rider.Horse.World[1].m23),20,$"saddle frame {frame}");
+                float separation = 3150*(1-frame/126f)/(scene.Camera.Eye.z+75);
+                Assert.Less(separation,previous,$"approach frame {frame}");
+                previous = separation;
+            }
+            renderer.Draw(.11f);
+            Capture(renderer.Target,"San11-clash");
+            renderer.Draw(1);
+            foreach (var cue in new[]{Cue.HeavyHit,Cue.HiddenHit,Cue.FeintHit})
+            {
+                for (int side=0;side<2;side++) renderer.Play(side,cue,.47f);
+                for (int i=0;i<28;i++)
+                {
+                    renderer.Draw(1f/60);
+                    foreach (var rider in riders)
+                    {
+                        var hip = rider.Body.World[1];
+                        Assert.That(hip.m13,Is.GreaterThan(0f),cue.ToString());
+                        Assert.That(Mathf.Abs(hip.m23),Is.LessThan(150f),cue.ToString());
+                    }
+                }
+            }
+        }
+
+        [Test]
+        public void DuelEffectsRenderFromMountedPackAndRejectChangedEntries()
+        {
+            if (archive == null) Assert.Ignore("Requires Assets/san11pkres.bin");
+            using var source = new San11Archive(archive);
+            var bank = new San11Effects(source,true,CancellationToken.None);
+            using var fx = new San11DuelEffects(bank);
+            using var renderer = new San11Renderer(true,512);
+            var camera = new San11Camera(source,true);
+            var vp = camera.Sample(0,2,renderer.StageCamera);
+            var material = new Material(Resources.Load<Shader>("San11Performance"));
+            try
+            {
+                using var cmd = new UnityEngine.Rendering.CommandBuffer();
+                using var bursts = new San11Bursts(bank,material);
+                foreach (int id in new[] {186,193,194,195,196,200,202,203,204})
+                {
+                    Assert.IsTrue(fx.Append(id,.1f,Vector3.zero,Quaternion.identity,Quaternion.identity,out var done),$"effect {id}");
+                    Assert.IsFalse(done);
+                    Assert.IsTrue(fx.Append(id,3,Vector3.zero,Quaternion.identity,Quaternion.identity,out done));
+                    Assert.IsTrue(done);
+                    cmd.Clear();
+                    cmd.SetRenderTarget(renderer.Target);
+                    cmd.ClearRenderTarget(true,true,Color.black);
+                    bursts.Spawn(id,camera.Target,Quaternion.identity,.1f);
+                    bursts.Draw(cmd,vp,camera,0);
+                    Graphics.ExecuteCommandBuffer(cmd);
+                    var pixels = Capture(renderer.Target,"San11-fx" + id);
+                    Assert.Greater(pixels.Count(p=>p.r+p.g+p.b>30),50,$"invisible effect {id}");
+                    bursts.Advance(3);
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(material); }
+            var entry = bank.Entries[204];
+            bank.Entries[204] = (entry.length,entry.tag ^ 1u);
+            using var mod = new San11DuelEffects(bank);
+            Assert.IsFalse(mod.Append(204,.1f,Vector3.zero,Quaternion.identity,Quaternion.identity,out _));
+        }
+
+        [Test]
+        public void DebateOwnsCameraAndKeepsVictoryShotAfterPlatformDrop()
+        {
+            if (archive == null) Assert.Ignore("Requires Assets/san11pkres.bin");
+            using var duel = new San11Renderer(true,768);
+            var duelLens = duel.StageCamera;
+            var scene = new San11Scenery(archive,false,CancellationToken.None);
+            Camera lens;
+            using (var debate = new San11Renderer(false,768))
+            {
+                debate.Install(scene);
+                lens = debate.StageCamera;
+                Assert.AreNotSame(duelLens,lens);
+                Assert.AreNotSame(duel.Target,lens.targetTexture);
+                Assert.AreSame(debate.Target,lens.targetTexture);
+                Assert.AreEqual("San11 Debate Camera",lens.name);
+                Assert.IsFalse(lens.enabled || lens.orthographic);
+                Assert.AreEqual(0,lens.cullingMask);
+                debate.Aspect = 4f/3;
+                debate.Opening();
+                debate.Draw(.1f);
+                Assert.AreEqual(42,scene.Camera.Slot);
+                var start = lens.transform.position;
+                debate.Draw(1.5f);
+                Assert.Greater(start.z - lens.transform.position.z,1000);
+                Assert.AreEqual(4f/3,lens.aspect,.001f);
+                for (int side = 0; side < 2; ++side)
+                {
+                    debate.Play(side,Cue.Speak,1);
+                    debate.Draw(.3f);
+                    Assert.AreEqual(new Vector3(side==0 ? 80 : -80,100,250),lens.transform.position);
+                    debate.Play(side,Cue.Attack,1);
+                    debate.Draw(.1f);
+                    Assert.AreEqual(43+side,scene.Camera.Slot);
+                    float y = lens.transform.position.y;
+                    debate.Draw(.5f);
+                    Assert.Less(lens.transform.position.y,y);
+                }
+                debate.Level(1,200);
+                debate.Draw(.3f);
+                Assert.AreEqual(new Vector3(0,-80,2700),lens.transform.position);
+                debate.Play(0,Cue.Win,1.4f);
+                debate.Draw(.65f);
+                debate.Draw(.2f);
+                Assert.AreEqual(75,scene.Camera.Slot);
+                Assert.AreEqual(.2f,scene.Camera.Time,.001f);
+                Assert.AreEqual(scene.Camera.Eye,lens.transform.position);
+                debate.Draw(.85f);
+                Assert.AreEqual(new Vector3(80,100,250),lens.transform.position);
+                Assert.AreEqual(Vector3.zero,duelLens.transform.position);
+            }
+            Assert.IsTrue(lens == null);
+            Assert.IsTrue(duelLens && duelLens.targetTexture == duel.Target);
+        }
+
+        [TestCase(true,0)]
+        [TestCase(true,1)]
+        [TestCase(true,2)]
+        [TestCase(false,3)]
+        public void RealScenesPlayCameraAndEffectBanks(bool duel, int field)
+        {
+            if (archive == null) Assert.Ignore("Requires Content/Assets/san11pkres.bin");
+            var scene = new San11Scenery(archive,duel,CancellationToken.None,field);
+            Assert.AreEqual(duel ? new[]{4,3,5}[field] : 9,scene.Layers.Select(l=>l.id).Distinct().Count());
+            Assert.AreEqual(duel ? 33 : 24,scene.Effects.Definitions.Count);
+            Assert.IsTrue(scene.Effects.Definitions.All(p => p.Value.Count > 0));
+            if (duel) Assert.IsTrue(scene.Effects.Definitions[197].Any(l => l.Type==6));
+            var camera = scene.Camera;
+            using var renderer = new San11Renderer(duel,1024);
+            var lens = renderer.StageCamera;
+            for (int i=duel ? 0 : 42; i<(duel ? 42 : 117); ++i)
+            {
+                camera.Cut(i);
+                for (int frame=0; frame<=600; frame+=10)
+                {
+                    var matrix = camera.Sample(frame==0 ? 0 : 1f/6,16f/9,lens);
+                    Assert.AreEqual(camera.Eye,lens.transform.position);
+                    Assert.AreEqual(camera.Fov,lens.fieldOfView,.001f);
+                    Assert.IsFalse(float.IsNaN(matrix.m00), $"camera {i} frame {frame}");
+                    Assert.That(camera.Fov, Is.InRange(1f,170f));
+                }
+            }
+            camera.Reset();
+            renderer.Install(scene);
+            for (int side=0;side<2;side++)
+            {
+                int id = duel ? (side==0 ? 396 : 99) : (side==0 ? 290 : 246);
+                var look = new Look(library.PersonLibrary.Get(id),duel,side);
+                renderer.Set(side,new San11Actor(archive,look,duel,side,CancellationToken.None));
+            }
+            renderer.Draw(0);
+            var idle = Capture(renderer.Target,"San11-field"+field);
+            if (duel)
+            {
+                renderer.Play(0,Cue.Charge,3);
+                renderer.Draw(.65f);
+                Capture(renderer.Target,"San11-charge"+field);
+                renderer.Draw(2.4f);
+            }
+            else
+            {
+                renderer.Opening();
+                renderer.Draw(1.3f);
+                Capture(renderer.Target,"San11-clouds");
+                renderer.Draw(2);
+                renderer.Play(0,Cue.Speak,1.4f);
+                renderer.Draw(.55f);
+                Assert.AreEqual(new Vector3(80,100,250),camera.Eye);
+                Capture(renderer.Target,"San11-speaker");
+                renderer.Draw(1);
+            }
+            renderer.Play(0,duel ? Cue.Attack : Cue.Shout,1);
+            renderer.Play(1,Cue.Hit,1);
+            for (int frame=0; frame<6; frame++) renderer.Draw(.03f);
+            var hit = Capture(renderer.Target,"San11-impact"+field);
+            Assert.Greater(hit.Where((p,i)=>p.r != idle[i].r).Count(), 5000);
+            if (!duel)
+            {
+                renderer.Level(1,200);
+                renderer.Draw(.45f);
+                Assert.AreEqual(-300,camera.Height[1],.01f);
+                renderer.Draw(.95f);
+                Capture(renderer.Target,"San11-fall");
+                renderer.Draw(1);
+                Assert.AreEqual(-600,camera.Height[1]);
+            }
+            else
+            {
+                for (int frame=0;frame<8;frame++) renderer.Draw(.03f);
+                Capture(renderer.Target,"San11-trail"+field);
+            }
+            for (Cue cue = Cue.Idle; cue < Cue.Count; cue++)
+            {
+                renderer.Play(0,cue,.8f);
+                renderer.Draw(.3f);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator DebatePrefabShowsStage() => RenderWindow(false);
+
+        [UnityTest]
+        public IEnumerator TabletDebatePrefabShowsStage() => RenderWindow(false, 1024);
+
+        [UnityTest]
+        public IEnumerator TabletDuelPrefabShowsStage() => RenderWindow(true, 1024);
+
+        [UnityTest]
+        public IEnumerator TabletShowsSixSelectableRiderPanels() => RenderWindow(true, 1024, sixRiders:true);
+
+        [UnityTest] public IEnumerator LeftWinsOnOpeningPass() => RenderWindow(true, ftkWinner:0);
+        [UnityTest] public IEnumerator RightWinsOnOpeningPass() => RenderWindow(true, 1024, ftkWinner:1);
+
+        // Redirect the resolver only for the synchronous Bind call. Never move the real archive.
+        void WithContent(bool modOnly, System.Action bind)
+        {
+            var root = typeof(Sango.Path).GetProperty(nameof(Sango.Path.ContentRootPath));
+            var old = Sango.Path.ContentRootPath;
+            var paths = (System.Collections.Generic.List<string>)typeof(Sango.Path)
+                .GetField("searchPaths", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
+                .GetValue(null);
+            var saved = paths.ToArray();
+            try
+            {
+                paths.Clear();
+                root.SetValue(null, "Temp/San11-empty-" + Guid.NewGuid().ToString("N"));
+                if (modOnly)
+                {
+                    Sango.Path.AddSearchPath(new FileInfo(archive).Directory.Parent.FullName);
+                    Sango.Path.AddSearchPath(Sango.Path.ModRootPath + "/5rbp3ts6");
+                }
+                Assert.AreEqual(modOnly, Sango.Path.FindFileExact("Assets/san11pkres.bin") != null);
+                bind();
+            }
+            finally
+            {
+                root.SetValue(null, old);
+                paths.Clear();
+                paths.AddRange(saved);
+            }
+        }
+
+        static void CheckLayers(Transform window, bool duel, bool legacy)
+        {
+            foreach (string node in new[] { "bg", "scene", "CardArea/CardLeft", "CardArea/CardRight" })
+                Assert.AreEqual(legacy, window.Find(node).gameObject.activeSelf, node);
+            var area = window.Find("CardArea");
+            Assert.AreEqual(legacy || !duel, area.Find("CardCenter").gameObject.activeSelf);
+            if (legacy)
+            {
+                Assert.IsNull(window.Find("San11 duel loading"));
+                Assert.IsNull(window.Find("San11 scenery"));
+                Assert.IsNull(area.Find("San11 stage"));
+                Assert.IsNull(area.Find("San11 status"));
+                Assert.NotNull(area.Find("CardLeft/face/ani_info"));
+                if (!duel) Assert.NotNull(area.Find("CardRight/Dialogue"));
+            }
+            else
+            {
+                Assert.IsNull(area.Find("ani_info"));
+                Assert.IsFalse(area.Find("CardLeft/face/ani_info").gameObject.activeInHierarchy);
+                Assert.IsFalse(area.Find("CardRight/face/ani_info").gameObject.activeInHierarchy);
+                if (!duel) Assert.NotNull(area.Find("Dialogue"));
+            }
+        }
+
+        [UnityTest] public IEnumerator MissingPackKeepsDuelCards() => RenderWindow(true, legacy:true);
+        [UnityTest] public IEnumerator MissingPackKeepsDebateCards() => RenderWindow(false, legacy:true);
+
+        [UnityTest]
+        public IEnumerator BrokenModOverridesBaseAndRestoresWindow()
+        {
+            string mod = "Temp/San11-mod-" + Guid.NewGuid().ToString("N");
+            string asset = mod + "/Assets/san11pkres.bin";
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Mods/Content/Assets/UI/Prefab/window_debate.prefab");
+            var root = UnityEngine.Object.Instantiate(prefab);
+            San11Stage stage = null;
+            try
+            {
+                System.IO.Directory.CreateDirectory(mod + "/Assets");
+                System.IO.File.WriteAllBytes(asset, new byte[4]);
+                Sango.Path.AddSearchPath(mod);
+                try
+                {
+                    Assert.AreEqual(asset, Sango.Path.FindFileExact("Assets/san11pkres.bin"));
+                    var area = root.transform.Find("CardArea");
+                    stage = San11Stage.Open((RectTransform)area.Find("CardLeft"), (RectTransform)area.Find("CardRight"), false);
+                }
+                finally { Sango.Path.RemoveSearchPath(mod); }
+                Assert.NotNull(stage);
+                double timeout = EditorApplication.timeSinceStartup + 5;
+                while (!stage.IsDisposed)
+                {
+                    Assert.Less(EditorApplication.timeSinceStartup, timeout);
+                    yield return null;
+                }
+                CheckLayers(root.transform, false, true);
+                Assert.AreEqual(archive, Sango.Path.FindFileExact("Assets/san11pkres.bin"));
+                var duelPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Mods/Content/Assets/UI/Prefab/window_duel.prefab");
+                var duelWindow = UnityEngine.Object.Instantiate(duelPrefab);
+                try
+                {
+                    var legacy = duelWindow.GetComponent<CardDuelView>() ?? duelWindow.AddComponent<CardDuelView>();
+                    legacy.Rebind();
+                    var game = new DuelTestInstance("甲",90,"乙",80);
+                    game.Init();
+                    San11DuelView OpenBrokenDuel()
+                    {
+                        Sango.Path.AddSearchPath(mod);
+                        try
+                        {
+                            var window = (San11DuelView)DuelIntegration.SelectView(legacy);
+                            window.DuelOpening(game.Duel);
+                            return window;
+                        }
+                        finally { Sango.Path.RemoveSearchPath(mod); }
+                    }
+                    OpenBrokenDuel();
+                    Assert.NotNull(duelWindow.transform.Find("San11 duel loading"));
+                    legacy.OnClose();
+                    CheckLayers(duelWindow.transform, true, true);
+
+                    // Reopen on the same corrupt mod. A load failure must uncover the
+                    // cards and unblock the pending opening lines without user input.
+                    var active = OpenBrokenDuel();
+                    timeout = EditorApplication.timeSinceStartup + 5;
+                    while (duelWindow.transform.Find("San11 duel loading"))
+                    {
+                        Assert.Less(EditorApplication.timeSinceStartup, timeout);
+                        active.AdvanceStage(.016f);
+                        yield return null;
+                    }
+                    Assert.IsFalse(active.DuelIsAnimating(game.Duel));
+                    CheckLayers(duelWindow.transform, true, true);
+                    legacy.OnClose();
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(duelWindow);
+                    DuelRandom.UseProjectRandom();
+                }
+            }
+            finally
+            {
+                stage?.Dispose();
+                UnityEngine.Object.DestroyImmediate(root);
+                if (System.IO.File.Exists(asset)) System.IO.File.Delete(asset);
+                if (System.IO.Directory.Exists(mod + "/Assets")) System.IO.Directory.Delete(mod + "/Assets");
+                if (System.IO.Directory.Exists(mod)) System.IO.Directory.Delete(mod);
+            }
+        }
+
+        IEnumerator RenderWindow(bool duel, int width = 1366, bool legacy = false, bool sixRiders = false, int ftkWinner = -1)
+        {
+            bool fullTeams = width == 1366 || sixRiders;
+            if (!legacy && archive == null) Assert.Ignore("Requires Content/Assets/san11pkres.bin");
+            var scene = UnityEditor.SceneManagement.EditorSceneManager.NewPreviewScene();
+            var target = RenderTexture.GetTemporary(width, 768, 24);
+            string window = duel ? "window_duel" : "window_debate";
+            UGUIWindow view = null;
+            var paths = (System.Collections.Generic.List<string>)typeof(Sango.Path)
+                .GetField("searchPaths", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
+                .GetValue(null);
+            var saved = paths.ToArray();
+            string facePack = Sango.Path.ModRootPath + "/5rbp3ts6";
+            if (duel && Directory.Exists(facePack)) Sango.Path.AddSearchPath(facePack);
+            try
+            {
+                var camera = new GameObject("Test camera", typeof(Camera)).GetComponent<Camera>();
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(camera.gameObject, scene);
+                camera.scene = scene;
+                camera.enabled = false;
+                camera.orthographic = true;
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.targetTexture = target;
+                var canvas = new GameObject("Test canvas", typeof(Canvas)).GetComponent<Canvas>();
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(canvas.gameObject, scene);
+                canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                canvas.worldCamera = camera;
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Mods/Content/Assets/UI/Prefab/" + window + ".prefab");
+                var root = UnityEngine.Object.Instantiate(prefab, canvas.transform, false);
+                root.SetActive(true);
+                Core.Duel.Duel battle = null;
+                System.Action bind;
+                Person Actor(int id)
+                {
+                    var person = Person.FormLib2(library.PersonLibrary.Get(id));
+                    person.Id = id;
+                    person.strength.UpdateNoAge();
+                    person.intelligence.UpdateNoAge();
+                    if (id == 99) person.EquippedWeaponId = 37;
+                    person.state = (int)PersonStateType.Normal;
+                    return person;
+                }
+                if (duel)
+                {
+                    var game = new DuelTestInstance(Actor(396), Actor(99), charaCount:fullTeams ? 3 : 2);
+                    if (fullTeams)
+                    {
+                        game.Param.person[0][2] = Actor(246);
+                        game.Param.person[1][2] = Actor(290);
+                    }
+                    game.Param.person[1][1] = Actor(122);
+                    game.Param.person[0][1] = Actor(433);
+                    game.Param.control[1] = (int)DuelControl.DuelControl_Manual;
+                    if (ftkWinner >= 0)
+                    {
+                        game.Param.ftkTeam = ftkWinner;
+                        game.Param.ftkType = (int)DuelFtkType.DuelFtkType_Normal;
+                    }
+                    var card = root.GetComponent<CardDuelView>() ?? root.AddComponent<CardDuelView>();
+                    view = card;
+                    card.Rebind();
+                    card.GetType().GetMethod("BindButtons",System.Reflection.BindingFlags.NonPublic |
+                        System.Reflection.BindingFlags.Instance).Invoke(card,null);
+                    bind = () =>
+                    {
+                        var active = DuelIntegration.SelectView(card);
+                        Assert.AreEqual(active is San11DuelView, root.transform.Find("San11 duel loading") != null);
+                        view = active;
+                        var system = new DuelViewSystem { Window = active };
+                        battle = new Core.Duel.Duel(system,game.Param) { View=true };
+                        system.CurrentDuel = battle;
+                        battle.Init();
+                        if (ftkWinner >= 0 && active is San11DuelView)
+                        {
+                            // DuelManager first binds from DuelOpening, with the loading cover already visible.
+                            for (int i=0; i<10 && battle.Phase != (int)DuelPhase.DuelPhase_FTK; i++)
+                                Assert.IsFalse(battle.OnPhase(0));
+                            Assert.IsTrue(active.DuelIsMessageBoxVisible(battle));
+                        }
+                        else active.Bind(battle);
+                        if (active is not San11DuelView) active.DuelStop(battle);
+                    };
+                }
+                else
+                {
+                    var game = new DebateTestInstance(Actor(290), Actor(246), challengedControl: true);
+                    game.Init();
+                    var card = root.GetComponent<CardDebateView>() ?? root.AddComponent<CardDebateView>();
+                    view = card;
+                    card.Rebind();
+                    bind = () => { card.Bind(game.Debate); card.DebateSelectCard(game.Debate, 1); };
+                }
+                if (legacy || width == 1024) WithContent(!legacy, bind);
+                else bind();
+                CheckLayers(root.transform, duel, legacy);
+                var stage = (San11Stage)view.GetType().GetField("stage",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(view);
+                if (legacy)
+                {
+                    Assert.IsNull(stage);
+                    Canvas.ForceUpdateCanvases();
+                    camera.Render();
+                    Capture(target,"San11-legacy-" + window);
+                    if (duel)
+                    {
+                        var card = (CardDuelView)view;
+                        battle.GetTeam(1).chara[1].state = (int)DuelCharaState.DuelCharaState_Waiting;
+                        card.OnPlayClick();
+                        card.rightSide.switchButtons[0].onClick.Invoke();
+                        Assert.AreEqual(1,battle.GetCurrentChara(1));
+                        card.OnPlayClick();
+                        Assert.IsTrue(card.DuelIsPlayButtonPushed(battle));
+                        CheckLayers(root.transform, true, true);
+                    }
+                    yield break;
+                }
+                Assert.NotNull(stage);
+                var area = root.transform.Find("CardArea");
+                var loading = root.transform.Find("San11 duel loading");
+                if (duel)
+                {
+                    Assert.NotNull(loading);
+                    Assert.IsTrue(loading.Find("bg").GetComponent<Image>().raycastTarget);
+                    Assert.AreEqual(root.transform.childCount - 1, loading.GetSiblingIndex());
+                    Canvas.ForceUpdateCanvases();
+                    camera.Render();
+                    Capture(target,"San11-loading-" + width);
+                }
+                double timeout = EditorApplication.timeSinceStartup + 10;
+                while (!stage.Ready)
+                {
+                    Assert.IsFalse(stage.IsDisposed);
+                    Assert.Less(EditorApplication.timeSinceStartup, timeout);
+                    if (duel)
+                    {
+                        ((San11DuelView)view).AdvanceStage(.016f);
+                        Assert.IsTrue(loading.gameObject.activeInHierarchy);
+                    }
+                    yield return null;
+                }
+                if (duel)
+                {
+                    Assert.IsTrue(loading.gameObject.activeInHierarchy);
+                    ((San11DuelView)view).AdvanceStage(1.3f);
+                    Assert.IsNull(root.transform.Find("San11 duel loading"));
+                    if (ftkWinner >= 0) Assert.AreEqual(35,stage.CameraSlot, "First uncovered frame should show the challenger");
+                }
+                else stage.Tick(1.3f);
+                CheckLayers(root.transform, duel, false);
+                Assert.IsFalse(area.Find("San11 stage").GetComponent<RawImage>().raycastTarget);
+                var scenery = root.transform.Find("San11 scenery").GetComponent<RawImage>();
+                Assert.IsTrue(scenery.raycastTarget);
+                Assert.Less(scenery.transform.GetSiblingIndex(),area.GetSiblingIndex());
+                Assert.IsInstanceOf<RenderTexture>(scenery.texture);
+                Canvas.ForceUpdateCanvases();
+                int rendered = 0;
+                void Count(UnityEngine.Rendering.ScriptableRenderContext context,Camera cam)
+                {
+                    if (cam.targetTexture == scenery.texture) rendered++;
+                }
+                UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += Count;
+                try
+                {
+                    for (int frame=0;frame<4;frame++) stage.Tick(1f/120);
+                    Assert.AreEqual(4,rendered);
+                    Assert.AreEqual(width,scenery.texture.width);
+                    Assert.AreEqual(768,scenery.texture.height);
+                    var original = scenery.texture;
+                    var areaRect = (RectTransform)scenery.transform.parent;
+                    var scale = areaRect.localScale;
+                    areaRect.localScale = scale*.75f;
+                    stage.Tick(1f/90);
+                    Assert.AreSame(original,scenery.texture);
+                    Assert.That(scenery.texture.width,Is.EqualTo(width*.75f).Within(1));
+                    Assert.AreEqual(576,scenery.texture.height);
+                    areaRect.localScale = scale;
+                    stage.Tick(1f/90);
+                    Assert.AreEqual(width,scenery.texture.width);
+                }
+                finally { UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= Count; }
+                Assert.IsNull(area.Find("San11 status"));
+                camera.Render();
+                Capture(target, "San11-" + window + (width == 1366 ? "" : "-" + width));
+                if (duel)
+                {
+                    var card = (San11DuelView)view;
+                    if (File.Exists(facePack + "/Assets/Face/9_2.png"))
+                    {
+                        var head = card.leftCharaSlots[0].GetComponentsInChildren<RawImage>(true).First(i=>i.name=="head");
+                        Assert.AreSame(GameRenderHelper.LoadHeadIcon(battle.GetCurrentPerson(0).headIconID),head.texture);
+                        Assert.IsNotInstanceOf<RenderTexture>(head.texture);
+                        Assert.Greater(head.texture.width, 60);
+                    }
+                    void Shot(string name)
+                    {
+                        Canvas.ForceUpdateCanvases();
+                        camera.Render();
+                        Capture(target,"San11-" + name + "-" + width);
+                    }
+                    if (ftkWinner >= 0)
+                    {
+                        bool closed = false;
+                        int passFrames = 0;
+                        float dt = width == 1366 ? 1f / 60 : 1f / 30;
+                        for (int tick = 0; tick < 180 && !closed; tick++)
+                        {
+                            closed = battle.OnPhase(0);
+                            Assert.AreNotEqual((int)DuelPhase.DuelPhase_TurnStart, battle.Phase);
+                            card.AdvanceStage(stage.CameraSlot == 37 ? dt : .2f);
+                            Assert.IsFalse(card.btnPlay.gameObject.activeInHierarchy);
+                            if (stage.CameraSlot == 37)
+                            {
+                                passFrames++;
+                                if (passFrames == Mathf.RoundToInt((San11Camera.ContactTime + .1f) / dt)) Shot("ftk-contact");
+                                Assert.AreEqual(0, battle.BlowCounter, "Result shot must start on the frame HP is applied");
+                            }
+                            else if (passFrames > 0)
+                                Assert.AreEqual(35 + ftkWinner, stage.CameraSlot, "Unexpected shot between charge and victory");
+                        }
+                        Assert.IsTrue(closed);
+                        Assert.That(passFrames * dt, Is.EqualTo(San11Camera.ChargeEnd).Within(dt + .0001f));
+                        Assert.AreEqual(1, battle.BlowCounter);
+                        Assert.AreEqual(0, battle.GetCurrentHp(1 - ftkWinner));
+                        Assert.AreNotEqual(0, battle.Flags & DuelStatusMask.Ftk);
+                        Assert.AreEqual(ftkWinner,battle.WinnerTeam);
+                        Assert.AreEqual(ftkWinner,battle.DuelParam.winnerTeam);
+                        Assert.AreEqual(35 + ftkWinner, stage.CameraSlot);
+                        Shot("ftk-result");
+                        for (int i=0; i<8; i++) card.AdvanceStage(1.2f);
+                        Assert.AreEqual(CardDuelView.DuelButtonAction.Leave,card.GetButtonAction());
+                        card.btnPlay.onClick.Invoke();
+                        Assert.IsTrue(card.DuelIsLeavePushed(battle));
+                        yield break;
+                    }
+                    card.DuelOpening(battle);
+                    card.AdvanceStage(.5f);
+                    Assert.AreEqual(35,stage.CameraSlot);
+                    Shot("intro0");
+                    card.AdvanceStage(1.2f);
+                    card.AdvanceStage(.6f);
+                    Assert.AreEqual(36,stage.CameraSlot);
+                    Shot("intro1");
+                    card.AdvanceStage(2);
+                    Assert.IsFalse(card.DuelIsMessageBoxVisible(battle));
+                    card.DuelFtkJudge(battle,-1,-1);
+                    card.AdvanceStage(.7f);
+                    Assert.AreEqual(37,stage.CameraSlot);
+                    Assert.IsFalse(card.btnPlay.gameObject.activeInHierarchy);
+                    Shot("charge");
+                    card.AdvanceStage(1.5f);
+                    Shot("clash");
+                    card.AdvanceStage(.9f);
+                    Assert.AreEqual(0,stage.CameraSlot);
+                    Assert.IsTrue(card.btnPlay.gameObject.activeInHierarchy);
+                    card.DuelSpecialBegin(battle,1,0,(int)DuelSpecial.DuelSpecial_Peerless);
+                    card.AdvanceStage(.05f);
+                    card.AdvanceStage(.55f);
+                    Assert.IsTrue(stage.Dark);
+                    Shot("black");
+                    card.AdvanceStage(stage.SpecialDuration(1,Cue.Peerless));
+                    Assert.IsFalse(stage.Dark);
+                    Assert.IsFalse(card.DuelIsMessageBoxVisible(battle));
+                    card.DuelSpecialBegin(battle,0,0,(int)DuelSpecial.DuelSpecial_DeadlyMove);
+                    card.AdvanceStage(.6f);
+                    Shot("raise");
+                    card.AdvanceStage(1.75f);
+                    Assert.IsTrue(stage.Dark);
+                    Shot("cut");
+                    card.AdvanceStage(.12f);
+                    Assert.IsFalse(stage.Dark);
+                    var hit = new Core.Duel.Duel.HPAnim { atkTeam=0,atkChara=0,defTeam=1,defChara=0,
+                        damage=10,specialType=(int)DuelSpecial.DuelSpecial_DeadlyMove,
+                        actionResult=(int)DuelActionResult.DuelActionResult_Hit };
+                    card.DuelHpAnim(battle,new[]{hit},1);
+                    card.AdvanceStage(.31f);
+                    Shot("reaction");
+                    card.AdvanceStage(1);
+                    battle.SetHp(1,0,Core.Duel.Duel.MaxHP);
+                    for (int type = 0; type < (int)DuelSpecial.DuelSpecial_Max; ++type)
+                    {
+                        card.DuelSpecialBegin(battle,0,0,type);
+                        card.AdvanceStage(.1f);
+                        Assert.IsFalse(card.btnPlay.gameObject.activeInHierarchy);
+                        Assert.IsFalse(card.rightSide.root.activeInHierarchy);
+                        Assert.AreEqual(type != 3 && type != 7, stage.Dark);
+                        card.AdvanceStage(5);
+                        Assert.IsTrue(card.btnPlay.gameObject.activeInHierarchy);
+                        Assert.IsTrue(card.rightSide.root.activeInHierarchy);
+                        Assert.IsFalse(stage.Dark);
+                        Assert.IsFalse(card.DuelIsAnimating(battle));
+                        Assert.IsFalse(root.transform.Find("San11 duel HUD/Transition").GetComponent<Image>().enabled);
+                    }
+                    card.DuelStop(battle);
+                    var swap = card.rightSide.switchButtons[0];
+                    Assert.IsFalse(card.CanSwitchTo(1,0));
+                    battle.GetTeam(1).chara[1].state = (int)DuelCharaState.DuelCharaState_Waiting;
+                    battle.SetHp(1,1,63);
+                    if (fullTeams)
+                    {
+                        battle.GetTeam(1).chara[2].state = (int)DuelCharaState.DuelCharaState_Waiting;
+                        battle.GetTeam(0).chara[1].state = (int)DuelCharaState.DuelCharaState_Waiting;
+                        battle.GetTeam(0).chara[2].state = (int)DuelCharaState.DuelCharaState_Waiting;
+                        battle.SetHp(0,2,71);
+                    }
+                    card.DuelPlay(battle);
+                    Assert.AreEqual(CardDuelView.DuelButtonAction.Replace,card.GetButtonAction());
+                    card.OnPlayClick();
+                    Assert.IsTrue(card.DuelIsStopButtonPushed(battle));
+                    Assert.IsFalse(swap.gameObject.activeSelf);
+                    swap.onClick.Invoke();
+                    Assert.AreEqual(0,battle.GetCurrentChara(1));
+                    for (int index=1;index>=0;index--)
+                    {
+                        card.DuelStop(battle);
+                        card.AdvanceStage(1.1f);
+                        Assert.AreEqual(fullTeams ? 8 : 5,stage.CameraSlot);
+                        Assert.IsFalse(swap.gameObject.activeSelf);
+                        var plate = root.transform.Find("San11 duel HUD/Rider 1-1").GetComponent<Button>();
+                        timeout = EditorApplication.timeSinceStartup + 10;
+                        while (!plate.gameObject.activeInHierarchy ||
+                            fullTeams && root.transform.Find("San11 duel HUD").GetComponentsInChildren<Button>().Length < 6)
+                        {
+                            Assert.Less(EditorApplication.timeSinceStartup, timeout);
+                            yield return null;
+                            card.AdvanceStage(.05f);
+                        }
+                        Assert.IsTrue(plate.interactable);
+                        Assert.IsFalse(card.rightCharaSlots[1].gameObject.activeSelf);
+                        var panel = plate.transform.GetChild(0);
+                        StringAssert.StartsWith("person_right_lit_",panel.name);
+                        Assert.AreEqual(battle.GetPerson(1,index).Name,panel.Find("name").GetComponent<Text>().text);
+                        StringAssert.StartsWith("武力 ",panel.Find("Strength").GetComponent<Text>().text);
+                        Assert.IsNull(panel.Find("Life"));
+                        Assert.IsNull(plate.transform.Find("Underline"));
+                        Assert.AreEqual(0f, plate.image.color.a);
+                        Assert.IsFalse(panel.Find("hp/txt").gameObject.activeSelf);
+                        Assert.AreEqual((index == 1 ? 63 : 100) / (float)Core.Duel.Duel.MaxHP,
+                            panel.Find("hp/fill").GetComponent<Image>().fillAmount,.001f);
+                        foreach (string child in new[] {"NamePlate","headbg","name","Strength","hp"})
+                        {
+                            var expected = (RectTransform)card.rightCharaSlots[1].Find(child);
+                            var actual = (RectTransform)panel.Find(child);
+                            Assert.AreEqual(expected.anchoredPosition,actual.anchoredPosition,child);
+                            Assert.AreEqual(expected.sizeDelta,actual.sizeDelta,child);
+                            Assert.AreEqual(expected.pivot,actual.pivot,child);
+                        }
+                        Assert.IsTrue(panel.Find("headbg/head").gameObject.activeInHierarchy);
+                        Assert.IsTrue(panel.Find("hp").gameObject.activeInHierarchy);
+                        var highlight = plate.transform.Find("Selected");
+                        var current = root.transform.Find("San11 duel HUD/Rider 1-0");
+                        Assert.IsFalse(highlight.gameObject.activeSelf);
+                        Assert.IsTrue(current.Find("Selected").gameObject.activeInHierarchy);
+                        plate.onClick.Invoke();
+                        Assert.IsTrue(highlight.Find("Pointer").gameObject.activeInHierarchy);
+                        Assert.IsFalse(current.Find("Selected").gameObject.activeSelf);
+                        Assert.IsFalse(highlight.GetComponentsInChildren<Image>().Any(i=>i.raycastTarget));
+                        current.GetComponent<Button>().onClick.Invoke();
+                        Assert.IsFalse(highlight.gameObject.activeSelf);
+                        Assert.IsTrue(current.Find("Selected").gameObject.activeSelf);
+                        plate.onClick.Invoke();
+                        Assert.AreEqual(1-index,battle.GetCurrentChara(1));
+                        if (index == 1) Shot(sixRiders ? "six" : "select");
+                        var panels = root.transform.Find("San11 duel HUD").GetComponentsInChildren<Button>()
+                            .Select(b => RectTransformUtility.CalculateRelativeRectTransformBounds(root.transform,b.transform)).ToArray();
+                        for (int i = 0; i < panels.Length; i++)
+                            for (int j = 0; j < i; j++)
+                                Assert.IsFalse(panels[i].Intersects(panels[j]), $"Riders {i}/{j} overlap");
+                        if (sixRiders) yield break;
+                        card.btnPlay.onClick.Invoke();
+                        Assert.IsTrue(card.DuelIsPlayButtonPushed(battle));
+                        card.DuelPlay(battle);
+                        Assert.IsTrue(stage.Switching);
+                        card.AdvanceStage(2.1f);
+                        Assert.IsFalse(stage.Switching);
+                        battle.UpdateSwitching();
+                        Assert.AreEqual(-1,card.DuelGetSwitchingChara(battle,1));
+                        Assert.IsFalse(battle.SwitchAnim());
+                        Assert.AreEqual(index,battle.GetCurrentChara(1));
+                        Assert.IsTrue(stage.Switching);
+                        Assert.IsFalse(card.btnPlay.interactable);
+                        card.OnPlayClick();
+                        Assert.IsFalse(card.DuelIsPlayButtonPushed(battle));
+                        timeout = EditorApplication.timeSinceStartup + 10;
+                        while (stage.CameraSlot != 36)
+                        {
+                            Assert.Less(EditorApplication.timeSinceStartup, timeout);
+                            Assert.IsTrue(stage.Switching);
+                            yield return null;
+                        }
+                        card.AdvanceStage(.6f);
+                        CheckLayers(root.transform, true, false);
+                        Assert.IsTrue(card.DuelIsAnimating(battle));
+                        if (index==1)
+                        {
+                            Canvas.ForceUpdateCanvases();
+                            camera.Render();
+                            Capture(target,"San11-switch-" + width);
+                        }
+                        card.AdvanceStage(1);
+                        Assert.AreEqual(0,stage.CameraSlot);
+                        Assert.IsFalse(stage.Switching);
+                        Assert.IsTrue(card.btnPlay.interactable);
+                        if (index == 1) card.OnPlayClick();
+                    }
+                    Assert.IsFalse(swap.gameObject.activeSelf);
+                    // Exercise the other lane through the engine's automatic switch path.
+                    battle.GetTeam(0).chara[1].state = (int)DuelCharaState.DuelCharaState_Waiting;
+                    var queued = (int[])typeof(Core.Duel.Duel).GetField("switchingChara",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(battle);
+                    queued[0] = 1;
+                    Assert.IsFalse(battle.SwitchAnim());
+                    Assert.AreEqual(1,battle.GetCurrentChara(0));
+                    timeout = EditorApplication.timeSinceStartup + 10;
+                    while (stage.CameraSlot != 36)
+                    {
+                        Assert.Less(EditorApplication.timeSinceStartup, timeout);
+                        Assert.IsTrue(stage.Switching);
+                        yield return null;
+                    }
+                    card.AdvanceStage(.6f);
+                    Canvas.ForceUpdateCanvases();
+                    camera.Render();
+                    Capture(target,"San11-auto-" + width);
+                    card.AdvanceStage(1);
+                    Assert.IsFalse(stage.Switching);
+                    Assert.IsTrue(battle.SwitchAnim());
+                    typeof(Core.Duel.Duel).GetField("winnerTeam",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(battle,width == 1366 ? 1 : 0);
+                    card.DuelClosing(battle);
+                    card.AdvanceStage(.55f);
+                    Shot("end");
+                    for (int i=0; i<8; ++i) card.AdvanceStage(1.2f);
+                    Assert.IsFalse(card.DuelIsMessageBoxVisible(battle));
+                    Assert.AreEqual(CardDuelView.DuelButtonAction.Leave,card.GetButtonAction());
+                    Shot("leave");
+                    // Exercise the same ordering as DuelManager. No explicit Bind or
+                    // Dialogue callback and no manual reset of animation timers.
+                    root.GetComponent<CardDuelView>().OnClose();
+                    Assert.IsFalse(card.enabled);
+                    Assert.IsTrue(root.GetComponent<CardDuelView>().enabled);
+                    Assert.AreSame(card, DuelIntegration.SelectView(root.GetComponent<CardDuelView>()));
+                    Assert.IsFalse(card.btnPlay.gameObject.activeInHierarchy);
+                    Assert.NotNull(root.transform.Find("San11 duel loading"));
+                    var next = new DuelTestInstance(Actor(396),Actor(99),maxBlowCounter:3);
+                    if (width == 1366) next.Param.control[1] = (int)DuelControl.DuelControl_Manual;
+                    var system = new DuelViewSystem { Window = card };
+                    battle = new Core.Duel.Duel(system,next.Param) { View=true };
+                    system.CurrentDuel = battle;
+                    battle.Init();
+                    bool finished = false;
+                    timeout = EditorApplication.timeSinceStartup + 30;
+                    // Async decoding runs in real time. Only spend simulated combat
+                    // ticks once the pooled window has rendered the second match.
+                    var nextLoading = root.transform.Find("San11 duel loading");
+                    for (int tick = 0; tick < 600;)
+                    {
+                        if (!finished) finished = battle.OnPhase(0);
+                        card.AdvanceStage(.2f);
+                        Assert.Less(EditorApplication.timeSinceStartup,timeout);
+                        if (nextLoading)
+                        {
+                            Assert.IsFalse(card.btnPlay.gameObject.activeInHierarchy);
+                            yield return null;
+                            continue;
+                        }
+                        tick++;
+                        if (card.btnPlay.gameObject.activeInHierarchy && card.btnPlay.interactable &&
+                            (card.GetButtonAction() == CardDuelView.DuelButtonAction.Decide ||
+                             card.GetButtonAction() == CardDuelView.DuelButtonAction.Leave))
+                        {
+                            bool decide = card.GetButtonAction() == CardDuelView.DuelButtonAction.Decide;
+                            if (decide) Assert.IsTrue(battle.IsManual());
+                            card.btnPlay.onClick.Invoke();
+                            if (decide)
+                            {
+                                Assert.IsFalse(card.btnPlay.interactable);
+                                card.OnPlayClick();
+                                Assert.IsTrue(card.DuelIsPlayButtonPushed(battle));
+                            }
+                        }
+                        if (finished && card.DuelIsLeavePushed(battle)) break;
+                        if (tick % 4 == 0) yield return null;
+                    }
+                    Assert.IsTrue(finished && card.DuelIsLeavePushed(battle),
+                        $"Stopped in {battle.Phase}/{battle.Step} {battle.State}, {card.GetButtonAction()} " +
+                        $"enabled={card.btnPlay.isActiveAndEnabled}/{card.btnPlay.interactable}, play={card.DuelIsPlayButtonPushed(battle)} " +
+                        $"busy={card.DuelIsAnimating(battle)} speech={card.DuelIsMessageBoxVisible(battle)}");
+                    Assert.IsNotNull(root.transform.Find("San11 duel HUD"));
+                    Assert.IsNull(root.transform.Find("San11 duel loading"));
+                }
+                WithContent(false, bind);
+                CheckLayers(root.transform, duel, true);
+                if (duel)
+                {
+                    var viewer = new DuelTestInstance(Actor(396), Actor(99));
+                    viewer.Param.control[0] = viewer.Param.control[1] = (int)DuelControl.DuelControl_Auto;
+                    viewer.Init();
+                    var duelView = (CardDuelView)view;
+                    duelView.Bind(viewer.Duel);
+                    duelView.resultLines = false;
+                    duelView.DuelClosing(viewer.Duel);
+                    Assert.IsTrue(duelView.btnPlay.gameObject.activeSelf);
+                    Assert.IsFalse(duelView.DuelIsLeavePushed(viewer.Duel));
+                    // The prefab's listener is RuntimeOnly. Enable it on the preview instance.
+                    var click = duelView.btnPlay.onClick;
+                    for (int i=0; i<click.GetPersistentEventCount(); i++)
+                        click.SetPersistentListenerState(i,UnityEngine.Events.UnityEventCallState.EditorAndRuntime);
+                    click.Invoke();
+                    Assert.IsTrue(duelView.DuelIsLeavePushed(viewer.Duel));
+                }
+                view.OnClose();
+                CheckLayers(root.transform, duel, true);
+                Assert.IsNull(area.Find("San11 stage"));
+            }
+            finally
+            {
+                paths.Clear();
+                paths.AddRange(saved);
+                if (view) view.OnClose();
+                UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
+                RenderTexture.ReleaseTemporary(target);
+                DuelRandom.UseProjectRandom();
+                DebateRandom.UseProjectRandom();
+            }
+        }
+
+        [Test]
+        public void DuelStanceAndHpQueueGoThroughWindow()
+        {
+            var game = new DuelTestInstance("甲", 90, "乙", 60);
+            game.Param.control[0] = (int)DuelControl.DuelControl_Manual;
+            game.Init();
+            var root = new GameObject("Duel input", typeof(RectTransform));
+            try
+            {
+                var view = root.AddComponent<CardDuelView>();
+                view.Rebind();
+                view.Bind(game.Duel);
+                view.OnStanceClick(view.leftSide, 2);
+                Assert.AreEqual(2, view.DuelGetStance(game.Duel, 0));
+                game.Duel.SetSpirit(0,0,300);
+                view.OnLeftSpecialClick();
+                Assert.IsFalse(view.DuelIsSpecialButtonPushed(game.Duel,1));
+                Assert.IsTrue(view.DuelIsSpecialButtonPushed(game.Duel,0));
+                view.OnSpecialCancelClick();
+                Assert.IsTrue(view.DuelIsSpecialCancelButtonPushed(game.Duel));
+                Assert.IsFalse(view.DuelIsSpecialCancelButtonPushed(game.Duel));
+                view.OnLeftSpecialClick();
+                int cell = Array.FindIndex(view.specialCellTypes, s => view.IsSpecialSelectable(0,s));
+                Assert.GreaterOrEqual(cell,0);
+                view.OnSpecialCellClick(view.leftSide,cell);
+                Assert.IsTrue(view.DuelIsSpecialButtonPushed(game.Duel,0));
+                Assert.IsTrue(view.DuelIsSpecialCancelButtonPushed(game.Duel));
+                Assert.AreEqual(-1,view.DuelGetSpecial(game.Duel,1));
+                Assert.AreEqual(view.specialCellTypes[cell],view.DuelGetSpecial(game.Duel,0));
+                Assert.AreEqual(-1,view.DuelGetSpecial(game.Duel,0));
+                int hp = game.Duel.GetHp(1, 0);
+                var queue = new[] { new Core.Duel.Duel.HPAnim { atkTeam = 0, atkChara = 0, defTeam = 1, defChara = 0, damage = 7 } };
+                view.DuelHpAnim(game.Duel, queue, 1);
+                Assert.AreEqual(hp - 7, game.Duel.GetHp(1, 0));
+                Assert.AreEqual(0, queue[0].damage);
+                view.OnClose();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                DuelRandom.UseProjectRandom();
+            }
+        }
+
+        [Test]
+        public void DebateSelectionIsDeliveredOnce()
+        {
+            var game = new DebateTestInstance("甲", 90, "乙", 60);
+            game.Param.characters[1].control = true;
+            game.Init();
+            game.Debate.GetCharacter(1).card[0] = (int)DebateCard.DebateCard_Story1;
+            var root = new GameObject("Debate input", typeof(RectTransform));
+            try
+            {
+                var view = root.AddComponent<CardDebateView>();
+                view.Rebind();
+                view.cardConfirmDuration = 0;
+                view.Bind(game.Debate);
+                Assert.AreEqual(-1, view.DebateSelectCard(game.Debate, 1));
+                view.OnHandClick(0);
+                view.OnHandClick(1);
+                Assert.AreEqual(0, view.DebateSelectCard(game.Debate, 1));
+                Assert.AreEqual(-1, view.DebateSelectCard(game.Debate, 1));
+                view.OnClose();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                DebateRandom.UseProjectRandom();
+            }
+        }
+
+        [Test]
+        public void WeaponStripSamplesOriginalIntervalsAtMobileFrameRate()
+        {
+            if (archive == null) Assert.Ignore("Requires Content/Assets/san11pkres.bin");
+            using var file = new San11Archive(archive);
+            var defs = new San11Effects(file,true,CancellationToken.None);
+            Assert.AreEqual(2,defs.Definitions[197].Count);
+            foreach (var layer in defs.Definitions[197])
+            {
+                var trail = new San11Trail(0,layer);
+                try
+                {
+                    for (int i=0; i<=30; ++i)
+                    {
+                        trail.Track(Matrix4x4.Translate(Vector3.right*i),true);
+                        trail.Update(1f/30);
+                    }
+                    Assert.AreEqual(72,trail.Mesh.vertexCount);
+                    var vertices=trail.Mesh.vertices;
+                    Assert.AreEqual(30,vertices[0].x);
+                    Assert.AreEqual(layer.Height,vertices[1].y);
+                    Assert.Less(vertices[70].x,16);
+                    Assert.Less(trail.Mesh.colors32[70].a,64);
+                    Assert.IsFalse(trail.Update(1));
+                }
+                finally { San11Renderer.Free(trail.Mesh); }
+            }
+        }
+
+        [Test]
+        public void DebateSelectsMotionsByPlatformAndAnger()
+        {
+            Assert.AreEqual(0,DebateMotion.Select(Cue.Idle,0,false));
+            Assert.AreEqual(2,DebateMotion.Select(Cue.Idle,-1,false));
+            Assert.AreEqual(1,DebateMotion.Select(Cue.Idle,1,false));
+            Assert.AreEqual(3,DebateMotion.Select(Cue.Idle,0,true));
+            Assert.AreEqual(11,DebateMotion.Select(Cue.Topic,0,true));
+            for (Cue cue=Cue.Idle;cue<Cue.Count;cue++)
+                for (int relation=-1;relation<=1;relation++)
+                    foreach (bool anger in new[] {true,false})
+                        Assert.That(DebateMotion.Select(cue,relation,anger), Is.InRange(0,79));
+        }
+
+        [Test]
+        public void TwoManualHandsAdvanceThroughResults()
+        {
+            var root = new GameObject("Two hands",typeof(RectTransform));
+            try
+            {
+                var view=root.AddComponent<CardDebateView>();
+                view.Rebind();
+                var game = new DebateTestInstance("甲",78,"乙",75,23);
+                game.Param.characters[0].control=game.Param.characters[1].control=true;
+                var debate=new Core.Debate.Debate(new DebateViewSystem { Window=view },game.Param) { View=true };
+                Assert.IsTrue(debate.Init());
+                bool running=true;
+                int played=0;
+                // Feed the first available card into the same window that receives each phase.
+                // An unconsumed click or a held result would leave the loop at its bound.
+                for (int i=0;running && i<4000;i++)
+                {
+                    view.AdvancePresentation(.25f);
+                    view.OnHandClick(0);
+                    view.OnMercyClick();
+                    running=debate.Update(0);
+                    for (int side=0;side<2;side++)
+                        if (debate.GetPlayedCard(side)>=0) played |= 1<<side;
+                }
+                Assert.AreEqual(3,played);
+                Assert.IsFalse(running,$"phase {debate.Phase}, step {debate.Step}");
+                Assert.IsTrue(game.Param.finished);
+                Assert.AreEqual(debate.CurrentWinner,game.Param.winner);
+                view.OnClose();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                DebateRandom.UseProjectRandom();
+            }
+        }
+
+        sealed class DebateViewSystem : DebateTestSystem
+        {
+            public IDebateView Window;
+            public override IDebateView GetEngine() => Window;
+        }
+
+        [Test]
+        public void FirstExchangeDrivesLiveViewThroughClosing()
+        {
+            var root = new GameObject("First exchange",typeof(RectTransform));
+            try
+            {
+                var view=root.AddComponent<CardDuelView>();
+                view.Rebind();
+                view.openingLines=view.resultLines=false;
+                var game = new DuelTestInstance("甲",90,"乙",50,23);
+                game.Param.ftkTeam=1;
+                game.Param.ftkType=(int)DuelFtkType.DuelFtkType_Normal;
+                var system = new DuelViewSystem { Window=view };
+                var duel = new Core.Duel.Duel(system,game.Param) { View=true };
+                system.CurrentDuel = duel;
+                duel.Init();
+                bool finished=false, judged=false;
+                for (int i=0;!finished && i<100;i++)
+                {
+                    view.DuelResetAnim(duel);
+                    finished=duel.OnPhase(0);
+                    judged |= duel.Phase==(int)DuelPhase.DuelPhase_FTK;
+                }
+                Assert.IsTrue(judged);
+                Assert.IsTrue(finished);
+                Assert.AreEqual(1,game.Param.winnerTeam);
+                Assert.AreEqual(0,duel.GetCurrentHp(0));
+                Assert.IsTrue(view.DuelIsLeavePushed(duel));
+                view.OnClose();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                DuelRandom.UseProjectRandom();
+            }
+        }
+
+        sealed class DuelViewSystem : DuelTestSystem
+        {
+            public IDuelView Window;
+            public override IDuelView GetEngine() => Window;
+        }
+
+        [Test]
+        public void ScriptedWinnerMatchesClosingAndResult()
+        {
+            try
+            {
+                var duel = new DuelTestInstance("甲", 90, "乙", 50, 23) { Verbose=false };
+                duel.Param.outcome = new DuelOutcomeOverride { winnerTeam=1 };
+                duel.Run();
+                Assert.AreEqual(1,duel.Duel.WinnerTeam);
+                Assert.AreEqual(1,duel.Param.winnerTeam);
+                var debate = new DebateTestInstance("甲", 90, "乙", 50, 23) { Verbose=false };
+                debate.Param.outcome = new DebateOutcomeOverride { winnerTeam=1, winType=2 };
+                debate.Run();
+                Assert.AreEqual(1,debate.Debate.CurrentWinner);
+                Assert.AreEqual(1,debate.Param.winner);
+                Assert.AreEqual(2,debate.Param.winType);
+            }
+            finally
+            {
+                DuelRandom.UseProjectRandom();
+                DebateRandom.UseProjectRandom();
+            }
+        }
+
+        [Test]
+        public void BothEnginesReturnResultsWithoutAView()
+        {
+            try
+            {
+                var duel = new DuelTestInstance("甲", 90, "乙", 50, 23) { Verbose = false };
+                duel.Run();
+                Assert.That(duel.Param.winnerTeam, Is.InRange(0, 1));
+                Assert.AreEqual(1 - duel.Param.winnerTeam, duel.Param.loserTeam);
+                var debate = new DebateTestInstance("甲", 90, "乙", 50, 23) { Verbose = false };
+                debate.Run();
+                Assert.IsTrue(debate.Param.finished);
+                Assert.That(debate.Param.winner, Is.InRange(0, 1));
+            }
+            finally
+            {
+                DuelRandom.UseProjectRandom();
+                DebateRandom.UseProjectRandom();
+            }
+        }
+    }
+}

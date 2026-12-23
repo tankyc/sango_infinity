@@ -177,6 +177,7 @@ namespace Sango.Core
             isRotateMoving = false;
             clickDownPushed = false;
             twoFinger = blockedTouch = strategyPress = false;
+            twoFingerTap = default;
             Input.ResetInputAxes();
 
             if (EventSystem.current != null)
@@ -314,9 +315,10 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 触摸位置数组
+        /// 地图手势与双指轻点
         /// </summary>
         MapGestureController gesture;
+        TwoFingerTap twoFingerTap;
         bool twoFinger, blockedTouch, strategyPress;
         int first, second;
         static float ShortSide => Mathf.Min(Screen.width, Screen.height);
@@ -564,25 +566,40 @@ namespace Sango.Core
         /// </summary>
         public void HandleMobileEvent()
         {
-            if (Input.touchCount == 0)
+            int count = Input.touchCount;
+            if (count == 0 || count > 2)
             {
-                EndTouch(blockedTouch);
-                twoFinger = blockedTouch = strategyPress = false;
+                EndTouch(blockedTouch || count > 2);
+                twoFinger = strategyPress = false;
+                blockedTouch = count > 2;
+                twoFingerTap = default;
                 return;
             }
-            if (Input.touchCount > 2) blockedTouch = true;
-            if (Input.touchCount == 1 && Input.GetTouch(0).phase == TouchPhase.Began)
-                blockedTouch = false;
+            HandleTouches(Input.GetTouch(0), count == 2 ? Input.GetTouch(1) : (Touch?)null, Time.unscaledTime);
+        }
+
+        void HandleTouches(Touch touch, Touch? other, float now)
+        {
+            if (touch.phase == TouchPhase.Began && (!other.HasValue || other.Value.phase == TouchPhase.Began))
+                twoFinger = blockedTouch = false;
             if (blockedTouch)
             {
                 EndTouch(true);
+                twoFingerTap = default;
                 return;
             }
-            else if (Input.touchCount == 1)
+            bool waiting = twoFingerTap.WaitingForSecond;
+            if (twoFingerTap.Step(touch, other, now, ShortSide, out Vector2 center))
             {
-                Touch touch = Input.GetTouch(0);
+                twoFinger = false;
+                if (!IsOverUI(first) && !IsOverUI(second)) HandleTwoFingerTap(center);
+                return;
+            }
+            if (!other.HasValue)
+            {
                 if (twoFinger)
                 {
+                    if (twoFingerTap.Pending) return;
                     twoFinger = false;
                     EndTouch(false);
                     if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled) return;
@@ -593,16 +610,17 @@ namespace Sango.Core
                     if (viewPlane.Raycast(ray, out float depth)) worldPlaneDragPosition = ray.GetPoint(depth);
                     return;
                 }
+
+                // 有些菜单在 ClickDown 就关闭，先等第二指，单指抬起或开始拖动时立即补发。
+                if (waiting && !twoFingerTap.WaitingForSecond && !strategyPress && touch.phase != TouchPhase.Canceled)
+                    TouchClickDown(dragPosition, false);
+
                 if (touch.phase == TouchPhase.Began)
                 {
                     bool isOverUI = IsOverUI(touch.fingerId);
                     blockedTouch = isOverUI;
                     strategyPress = MapRender.Instance.IsTopView;
-                    if (!strategyPress)
-                    {
-                        GameSystemManager.Instance.HandleEvent(CommandEventType.ClickDown, mouseOverCell, touch.position, isOverUI);
-                        clickDownPushed = true;
-                    }
+                    if (isOverUI && !strategyPress) TouchClickDown(touch.position, true);
 
                     dragPosition = touch.position;
                     isDragMoving = false;
@@ -633,7 +651,8 @@ namespace Sango.Core
                     if (!dragPosition.Equals(touch.position))
                     {
                         Vector3 touchPos = touch.position;
-                        if (isDragMoving || (dragPosition - touchPos).sqrMagnitude >= ShortSide * ShortSide * .000064f)
+                        float threshold = ShortSide * TwoFingerTap.DragThreshold;
+                        if (isDragMoving || (dragPosition - touchPos).sqrMagnitude >= threshold * threshold)
                         {
                             isDragMoving = true;
 
@@ -674,20 +693,7 @@ namespace Sango.Core
                     }
                     clickDownPushed = false;
                     controlType = ControlType.None;
-                    touchBeganCell = CheckMouseIsOnMapCell(touch.position, out Vector3 hitPoint);
-                    if (touchBeganCell != mouseOverCell)
-                    {
-                        if (mouseOverCell != null)
-                            onCellOverExit?.Invoke(mouseOverCell);
-                        mouseOverCell = touchBeganCell;
-                        if (mouseOverCell != null)
-                            onCellOverEnter?.Invoke(mouseOverCell);
-                    }
-                    else if (touchBeganCell != null && touchBeganCell == mouseOverCell)
-                    {
-                        onCellOverExit?.Invoke(touchBeganCell);
-                    }
-                    clickPosition = touch.position;
+                    UpdateTouchTarget(touch.position);
                     OnClickWorld(isOverUI);
                     GameSystemManager.Instance.HandleEvent(CommandEventType.ClickUp, mouseOverCell, dragPosition, isOverUI);
 
@@ -705,10 +711,13 @@ namespace Sango.Core
                     EndTouch(IsOverUI(touch.fingerId));
                 }
             }
-            else if (Input.touchCount == 2)
+            else
             {
-                Touch a = Input.GetTouch(0), b = Input.GetTouch(1);
-                if (!twoFinger || first != a.fingerId || second != b.fingerId)
+                Touch a = touch, b = other.Value;
+                if (twoFinger && b.fingerId == first) (a, b) = (b, a);
+                bool newPair = !twoFinger || first != a.fingerId || second != b.fingerId ||
+                    a.phase == TouchPhase.Began || b.phase == TouchPhase.Began;
+                if (newPair)
                 {
                     EndTouch(false);
                     strategyPress = false;
@@ -716,9 +725,12 @@ namespace Sango.Core
                     first = a.fingerId;
                     second = b.fingerId;
                     blockedTouch = IsOverUI(first) || IsOverUI(second);
+                    if (blockedTouch) twoFingerTap = default;
                     gesture.Begin(a.position, b.position);
                     return;
                 }
+                // 轻微抖动不转动镜头。超过阈值后 Step 从落指位置累计位移。
+                if (twoFingerTap.Pending) return;
                 if (a.phase == TouchPhase.Ended || a.phase == TouchPhase.Canceled ||
                     b.phase == TouchPhase.Ended || b.phase == TouchPhase.Canceled) return;
 
@@ -728,6 +740,40 @@ namespace Sango.Core
                     controller?.Zoom(logZoom * GameSetting.Instance.ZoomSensitivity, (a.position + b.position) * .5f);
                 if (RotateViewEnabled && rotation != Vector2.zero) controller?.Rotate(rotation);
             }
+        }
+
+        void TouchClickDown(Vector2 position, bool isOverUI)
+        {
+            GameSystemManager.Instance.HandleEvent(CommandEventType.ClickDown, mouseOverCell, position, isOverUI);
+            clickDownPushed = true;
+        }
+
+        void UpdateTouchTarget(Vector2 screen)
+        {
+            touchBeganCell = CheckMouseIsOnMapCell(screen, out _);
+            if (touchBeganCell != mouseOverCell)
+            {
+                if (mouseOverCell != null) onCellOverExit?.Invoke(mouseOverCell);
+                mouseOverCell = touchBeganCell;
+                if (mouseOverCell != null) onCellOverEnter?.Invoke(mouseOverCell);
+            }
+            else if (touchBeganCell != null)
+            {
+                onCellOverExit?.Invoke(touchBeganCell);
+            }
+            clickPosition = screen;
+        }
+
+        void HandleTwoFingerTap(Vector2 center)
+        {
+            if (MapRender.Instance.IsTopView) return;
+            UpdateTouchTarget(center);
+            var manager = GameSystemManager.Instance;
+            var command = manager.CurrentCommand;
+            manager.HandleEvent(CommandEventType.RClickDown, mouseOverCell, clickPosition, false);
+            // 按下已关闭当前菜单时，不要让同一次点击再打开下层菜单。
+            if (manager.CurrentCommand == command) OnRClickWorld(false);
+            manager.HandleEvent(CommandEventType.RClickUp, mouseOverCell, clickPosition, false);
         }
 
         void StrategicTap(Vector2 screen)
@@ -980,6 +1026,11 @@ namespace Sango.Core
         /// </summary>
         public void OnRClickWorld()
         {
+            OnRClickWorld(IsOverUI());
+        }
+
+        void OnRClickWorld(bool isOverUI)
+        {
             if (MapRender.Instance.IsTopView) return;
             if (onRClickHandle != null && mouseOverCell != null)
             {
@@ -988,7 +1039,7 @@ namespace Sango.Core
             }
 
             if (mouseOverCell != null)
-                GameSystemManager.Instance.HandleEvent(CommandEventType.RClick, mouseOverCell, clickPosition, IsOverUI());
+                GameSystemManager.Instance.HandleEvent(CommandEventType.RClick, mouseOverCell, clickPosition, isOverUI);
         }
 
         /// <summary>

@@ -82,7 +82,8 @@ namespace Sango.Core
             GameController.Instance.onCellOverEnter -= OnCellOverEnter;
             GameController.Instance.onCellOverExit -= OnCellOverExit;
             GameEvent.OnScenarioStart -= OnScenarioStart;
-            GameEvent.OnScenarioStart -= OnScenarioEnd;
+            GameEvent.OnScenarioEnd -= OnScenarioEnd;
+            GameEvent.OnScenarioTick -= OnTick;
         }
 
         void OnScenarioStart(Scenario scenario)
@@ -96,6 +97,7 @@ namespace Sango.Core
                     mesh_vertexs[start++] = new Vector3(i * quadSize, 0, j * quadSize);
                 }
             }
+            GameEvent.OnScenarioTick -= OnTick;
             GameEvent.OnScenarioTick += OnTick;
         }
 

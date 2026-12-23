@@ -7295,6 +7295,8 @@ namespace Sango.Core
                     return false;
 
                 aiCommandIndex++;
+                if (aiCommandIndex < AICommandList.Count && AIDecisionScheduler.ShouldYield())
+                    return false;
             }
 
             // 整队跑完：清空队列并复位游标，供下一回合 AIPrepare 重新装填
@@ -7691,20 +7693,7 @@ namespace Sango.Core
             if (type == null)
                 return 0;
 
-            Scenario scenario = Scenario.Cur;
-            int level = type.level;
-            int nextId = type.nextId;
-
-            // 防御：数据里若出现环，最多走到 16 级就停
-            for (int guard = 0; nextId > 0 && guard < 16; guard++)
-            {
-                BuildingType next = scenario != null ? scenario.GetObject<BuildingType>(nextId) : null;
-                if (next == null)
-                    break;
-                level = next.level;
-                nextId = next.nextId;
-            }
-            return level;
+            return type.GetMaxLevelType(Scenario.Cur).level;
         }
 
         /// <summary>

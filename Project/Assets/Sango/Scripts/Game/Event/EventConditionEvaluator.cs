@@ -687,7 +687,7 @@ namespace Sango.Core.Event
                 BoundSlotRef slotRef = boundSlots[i];
                 if (string.IsNullOrEmpty(slotRef.Key)) continue;
 
-                SangoObject obj = ResolveObject(scenario, slotRef.Type, slotRef.Id);
+                SangoObject obj = slotRef.Resolve(scenario);
                 if (obj == null)
                 {
                     Log.Warning($"定时事件的槽位 {slotRef.Key} 已失效（{slotRef.Type} Id={slotRef.Id}），本槽位置空");

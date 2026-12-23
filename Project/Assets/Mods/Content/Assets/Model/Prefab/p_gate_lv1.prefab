@@ -10,6 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 259678192912605572}
   - component: {fileID: 6698187964009157480}
+  - component: {fileID: 7520075935170216879}
   m_Layer: 9
   m_Name: p_gate_lv1
   m_TagString: Untagged
@@ -50,6 +51,25 @@ MonoBehaviour:
   targetRandomRadius: 10
   flightTimeRange: {x: 1, y: 2}
   spawnOffsetRadius: 6
+--- !u!114 &7520075935170216879
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 635393872633592638}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b7a0d1dfed350184e90c7357dc78b6d6, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
+  flags: []
+  flashRenderers:
+  - {fileID: 1303843490927774978}
+  flashFalg: 0
+  maxLevelEffect: {fileID: 0}
+  fortress: {fileID: 2539349171800353174}
+  regionalMeshes: []
 --- !u!1 &8456797735992656871
 GameObject:
   m_ObjectHideFlags: 0
@@ -90,7 +110,7 @@ MeshFilter:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 8456797735992656871}
-  m_Mesh: {fileID: -2432090755550338912, guid: 8e42c747cbee5b34da3b4f163fbe3cdd, type: 3}
+  m_Mesh: {fileID: 4300000, guid: f22302865bbc7ab45a551ff7b899b3dd, type: 2}
 --- !u!23 &1303843490927774978
 MeshRenderer:
   m_ObjectHideFlags: 0
@@ -111,7 +131,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: fcb356b4a71e2dc4fbb80d52ab23e210, type: 2}
+  - {fileID: 2100000, guid: 891894a4b10bbc0418bd89d822325cb6, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0

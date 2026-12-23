@@ -17,6 +17,7 @@ namespace Sango.UI
         public GameObject mapEditorBtn;
         public GameObject thxNode;
         public Text thxText;
+        internal bool RestoringDesigner { get; set; }
 
         const string thx_content = @"<color=#ff9330>手机仔,
 komorebi,
@@ -56,13 +57,13 @@ zd同学,
         private void Start()
         {
             version.text = $"版本: {Application.version}";
-            GameMedia.Instance.PlayBgm(9);
+            if (!RestoringDesigner) GameMedia.Instance.PlayBgm(9);
 #if (UNITY_ANDROID || UNITY_IPHONE) && !UNITY_EDITOR
             mapEditorBtn.SetActive(false);
 #endif
             string thxFile = $"{Sango.Path.PersistentDataPathPath}/Author/{thxTxtFilename}";
             Sango.Directory.Create(thxFile, false);
-            GameMedia.Instance.PlaySfx(45);
+            if (!RestoringDesigner) GameMedia.Instance.PlaySfx(45);
             if (Sango.File.Exists(thxFile))
             {
                 thxText.text = File.ReadAllText(thxFile);
@@ -104,7 +105,7 @@ zd同学,
                 if (!string.IsNullOrEmpty(content))
                 {
                     File.WriteAllText(thxFile, content);
-                    thxText.text = content;
+                    if (thxText) thxText.text = content;
                 }
             }));
             StartCoroutine(DelayActive());

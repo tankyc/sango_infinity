@@ -12,6 +12,7 @@ namespace Sango.Render
         public Cell spellCell;
         public int criticalFactor;
         private bool isAction = false;
+        TroopCast playback;
         private float time = 0;
         private bool isCritWindowShown = false;
         private float critWindowTime = 0;
@@ -38,7 +39,8 @@ namespace Sango.Render
             // 显示技能效果
             if (IsVisible())
             {
-                GameMedia.Instance.PlaySfx(75);
+                if (!skill.IsStrategy()) Sango.Core.San11.San11Sound.DrumTower(troop);
+                GameMedia.Instance.PlaySfx(skill.IsStrategy() ? 91 : 75); // 5910F4, SE 79 vs 78
                 troop.Render.SetSmokeShow(true);
 
                 // 打开暴击窗口
@@ -46,14 +48,12 @@ namespace Sango.Render
                 {
                     if (!skill.IsStrategy())
                     {
+                        // 584EB7 compares the original officer index 118 (甘宁, PersonLibrary 119).
+                        if (!skill.IsNormal())
+                            Sango.Core.San11.San11Sound.Play(troop.Leader?.Id == 119 ? 114 : 25);
                         GameMedia.Instance.PlayPersonSay(troop.Leader, 2754);
-                        Sango.Window.Instance.Open("window_skill_crit", this);
                     }
-                    else
-                    {
-                        GameMedia.Instance.PlaySfx(91);
-                        Sango.Window.Instance.Open("window_skill_crit", this);
-                    }
+                    Sango.Window.Instance.Open("window_skill_crit", this);
                 }
             }
 
@@ -66,6 +66,8 @@ namespace Sango.Render
 
         public override void Exit(Scenario scenario)
         {
+            playback?.Finish();
+            playback = null;
             Sango.Window.Instance.Close("window_skill_crit");
             if (IsVisible())
             {
@@ -105,7 +107,7 @@ namespace Sango.Render
                     return IsDone;
                 }
             }
-            IsDone = skill.UpdateRender(spellCell, scenario, time, Action);
+            IsDone = skill.UpdateRender(spellCell, scenario, time, Action, ref playback, true);
             time += deltaTime;
             return IsDone;
         }

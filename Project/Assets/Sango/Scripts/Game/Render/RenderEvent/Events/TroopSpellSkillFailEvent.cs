@@ -12,7 +12,9 @@ namespace Sango.Render
         public BuildingBase targetBuilding;
         public Cell spellCell;
         private bool isAction = false;
+        TroopCast playback;
         private SkillInstance replaceSkill;
+        private bool blocked;
         private float time = 0;
 
         public void Init(Troop troop, SkillInstance skill, Cell spellCell)
@@ -24,6 +26,7 @@ namespace Sango.Render
             this.targetBuilding = spellCell.building;
             this.isAction = false;
             this.replaceSkill = null;
+            blocked = skill.StrategyBlocked;
             this.time = 0;
             IsDone = false;
         }
@@ -33,8 +36,8 @@ namespace Sango.Render
             time = 0;
             if (IsVisible())
             {
-                GameMedia.Instance.PlaySfx(74);
-                GameMedia.Instance.PlaySfx(82);
+                // A failed strategy still has its casting cue. SE 95 requires an actual block.
+                GameMedia.Instance.PlaySfx(skill.IsStrategy() ? 85 : 74);
                 troop.Render.SetSmokeShow(true);
             }
 
@@ -49,12 +52,18 @@ namespace Sango.Render
 
         public override void Exit(Scenario scenario)
         {
+            playback?.Finish();
+            playback = null;
             if (IsVisible())
             {
                 troop.Render.SetSmokeShow(false);
             }
             if (replaceSkill == null)
                 GameEvent.OnSkillActionEnd?.Invoke(skill, spellCell, targetTroop, targetBuilding);
+
+            // 战法落空的替代普攻和反击都可能击溃部队。快进与正常播放只在这里汇合一次。
+            if (isAction && troop.IsAlive && targetTroop?.IsAlive == true && spellCell.troop == targetTroop)
+                GameEvent.OnTroopSkillFailed?.Invoke(troop, targetTroop, skill.IsStrategy());
         }
 
         public override bool IsVisible()
@@ -90,6 +99,8 @@ namespace Sango.Render
 
             if (replaceSkill == null)
             {
+                if (blocked && (targetTroop?.GetRender() ?? targetBuilding?.GetRender())?.IsEffectVisible() == true)
+                    Sango.Core.San11.San11Sound.Play(95); // 59357A
                 Action();
                 IsDone = true;
                 // 修复: 此前只对计略类技能扣气力, 其它有消耗的技能失败时不扣;
@@ -100,7 +111,7 @@ namespace Sango.Render
                 return IsDone;
             }
 
-            IsDone = replaceSkill.UpdateRender(spellCell, scenario, time, Action);
+            IsDone = replaceSkill.UpdateRender(spellCell, scenario, time, Action, ref playback, false);
             time += deltaTime;
             if (IsDone)
             {

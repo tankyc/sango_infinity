@@ -37,6 +37,8 @@ namespace Sango.Core
             // 1) 表现层队列：必须最先清。旧剧本的事件若留在队列里，新剧本第一次 Run 会"续播"它
             //    （CurEvent 的 IsInited 已经是 true，会跳过 Enter 直接 Update 旧对象）。
             RenderEvent.Instance.Reset();
+            // Reset 会直接丢掉正在播放的移动事件，不再走各自的 Exit。
+            Sango.Manager.AudioManager.Instance.StopLoopSfx();
 
             // 2) 系统出栈：GameSystem 家族在 OnDestroy 里做对称退订，
             //    不调用 Done() 时它们会带着上一个剧本的订阅活到下一次开局。
@@ -50,6 +52,9 @@ namespace Sango.Core
 
             // 3) 对话队列 + 输入开关复位（Enabled 可能停在 false：窗口开不出来等路径）
             GameDialog.Instance.Reset();
+            Duel.DuelManager.Instance.Abort();
+            Debate.DebateManager.Instance.Abort();
+            Debate.DebateConsequence.ClearPending();
 
             // 4) 消息列表（退订由系统自身生命周期负责，这里只清数据）
             PlayerMessage message = GameSystem.GetSystem<PlayerMessage>();

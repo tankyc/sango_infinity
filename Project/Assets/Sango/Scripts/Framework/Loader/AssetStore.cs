@@ -57,10 +57,10 @@ namespace Sango.Loader
 
         public AssetStore()
         {
+            // 编辑器预览 JSON 元件时只需要资源缓存，不能在用户场景留下宿主对象。
+            if (!Application.isPlaying) return;
             GameObject go = new GameObject("AssetStore");
-            // 仅在运行时才需要跨场景常驻，编辑模式下不设置
-            if (Application.isPlaying)
-                UnityTools.DontDestroyOnLoad(go);
+            UnityTools.DontDestroyOnLoad(go);
             root = go.transform;
         }
 
@@ -76,7 +76,7 @@ namespace Sango.Loader
                     Log.Warning(string.Format("已经存在{0}, 舍弃", key));
                     // 缓存的都是资源对象，使用Destroy会报"不允许销毁资源"的错误
                     // 必须使用DestroyImmediate并显式允许销毁资源
-                    UnityEngine.Object.DestroyImmediate(obj, false);
+                    if (obj != get_obj) UnityEngine.Object.DestroyImmediate(obj, false);
                     // 刷新访问时间
                     entry.lastAccessTime = now;
                     return get_obj;
@@ -133,7 +133,38 @@ namespace Sango.Loader
         }
 
         /// <summary>
-        /// 检查并释放超过存活时间未被访问的资源
+        /// 从缓存表移除指定键，使下次加载重新读取磁盘资源。
+        /// </summary>
+        public bool RemoveAsset(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return false;
+            return assetsMap.Remove(key);
+        }
+
+        /// <summary>
+        /// 按谓词批量移除缓存项，用于自建资源覆盖/删除后的热刷新。
+        /// 不在此处销毁 Unity 对象，避免正在显示该纹理的 UI 出现空引用或粉块。
+        /// </summary>
+        public int RemoveAssetsMatching(Func<string, bool> predicate)
+        {
+            if (predicate == null) return 0;
+            List<string> toRemove = null;
+            foreach (var kv in assetsMap)
+            {
+                if (predicate(kv.Key))
+                {
+                    if (toRemove == null) toRemove = new List<string>();
+                    toRemove.Add(kv.Key);
+                }
+            }
+            if (toRemove == null) return 0;
+            for (int i = 0; i < toRemove.Count; i++)
+                assetsMap.Remove(toRemove[i]);
+            return toRemove.Count;
+        }
+
+        /// <summary>
+        /// 清理失效弱引用。仍有引用的对象可能正在渲染，不能仅凭缓存访问时间销毁。
         /// 由 Game 的主循环每帧驱动调用，内部按 checkInterval 控制实际扫描频率
         /// </summary>
         public void CheckExpired()
@@ -148,43 +179,15 @@ namespace Sango.Loader
 
             expiredKeys.Clear();
 
-            // 收集已过期或弱引用已被回收的资源键
-            foreach (KeyValuePair<string, AssetEntry> kv in assetsMap)
+            foreach (var kv in assetsMap)
             {
-                UnityEngine.Object target = null;
-                // 弱引用已被垃圾回收或资源已被销毁，需要清理缓存记录
-                if (!kv.Value.assetRef.TryGetTarget(out target) || target == null)
-                {
-                    expiredKeys.Add(kv.Key);
-                    continue;
-                }
-
-                // 超过存活时间未被访问，需要释放
-                if (now - kv.Value.lastAccessTime >= lifeTime)
+                if (now - kv.Value.lastAccessTime >= lifeTime &&
+                    (!kv.Value.assetRef.TryGetTarget(out var target) || target == null))
                     expiredKeys.Add(kv.Key);
             }
 
-            // 释放收集到的过期资源
-            for (int i = 0; i < expiredKeys.Count; i++)
-            {
-                string key = expiredKeys[i];
-                AssetEntry entry;
-                if (assetsMap.TryGetValue(key, out entry))
-                {
-                    UnityEngine.Object target = null;
-                    if (entry.assetRef.TryGetTarget(out target) && target != null)
-                    {
-                        Log.Info(string.Format("资源[{0}]超过存活时间{1}秒未被访问,自动释放", key, lifeTime));
-                        // 缓存中存放的都是资源(Resources/AssetBundle中加载的对象)
-                        // 对资源使用Destroy会报"Destroying assets is not permitted to avoid data loss"
-                        // 必须使用DestroyImmediate并显式允许销毁资源
-                        UnityEngine.Object.DestroyImmediate(target, false);
-                    }
-                    assetsMap.Remove(key);
-                    entry.assetRef.SetTarget(null);
-                }
-            }
-
+            foreach (string key in expiredKeys)
+                assetsMap.Remove(key);
             expiredKeys.Clear();
         }
     }

@@ -1,0 +1,16 @@
+﻿{
+  "version": 1,
+  "mode": "patch",
+  "nodes": [
+    {"path":"","name":"AtlasTactics","kind":"panel","pos":[0,0],"size":[370,54]},
+    {"path":"AtlasTactics","name":"Mark0","kind":"panel","pos":[-130,0],"size":[102,50]},
+    {"path":"AtlasTactics/Mark0","name":"Ink","kind":"image","pos":[0,0],"size":[92,55],"sprite":"Assets/UI/AtlasTexture/4849-6/4849-6_0.png"},
+    {"path":"AtlasTactics/Mark0","name":"Text","kind":"ui.label","pos":[0,0],"size":[100,34],"text":"突击","fontSize":18,"textColor":"#FFEFCC","alignment":4,"outline":"TextOutline","outlineWidth":1,"outlineColor":"#241B14"},
+    {"path":"AtlasTactics","name":"Mark1","kind":"panel","pos":[-20,0],"size":[102,50]},
+    {"path":"AtlasTactics/Mark1","name":"Ink","kind":"image","pos":[0,0],"size":[92,55],"sprite":"Assets/UI/AtlasTexture/4849-6/4849-6_3.png"},
+    {"path":"AtlasTactics/Mark1","name":"Text","kind":"ui.label","pos":[0,0],"size":[100,34],"text":"防御","fontSize":18,"textColor":"#FFEFCC","alignment":4,"outline":"TextOutline","outlineWidth":1,"outlineColor":"#241B14"},
+    {"path":"AtlasTactics","name":"Mark2","kind":"panel","pos":[90,0],"size":[102,50]},
+    {"path":"AtlasTactics/Mark2","name":"Ink","kind":"image","pos":[0,0],"size":[92,55],"sprite":"Assets/UI/AtlasTexture/4849-6/4849-6_6.png"},
+    {"path":"AtlasTactics/Mark2","name":"Text","kind":"ui.label","pos":[0,0],"size":[100,34],"text":"奇袭","fontSize":18,"textColor":"#FFEFCC","alignment":4,"outline":"TextOutline","outlineWidth":1,"outlineColor":"#241B14"}
+  ]
+}

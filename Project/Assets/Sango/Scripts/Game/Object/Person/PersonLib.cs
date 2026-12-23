@@ -4,6 +4,24 @@ using System.Runtime.Serialization;
 
 namespace Sango.Core
 {
+    /// <summary>原版剧本武将记录 +0x87 开始的 12 个字节。-1 表示未指定。</summary>
+    [JsonObject(MemberSerialization.OptIn)]
+    public sealed class San11Model
+    {
+        [JsonProperty] public int skeleton;
+        [JsonProperty] public int[] parts;
+        [JsonProperty] public int leftWeapon = -1;
+        [JsonProperty] public int rightWeapon = -1;
+        [JsonProperty] public int horse = -1;
+
+        public San11Model Copy()
+        {
+            var copy = (San11Model)MemberwiseClone();
+            copy.parts = (int[])parts?.Clone();
+            return copy;
+        }
+    }
+
     /// <summary>
     /// 武将库数据文件的结构版本定义。
     ///

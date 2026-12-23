@@ -1,0 +1,10 @@
+﻿{
+  "version": 1,
+  "mode": "patch",
+  "nodes": [
+    {"path":"","name":"AtlasRound","kind":"panel","pos":[0,0],"size":[390,102]},
+    {"path":"AtlasRound","name":"Cloud","kind":"image","pos":[0,0],"size":[356,102],"sprite":"Assets/UI/AtlasTexture/4848-1/4848-1_2.png"},
+    {"path":"AtlasRound","name":"Tens","kind":"image","pos":[-16,1],"size":[34,44],"sprite":"Assets/UI/AtlasTexture/4849-1/4849-1_0.png"},
+    {"path":"AtlasRound","name":"Ones","kind":"image","pos":[16,1],"size":[34,44],"sprite":"Assets/UI/AtlasTexture/4849-1/4849-1_7.png"}
+  ]
+}

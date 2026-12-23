@@ -1,0 +1,13 @@
+﻿{
+  "version": 1,
+  "mode": "patch",
+  "nodes": [
+    {"path":"","name":"AtlasCommandMap","kind":"panel","pos":[0,0],"size":[354,346]},
+    {"path":"AtlasCommandMap","name":"Map","kind":"image","pos":[0,10],"size":[296,296],"sprite":"Assets/UI/AtlasTexture/4846-5/4846-5_9.png"},
+    {"path":"AtlasCommandMap","name":"Pin","kind":"image","pos":[24,40],"size":[26,26],"sprite":"Assets/UI/AtlasTexture/4846-4/4846-4_39.png"},
+    {"path":"AtlasCommandMap","name":"Pointer","kind":"image","pos":[24,64],"size":[24,32],"sprite":"Assets/UI/AtlasTexture/4846-7/4846-7_12.png"},
+    {"path":"AtlasCommandMap","name":"NamePlate","kind":"image","pos":[70,39],"size":[56,25],"color":"#101A20D9"},
+    {"path":"AtlasCommandMap","name":"Place","kind":"ui.label","pos":[70,39],"size":[56,26],"text":"许昌","fontSize":18,"textColor":"#F6D28B","alignment":4,"outline":"TextOutline","outlineWidth":1,"outlineColor":"#241B14"},
+    {"path":"AtlasCommandMap","name":"Caption","kind":"ui.label","pos":[0,-158],"size":[314,32],"text":"中原　·　许昌","fontSize":20,"textColor":"#B9D5D4","alignment":4}
+  ]
+}

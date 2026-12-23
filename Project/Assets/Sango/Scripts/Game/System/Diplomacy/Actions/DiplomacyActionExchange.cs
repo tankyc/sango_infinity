@@ -5,11 +5,10 @@ namespace Sango.Core
     /// （`s11_sys_person_order_diplomacy.cpp:1631-1841`）。
     ///
     /// 【流程】
-    ///   1. 前置：己方手里有俘虏（作为筹码），资金足够；
+    ///   1. 前置：至少一方有可交还的俘虏，发起方能支付约定的赎金；
     ///   2. 判定：`n = 政治 + rel_coef + 释放者价值/关系系数 - 相性/2 + 金/40`，
     ///      对比 `g = (价值²)/400 - like/2 + 100`；
-    ///   3. 成功：双方 `PersonStateSystem.Release` 交换俘虏，技术点 +30；
-    ///   4. 失败：目标为玩家时进入禁谈期（本项目目标若是玩家由 UI 走人工确认，不走本类）。
+    ///   3. 成功：支付赎金，双方 `PersonStateSystem.Release` 交换俘虏，技术点 +30。
     ///
     /// 【与原版的差异】
     ///   · 原版支持"只索要、不带回"（`release == nullptr`），这里同样允许 `OfferCaptive == null`；
@@ -100,10 +99,26 @@ namespace Sango.Core
         public DiplomacyActionExchange(Force sender, Force receiver, Person diplomat = null, int resourceValue = 0)
             : base(DiplomacyActionType.Exchange, sender, receiver, diplomat, resourceValue)
         {
-            if (resourceValue == 0)
-                ResourceValue = 1000;
-
             PickDefaultCaptives();
+        }
+
+        /// <summary>指定双方人选时不再从名册中自动补人。零金表示只换人。</summary>
+        public DiplomacyActionExchange(Force sender, Force receiver, Person diplomat, int gold, Person offer, Person request)
+            : base(DiplomacyActionType.Exchange, sender, receiver, diplomat, gold)
+        {
+            SetCaptives(offer, request);
+        }
+
+        /// <summary>随军俘虏由部队关押，部队所在城可能属于第三方。</summary>
+        public static Force GetHolder(Person person)
+        {
+            if (person == null || !person.IsAlive || person.IsDead || !person.IsPrisoner)
+                return null;
+            Troop troop = person.mBelongTroop;
+            if (troop != null)
+                return troop.IsAlive && troop.captiveList?.Contains(person) == true ? troop.BelongForce : null;
+            City city = person.CurrentCity;
+            return city?.captiveList?.Contains(person) == true ? city.BelongForce : null;
         }
 
         /// <summary>
@@ -220,9 +235,11 @@ namespace Sango.Core
             }
         }
 
+        City PaymentCity => Diplomat != null ? Diplomat.BelongCity : Sender.CapitalCity;
+
         public override bool CanPerform()
         {
-            if (Sender == null || Receiver == null || Sender == Receiver)
+            if (Sender == null || Receiver == null || Sender == Receiver || !Sender.IsAlive || !Receiver.IsAlive)
                 return false;
 
             // 至少要有一个方向（原版允许 release == nullptr 的"只索要"模式：
@@ -230,18 +247,16 @@ namespace Sango.Core
             if (OfferCaptive == null && RequestCaptive == null)
                 return false;
 
-            if (OfferCaptive != null && (!OfferCaptive.IsAlive || !OfferCaptive.IsPrisoner || OfferCaptive.BelongForce != Receiver))
+            if (OfferCaptive != null && (OfferCaptive.BelongForce != Receiver || GetHolder(OfferCaptive) != Sender))
                 return false;
 
-            if (RequestCaptive != null && (!RequestCaptive.IsAlive || !RequestCaptive.IsPrisoner || RequestCaptive.BelongForce != Sender))
+            if (RequestCaptive != null && (RequestCaptive.BelongForce != Sender || GetHolder(RequestCaptive) != Receiver))
                 return false;
 
-            // 资金检查（原版 validate_exchange_command：金 ≥ 1000，:1631-1642）
-            int availableGold = Diplomat != null && Diplomat.BelongCity != null
-                ? Diplomat.BelongCity.gold
-                : (Sender.CapitalCity != null ? Sender.CapitalCity.gold : 0);
-
-            return availableGold >= ResourceValue;
+            City payer = PaymentCity;
+            City payee = Receiver.CapitalCity;
+            return ResourceValue >= 0 && payer != null && payer.BelongForce == Sender && payer.gold >= ResourceValue
+                && payee != null && payee.BelongForce == Receiver && payee.gold <= int.MaxValue - ResourceValue;
         }
 
         public override int CalculateSuccessRate()
@@ -282,6 +297,14 @@ namespace Sango.Core
 
         public override void PerformWithoutCheck(bool success)
         {
+            // 玩家确认和舌战改判都会绕过 Perform。途中脱逃、转押或资金不足时，整笔交易作废。
+            if (!CanPerform())
+            {
+                Sango.Log.Info($"@外交@{Sender?.Name} 与 {Receiver?.Name} 的俘虏交涉因关押情况或资金变化而取消");
+                GameEvent.OnDiplomacyExchange?.Invoke(Sender, Receiver, ResourceValue, false);
+                return;
+            }
+
             if (!success)
             {
                 Sango.Log.Info($"@外交@{Sender.Name} 与 {Receiver.Name} 的俘虏交换被拒绝");
@@ -292,17 +315,20 @@ namespace Sango.Core
                 return;
             }
 
-            // 原版成功（:1797-1828）：双方释放，从关押城按路程走回，技术点 +30
-            if (RequestCaptive != null && RequestCaptive.IsPrisoner)
+            // 成交时一次性转账。收款地与外交送礼一致，按约定金额全额入账。
+            PaymentCity.gold -= ResourceValue;
+            Receiver.CapitalCity.gold += ResourceValue;
+
+            if (RequestCaptive != null)
                 PersonStateSystem.Release(RequestCaptive, RequestCaptive.CurrentCity, PersonChangeReason.Released);
 
-            if (OfferCaptive != null && OfferCaptive.IsPrisoner)
+            if (OfferCaptive != null)
                 PersonStateSystem.Release(OfferCaptive, OfferCaptive.CurrentCity, PersonChangeReason.Released);
 
             Sender.GainTechniquePoint(DiplomacyRules.CeasefireTechGain);
 
             Sango.Log.Info($"@外交@{Sender.Name} 与 {Receiver.Name} 完成{GetExchangeModeName(OfferCaptive, RequestCaptive)}：" +
-                           $"{GetCaptiveSummary(OfferCaptive, RequestCaptive)}");
+                           $"{GetCaptiveSummary(OfferCaptive, RequestCaptive)}，{Sender.Name}支付{ResourceValue}金");
 
             GameEvent.OnDiplomacyExchange?.Invoke(Sender, Receiver, ResourceValue, true);
         }

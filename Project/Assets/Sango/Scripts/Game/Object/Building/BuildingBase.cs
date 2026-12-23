@@ -409,6 +409,10 @@ namespace Sango.Core
                 if (!isComplate)
                 {
                     isComplate = true;
+                    if (this is Building completedBuilding)
+                        completedBuilding.TryPromoteToMaxLevelOnBuildComplete(Scenario.Cur);
+                    if (Render?.IsEffectVisible() == true)
+                        San11.San11Sound.Play(66);
                     OnComplate(atk);
                     OnCompleted();
                 }
@@ -419,6 +423,8 @@ namespace Sango.Core
                 if (!isAlive)
                 {
                     durability = 0;
+                    if (wasStanding && !IsCityBase() && Render?.IsEffectVisible() == true)
+                        San11.San11Sound.Play(42);
                     Render?.UpdateRender();
 
                     // 【关系值：设施被摧毁】压到 15 地板

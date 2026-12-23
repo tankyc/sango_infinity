@@ -135,8 +135,7 @@ namespace Sango.Core.Action
                     if (probability < 100 && !GameRandom.Chance(probability))
                         continue;
 
-                    other.AddBuff(buffId, spreadTurns, Troop);
-                    count++;
+                    if (other.TryAddBuff(buffId, spreadTurns, Troop)) count++;
                 }
             }
             finally

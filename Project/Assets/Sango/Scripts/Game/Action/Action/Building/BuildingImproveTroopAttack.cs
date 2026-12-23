@@ -30,6 +30,10 @@ namespace Sango.Core.Action
         protected override void OnEnter(Troop troop)
         {
             troop.extraAttack += value;
+            // 只在实际取得加成或减益时击鼓，不能暴露雾中的部队。
+            if (Building?.BuildingType?.kind == (int)BuildingKindType.DrumTower &&
+                Building.Render is Sango.Render.BuildingRender render && troop.Render?.IsEffectVisible() == true)
+                render.PlaySupport();
         }
 
         protected override void OnLeave(Troop troop)

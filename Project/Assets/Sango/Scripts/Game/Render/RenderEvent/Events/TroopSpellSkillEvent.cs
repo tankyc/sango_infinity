@@ -18,6 +18,7 @@ namespace Sango.Render
         /// </summary>
         public bool isAssistAttack;
         private bool isAction = false;
+        TroopCast playback;
         private float time = 0;
 
         public void Init(SkillInstance skill, Cell spellCell, int criticalFactor)
@@ -54,14 +55,18 @@ namespace Sango.Render
             if (IsAssistCancelled()) return;
             if (IsVisible())
             {
-                if (!skill.IsNormal())
+                if (isAssistAttack)
+                    GameEvent.OnTroopAssistAttack?.Invoke(troop, targetTroop);
+                if (!skill.IsStrategy()) Sango.Core.San11.San11Sound.DrumTower(troop);
+                if (skill.IsStrategy())
+                {
+                    GameMedia.Instance.PlaySfx(85); // 591103, SE 57
+                    GameMedia.Instance.PlayPersonSay(troop.Leader, skill.GerPersonSay());
+                }
+                else if (!skill.IsNormal())
                 {
                     GameMedia.Instance.PlaySfx(69);
                     GameMedia.Instance.PlayPersonSay(troop.Leader, skill.GerPersonSay());
-                }
-                else if (skill.IsStrategy())
-                {
-                    GameMedia.Instance.PlaySfx(85);
                 }
                 else
                 {
@@ -72,7 +77,6 @@ namespace Sango.Render
                     else
                     {
                         GameMedia.Instance.PlayPersonSay(troop.Leader, skill.GerPersonSay());
-                        GameMedia.Instance.PlaySfx(82);
                     }
 
                 }
@@ -85,11 +89,19 @@ namespace Sango.Render
 
         public override void Exit(Scenario scenario)
         {
+            CancelPlayback();
+            GameEvent.OnSkillActionEnd?.Invoke(skill, spellCell, targetTroop, targetBuilding);
+        }
+
+        // A scenario can be unloaded before the scripted attack reaches its hit frame.
+        internal void CancelPlayback()
+        {
+            playback?.Finish();
+            playback = null;
             if (troop != null && troop.Render != null && IsVisible())
             {
                 troop.Render.SetSmokeShow(false);
             }
-            GameEvent.OnSkillActionEnd?.Invoke(skill, spellCell, targetTroop, targetBuilding);
         }
 
         public override bool IsVisible()
@@ -113,7 +125,7 @@ namespace Sango.Render
                 IsDone = true;
                 return IsDone;
             }
-            IsDone = skill.UpdateRender(spellCell, scenario, time, Action);
+            IsDone = skill.UpdateRender(spellCell, scenario, time, Action, ref playback, false);
             time += deltaTime;
             return IsDone;
         }

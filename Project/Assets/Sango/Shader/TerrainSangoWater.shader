@@ -71,6 +71,7 @@ Shader "Sango/TerrainSangoWater"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "PoisonSpringWater.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _HeightTexSize;
@@ -198,7 +199,7 @@ Shader "Sango/TerrainSangoWater"
                 half3 ambient = SampleSH(normalWS).rgb;
                 half3 lighting = lerp(shadowColor, mainLight.color, ndotl) + ambient;
 
-                half3 color = tex.rgb * _WaterColor.rgb * lighting;
+                half3 color = tex.rgb * SangoWaterTint(input.positionWS, _WaterColor.rgb) * lighting;
 
                 // 与旧管线同口径：_Alpha * tex.a * 顶点水面权重
                 float alpha = _WaterAlpha * tex.a * saturate(input.waterAlpha);

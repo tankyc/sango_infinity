@@ -17,22 +17,17 @@
       "Chance": 100
     },
     "Slots": [
-      {
-        "Key": "ActionForce",
-        "Type": "Force",
-        "Source": "PlayerForce",
-        "Optional": false,
-        "Label": "玩家势力"
-      }
+      {"Key": "ActionForce", "Type": "Force", "Source": "PlayerForce", "Optional": false, "Label": "玩家势力"}
     ],
     "Stages": [
-      {
-        "Op": "TalkWindow",
-        "Params": {
-          "Text": "〔合纵〕\n{:ActionForce}连年用兵，城池日广，威震海内。\n\n天下诸侯皆惧其势，遂弃前嫌、歃血为盟，\n约定两年之内同进同退，共抗强敌。\n\n自此，四方兵锋将共指{:ActionForce}。"
-        }
-      },
-      { "Op": "End" }
+      {"Op": "Bgm", "Params": {"EveBgmId": 17}},
+      {"Op": "SceneChange", "Params": {"EveScene": 2, "Fade": 0.4}},
+      {"Op": "Se", "Params": {"EveSeId": 601}},
+      {"Op": "TalkWindow", "Params": {"Text": "〔合纵〕\n{:ActionForce}连年用兵，城池日广，威震海内。\n\n天下诸侯皆惧其势，遂弃前嫌、歃血为盟，\n约定两年之内同进同退，共抗强敌。\n\n自此，四方兵锋将共指{:ActionForce}。"}},
+      {"Op": "SceneChange", "Params": {"EveScene": -1}},
+      {"Op": "Se", "Params": {"EveSeId": 603}},
+      {"Op": "Picture", "Params": {"EvePicture": 24, "Title": "诸侯合纵", "Text": "各路使者持节而返。{:ActionForce}的边境，已到处可见集结的旌旗。", "MinSeconds": 1.5}},
+      {"Op": "End"}
     ],
     "Variables": {}
   }

@@ -1,0 +1,71 @@
+[
+  {
+    "Id": 1348,
+    "Name": "历史·将门虎子",
+    "Category": "History",
+    "Description": "关兴、张苞同城围猎。各得功绩 80。 演出参考 64 号事件包第 48 块（从 0 计），条件与结算按本作设定。",
+    "Enabled": true,
+    "Priority": 170,
+    "Mode": "Semihistorical",
+    "Level": "Normal",
+    "Interrupt": true,
+    "Trigger": {
+      "Kind": "SeasonStart",
+      "Scope": "PlayerForce",
+      "Once": true,
+      "Chance": 100
+    },
+    "Slots": [
+      {"Key": "ActionForce", "Type": "Force", "Source": "PlayerForce"},
+      {"Key": "Xing", "Type": "Person", "Source": "Fixed", "SourceArg": "108", "Label": "关兴"},
+      {"Key": "Bao", "Type": "Person", "Source": "Fixed", "SourceArg": "435", "Label": "张苞"},
+      {"Key": "Town", "Type": "City", "Source": "DerivedOfSlot", "SourceArg": "Xing.CurrentCity"}
+    ],
+    "Conditions": {
+      "Type": "and",
+      "Children": [
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Xing",
+            "Name": "关兴",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Bao",
+            "Name": "张苞",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        }
+      ]
+    },
+    "Stages": [
+      {"Op": "Camera", "Params": {"Slot": "Town", "Seconds": 0.55}},
+      {"Op": "Wait", "Params": {"Seconds": 0.55}},
+      {"Op": "Bgm", "Params": {"EveBgmId": 16}},
+      {"Op": "SceneChange", "Params": {"EveScene": 3, "Fade": 0.4}},
+      {"Op": "Se", "Params": {"EveSeId": 608, "Loop": true}},
+      {"Op": "Talk", "Params": {"Slot": "Bao", "Text": "好大一头鹿！这回可别让它跑了。", "EveSeId": 609}},
+      {"Op": "Se", "Params": {"Action": "Stop"}},
+      {"Op": "Se", "Params": {"EveSeId": 606}},
+      {"Op": "Wait", "Params": {"Seconds": 0.4}},
+      {"Op": "Se", "Params": {"EveSeId": 605}},
+      {"Op": "TalkWindow", "Params": {"Text": "两箭一前一后射入林中。箭尾颜色相近，谁也不肯认输。"}},
+      {"Op": "Talk", "Params": {"Slot": "Xing", "Lines": [{"Slot": "Xing", "Text": "论箭法，你我难分高下。若我替你惊起猎物，你可有把握射中？", "EveSeId": 607},{"Slot": "Bao", "Text": "你来赶，我来射。下回再换过来！", "EveSeId": 607}]}},
+      {"Op": "Se", "Params": {"EveSeId": 609}},
+      {"Op": "Bgm", "Params": {"EveBgmId": 18}},
+      {"Op": "CloseUp", "Params": {"Slot": "Xing", "Text": "日落时，两骑并辔而归。弓上的箭已用尽，争胜的事却再没人提起。", "MinSeconds": 1}},
+      {"Op": "Se", "Params": {"EveSeId": 612}},
+      {"Op": "Effect", "Params": {"Effects": [{"Type": "PersonAddMerit", "Params": {"Slot": "Xing", "Value": 80}},{"Type": "PersonAddMerit", "Params": {"Slot": "Bao", "Value": 80}}]}},
+      {"Op": "InfoPanel", "Params": {"Title": "并肩而行", "Rows": ["{:Xing}、{:Bao}各获功绩 80。"]}},
+      {"Op": "End"}
+    ]
+  }
+]

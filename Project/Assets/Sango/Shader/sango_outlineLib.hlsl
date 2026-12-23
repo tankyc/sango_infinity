@@ -28,6 +28,9 @@ float _Cutoff;
 float4 _Color;
 float _FlashFactor;
 float _BaseColorIntensity;
+float _TreeWindAmp;
+float _TreeWindSpeed;
+float _TreeWindHeight;
 CBUFFER_END
 
 // 纯预处理宏，必须放在 CBUFFER 之外
@@ -90,23 +93,67 @@ struct VertexOutput
 
 };
 
+#if SANGO_TREE_WIND
+// 与 sango_shaderLib.hlsl 完全一致，保证描边与树叶风动严格同步
+float SangoTreeHash(float2 p)
+{
+	return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453123);
+}
+
+void SangoApplyTreeWind(inout float3 posOS)
+{
+	if (_TreeWindAmp <= 0.0001)
+		return;
+
+	float h = saturate(max(posOS.y, 0.0) / max(_TreeWindHeight, 0.5));
+	float weight = h * h;
+	if (weight <= 0.0001)
+		return;
+
+	float3 originWS = TransformObjectToWorld(float3(0.0, 0.0, 0.0));
+	float3 posWS = TransformObjectToWorld(posOS);
+
+	float r1 = SangoTreeHash(originWS.xz * 0.137 + float2(1.7, 3.1));
+	float r2 = SangoTreeHash(originWS.xz * 0.293 + float2(7.3, 5.9));
+	float r3 = SangoTreeHash(originWS.xz * 0.419 + float2(2.3, 9.7));
+
+	float speed = _TreeWindSpeed * lerp(0.72, 1.32, r2);
+	float phase = r1 * 6.2831853 + dot(posWS.xz, float2(0.06, 0.045));
+	float t = _Time.y * speed + phase;
+
+	float gust = 0.72 + 0.28 * sin(dot(originWS.xz, float2(0.015, 0.011)) - _Time.y * 0.55 + r3 * 6.2831853);
+	float swayMain = sin(t) * 0.72 + sin(t * 1.73 + r3 * 4.1) * 0.28;
+	float swayCross = sin(t * 0.81 + r2 * 6.2831853) * 0.35;
+
+	float baseAngle = 0.55 + (r3 - 0.5) * 0.9;
+	float2 dir = float2(cos(baseAngle), sin(baseAngle));
+	float2 perp = float2(-dir.y, dir.x);
+	float2 offsetXZ = (dir * swayMain + perp * swayCross) * (_TreeWindAmp * weight * gust);
+
+	posOS += TransformWorldToObjectDir(float3(offsetXZ.x, 0.0, offsetXZ.y), false);
+}
+#endif
+
 VertexOutput outline_vert(VertexInput v)
 {
 	UNITY_SETUP_INSTANCE_ID(v);
 
 	VertexOutput o;
 
-	float camDist = distance(TransformObjectToWorld(v.vertex.xyz), _WorldSpaceCameraPos) * _OutlineWidth * 0.0006;
-	float3 _vertex = v.vertex.xyz;
-	//v.vertex.xyz += normalize(v.vertex.xyz) * camDist ;
-	v.vertex.xyz += normalize(v.normal) * camDist;
+	float3 posOS = v.vertex.xyz;
+#if SANGO_TREE_WIND
+	SangoApplyTreeWind(posOS);
+#endif
 
-	//v.vertex.xyz += normalize(v.vertex.xyz) * _OutlineWidth;
+	float3 worldPos = TransformObjectToWorld(posOS);
+	float camDist = distance(worldPos, _WorldSpaceCameraPos) * _OutlineWidth * 0.0006;
+	float3 expandedOS = posOS + normalize(v.normal) * camDist;
+
 	o.uv = TRANSFORM_TEX(v.uv, _BaseMap);
 
 	// 迷雾裁切要用物体原始世界坐标（描边顶点已沿法线外扩，取未外扩的位置更贴合地格）
-	o.worldPos = TransformObjectToWorld(v.vertex.xyz - normalize(v.normal) * camDist);
-	o.pos = TransformObjectToHClip(v.vertex.xyz);
+	o.worldPos = worldPos;
+	o.pos = TransformObjectToHClip(expandedOS);
 	o.fogCoord = ComputeFogFactor(o.pos.z);
 
 	//o.screenPos = ComputeScreenPos(o.pos);

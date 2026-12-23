@@ -2,7 +2,7 @@
 
 namespace Sango.Render.Model
 {
-    public class GateModel : BuildingBaseModel
+    public class GateModel : CityModel
     {
         public void Init(Building building)
         {

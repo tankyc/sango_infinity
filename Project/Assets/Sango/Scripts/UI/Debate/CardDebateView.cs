@@ -71,6 +71,7 @@
 
 using Sango.UI;
 using System.Collections.Generic;
+using Sango.Core.San11;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -398,6 +399,8 @@ namespace Sango.Core.Debate
 
         /// <summary>会心（追击/留情）是否已经问过玩家（PlayerChoice 是异步的，只问一次）</summary>
         protected bool m_CriticalAsked;
+        PlayerChoice criticalChoice;
+        PlayerChoice.ChoiceData[] criticalOptions;
 
         /// <summary>抖动槽位数：每方两个（武将条 + 卡面）</summary>
         protected const int ShakeSlotCount = Debate.MaxTeamCount * 2;
@@ -447,11 +450,29 @@ namespace Sango.Core.Debate
         public override void OnOpen()
         {
             base.OnOpen();
+            MatchCameraScope.Open(gameObject);
             RefreshAll();
+        }
+
+        San11Stage stage;
+        float openingLinesAt;
+
+        public override void OnClose()
+        {
+            StopDebateEffect();
+            MatchCameraScope.Close(gameObject);
+            ReleaseChoice();
+            stage?.Dispose();
+            stage = null;
+            m_Debate = null;
+            base.OnClose();
         }
 
         protected override void OnDestroy()
         {
+            StopDebateEffect();
+            ReleaseChoice();
+            stage?.Dispose();
             base.OnDestroy();
             m_Debate = null;
             m_PreparedFloats.Clear();
@@ -459,10 +480,10 @@ namespace Sango.Core.Debate
         }
 
         /// <summary>推进所有演出计时：动画节拍、确认停顿、受击序列帧、台词气泡、抖动、出牌与结算动画</summary>
-        protected virtual void Update()
-        {
-            float dt = Time.deltaTime;
+        protected virtual void Update() => AdvancePresentation(Time.unscaledDeltaTime);
 
+        internal void AdvancePresentation(float dt)
+        {
             if (m_AnimTimer > 0f)
                 m_AnimTimer -= dt;
 
@@ -471,17 +492,20 @@ namespace Sango.Core.Debate
 
             UpdateDialogue(dialogueLeft, dt);
             UpdateDialogue(dialogueRight, dt);
+            if (openingLinesAt>0 && Time.unscaledTime>=openingLinesAt) StartOpeningLines();
             UpdateShakes(dt);
             UpdatePlayedCardAnim(playedCardLeft, dt);
             UpdatePlayedCardAnim(playedCardRight, dt);
             UpdateResultAnim(dt);
             UpdateResultReveal();
+            stage?.Tick(dt);
+            if (stage != null && stage.IsDisposed) stage = null;
 
             for (int i = 0; i < m_HitFxTime.Length; i++)
             {
                 if (m_HitFxTime[i] <= 0f) continue;
 
-                m_HitFxTime[i] -= Time.deltaTime;
+                m_HitFxTime[i] -= dt;
                 if (m_HitFxTime[i] <= 0f)
                 {
                     m_HitFxTime[i] = 0f;
@@ -808,6 +832,11 @@ namespace Sango.Core.Debate
         /// <summary>把表现层与某场舌战绑定</summary>
         public virtual void Bind(Debate debate)
         {
+            if (debate != null) MatchCameraScope.Open(gameObject);
+            else MatchCameraScope.Close(gameObject);
+            ReleaseChoice();
+            stage?.Dispose();
+            stage = debate != null ? San11Stage.Open(cardLeft?.root, cardRight?.root, false) : null;
             m_Debate = debate;
             m_AnimTimer = 0f;
             m_AnimDeadline = 0f;
@@ -1056,6 +1085,7 @@ namespace Sango.Core.Debate
         /// </summary>
         protected void PickCard(int index, int team)
         {
+            if (m_PendingCardTeam != team || m_ResultOpen || m_PendingCard >= 0) return;
             if (index < 0) return;      // 空格子点不动
 
             // 兜底：这一合已经用不了的牌不接。玩家侧的逻辑层没有"再考用尽"的判断，
@@ -1133,6 +1163,7 @@ namespace Sango.Core.Debate
             if (debate != m_Debate) Bind(debate);
 
             ShowHint("舌战开始");
+            stage?.Opening();
             // 开场阶段不该有「退出」按钮，收场对白播完才亮（见 UpdateResultReveal）
             m_ResultPending = 0;
             m_ResultWaiting = false;
@@ -1141,23 +1172,50 @@ namespace Sango.Core.Debate
             if (topicHint != null) topicHint.text = "与本回合话题一致的卡牌威力更高";
 
             // 开场寒暄：挑战方先叫阵，应战方回一句（随机台词，气泡按顺序播）
-            SayRandom(0, OpeningLinesChallenger);
-            SayRandom(1, OpeningLinesChallenged);
-
-            SetAnimTimer(openingDuration + LineTotalDuration(2));
+            if (stage == null) StartOpeningLines();
+            else
+            {
+                // Shot 42 runs for 180 frames before it reaches camera row 3.
+                openingLinesAt = Time.unscaledTime+3;
+                stage.Schedule(0,Cue.Speak,LineTotalDuration(1),3);
+                stage.Schedule(1,Cue.Speak,LineTotalDuration(1),3+LineTotalDuration(1));
+            }
+            SetAnimTimer((stage==null ? openingDuration : 3) + LineTotalDuration(2));
             RefreshAll();
         }
+
+        void StartOpeningLines()
+        {
+            openingLinesAt=0;
+            SayRandom(0, OpeningLinesChallenger);
+            SayRandom(1, OpeningLinesChallenged);
+        }
+
+        // 51D016 / 51BA23 and 51BA3E. Stop by clip so a recycled channel
+        // cannot accidentally cut off a voice or another foreground effect.
+        int debateEffect = -1;
+        void StartDebateEffect()
+        {
+            if (debateEffect < 0) debateEffect = San11Sound.PlayOriginal(170, 1);
+        }
+
+        void StopDebateEffect() => San11Sound.Stop(170, ref debateEffect);
 
         public virtual void DebateFtk(Debate debate)
         {
             if (debate != m_Debate) Bind(debate);
+            StartDebateEffect(); // 5191FA
 
             ShowCenterFloat("一击必杀", new Color(1f, 0.85f, 0.3f, 1f));
-            SetAnimTimer(openingDuration);
+            int winner = debate.CurrentWinner == 1 ? 1 : 0;
+            Present(winner,Cue.Ftk,1.5f);
+            Present(1-winner,Cue.HeavyHit,.75f,.6f);
+            SetAnimTimer(stage==null ? openingDuration : 1.5f);
         }
 
         public virtual void DebateClosing(Debate debate)
         {
+            StopDebateEffect();
             if (debate != m_Debate) Bind(debate);
 
             // 用逻辑层当前的胜负，而不是 Param.winner —— 后者要等 ClosingPhase 末尾才写入
@@ -1177,6 +1235,13 @@ namespace Sango.Core.Debate
             ClearAngerLook();
             SetCardDimmed(cardLeft, player >= 0 && winner >= 0 && winner != leftSide.team);
             SetCardDimmed(cardRight, player >= 0 && winner >= 0 && winner != rightSide.team);
+            if (winner == 0 || winner == 1)
+            {
+                if (winType == (int)DebateWinType.DebateWinType_PushOn)
+                    San11Sound.Play(171); // 51AF60, slot 17
+                Present(winner, Cue.Win, 1.4f);
+                Present(1 - winner, winType == (int)DebateWinType.DebateWinType_HaveMercy ? Cue.Lose : Cue.Fall, 1.4f);
+            }
 
             // 先只说收场对白。胜负大字与「退出」按钮**等对白播完**才亮（见 UpdateResultReveal）——
             // 结果和台词同时砸出来会互相抢，也对不上"最后一句说完才揭晓"的节奏。
@@ -1219,6 +1284,7 @@ namespace Sango.Core.Debate
 
         public virtual void DebateAngerEnd(Debate debate, int team)
         {
+            StopDebateEffect();
             if (debate != m_Debate) Bind(debate);
 
             // 激昂结束：刷新一遍，RefreshAngerLook 会把染色、满怒特效按当前状态收回去
@@ -1319,6 +1385,12 @@ namespace Sango.Core.Debate
 
         #region IDebateView：出牌与卡牌效果
 
+        void Present(int side, Cue cue, float duration, float delay = 0)
+        {
+            if (stage != null) stage.Schedule(side, cue, duration, delay);
+            else San11Sound.Play(San11Sound.Debate(cue));
+        }
+
         public virtual void DebatePlayCard(Debate debate, int team, int index)
         {
             if (debate != m_Debate) Bind(debate);
@@ -1334,11 +1406,14 @@ namespace Sango.Core.Debate
             SetAnimTimer(playCardDuration);
             RefreshAll();
             PlayPlayedCardAnim(team);
+            Present(team, Cue.Attack, Mathf.Max(playCardDuration, 0.7f));
             SayRandom(team, PlayLines);
         }
 
         public virtual void DebateAttackDraw(Debate debate, int stressDamage)
         {
+            Present(0, Cue.Draw, effectDuration);
+            Present(1, Cue.Draw, effectDuration);
             ShowCenterFloat("势均力敌", new Color(1f, 0.9f, 0.6f, 1f));
             SetAnimTimer(effectDuration);
             RefreshAll();
@@ -1346,27 +1421,31 @@ namespace Sango.Core.Debate
 
         public virtual void DebateShout(Debate debate, int team, int hpDamage, int stressDamage)
         {
+            Present(team, Cue.Shout, effectDuration);
             // 大喝打的是对手（见 Debate.Shout：targetTeam = GetOpponentTeam(team)）
             int target = 1 - team;
             ShowFloat(target, "大喝 -" + hpDamage, new Color(1f, 0.5f, 0.3f, 1f));
-            if (hpDamage > 0) PlayHurt(target);
+            if (hpDamage > 0) PlayHurt(target,true);
             SetAnimTimer(effectDuration);
             RefreshAll();
         }
 
         public virtual void DebateTopic(Debate debate, int team, int card, int hpDamage, int stressDamage, bool reflected)
         {
+            Present(team, Debate.GetCardLevel(card)==0 ? Cue.Topic : Cue.StrongTopic, effectDuration);
+            if (reflected) Present(1-team,Cue.Counter,.55f,.27f);
             // 被诡辩反弹时这张牌打的是自己（见 Debate.TopicCard：reflected 时 targetTeam = team）
             int target = reflected ? team : 1 - team;
             ShowFloat(target, Debate.GetCardName(card) + " -" + hpDamage, reflected
                 ? new Color(0.8f, 0.6f, 1f, 1f) : new Color(1f, 0.5f, 0.3f, 1f));
-            if (hpDamage > 0) PlayHurt(target);
+            if (hpDamage > 0) PlayHurt(target,reflected,reflected ? .58f : .28f);
             SetAnimTimer(effectDuration);
             RefreshAll();
         }
 
         public virtual void DebateRethink(Debate debate, int team)
         {
+            Present(team, Cue.Rethink, playCardDuration);
             ShowHint("手牌已重抽");
             ShowFloat(team, "再考", new Color(0.75f, 0.9f, 1f, 1f));
             SetAnimTimer(playCardDuration);
@@ -1375,6 +1454,9 @@ namespace Sango.Core.Debate
 
         public virtual void DebateIgnore(Debate debate, int team, int stressDamage)
         {
+            Present(team, Cue.Ignore, effectDuration);
+            Present(1-team,Cue.Dismissed,.45f,.25f);
+            if (stage != null) SetAnimTimer(.7f);
             ShowFloat(team, "无视", new Color(0.8f, 0.8f, 0.8f, 1f));
             SetAnimTimer(effectDuration);
             RefreshAll();
@@ -1382,6 +1464,15 @@ namespace Sango.Core.Debate
 
         public virtual void DebateCompose(Debate debate, int team, int stressDamage, bool reflected)
         {
+            Present(team, Cue.Compose, effectDuration);
+            // 519F2C / 519F7C, slot 15 after the calm card or its reflection.
+            if (stage != null) stage.ComposeSound(reflected ? .58f : .28f);
+            else San11Sound.Play(167);
+            if (reflected)
+            {
+                Present(1-team,Cue.Counter,.55f,.27f);
+                if (stage != null) SetAnimTimer(.82f);
+            }
             ShowFloat(reflected ? 1 - team : team, "镇静", new Color(0.6f, 0.9f, 1f, 1f));
             SetAnimTimer(effectDuration);
             RefreshAll();
@@ -1389,6 +1480,10 @@ namespace Sango.Core.Debate
 
         public virtual void DebateAgitate(Debate debate, int team, int stressDamage, bool reflected)
         {
+            Present(team, Cue.Agitate, effectDuration);
+            if (reflected) Present(1-team,Cue.Counter,.55f,.27f);
+            Present(reflected ? team : 1-team,Cue.Provoked,.5f,reflected ? .58f : .28f);
+            if (stage != null) SetAnimTimer(reflected ? 1.08f : .78f);
             ShowFloat(reflected ? 1 - team : team, "激昂", new Color(1f, 0.4f, 0.4f, 1f));
             SetAnimTimer(effectDuration);
             RefreshAll();
@@ -1400,6 +1495,8 @@ namespace Sango.Core.Debate
 
         public virtual void DebateAngerTrigger(Debate debate, int team, int card)
         {
+            StartDebateEffect(); // 51A0A3
+            Present(team, Cue.Rage, angerBurstDuration);
             // 激昂爆发：大字 + 抖一下 + 按性格喊一句（爆发之后有一段"激昂期"，状态表现见 RefreshAngerLook）
             AnimationText banner = floatText;
             if (banner == null) banner = team == (int)DebateTeam.DebateTeam_Challenged ? floatRight : floatLeft;
@@ -1419,16 +1516,18 @@ namespace Sango.Core.Debate
 
         public virtual void DebateAngerReckless(Debate debate, int team, int hpDamage, int stressDamage)
         {
+            Present(team,Cue.Shout,effectDuration);
             // 莽撞（猪突）打的是对手（见 Debate 的猪突分支：受伤的是 opponentCharacter）
             int target = 1 - team;
             ShowFloat(target, "莽撞 -" + hpDamage, new Color(1f, 0.35f, 0.3f, 1f));
-            if (hpDamage > 0) PlayHurt(target);
+            if (hpDamage > 0) PlayHurt(target,true);
             SetAnimTimer(effectDuration);
             RefreshAll();
         }
 
         public virtual void DebateAngerTimid(Debate debate, int team, int hpDamage, int stressDamage, int comboIndex)
         {
+            Present(team,Cue.StrongTopic,effectDuration);
             // 胆小的连续攻击同样打在对手身上（见 Debate.ComboAttack）
             int target = 1 - team;
             ShowFloat(target, "连打 -" + hpDamage, new Color(1f, 0.4f, 0.4f, 1f));
@@ -1473,6 +1572,7 @@ namespace Sango.Core.Debate
 
             int index = m_PendingCard;
             m_PendingCard = -1;
+            m_PendingCardTeam = -1;
             ClearHandSelection();
             SetAnimTimer(playCardDuration);
             return index;
@@ -1490,6 +1590,13 @@ namespace Sango.Core.Debate
                     m_PendingCritical = (int)DebateCritical.DebateCritical_HaveMercy;
             }
 
+            if (m_PendingCritical < 0 && criticalChoice != null &&
+                (criticalChoice.choiceDatas != criticalOptions ||
+                 (GameSystemManager.Instance.CurrentCommand == criticalChoice && !Window.Instance.IsOpen("window_choice"))))
+            {
+                ReleaseChoice();
+                m_PendingCritical = (int)DebateCritical.DebateCritical_HaveMercy;
+            }
             if (m_PendingCritical < 0)
             {
                 ShowHint("对手已被击溃，请选择：追击 / 留情");
@@ -1497,6 +1604,8 @@ namespace Sango.Core.Debate
             }
 
             int value = m_PendingCritical;
+            ReleaseChoice();
+            Present(team,value == (int)DebateCritical.DebateCritical_PushOn ? Cue.Push : Cue.Mercy,effectDuration);
             m_PendingCritical = -1;
             m_CriticalAsked = false;
 
@@ -1540,8 +1649,21 @@ namespace Sango.Core.Debate
                     call = () => m_PendingCritical = (int)DebateCritical.DebateCritical_PushOn
                 },
             };
+            criticalChoice = choice;
+            criticalOptions = choices;
             choice.Start(choices);
             return true;
+        }
+
+        void ReleaseChoice()
+        {
+            var choice = criticalChoice;
+            var options = criticalOptions;
+            criticalChoice = null;
+            criticalOptions = null;
+            if (choice == null || choice.choiceDatas != options) return;
+            choice.choiceDatas = null;
+            if (GameSystemManager.Instance.CurrentCommand == choice) choice.Back();
         }
 
         /// <summary>
@@ -1565,12 +1687,14 @@ namespace Sango.Core.Debate
         {
             if (m_Debate == null) return;
 
-            // 结算画面开着时中央文字归胜负标题所有，别被话题刷回去
-            if (topicText != null && !m_ResultOpen)
-                topicText.text = "话题：" + DebateGameSystem.TopicNameOf(m_Debate.CurrentTopic);
-
             // 话题名字图与话题特效的颜色都跟着当前话题走
             RefreshTopicLook();
+            if (topicText != null && !m_ResultOpen)
+            {
+                bool hasTitle = stage != null && topicLabel && topicLabel.isActiveAndEnabled &&
+                    topicLabel.sprite != null && topicLabel.sprite == TopicLabelSprite(m_Debate.CurrentTopic);
+                topicText.text = hasTitle ? "" : "话题：" + DebateGameSystem.TopicNameOf(m_Debate.CurrentTopic);
+            }
 
             RefreshSide(leftSide);
             RefreshSide(rightSide);
@@ -1677,6 +1801,7 @@ namespace Sango.Core.Debate
             // mp/eft_1 常驻气势；mp/eft_3（满怒特效）与激昂染色由 RefreshAngerLook 统一管（按 angerTimer）
 
             ApplyHead(side.head, person, 0);
+            stage?.SetHead(side.team, side.head);
         }
 
         /// <summary>刷新一张武将卡（头像 / 姓名 / 明细）</summary>
@@ -1701,6 +1826,8 @@ namespace Sango.Core.Debate
             }
 
             ApplyHead(card.head, person, cardHeadIconType);
+            stage?.SetPerson(card.team, person);
+            stage?.Level(card.team, c.hp, c.angerTimer > 0);
         }
 
         /// <summary>
@@ -1712,7 +1839,7 @@ namespace Sango.Core.Debate
         ///   · 其余 → 普通图，按住时由 Selectable 的 SpriteSwap 换成按下图。
         ///
         /// “归玩家操作”按 <see cref="Debate.Character.control"/> **逐侧**判定（与逻辑层等牌的口径一致），
-        /// 双方都由玩家操作时两侧都可点 —— 见下方 isPlayer 处的说明。
+        /// 双方都由玩家操作时，仅当前等待出牌的一侧响应点击。
         ///
         /// 排布：格子**一律显示**（没牌就写占位字）；**最后一格固定是「熟虑」**（见 BuildSlotOrder），
         /// 其余格子放这一合的手牌（话题牌在前、话术牌在后）。玩家点的是槽位，回给逻辑层的仍是真实的手牌下标。
@@ -1737,7 +1864,7 @@ namespace Sango.Core.Debate
             // 单挑的 CardDuelView 是按每一侧的 Duel.IsManual(team) 分别判定的（"左侧若也是玩家则同样可操作"），
             // 舌战这边漏了同一条；本文件头部注释本来也写的是"哪一侧归玩家点由 Character.control 决定"。
             bool isPlayer = c.control;
-            bool thisSideSelected = isPlayer && m_PendingCardTeam == team;
+            bool thisSideSelected = isPlayer && m_PendingCardTeam == team && m_PendingCard < 0;
 
             BuildSlotOrder(hand, c);
 
@@ -1775,7 +1902,7 @@ namespace Sango.Core.Debate
                         cell.label.text = rethinkCardName;
                         cell.label.color = canUse ? DefaultTextColor(cell.label) : DisabledCardTint;
                     }
-                    if (cell.toggle != null) cell.toggle.interactable = canUse && isPlayer;
+                    if (cell.toggle != null) cell.toggle.interactable = canUse && thisSideSelected;
                     if (cell.fx != null) cell.fx.SetActive(false);   // 熟虑没有话题，不亮"话题一致"特效
                     continue;
                 }
@@ -1808,7 +1935,7 @@ namespace Sango.Core.Debate
                         : (isPlayer || !hideOpponentCardNames) ? CardDisplayName(card) : HandCardLabel(card);
                     cell.label.color = usable && isPlayer ? DefaultTextColor(cell.label) : DisabledCardTint;
                 }
-                if (cell.toggle != null) cell.toggle.interactable = usable && isPlayer;
+                if (cell.toggle != null) cell.toggle.interactable = usable && thisSideSelected;
             }
 
             // 选中态（isOn）本类已不再用于显示，但保持同步，方便美术日后改回 sel 方案
@@ -2121,10 +2248,15 @@ namespace Sango.Core.Debate
         }
 
         /// <summary>受击表现：亮受击序列帧 + 抖一下 + 说一句受击台词</summary>
-        protected void PlayHurt(int team)
+        protected void PlayHurt(int team, bool heavy=false, float delay=.28f)
         {
-            PlayHitFx(team);
-            ShakeTeam(team);
+            Present(team,heavy ? Cue.HeavyHit : Cue.Hit, Mathf.Max(effectDuration,.65f),delay);
+            if (stage != null) SetAnimTimer(delay+Mathf.Max(effectDuration,.65f));
+            else
+            {
+                PlayHitFx(team);
+                ShakeTeam(team);
+            }
             SayRandom(team, HurtLines);
         }
 
@@ -2166,7 +2298,7 @@ namespace Sango.Core.Debate
         /// <param name="scale">字号缩放；&lt;= 0 时用 floatScale</param>
         protected void ShowFloatOn(AnimationText target, string text, Color color, float scale = 0f)
         {
-            if (target == null || string.IsNullOrEmpty(text)) return;
+            if (stage != null || target == null || string.IsNullOrEmpty(text)) return;
 
             PrepareFloat(target);
             target.flipY = false;            // false = 向上飘
@@ -2545,6 +2677,7 @@ namespace Sango.Core.Debate
         /// <summary>清掉所有台词（新开一局时用）</summary>
         protected void ClearDialogues()
         {
+            openingLinesAt=0;
             m_SayQueue.Clear();
             ClearDialogue(dialogueLeft);
             ClearDialogue(dialogueRight);
@@ -2747,7 +2880,7 @@ namespace Sango.Core.Debate
             // 但最多等到 resultRevealTimeout：超时就把台词收了直接揭晓，别把玩家卡在出不去的地方。
             if (AnyDialoguePlaying() || m_SayQueue.Count > 0)
             {
-                m_ResultWaitTimer -= Time.deltaTime;
+                m_ResultWaitTimer -= Time.unscaledDeltaTime;
                 if (m_ResultWaitTimer > 0f) return;
 
                 Sango.Log.Warning("舌战界面：收场对白超时未播完，直接揭晓结果并收起台词。");
@@ -2763,6 +2896,12 @@ namespace Sango.Core.Debate
         /// <summary>揭晓结果：中央文字改成胜负标题、亮胜负大字、亮「退出」按钮</summary>
         protected virtual void RevealResult(int stamp)
         {
+            if (m_Debate != null && (uint)m_Debate.CurrentWinner < 2)
+            {
+                int winner = m_Debate.CurrentWinner;
+                if (!m_Debate.GetCharacter(winner).control && m_Debate.GetCharacter(1 - winner).control)
+                    San11Sound.Play(169); // 527731 -> 526ED0
+            }
             if (m_Debate != null && topicText != null)
             {
                 int winner = m_Debate.CurrentWinner;
@@ -2772,6 +2911,7 @@ namespace Sango.Core.Debate
             ShowResultStampAnimated(stamp);
             SetOutVisible(true);
             ShowHint("点「退出」离开舌战");
+            if (!btnOut) OnCloseClick();
         }
 
         /// <summary>

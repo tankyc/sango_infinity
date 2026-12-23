@@ -62,13 +62,11 @@ namespace Sango
             while (instance_list.Count > 0)
             {
                 T node = instance_list.Dequeue();
-                if (node != null)
+                if (node != null && (!(node is UnityEngine.Object unityObject) || unityObject != null))
                 {
                     srcObject.OnCreate(ref node);
                     return node;
                 }
-                else
-                    useCount--;
             }
             RefreshLife();
             return srcObject.Create();
@@ -140,6 +138,7 @@ namespace Sango
     public class NodeInfo : MonoBehaviour
     {
         public object key;
+        internal bool recycled;
     }
 
     public class PoolManager : System<PoolManager>
@@ -148,6 +147,7 @@ namespace Sango
         {
             PoolManager manager;
             UnityEngine.Object srcObject;
+            internal bool ownsTemplate;
             public GameObjectPoolObject(PoolManager manager, UnityEngine.Object obj)
             {
                 this.manager = manager;
@@ -168,6 +168,8 @@ namespace Sango
 
             public void Destroy()
             {
+                if (ownsTemplate && srcObject != null)
+                    GameObject.Destroy(srcObject);
                 srcObject = null;
             }
 
@@ -238,7 +240,11 @@ namespace Sango
         {
             PoolNode<GameObject, GameObjectPoolObject> info;
             if (all_pools.TryGetValue(key, out info))
-                return info.Get();
+            {
+                var instance = info.Get();
+                if (instance != null && instance.TryGetComponent<NodeInfo>(out var node)) node.recycled = false;
+                return instance;
+            }
             return null;
         }
         public static GameObject Get(object key)
@@ -266,6 +272,15 @@ namespace Sango
         {
             return Instance._Add(key, customDesc, obj);
         }
+
+        // 动态生成的非激活模板由池持有，随池过期释放。不能销毁普通池的资源包原件。
+        public static void AddTemplate(object key, GameObject template)
+        {
+            var pool = Instance;
+            template.transform.SetParent(pool.poolNode.transform, false);
+            var source = new GameObjectPoolObject(pool, template) { ownsTemplate = true };
+            pool.all_pools.Add(key, new PoolNode<GameObject, GameObjectPoolObject>(key, null, source, 0));
+        }
         protected bool _Recycle(GameObject obj)
         {
             if (obj == null) return false;
@@ -275,10 +290,12 @@ namespace Sango
             // key 可能为 null（池对象创建后未登记 / 被外部清空）：
             // Dictionary.TryGetValue(null) 会抛 ArgumentNullException，而不是返回 false。
             if (nodeInfo.key == null) return false;
+            if (nodeInfo.recycled) return true;
 
             PoolNode<GameObject, GameObjectPoolObject> info;
             if (all_pools.TryGetValue(nodeInfo.key, out info))
             {
+                nodeInfo.recycled = true;
                 obj.transform.SetParent(poolNode.transform, false);
                 info.Recycle(obj);
                 return true;

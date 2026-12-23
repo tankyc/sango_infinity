@@ -1,0 +1,27 @@
+﻿{
+  "version": 1,
+  "mode": "patch",
+  "nodes": [
+    {"path":"","name":"AtlasResources","kind":"panel","pos":[0,0],"size":[622,46]},
+    {"path":"AtlasResources","name":"Resource0","kind":"panel","pos":[-212,0],"size":[204,46]},
+    {"path":"AtlasResources/Resource0","name":"Icon","kind":"image","pos":[-84,1],"size":[32,32],"sprite":"Assets/UI/AtlasTexture/4846-9/4846-9_43.png"},
+    {"path":"AtlasResources/Resource0","name":"Label","kind":"ui.label","pos":[-32,11],"size":[60,24],"text":"资金","fontSize":17,"textColor":"#B9D5D4","alignment":3},
+    {"path":"AtlasResources/Resource0","name":"Value","kind":"ui.label","pos":[-19,-11],"size":[86,26],"text":"3,680","fontSize":21,"textColor":"#FFEFCC","alignment":3},
+    {"path":"AtlasResources/Resource0","name":"Arrow","kind":"image","pos":[31,1],"size":[22,22],"sprite":"Assets/UI/AtlasTexture/4846-9/4846-9_41.png"},
+    {"path":"AtlasResources/Resource0","name":"Delta","kind":"ui.label","pos":[71,0],"size":[72,30],"text":"+240","fontSize":17,"textColor":"#9EE5BE","alignment":4},
+    {"path":"AtlasResources/Resource0","name":"Edge","kind":"image","pos":[105,0],"size":[1,33],"color":"#84AFA955"},
+    {"path":"AtlasResources","name":"Resource1","kind":"panel","pos":[0,0],"size":[204,46]},
+    {"path":"AtlasResources/Resource1","name":"Icon","kind":"image","pos":[-84,1],"size":[32,32],"sprite":"Assets/UI/AtlasTexture/4846-9/4846-9_48.png"},
+    {"path":"AtlasResources/Resource1","name":"Label","kind":"ui.label","pos":[-32,11],"size":[60,24],"text":"兵粮","fontSize":17,"textColor":"#B9D5D4","alignment":3},
+    {"path":"AtlasResources/Resource1","name":"Value","kind":"ui.label","pos":[-19,-11],"size":[86,26],"text":"12,500","fontSize":21,"textColor":"#FFEFCC","alignment":3},
+    {"path":"AtlasResources/Resource1","name":"Arrow","kind":"image","pos":[31,1],"size":[22,22],"sprite":"Assets/UI/AtlasTexture/4846-9/4846-9_42.png"},
+    {"path":"AtlasResources/Resource1","name":"Delta","kind":"ui.label","pos":[71,0],"size":[72,30],"text":"−960","fontSize":17,"textColor":"#FFAA86","alignment":4},
+    {"path":"AtlasResources/Resource1","name":"Edge","kind":"image","pos":[105,0],"size":[1,33],"color":"#84AFA955"},
+    {"path":"AtlasResources","name":"Resource2","kind":"panel","pos":[212,0],"size":[204,46]},
+    {"path":"AtlasResources/Resource2","name":"Icon","kind":"image","pos":[-84,1],"size":[32,32],"sprite":"Assets/UI/AtlasTexture/4846-9/4846-9_49.png"},
+    {"path":"AtlasResources/Resource2","name":"Label","kind":"ui.label","pos":[-32,11],"size":[60,24],"text":"军马","fontSize":17,"textColor":"#B9D5D4","alignment":3},
+    {"path":"AtlasResources/Resource2","name":"Value","kind":"ui.label","pos":[-19,-11],"size":[86,26],"text":"1,260","fontSize":21,"textColor":"#FFEFCC","alignment":3},
+    {"path":"AtlasResources/Resource2","name":"Arrow","kind":"image","pos":[31,1],"size":[22,22],"sprite":"Assets/UI/AtlasTexture/4846-9/4846-9_41.png"},
+    {"path":"AtlasResources/Resource2","name":"Delta","kind":"ui.label","pos":[71,0],"size":[72,30],"text":"+80","fontSize":17,"textColor":"#9EE5BE","alignment":4}
+  ]
+}

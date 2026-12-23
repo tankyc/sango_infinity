@@ -10,6 +10,22 @@ namespace Sango
         public Action OnCloseAction;
         protected UnityEngine.Canvas[] panels;
         public bool IsOpen { get; set; }
+        int openVersion;
+
+        // 等待者只跟踪这一次打开。关闭后复用同一实例也不能让旧演出继续等待。
+        public readonly struct OpenSession
+        {
+            readonly UGUIWindow window;
+            readonly int version;
+
+            public OpenSession(UGUIWindow window)
+            {
+                this.window = window;
+                version = window != null ? window.openVersion : 0;
+            }
+
+            public bool IsOpen => window != null && window.IsOpen && version == window.openVersion;
+        }
         protected virtual void Awake()
         {
         }
@@ -126,6 +142,7 @@ namespace Sango
 
         public virtual void Open()
         {
+            openVersion++;
             IsOpen = true;
             //if (!this.gameObject.activeInHierarchy)
             {
@@ -136,6 +153,7 @@ namespace Sango
 
         public virtual void Open(params object[] objects)
         {
+            openVersion++;
             IsOpen = true;
             if (!this.gameObject.activeInHierarchy)
             {
@@ -161,12 +179,10 @@ namespace Sango
 
         public virtual void Close()
         {
-            if (this.gameObject.activeInHierarchy)
-            {
-                this.gameObject.SetActive(false);
-            }
-            OnClose();
+            // OnClose 可能立刻重开同一窗口，不能在回调后再覆盖它的状态。
             IsOpen = false;
+            if (gameObject.activeInHierarchy) gameObject.SetActive(false);
+            OnClose();
         }
 
         public virtual void Refresh()

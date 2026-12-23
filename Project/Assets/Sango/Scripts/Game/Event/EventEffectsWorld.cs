@@ -21,7 +21,7 @@ namespace Sango.Core.Event
     /// 给势力增加技巧点。
     /// 数值建议走 GainPlace 键（EventTechniquePointCommon / Major），不要写死。
     /// </summary>
-    [EventEffectMeta("势力加技巧点", "给指定势力增加技巧点（数值建议走 GainPlace 键）", "Slot", "Value")]
+    [EventEffectMeta("势力加技巧点", "按剧本倍率结算技巧点，可用 ResultVar 保存实际增量", "Slot", "Value", "ResultVar")]
     public class ForceAddTechniquePointEffect : EventEffectBase
     {
         /// <summary>执行</summary>
@@ -37,10 +37,10 @@ namespace Sango.Core.Event
             }
 
             int value = EvalInt("Value", context);
-            if (value == 0) return true;
-
-            force.GainTechniquePoint(value);
-            Log.Info($"事件：{force.Name} 技巧点 +{value}");
+            int gained = value == 0 ? 0 : force.GainTechniquePoint(value);
+            string key = GetString("ResultVar");
+            if (!string.IsNullOrEmpty(key)) context.SetVar(key, gained);
+            Log.Info($"事件：{force.Name} 技巧点变化 {gained}");
             return true;
         }
     }

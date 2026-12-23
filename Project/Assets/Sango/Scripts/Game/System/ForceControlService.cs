@@ -164,9 +164,14 @@ namespace Sango.Core
                 return false;
             }
 
-            // 存档载体先落到目标状态：数组才是读档时重建控制权的依据（Force.IsPlayer 不入档）。
-            // 运行时 bool 什么时候跟上，取决于下面的"生效时机"。
             SyncPlayerForceList(scenario, force.Id, playerControlled);
+            // 撤销尚未生效的移交时只清意图。不能结束 AI 正在执行的回合，
+            // 也不能让过期的请求在下轮重新夺回控制权。
+            if (force.pendingPlayerControl >= 0 && force.IsPlayer == playerControlled)
+            {
+                force.pendingPlayerControl = -1;
+                return true;
+            }
 
             if (scenario.CurRunForce == force && !force.ActionOver)
             {
@@ -190,6 +195,7 @@ namespace Sango.Core
             // 该势力本回合还没轮到（或已行动完）：干净状态，当场生效。
             // 此时 CurRunForce 一定不是它，所以"结束回合按钮 / 玩家信息面板"这些跟随当前行动势力的
             // 界面控件不需要额外刷一遍 —— 等轮到它时 OnForceTurnStart 会按新归属自己刷新。
+            force.pendingPlayerControl = -1;
             force.IsPlayer = playerControlled;
             FogSystem.Instance?.OnVariablesChanged();
 

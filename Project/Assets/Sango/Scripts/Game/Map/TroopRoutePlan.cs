@@ -155,7 +155,13 @@ namespace Sango.Core
                 int idx;
                 if (!lookup.TryGetValue(cell, out idx))
                     continue;
-                if (idx < cursor || idx <= bestIndex)
+                if (idx < cursor)
+                    continue;
+                // 城际缓存由所有部队共享，不带免疫状态。仅在本回合走廊碰到毒泉时，
+                // 交回 TryMoveToCell 的限额 A*，让这支部队绕行，不改写共用路线。
+                if (cell != troop.cell && PathAlignment.PoisonPenalty(troop, cell) > 0)
+                    return false;
+                if (idx <= bestIndex)
                     continue;
                 bestIndex = idx;
                 bestCell = cell;

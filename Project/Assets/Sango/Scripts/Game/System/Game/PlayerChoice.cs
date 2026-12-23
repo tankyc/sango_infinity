@@ -1,7 +1,7 @@
 ﻿namespace Sango.Core
 {
     /// <summary>
-    /// 城池治安系统逻辑
+    /// 选择窗口的命令与回调。
     /// </summary>
     [GameSystem]
     public class PlayerChoice : GameSystem
@@ -24,39 +24,29 @@
         public override void OnEnter()
         {
             base.OnEnter();
-            Window.Instance.Open(windowName, this);
             selectIndex = 0;
+            Window.Instance.Open(windowName, this);
         }
 
         public override void OnDestroy()
         {
             base.OnDestroy();
-            Window.Instance.Close(windowName);
-
-            if (choiceDatas == null || choiceDatas.Length == 0)
-                return;
-
-            ChoiceData data = choiceDatas[selectIndex];
-            data.call?.Invoke();
+            // 关闭或选择回调可能同步开启下一组选项。在回调前摘下本次状态。
+            var choices = choiceDatas;
+            int index = selectIndex;
             choiceDatas = null;
+            selectIndex = 0;
+            Window.Instance.Close(windowName);
+            if (choices != null && index >= 0 && index < choices.Length)
+                choices[index].call?.Invoke();
         }
 
         public void OnPlayerChoose(int index)
         {
-            if (choiceDatas == null || index < 0 || index >= choiceDatas.Length)
-            {
-                Back();
-                return;
-            }
+            if (choiceDatas == null || index < 0 || index >= choiceDatas.Length) return;
             selectIndex = index;
+            // Back 同步调用 OnDestroy，由它唯一消费本次回调。
             Back();
-
-            if (choiceDatas == null || choiceDatas.Length == 0)
-                return;
-
-            ChoiceData data = choiceDatas[index];
-            data.call?.Invoke();
-            choiceDatas = null;
         }
 
         public override void HandleEvent(CommandEventType eventType, Cell cell, UnityEngine.Vector3 clickPosition, bool isOverUI)

@@ -89,7 +89,7 @@ Shader "Sango/building_height_blend" {
 				ZWrite On
 				ZTest LEqual
 				ColorMask 0
-				Cull[_Cull]
+				Cull Back
 
 				HLSLPROGRAM
 				#pragma exclude_renderers xbox360 ps3 

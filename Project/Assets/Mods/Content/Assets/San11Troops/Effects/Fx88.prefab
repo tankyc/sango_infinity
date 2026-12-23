@@ -1,0 +1,50 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &879207744591249966
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1610487470640582222}
+  - component: {fileID: 8253617121863377479}
+  m_Layer: 0
+  m_Name: Fx88
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1610487470640582222
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 879207744591249966}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &8253617121863377479
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 879207744591249966}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4bd87a55ace7f734ab3f27c42f62068b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  number: 88
+  frames: {fileID: 4900000, guid: 46eeabc0348d9e64c9df2204bef21114, type: 3}
+  starts: 0100000001000000120000002a000000420000006800000095000000c2000000ef0000002c01000070010000b4010000060200005f020000b8020000110300007b030000ec0300005c040000da0400005c050000d905000055060000dd0600006c070000fb0700008908000021090000be090000580a0000fe0a0000a80b0000500c0000f50c0000a60d00005b0e00000d0f0000ca0f00008710000042110000fb110000b81200007a1300003a140000f7140000b81500007d16000041170000fd170000b418000063190000111a0000b71a0000531b0000ee1b00007f1c00000d1d0000921d0000151e00008f1e0000001f00006f1f0000dc1f0000412000009c200000f5200000462100008f210000d82100001f2200006022000099220000d22200000423000036230000602300008a230000ae230000cc230000ea2300000824000020240000322400004424000056240000622400006e2400007a240000862400008c24000092240000982400009e240000
+  duration: 1.5333333

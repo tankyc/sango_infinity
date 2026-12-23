@@ -110,7 +110,11 @@ namespace Sango.Core.Action
                         if (troop == null || !troop.IsAlive)
                             continue;
 
+                        int oldMorale = troop.morale;
                         troop.ChangeMorale(value);
+                        if (troop.morale > oldMorale && building.BuildingType?.kind == (int)BuildingKindType.BandTower &&
+                            troop.Render?.IsEffectVisible() == true)
+                            San11.San11Sound.Play(67);
                         Sango.Log.Info($"{Building.BelongForce?.Name}的[{Building.Name}] 对 {troop.Name} 恢复 {value} 气力:, 目标剩余气力: {troop.morale}");
                     }
 

@@ -2,6 +2,7 @@
 
 using Sango.Core;
 using Sango.Loader;
+using Sango.UI;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -78,6 +79,27 @@ namespace Sango
             public WindowInterface instance;
         }
         Dictionary<string, WindowInfo> windowMap = new Dictionary<string, WindowInfo>();
+        JsonWindowCatalog layouts = new JsonWindowCatalog();
+        readonly HashSet<string> staleLayouts = new HashSet<string>();
+        readonly HashSet<string> retiredLayouts = new HashSet<string>();
+
+        public void ReloadLayouts(List<Mod.Mod> enabled)
+        {
+            var next = new JsonWindowCatalog();
+            next.AddRoot(Path.ContentRootPath);
+            if (enabled != null)
+                foreach (var mod in enabled) next.AddRoot(mod.ModDir);
+            // 只有确实由 create 新建且已停用的窗口才跳过资源包查找。
+            layouts.CollectStandalone(retiredLayouts);
+            retiredLayouts.RemoveWhere(next.Contains);
+            foreach (var pair in windowMap)
+                if (pair.Value.instance != null && (layouts.Contains(pair.Key) || next.Contains(pair.Key)))
+                    staleLayouts.Add(pair.Key);
+            layouts = next;
+            layouts.Prefetch("window_start");
+        }
+
+        public void PrefetchLayout(string name) => layouts.Prefetch(name);
 
         public delegate Window CreateFunc(string pkgName, string resName);
         Dictionary<string, CreateFunc> CreateMap = new Dictionary<string, CreateFunc>();
@@ -192,102 +214,63 @@ namespace Sango
 
         public WindowInterface CreateNewWindow(string windowName)
         {
-            UnityEngine.GameObject uguiWinObj = PoolManager.Create($"Assets/UI/Prefab/{windowName}.prefab");
-            if (uguiWinObj != null)
-            {
-                uguiWinObj.name = windowName;
-                //Canvas canvas = uguiWinObj.GetComponent<Canvas>();
-                //if (canvas != null)
-                //{
-                //    canvas.renderMode = RenderMode.ScreenSpaceCamera;
-                //    canvas.worldCamera = Sango.Core.Game.Instance.UICamera;
-                //}
-                uguiWinObj.transform.SetParent(Sango.Core.Game.Instance.UIRoot, false);
-
-                GameSetting.Instance.UpdateTargetGameObject(uguiWinObj);
-
-                UGUIWindow uGUIWindow = uguiWinObj.GetComponent<UGUIWindow>();
-                if (uGUIWindow == null)
-                    uGUIWindow = uguiWinObj.AddComponent<UGUIWindow>();
-                uGUIWindow.OnCloseAction = () =>
-                {
-                    PoolManager.Recycle(uguiWinObj);
-                };
-                uguiWinObj.transform.SetAsLastSibling();
-                WindowInfo info = new WindowInfo()
-                {
-                    name = windowName,
-                    packageName = null,
-                    resName = null,
-                    scriptName = null,
-                    instance = new WindowInterface() { ugui_instance = uGUIWindow }
-                };
-                return info.instance;
-            }
-            return null;
+            if (retiredLayouts.Contains(windowName)) return null;
+            var obj = layouts.Create(windowName, true);
+            bool prepared = obj != null;
+            if (!prepared) obj = PoolManager.Create($"Assets/UI/Prefab/{windowName}.prefab");
+            if (!obj) return null;
+            var instance = Attach(windowName, obj, prepared);
+            instance.ugui_instance.OnCloseAction = () => PoolManager.Recycle(obj);
+            obj.transform.SetAsLastSibling();
+            return instance;
         }
+
+        static WindowInterface Attach(string name, GameObject obj, bool prepared)
+        {
+            obj.name = name;
+            obj.transform.SetParent(Game.Instance.UIRoot, false);
+            if (!prepared)
+            {
+                GameSetting.Instance.UpdateTargetGameObject(obj);
+                UIControlSound.BindWindow(obj);
+            }
+            if (!obj.TryGetComponent<UGUIWindow>(out var window)) window = obj.AddComponent<UGUIWindow>();
+            return new WindowInterface { ugui_instance = window };
+        }
+
         public WindowInterface CreateWindow(string windowName)
         {
-            WindowInfo info;
-            if (!windowMap.TryGetValue(windowName, out info))
-            //if (windowMap.TryGetValue(windowName, out info))
-            //{
-            //    if (info.instance == null)
-            //    {
-            //        FairyGUI.Window win = new FairyGUI.Window();
-            //        win.contentPane = UILoader.CreateObject(info.packageName, info.resName) as FairyGUI.GComponent;
-            //        LuaTable table = FindPeerTable(info);
-            //        if (table != null)
-            //            win.SetLuaPeer(table);
-            //        info.instance = new WindowInterface() { fgui_instance = win };
-            //        windowMap[windowName] = info;
-            //        Sango.Core.Event.OnWindowCreate?.Invoke(windowName, info.instance);
-            //    }
-            //}
-            //else
+            if (windowMap.TryGetValue(windowName, out var info))
             {
-                UnityEngine.Object winObj = ObjectLoader.LoadObject<UnityEngine.GameObject>($"Assets/UI/Prefab/{windowName}.prefab");
-                if (winObj != null)
-                {
-                    GameObject uguiWinObj = GameObject.Instantiate(winObj) as GameObject;
-                    if (uguiWinObj != null)
-                    {
-                        uguiWinObj.name = windowName;
-                        //Canvas canvas = uguiWinObj.GetComponent<Canvas>();
-                        //if (canvas != null)
-                        //{
-                        //    canvas.renderMode = RenderMode.ScreenSpaceCamera;
-                        //    canvas.worldCamera = Sango.Core.Game.Instance.UICamera;
-                        //}
-                        uguiWinObj.transform.SetParent(Sango.Core.Game.Instance.UIRoot, false);
-
-                        GameSetting.Instance.UpdateTargetGameObject(uguiWinObj);
-
-                        UGUIWindow uGUIWindow = uguiWinObj.GetComponent<UGUIWindow>();
-                        if (uGUIWindow == null)
-                            uGUIWindow = uguiWinObj.AddComponent<UGUIWindow>();
-
-                        //uguiWinObj.transform.SetParent(Game.Game.Instance.rootGameObject.transform, false);
-                        WindowInfo info1 = new WindowInfo()
-                        {
-                            name = windowName,
-                            packageName = null,
-                            resName = null,
-                            scriptName = null,
-                            instance = new WindowInterface() { ugui_instance = uGUIWindow }
-                        };
-                        windowMap.Add(windowName, info1);
-                        return info1.instance;
-                    }
-                }
+                // 重新登记模组时，不打断尚在显示的对话。关闭后再换用新布局。
+                if (staleLayouts.Count == 0 || !staleLayouts.Contains(windowName)) return info.instance;
+                var old = info.instance?.ugui_instance;
+                if (old && old.IsOpen) return info.instance;
+                if (old) GameObject.Destroy(old.gameObject);
+                windowMap.Remove(windowName);
+                staleLayouts.Remove(windowName);
             }
 
-            return info.instance;
+            if (retiredLayouts.Contains(windowName)) return null;
+            if (windowName == "window_loading") layouts.Prefetch("window_game");
+            var obj = layouts.Create(windowName);
+            if (!obj)
+            {
+                var prefab = ObjectLoader.LoadObject<GameObject>($"Assets/UI/Prefab/{windowName}.prefab");
+                if (!prefab) return null;
+                obj = GameObject.Instantiate(prefab);
+            }
+
+            var instance = Attach(windowName, obj, false);
+            windowMap.Add(windowName, new WindowInfo { name = windowName, instance = instance });
+            return instance;
         }
 
         public void Init(int screenX, int screenY)
         {
-            //GRoot.inst.SetContentScaleFactor(screenX, screenY);
+            // 移动端控制台和编辑器也有直接放在 Game 场景里的按钮。
+            var root = Game.Instance.UIRoot;
+            if (root) UIControlSound.BindWindow(root.gameObject);
         }
 
         public WindowInterface Open(string windowName)
@@ -451,6 +434,7 @@ namespace Sango
                 }
             }
             windowMap.Clear();
+            staleLayouts.Clear();
         }
 
 

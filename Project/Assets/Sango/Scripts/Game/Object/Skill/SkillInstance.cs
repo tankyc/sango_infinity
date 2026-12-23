@@ -182,6 +182,7 @@ namespace Sango.Core
         protected SkillVisualizer skillVisualizer;
         public int tempCriticalFactor;
         public int tempSuccessFactor;
+        internal bool StrategyBlocked { get; private set; }
 
         /// <summary>
         /// 本次出手的唯一序号（一次普攻 / 一次战法，含它的多段演出与多目标）。
@@ -1002,6 +1003,7 @@ namespace Sango.Core
         public bool CheckSuccess(Cell spellCell)
         {
             tempSuccessFactor = 1;
+            StrategyBlocked = false;
 
             // 普通攻击,必中
             if (IsNormal()) return true;
@@ -1021,6 +1023,7 @@ namespace Sango.Core
             }
             else if (baseSuccessRate <= -100)
             {
+                StrategyBlocked = IsStrategy();
                 tempSuccessFactor = 0;
                 return false;
             }
@@ -1125,11 +1128,20 @@ namespace Sango.Core
         const int DemonSkillId = 30;
         const float DemonEffectDelay = 3.3f;
         const float DemonSkillOverTime = 4.5f;
+        bool spellSoundPlayed;
 
         public bool UpdateRender(Cell spellCell, Scenario scenario, float time, System.Action action)
         {
+            TroopCast unused = null;
+            return UpdateRender(spellCell, scenario, time, action, ref unused, false, false);
+        }
+
+        internal bool UpdateRender(Cell spellCell, Scenario scenario, float time, System.Action action,
+            ref TroopCast playback, bool critical, bool mapVisuals = true)
+        {
             if (time <= 0f)
             {
+                spellSoundPlayed = false;
                 master.FaceTo(spellCell);
                 tempTimelineCellList.Clear();
                 // 传 true：概率波及（连环）要在这里先掷骰，Action 结算时复用同一份快照，
@@ -1142,7 +1154,7 @@ namespace Sango.Core
                     timelineInstance.Reset();
                 }
 
-                if (master.Render.IsVisible())
+                if (timelineInstance != null && master.Render.IsVisible())
                 {
                     GameMedia.Instance.PlaySfx(skill.actionSound);
                 }
@@ -1163,8 +1175,34 @@ namespace Sango.Core
                 // 传统处理方式（兼容旧技能）
                 if (time <= 0f)
                 {
-                    // 播放技能视觉效果
-                    PlaySkillVisual(master, spellCell, tempTimelineCellList);
+                    if (mapVisuals && playback == null)
+                    {
+                        playback = TroopCast.Begin(this, spellCell, tempTimelineCellList, critical);
+                        if (playback != null)
+                            master.Render.SetSmokeShow(false);
+                    }
+                    if (playback == null)
+                    {
+                        if (master.Render.IsVisible())
+                            GameMedia.Instance.PlaySfx(skill.actionSound);
+                        if (mapVisuals && IsStrategy() && master.Render.IsEffectVisible())
+                            San11.San11Sound.Play(San11.San11Sound.StrategyAttack((StrategyType)skill.strategyType));
+                        if (mapVisuals && master.IsPlayerControl && master.Render.IsEffectVisible())
+                        {
+                            if (skill.Id == ThunderSkillId) San11.San11Sound.Play(121);
+                            if (skill.Id == DemonSkillId) San11.San11Sound.Play(120);
+                        }
+                        PlaySkillVisual(master, spellCell, tempTimelineCellList);
+                    }
+                }
+                // Match the start delays of 522 and 524 in SkillVisualizer. Advancing
+                // the active cast owns this sound, so skipping cannot leave a timer.
+                if (mapVisuals && !spellSoundPlayed &&
+                    (skill.Id == ThunderSkillId && time >= 2.15f || skill.Id == DemonSkillId && time >= 1.475f))
+                {
+                    spellSoundPlayed = true;
+                    if (master.Render.IsEffectVisible())
+                        San11.San11Sound.Play(skill.Id == ThunderSkillId ? 85 : 81);
                 }
                 if (skill.Id == ThunderSkillId)
                 {
@@ -1189,8 +1227,11 @@ namespace Sango.Core
                 }
                 else
                 {
+                    playback?.AdvanceSound(time, skill.actionSound);
                     if (time > 1.2f)
                         action();
+                    // Apply the visual offset after the original action has committed the actual cells.
+                    playback?.Sample(time, Camera.main);
                     if (time > 2.5f)
                     {
                         master.Render.SetAniShow(0);

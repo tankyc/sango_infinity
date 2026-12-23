@@ -1,0 +1,50 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &6164289708697385911
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 5770561600195533030}
+  - component: {fileID: 1444937100278136534}
+  m_Layer: 0
+  m_Name: Fx51
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &5770561600195533030
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6164289708697385911}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1444937100278136534
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6164289708697385911}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4bd87a55ace7f734ab3f27c42f62068b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  number: 51
+  frames: {fileID: 4900000, guid: 0f47a3e3689ba9c47af0cc89b2452ffa, type: 3}
+  starts: 010000001600000033000000500000006d0000008a000000a7000000c4000000de000000f50000000c0100002101000034010000470100005a0100006d010000800100008f0100009e010000ac010000ba010000c9010000d8010000e7010000f60100000602000016020000270200003f02000057020000790200009b020000bc020000dd020000150300004d03000087030000df030000370400008d0400000105000075050000e60500007706000008070000990700002a080000bb0800004c090000dd0900006c0a0000fa0a0000880b0000150c0000a20c00002e0d0000ba0d0000430e0000cb0e0000530f0000da0f00005d100000de10000051110000c01100002a12000091120000f412000055130000b113000008140000581400009c140000d4140000ff14000020150000371500004715000050150000571500005b1500005c1500005d1500005e150000
+  duration: 1.3833333

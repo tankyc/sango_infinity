@@ -110,7 +110,7 @@ namespace Sango.Core.Event
         /// 必须写成 System.Action：本文件在 Sango.Core.Event 下，
         /// 而 Sango.Core 里有一个 Action **命名空间**，写裸 Action 会被解析成命名空间（CS0118）。
         /// </summary>
-        System.Action onFinished;
+        System.Action<bool> onFinished;
 
         /// <summary>本事件累计收集到的"结果情报"消息</summary>
         readonly List<string> resultMessages = new List<string>();
@@ -118,8 +118,8 @@ namespace Sango.Core.Event
         /// <summary>是否正在播放事件</summary>
         public bool IsRunning { get { return Context != null; } }
 
-        /// <summary>当前是否卡在等待外部输入（调试面板用）</summary>
-        public bool IsWaiting { get { return waiting; } }
+        /// <summary>当前是否正在等待计时结束或外部输入（调试面板用）</summary>
+        public bool IsWaiting { get { return waiting || waitTimer > 0f; } }
 
         /// <summary>当前指令下标（调试面板用）</summary>
         public int ProgramCounter { get { return pc; } }
@@ -137,6 +137,9 @@ namespace Sango.Core.Event
         /// <param name="finished">播放结束回调（正常结束与中止都会调用一次）</param>
         /// <returns>是否成功开始播放</returns>
         public bool Play(EventDefinition definition, EventContext context, System.Action finished)
+            => PlayWithResult(definition, context, _ => finished?.Invoke());
+
+        internal bool PlayWithResult(EventDefinition definition, EventContext context, System.Action<bool> finished)
         {
             if (definition == null || context == null) return false;
 
@@ -148,6 +151,7 @@ namespace Sango.Core.Event
             }
 
             Context = context;
+            skipPresentation = definition.Level == EventLevel.Silent;
             stages = definition.Stages;
             pc = 0;
             waiting = false;
@@ -344,19 +348,8 @@ namespace Sango.Core.Event
         /// </summary>
         bool waitingDuel;
 
-        /// <summary>
-        /// 图文演出窗口已关闭，等下一帧再续播。
-        /// 不直接在窗口的 OnClose 回调里续播：那是 UGUIWindow.Close() 内部触发的，
-        /// 它执行完 OnClose() 后还有一句 IsOpen = false，会把"重入后新打开的状态"覆盖掉。
-        /// </summary>
-        bool pictureClosedPending;
-
-        /// <summary>
-        /// Window 指令打开的窗口被玩家关闭，等下一帧再续播。
-        /// 与 pictureClosedPending 同理：关闭动作发生在 UGUIWindow.Close() 内部，
-        /// 同步续播会把新打开的状态覆盖掉。
-        /// </summary>
-        bool windowClosedPending;
+        // 在下一次 Update 查看原窗口是否仍开着，不覆盖其他系统的关闭回调。
+        UGUIWindow.OpenSession? waitingWindow;
 
         /// <summary>
         /// 结局界面（window_ending）的剩余展示时长（秒）。&gt;0 表示正在展示。
@@ -370,25 +363,24 @@ namespace Sango.Core.Event
         /// </summary>
         float endingCountdown;
 
+        // 在正常游戏中跟随镜头和战斗的游戏时钟。暂停时仍让事件计时，
+        // 并限制切换窗口、切回前台后的首帧步长。
+        static float StageDeltaTime => UnityEngine.Time.timeScale > 0f
+            ? UnityEngine.Time.deltaTime
+            : UnityEngine.Mathf.Min(UnityEngine.Time.unscaledDeltaTime, UnityEngine.Time.maximumDeltaTime);
+
         /// <summary>每帧驱动：等待结束后继续推进指令流</summary>
         public override void Update()
         {
             if (Context == null) return;
             if (aborted) { Finish(false, "已中止"); return; }
 
-            // 图文窗口关闭后的续播（推迟一帧，理由见 pictureClosedPending 的注释）
-            if (pictureClosedPending)
+            if (strike != null) { UpdateBattle(); return; }
+            if (waitingWindow.HasValue)
             {
-                pictureClosedPending = false;
-                SetWaiting(false);
-                Step();
-                return;
-            }
-
-            // Window 指令打开的窗口关闭后的续播（同样推迟一帧）
-            if (windowClosedPending)
-            {
-                windowClosedPending = false;
+                if (waitingWindow.Value.IsOpen) return;
+                waitingWindow = null;
+                activePicture = null;
                 SetWaiting(false);
                 Step();
                 return;
@@ -412,7 +404,7 @@ namespace Sango.Core.Event
             // 必须排在 waiting 判断之前 —— 展示期间事件刻意保持 waiting，不会再有指令推进。
             if (endingCountdown > 0f)
             {
-                endingCountdown -= UnityEngine.Time.deltaTime;
+                endingCountdown -= UnityEngine.Time.unscaledDeltaTime;
                 if (endingCountdown <= 0f)
                 {
                     endingCountdown = 0f;
@@ -424,10 +416,10 @@ namespace Sango.Core.Event
             // 等待对话框 / 选择肢
             if (waiting) return;
 
-            // Wait 指令倒计时
+            // 事件可能在剧本暂停期间播放。
             if (waitTimer > 0f)
             {
-                waitTimer -= UnityEngine.Time.deltaTime;
+                waitTimer -= StageDeltaTime;
                 if (waitTimer > 0f) return;
                 waitTimer = 0f;
             }
@@ -527,10 +519,8 @@ namespace Sango.Core.Event
             }
             catch (Exception e)
             {
-                Log.Error($"事件 {Context.definition} 的指令 {stage.Op} 执行异常（已跳过）：{e.Message}\n{e.StackTrace}");
-
-                // 异常时不回退 pc，避免同一条指令反复抛异常形成死循环
-                if (pc <= before) pc = before + 1;
+                Log.Error($"事件 {Context?.definition} 的指令 {stage.Op} 执行异常：{e}");
+                if (Context != null) Abort("指令执行异常");
             }
 
             if (debugLog && Context != null)
@@ -599,8 +589,8 @@ namespace Sango.Core.Event
         /// <param name="seconds">秒数</param>
         internal void SetWaitTimer(float seconds)
         {
+            // waiting 只能由外部回调解除。计时等待由 Update 递减，Step 自行检查 waitTimer。
             waitTimer = seconds;
-            waiting = seconds > 0f;
         }
 
         /// <summary>追加一条结果情报</summary>
@@ -620,13 +610,15 @@ namespace Sango.Core.Event
             if (Context == null) return;
 
             EventDefinition definition = Context.definition;
-            System.Action callback = onFinished;
+            var callback = onFinished;
 
             Log.Info($"事件结束：{definition}（{(success ? "正常" : "中止")}，{reason}）");
 
             // 演出结束把镜头还给玩家（Camera 指令 Persist=true 时跳过）
-            RestoreCameraState();
+            try { RestoreCameraState(); }
+            catch (Exception e) { Log.Warning($"事件结束时恢复镜头失败：{e.Message}"); }
 
+            ReleasePresentation();
             // 先清状态再回调：回调里可能立刻启动下一个事件
             Context = null;
             stages = null;
@@ -635,10 +627,10 @@ namespace Sango.Core.Event
             waitTimer = 0f;
             aborted = false;
             onFinished = null;
+            endingCountdown = 0f;
             skipPresentation = false;
             waitingDuel = false;
-            pictureClosedPending = false;
-            windowClosedPending = false;
+            waitingWindow = null;
             callStack.Clear();
 
             // 退出系统栈。
@@ -646,9 +638,8 @@ namespace Sango.Core.Event
             // （例如一个尚未关闭的选择肢系统），就会把别人弹掉而自己留在栈里，
             // 导致事件系统永远卡在"播放中"。Back(this) 精确移除自己。
             // 这里 Context 已置空，因此 OnDestroy 不会再做一次业务收尾。
-            GameSystemManager.Instance.Back(this);
-
-            callback?.Invoke();
+            try { GameSystemManager.Instance.Back(this); }
+            finally { callback?.Invoke(success); }
         }
 
         /// <summary>
@@ -680,7 +671,8 @@ namespace Sango.Core.Event
             {
                 Log.Warning($"事件 {Context.definition} 被外部中断（可能是读档或回主菜单）");
 
-                System.Action callback = onFinished;
+                var callback = onFinished;
+                ReleasePresentation();
                 Context = null;
                 stages = null;
                 pc = 0;
@@ -688,19 +680,20 @@ namespace Sango.Core.Event
                 waitTimer = 0f;
                 aborted = false;
                 onFinished = null;
+                endingCountdown = 0f;
                 skipPresentation = false;
                 waitingDuel = false;
-                pictureClosedPending = false;
-                windowClosedPending = false;
+                waitingWindow = null;
                 callStack.Clear();
 
-                callback?.Invoke();
+                callback?.Invoke(false);
             }
         }
 
         /// <summary>清空运行期状态（读档 / 回主菜单时由 ScenarioEventManager 调用）</summary>
         public override void Clear()
         {
+            ReleasePresentation();
             Context = null;
             stages = null;
             pc = 0;
@@ -708,10 +701,10 @@ namespace Sango.Core.Event
             waitTimer = 0f;
             aborted = false;
             onFinished = null;
+            endingCountdown = 0f;
             skipPresentation = false;
             waitingDuel = false;
-            pictureClosedPending = false;
-            windowClosedPending = false;
+            waitingWindow = null;
             callStack.Clear();
             resultMessages.Clear();
             labels?.Clear();

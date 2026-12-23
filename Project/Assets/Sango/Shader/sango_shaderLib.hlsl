@@ -2,6 +2,9 @@
 #define SANGO_SHADER_LIB
 
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+#if SANGO_WATER
+    #include "PoisonSpringWater.hlsl"
+#endif
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/SurfaceData.hlsl"
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Packing.hlsl"
 half4 SampleAlbedoAlpha(float2 uv, TEXTURE2D_PARAM(albedoAlphaMap, sampler_albedoAlphaMap))
@@ -84,6 +87,11 @@ float _TextFactor;
 // 文字图集的 scale/offset（Unity 会随材质的 SetTextureScale/Offset("_TextTex") 自动维护）。
 // 同样必须在 CBUFFER 内，否则又会把 flag_urp 踢出 SRP Batcher。
 float4 _TextTex_ST;
+
+// 植被微风摆动参数（仅 SANGO_TREE_WIND 使用，无条件声明保证 SRP Batcher CBUFFER 布局一致）
+float _TreeWindAmp;
+float _TreeWindSpeed;
+float _TreeWindHeight;
 CBUFFER_END
 
 // 雾效开关（纯预处理宏，与 CBUFFER 无关，必须放在 CBUFFER 之外）
@@ -270,6 +278,49 @@ float2 SangoWaterTransofromUV(SangoVertexOutput i)
 }
 
 
+#if SANGO_TREE_WIND
+// 确定性哈希：由世界坐标生成 [0,1) 伪随机数，使每棵树拥有独立相位、速度与方向微扰
+float SangoTreeHash(float2 p)
+{
+	return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453123);
+}
+
+// 植被微风摆动：根部 (y <= 0) 完全锁定，上部按高度平方递增；
+// 结合实例世界位置随机相位、速度倍率与慢速阵风，避免整片树林同步摇晃。
+void SangoApplyTreeWind(inout float3 posOS)
+{
+	if (_TreeWindAmp <= 0.0001)
+		return;
+
+	float h = saturate(max(posOS.y, 0.0) / max(_TreeWindHeight, 0.5));
+	float weight = h * h;
+	if (weight <= 0.0001)
+		return;
+
+	float3 originWS = TransformObjectToWorld(float3(0.0, 0.0, 0.0));
+	float3 posWS = TransformObjectToWorld(posOS);
+
+	float r1 = SangoTreeHash(originWS.xz * 0.137 + float2(1.7, 3.1));
+	float r2 = SangoTreeHash(originWS.xz * 0.293 + float2(7.3, 5.9));
+	float r3 = SangoTreeHash(originWS.xz * 0.419 + float2(2.3, 9.7));
+
+	float speed = _TreeWindSpeed * lerp(0.72, 1.32, r2);
+	float phase = r1 * 6.2831853 + dot(posWS.xz, float2(0.06, 0.045));
+	float t = _Time.y * speed + phase;
+
+	float gust = 0.72 + 0.28 * sin(dot(originWS.xz, float2(0.015, 0.011)) - _Time.y * 0.55 + r3 * 6.2831853);
+	float swayMain = sin(t) * 0.72 + sin(t * 1.73 + r3 * 4.1) * 0.28;
+	float swayCross = sin(t * 0.81 + r2 * 6.2831853) * 0.35;
+
+	float baseAngle = 0.55 + (r3 - 0.5) * 0.9;
+	float2 dir = float2(cos(baseAngle), sin(baseAngle));
+	float2 perp = float2(-dir.y, dir.x);
+	float2 offsetXZ = (dir * swayMain + perp * swayCross) * (_TreeWindAmp * weight * gust);
+
+	posOS += TransformWorldToObjectDir(float3(offsetXZ.x, 0.0, offsetXZ.y), false);
+}
+#endif
+
 SangoVertexOutput sango_vert(SangoVertexInput v) 
 {
 	UNITY_SETUP_INSTANCE_ID(v);
@@ -282,15 +333,19 @@ SangoVertexOutput sango_vert(SangoVertexInput v)
 	// 未设置 _TextTex_ST 时它默认是 (1,1,0,0)，与旧行为（整张字图铺满旗面）完全一致。
 	o.ouv = TRANSFORM_TEX(v.uv, _TextTex);
 #endif
+	float3 posOS = v.vertex.xyz;
+#if SANGO_TREE_WIND
+	SangoApplyTreeWind(posOS);
+#endif
 	VertexNormalInputs vertexNormalInput = GetVertexNormalInputs(v.normal);
 	o.normal = vertexNormalInput.normalWS;
 
-	VertexPositionInputs vertexInput = GetVertexPositionInputs(v.vertex.xyz);
+	VertexPositionInputs vertexInput = GetVertexPositionInputs(posOS);
 	o.pos = vertexInput.positionCS;
 	o.posWorld = vertexInput.positionWS;
 
 	#if SANGO_BLEND_HEIGHT
-	o.posObject = v.vertex.xyz;
+	o.posObject = posOS;
 	#endif
 
 	o.vertColor = v.vertColor;
@@ -538,7 +593,9 @@ float4 sango_frag(SangoVertexOutput i) : SV_TARGET
 #if SANGO_FLAG
 	diffuse = diffuse * _Color.rgb * 0.6;
 #else
-	#if SANGO_COLOR
+	#if SANGO_WATER
+		diffuse *= SangoWaterTint(i.posWorld, _Color.rgb);
+	#elif SANGO_COLOR
 		diffuse = diffuse * _Color.rgb;
 	#endif
 #endif

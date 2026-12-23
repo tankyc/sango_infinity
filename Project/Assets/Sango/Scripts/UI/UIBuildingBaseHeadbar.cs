@@ -72,9 +72,11 @@ using Sango.Core; namespace Sango.UI
         public virtual void UpdateState(BuildingBase building)
         {
             if (durability == null) return;
-            durability.fillAmount = (float)building.durability / building.DurabilityLimit;
+            // 浅滩、长城等地形设施没有耐久上限，不能把 0/0 交给画布生成网格。
+            int limit = building.DurabilityLimit;
+            durability.fillAmount = limit > 0 ? (float)building.durability / limit : 0f;
             // 黑雾区的城池只显示名称，耐久条作为"数据"一并隐藏。
-            if (fogHideDetail)
+            if (fogHideDetail || limit <= 0)
             {
                 durabilityObj.SetActive(false);
             }

@@ -346,6 +346,7 @@ namespace Sango.Core
             if (ModAssetPath.IsModUri(name))
                 return LoadModPrivateIcon(name);
 
+            name = name.Replace('\\', '/');
             string path = name.StartsWith("Assets/") ? name : $"{EventPicturePath}/{name}";
 
             Texture tex = ObjectLoader.LoadObject<Texture>(path, "EventPicture", false, false);

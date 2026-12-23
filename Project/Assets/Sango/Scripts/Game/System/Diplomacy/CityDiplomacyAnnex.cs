@@ -88,7 +88,7 @@ namespace Sango.Core.Player
             if (action == null)
                 return;
 
-            diplomacyManager.DispatchDiplomat(action);
+            if (!TryDispatch(diplomacyManager, action)) return;
 
             // 【先退出命令，再播台词】Done() 挂回调会被 GameDialog 静默丢弃，导致命令不退出、回合卡死
             Done();

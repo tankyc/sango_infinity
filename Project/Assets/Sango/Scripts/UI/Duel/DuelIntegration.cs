@@ -4,9 +4,7 @@
  *
  * 职责：
  *   · 把"单挑要用的表现层怎么创建、怎么销毁"接到 DuelManager 上。
- *   · 当前使用卡牌表现（window_duel.prefab + CardDuelView）。
- *   · 将来要换成 3D 表现时，只需在此更换 CreateCardView 的实现，
- *     或者在 DuelManager.CreateViewHandler 上挂另一个工厂，逻辑层完全不受影响。
+ *   · window_duel 负责输入与HUD，按场地创建三维演出，缺包时保留卡牌。
  */
 
 using Sango.UI;
@@ -30,6 +28,7 @@ namespace Sango.Core.Duel
 
             DuelManager.CreateViewHandler = CreateCardView;
             DuelManager.ReleaseViewHandler = ReleaseCardView;
+            DuelManager.ResolveStageHandler ??= ResolveStage;
 
             // 把"事件发起的单挑"接到统一发起流程（是否应战 / 是否观看都在那里处理）
             DuelChallengeFlow.Install();
@@ -38,7 +37,20 @@ namespace Sango.Core.Duel
             DuelSkillTrigger.Install();
         }
 
-        /// <summary>创建卡牌表现层</summary>
+        // 589F70, 5899F0, 589A30. Infinity terrain 6 corresponds to PK terrain 5.
+        internal static int ResolveStage(Troop attacker, Troop defender)
+        {
+            var cell = defender?.cell;
+            if (cell == null || Scenario.Cur?.Map == null) return (int)DuelStage.DuelStage_Grassland;
+            if (cell.SpiralHasBuilding(2, b => b.IsCity() || b.IsPortOrGate()))
+                return (int)DuelStage.DuelStage_Rampart;
+            if (cell.TerrainType?.Id == 6) return (int)DuelStage.DuelStage_Forest;
+            for (int i=0; i<6; i++)
+                if (cell.GetNeighbor(i)?.TerrainType?.Id == 6) return (int)DuelStage.DuelStage_Forest;
+            return (int)DuelStage.DuelStage_Grassland;
+        }
+
+        /// <summary>创建单挑窗口</summary>
         private static IDuelView CreateCardView(Duel duel)
         {
             Window.WindowInterface wi = Window.Instance.Open(DuelWindowName);
@@ -56,9 +68,22 @@ namespace Sango.Core.Duel
                 view = win.gameObject.AddComponent<CardDuelView>();
             }
 
+            var active = SelectView(view);
             if (duel != null)
-                view.Bind(duel);
-            return view;
+                active.Bind(duel);
+            return active;
+        }
+
+        // Resolve once per window, after the current mod search paths have been mounted.
+        internal static DuelWindowBase SelectView(CardDuelView legacy)
+        {
+            var modern = legacy.GetComponent<San11DuelView>();
+            if (modern) modern.Release();
+            if (string.IsNullOrEmpty(Sango.Path.FindFileExact("Assets/san11pkres.bin")))
+                return legacy;
+            if (!modern) modern = legacy.gameObject.AddComponent<San11DuelView>();
+            modern.Activate(legacy);
+            return modern;
         }
 
         /// <summary>关闭卡牌表现层</summary>

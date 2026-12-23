@@ -15,17 +15,20 @@ namespace Sango.Render
         public Building building;
         private float time = 0;
         private GameObject effect;
+        private bool started;
 
         public void Init(Building building)
         {
             this.building = building;
             this.time = 0;
+            started = false;
             IsDone = false;
         }
 
         public override void Enter(Scenario scenario)
         {
             time = 0;
+            started = false;
         }
 
         public override void Exit(Scenario scenario)
@@ -50,8 +53,14 @@ namespace Sango.Render
                 return IsDone;
             }
 
-            if (time <= 0f)
+            if (!started)
             {
+                started = true;
+                if (building.BuildingType?.kind == (int)BuildingKindType.BandTower)
+                {
+                    (building.Render as BuildingRender)?.PlaySupport();
+                    Sango.Core.San11.San11Sound.Play(110);
+                }
                 effect = building.Render.PlayEffect("Assets/Effect/Prefab/ef_denglu_ms_shenti.prefab");
             }
             if (time > 1.2f)

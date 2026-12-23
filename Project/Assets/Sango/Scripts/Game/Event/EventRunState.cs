@@ -44,6 +44,29 @@ namespace Sango.Core.Event
         /// </summary>
         [JsonIgnore] public string LastFailReason;
 
+        // 仅保留最近一组格式化参数。不要按年份或回合累积字符串，也不要缓存判定结果。
+        internal enum Failure { Cooldown, Year, Scope, Density, Chance }
+        (Failure kind, int value, int min, int max, string text) failureMessage;
+
+        internal string DescribeFailure(Failure kind, int value, int min = 0, int max = 0)
+        {
+            if (failureMessage.text != null && failureMessage.kind == kind && failureMessage.value == value &&
+                failureMessage.min == min && failureMessage.max == max)
+                return failureMessage.text;
+
+            string text = kind switch
+            {
+                Failure.Cooldown => $"冷却中（还需 {value} 回合）",
+                Failure.Year => $"当前年份 {value} 不在 {min}~{max} 区间",
+                Failure.Scope => $"触发作用域不匹配（要求 {(EventTriggerScope)value}）",
+                Failure.Density => $"本回合事件密度已达上限（{value}）",
+                Failure.Chance => $"触发概率未命中（{value}%）",
+                _ => throw new System.ArgumentOutOfRangeException(nameof(kind))
+            };
+            failureMessage = (kind, value, min, max, text);
+            return text;
+        }
+
         /// <summary>
         /// 最近一次求值耗时（毫秒，调试用）。同样不序列化，理由见上。
         /// </summary>

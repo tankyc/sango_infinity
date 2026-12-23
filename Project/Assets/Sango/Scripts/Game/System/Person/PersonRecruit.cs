@@ -178,6 +178,7 @@ namespace Sango.Core
 
                 if (result == 1)
                 {
+                    San11.San11Sound.Play(6);
                     // 确定 / 取消两条路径都要收尾，避免窗口被取消关闭时演出停在原地
                     System.Action finish = () =>
                     {
@@ -202,6 +203,7 @@ namespace Sango.Core
                     return;
                 }
 
+                San11.San11Sound.Play(7);
                 GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay,
                     talk[GameRandom.Range(0, talk.Length)],
                     () => CloseIfTryExhausted(), () => CloseIfTryExhausted(), target);
@@ -254,6 +256,7 @@ namespace Sango.Core
                         || Sango.Core.Debate.DebateManager.Instance.IsDebating;
                     if (!debateTookOver)
                     {
+                        San11.San11Sound.Play(7);
                         GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay, talk[GameRandom.Range(0, talk.Length)], () =>
                         {
                         }, target);
@@ -261,6 +264,7 @@ namespace Sango.Core
                 }
                 else if (result == 1)
                 {
+                    San11.San11Sound.Play(6);
                     GameDialog.Instance.Open(GameDialog.DialogStyle.ClickPersonSay, $"{target.ColorName}愿为主公献犬马之劳", () =>
                     {
                         Back();
@@ -398,6 +402,7 @@ namespace Sango.Core
 
                     if (result == 1)
                     {
+                        San11.San11Sound.Play(6);
                         recruited = true;
                         successCount++;
                         // 只有真正登用成功才记入"已登用"集合：
@@ -429,6 +434,7 @@ namespace Sango.Core
 
             if (successCount == 0 && failed != null && failed.Count > 0)
             {
+                San11.San11Sound.Play(7);
                 StringBuilder sb = new StringBuilder();
                 for (int i = 0; i < failed.Count; i++)
                 {

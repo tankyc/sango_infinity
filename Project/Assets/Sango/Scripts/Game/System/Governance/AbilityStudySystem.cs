@@ -294,12 +294,15 @@ namespace Sango.Core
                 return false;
             if (!ability.IsPrerequisiteMet(force.learnedAbilityIds))
                 return false;
-            if (city.gold < ResearchGoldCost)
+            int gold = ResearchGoldCost;
+            int ap = ResearchActionPointCost;
+            if (city.BelongForce != force || city.BelongCorps == null || ap < 0 || gold < 0
+                || city.BelongCorps.ActionPoint < ap || city.gold < gold)
                 return false;
 
-            city.AddGold(-ResearchGoldCost);
-            // 扣研究行动力（一倍，预检才是两倍门槛）—— :1404
-            city.BelongCorps?.ReduceActionPoint(ResearchActionPointCost);
+            // AddGold 会把超上限的余额一起截掉，研究只扣本次费用。
+            city.gold -= gold;
+            city.BelongCorps.ReduceActionPoint(ap);
 
             force.researchingAbilityId = ability.Id;
             // 研究耗时：timeCost 单位是"月"，原版按 turn(旬) 计时要 ×3 —— :1402

@@ -337,6 +337,7 @@ namespace Sango.Core
                 {
                     durability = BuildingType.durabilityLimit;
                     isComplate = true;
+                    TryPromoteToMaxLevelOnBuildComplete(scenario);
                     OnCompleted();
                     //CalculateHarvest();
                     SangoObjectList<Person> builder = Builder;
@@ -565,6 +566,74 @@ namespace Sango.Core
             BelongForce = dest.BelongForce;
 
             Render?.UpdateRender();
+        }
+
+        /// <summary>
+        /// 剧本参数 <see cref="ScenarioVariables.buildDirectMaxLevel"/> 开启时，
+        /// 在建筑**建造完工**瞬间将其沿 <see cref="BuildingType.nextId"/> 链直接晋升至满级形态，
+        /// 同步补满耐久并重建动作表与作用范围。
+        /// </summary>
+        /// <param name="scenario">当前剧本，为 null 时回落到 <see cref="Scenario.Cur"/></param>
+        /// <returns>实际发生了类型晋升返回 true</returns>
+        public bool TryPromoteToMaxLevelOnBuildComplete(Scenario scenario = null)
+        {
+            Scenario s = scenario ?? Scenario.Cur;
+            if (s == null || s.Variables == null || !s.Variables.buildDirectMaxLevel)
+                return false;
+
+            BuildingType currentType = BuildingType;
+            if (currentType == null || currentType.nextId <= 0)
+                return false;
+
+            BuildingType maxType = currentType.GetMaxLevelType(s);
+            if (maxType == null || maxType == currentType)
+                return false;
+
+            BuildingType = maxType;
+            durability = DurabilityLimit;
+            RefreshTypeRuntimeData(s);
+            return true;
+        }
+
+        /// <summary>
+        /// 建筑类型切换后重建运行期动作列表与攻击范围格，避免旧动作监听泄漏或范围残留。
+        /// </summary>
+        void RefreshTypeRuntimeData(Scenario scenario)
+        {
+            if (actionList != null)
+            {
+                for (int i = 0; i < actionList.Count; i++)
+                    actionList[i]?.Clear();
+                actionList.Clear();
+            }
+            else
+            {
+                actionList = new List<ActionBase>();
+            }
+
+            BuildingType type = BuildingType;
+            if (type != null)
+            {
+                type.InitActions(actionList, this);
+                BuildingFeature[] features = type.Features;
+                if (features != null)
+                {
+                    for (int i = 0; i < features.Length; i++)
+                        features[i]?.InitActions(actionList, this);
+                }
+            }
+
+            if (effectCells == null)
+                effectCells = new List<Cell>();
+            else
+                effectCells.Clear();
+
+            if (scenario != null && scenario.Map != null && CenterCell != null && type != null && type.attackMaxRange > 0)
+            {
+                scenario.Map.GetSpiralRing(CenterCell,
+                    type.radius + type.attackMinRange,
+                    type.radius + type.attackMaxRange, effectCells);
+            }
         }
 
         /// <summary>

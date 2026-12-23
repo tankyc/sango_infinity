@@ -564,9 +564,10 @@ namespace Sango.Core
             if (interiorModel == null && building == null)
             {
                 interiorModel = MapObject.Create($"内政地{x}-{y}");
-                interiorModel.objType = 0;
+                interiorModel.objType = MapModels.ObjTypeInterior;
                 interiorModel.modelId = 0;
                 interiorModel.modelAsset = $"Assets/Model/Prefab/4622.prefab";
+                interiorModel.instanceFlag = !Sango.Tools.MapEditor.IsEditOn;
                 interiorModel.transform.position = Position + new Vector3(0, 0.7f, 0);
                 interiorModel.transform.rotation = Quaternion.Euler(new Vector3(0, GameRandom.Range(0, 10) * 90, 0));
                 interiorModel.transform.localScale = Vector3.one;
@@ -596,6 +597,8 @@ namespace Sango.Core
             if (interiorModel != null)
             {
                 interiorModel.gameObject.SetActive(b);
+                if (interiorModel.instanceFlag && interiorModel.manager != null && interiorModel.manager.mapModels != null)
+                    interiorModel.manager.mapModels.MarkInstanceDirty(interiorModel);
             }
         }
 

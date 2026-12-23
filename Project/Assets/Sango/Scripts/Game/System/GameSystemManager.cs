@@ -82,6 +82,9 @@ namespace Sango.Core
                 GameSystem value = propertyInfo.GetValue(null) as GameSystem; // 对于静态属性，此处为null
                 if (value != null)
                 {
+                    // 编辑器关闭域重载时同一批常驻系统会再次进入 Init。
+                    if (systemMap.TryGetValue(moduleData.attribute.nickName, out var existing)
+                        && ReferenceEquals(existing, value)) continue;
                     if (moduleData.attribute.autoInit)
                         value.Init();
                     systemMap.Add(moduleData.attribute.nickName, value);
@@ -296,8 +299,6 @@ namespace Sango.Core
         public static StringBuilder debug_StringBuilder = new StringBuilder();
         public string Dump()
         {
-            debug = true;
-            debug_StringBuilder.Clear();
             StringBuilder stringBuilder = new StringBuilder();
             stringBuilder.AppendLine($"CurrentCommand  ={CurrentCommand?.GetType()}");
             for (int i = 0; i < commads.Count; i++)
@@ -305,9 +306,6 @@ namespace Sango.Core
                 ICommandEvent command = commads[i];
                 stringBuilder.AppendLine($"{i}— {command?.GetType()}");
             }
-            CurrentCommand?.Update();
-            debug = false;
-            stringBuilder.AppendLine(debug_StringBuilder.ToString());
             return stringBuilder.ToString();
         }
     }

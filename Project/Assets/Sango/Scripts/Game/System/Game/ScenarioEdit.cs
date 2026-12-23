@@ -84,6 +84,7 @@ namespace Sango.Core
         public override void OnDestroy()
         {
             FogIntel.IsEditorBypass = previousFogBypass;
+            CloseScenario();
             Window.Instance.Close(windowName);
         }
 
@@ -171,11 +172,16 @@ namespace Sango.Core
             {
                 EnsureContentInit();
                 Scenario = new Scenario(path);
+                if (Scenario.Info == null || Scenario.Info.isSave)
+                    throw new InvalidDataException("请选择有效的剧本文件");
                 Scenario.CommonData = GameData.Instance.ScenarioCommonData;
                 Scenario.LoadContent();
                 Scenario.Prepare();
                 if (isNew)
-                    Scenario.FilePath = "xx";
+                {
+                    Scenario.FilePath = null;
+                    Scenario.Info.overrides = null;
+                }
                 Log.Info("剧本加载完成:" + Scenario.Info.name);
                 return true;
             }
@@ -185,64 +191,64 @@ namespace Sango.Core
                 // 记录过 [读档失败] 日志并抛出；这里再兜一层，保证选择界面不会因为异常
                 // 直接卡死，同时把不完整的 Scenario 丢掉，避免后续用半成品数据初始化世界。
                 Log.Error($"剧本加载失败（文件可能已损坏）: {path}\n{e.GetType().Name}: {e.Message}");
-                Scenario = null;
-                Sango.Core.Scenario.ClearCurrent();
+                CloseScenario();
                 return false;
             }
         }
 
-        /// <summary>
-        /// 将当前剧本保存到指定路径
-        /// </summary>
-        /// <param name="path">保存路径</param>
         public void SaveScenario(string path)
         {
-            if (Scenario == null)
+            if (Scenario == null || string.IsNullOrWhiteSpace(path))
             {
-                Log.Warning("当前没有可保存的剧本");
+                Log.Warning(Scenario == null ? "当前没有可保存的剧本" : "保存路径为空");
                 return;
             }
-            if (string.IsNullOrEmpty(path))
-            {
-                Log.Warning("保存路径为空");
-                return;
-            }
-            Scenario.FilePath = path;
-            Scenario.Info.dateTime = DateTime.Now.ToFileTime();
-            Scenario.Export(path);
-            Log.Info("剧本已保存:" + System.IO.Path.GetFileName(path));
+            CustomScenarioFiles.Save(Scenario, path);
         }
 
         public void SaveScenario()
         {
-            string fileName = System.IO.Path.GetFileName(Scenario.FilePath);
-            string saveFile = $"{Path.CustomEditRootPath}/Scenario/{fileName}";
-            if(File.Exists(saveFile))
-            {
-                SaveScenario(saveFile);
-                return;
-            }
+            if (!TrySaveScenario(out string error)) Log.Warning(error);
+        }
 
-            int id = 1;
-            while (true)
+        public bool TrySaveScenario(out string error)
+        {
+            try
             {
-                saveFile = $"{Path.CustomEditRootPath}/Scenario/Scenario{id}.json";
-                if (File.Exists(saveFile))
-                {
-                    id++;
-                    continue;
-                }
-
-                try
-                {
-                    SaveScenario(saveFile);
-                }
-                catch (Exception e)
-                {
-                    Sango.Log.Error(e + e.StackTrace);
-                }
-                break;
+                CustomScenarioFiles.Save(Scenario);
+                error = null;
+                return true;
             }
+            catch (Exception e)
+            {
+                error = "保存剧本失败，" + e.Message;
+                return false;
+            }
+        }
+
+        public bool CanDeleteScenario(ShortScenario item) => CustomScenarioFiles.CanManage(item);
+
+        public bool TryDeleteScenario(ShortScenario item, out string error)
+        {
+            try
+            {
+                string path = CustomScenarioFiles.MoveToTrash(item);
+                if (CustomScenarioFiles.SameFile(Scenario?.FilePath, path)) CloseScenario();
+                error = null;
+                return true;
+            }
+            catch (Exception e)
+            {
+                error = "删除剧本失败，" + e.Message;
+                return false;
+            }
+        }
+
+        internal void CloseScenario()
+        {
+            if (Scenario != null && ReferenceEquals(Sango.Core.Scenario.Cur, Scenario))
+                Sango.Core.Scenario.ClearCurrent();
+            Scenario = null;
         }
 
         /// <summary>

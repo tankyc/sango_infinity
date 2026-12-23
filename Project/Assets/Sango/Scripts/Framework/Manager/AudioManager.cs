@@ -33,6 +33,28 @@ namespace Sango.Manager
         /// 音效资源缓存
         /// </summary>
         private Dictionary<string, AudioClip> _audioClipCache;
+        GameObject host;
+        public bool IsInitialized => _bgmSource != null && _audioClipCache != null
+            && _sfxSources != null && _freeSfxChannels != null;
+
+        public void Shutdown()
+        {
+            eventMusic = null;
+            System.Array.Clear(loopOwner, 0, loopOwner.Length);
+            resumeAfterEvent = false;
+            if (host != null)
+            {
+                if (Application.isPlaying) UnityEngine.Object.Destroy(host);
+                else UnityEngine.Object.DestroyImmediate(host);
+            }
+            host = null;
+            _bgmSource = null;
+            _sfxSources = null;
+            _freeSfxChannels = null;
+            _audioClipCache = null;
+            _targetBgmName = null;
+            _fadeState = FadeState.None;
+        }
 
         /// <summary>
         /// 背景音乐音量
@@ -100,8 +122,10 @@ namespace Sango.Manager
         public void Init()
         {
             // 创建音效管理器GameObject
-            GameObject audioManagerObj = new GameObject("AudioManager");
-            GameObject.DontDestroyOnLoad(audioManagerObj);
+            if (IsInitialized) return;
+            Shutdown();
+            GameObject audioManagerObj = host = new GameObject("AudioManager");
+            if (Application.isPlaying) GameObject.DontDestroyOnLoad(audioManagerObj);
 
             // 创建背景音乐AudioSource
             _bgmSource = audioManagerObj.AddComponent<AudioSource>();
@@ -131,6 +155,7 @@ namespace Sango.Manager
         /// <param name="loop">是否循环</param>
         public void PlayBgm(string audioName, bool loop = true)
         {
+            EndEventMusic();
             if (BgmVolume <= 0) return;
             AudioClip clip = LoadAudioClip(audioName);
             if (clip != null)
@@ -147,7 +172,8 @@ namespace Sango.Manager
         /// </summary>
         public void StopBgm()
         {
-            _bgmSource.Stop();
+            EndEventMusic();
+            if (IsInitialized) _bgmSource.Stop();
         }
 
         /// <summary>
@@ -155,7 +181,7 @@ namespace Sango.Manager
         /// </summary>
         public void PauseBgm()
         {
-            _bgmSource.Pause();
+            if (IsInitialized) CurrentMusic.Pause();
         }
 
         /// <summary>
@@ -163,7 +189,7 @@ namespace Sango.Manager
         /// </summary>
         public void ResumeBgm()
         {
-            _bgmSource.UnPause();
+            if (IsInitialized) CurrentMusic.UnPause();
         }
 
         /// <summary>
@@ -185,7 +211,8 @@ namespace Sango.Manager
         /// <param name="fadeDuration">淡入淡出持续时间</param>
         public void SwitchBgmWithFade(string audioName, bool loop = true, float fadeDuration = 1.0f)
         {
-            if (_fadeState != FadeState.None) return;
+            EndEventMusic();
+            if (!IsInitialized || _fadeState != FadeState.None) return;
 
             _targetBgmName = audioName;
             _targetBgmLoop = loop;
@@ -213,6 +240,8 @@ namespace Sango.Manager
             {
                 AudioSource source = _sfxSources[channelIndex];
                 source.clip = clip;
+                source.loop = false;
+                source.spatialBlend = 0;
                 source.volume = SfxVolume * volume * MaxSfxVolume;
                 source.Play();
             }
@@ -233,11 +262,14 @@ namespace Sango.Manager
             if (clip == null)
                 return -1;
 
-            int channelIndex = GetFreeSfxChannel(clip);
+            // Each movement event owns a channel, even when two units use the same clip.
+            int channelIndex = GetFreeSfxChannel();
             if (channelIndex >= 0)
             {
                 AudioSource source = _sfxSources[channelIndex];
                 source.clip = clip;
+                source.spatialBlend = 0;
+                loopOwner[channelIndex] = null;
                 source.loop = true;
                 source.volume = SfxVolume * volume * MaxSfxVolume;
                 source.Play();
@@ -254,7 +286,7 @@ namespace Sango.Manager
         /// <returns>播放音效的声道索引</returns>
         public int PlayVoice(string audioName, float volume = 1.0f)
         {
-            if (SfxVolume <= 0) return -1;
+            if (VoiceVolume <= 0 || volume <= 0) return -1;
             AudioClip clip = LoadAudioClip(audioName);
             if (clip == null)
                 return -1;
@@ -264,7 +296,9 @@ namespace Sango.Manager
             {
                 AudioSource source = _sfxSources[channelIndex];
                 source.clip = clip;
-                source.volume = volume * MaxVoiceVolume;
+                source.loop = false;
+                source.spatialBlend = 0;
+                source.volume = VoiceVolume * volume * MaxVoiceVolume;
                 source.Play();
             }
 
@@ -333,23 +367,37 @@ namespace Sango.Manager
         /// <param name="channelIndex">声道索引</param>
         public void StopSfx(int channelIndex)
         {
-            if (channelIndex >= 0 && channelIndex < _sfxSources.Count)
+            if (IsInitialized && channelIndex >= 0 && channelIndex < _sfxSources.Count && _sfxSources[channelIndex] != null)
             {
                 AudioSource source = _sfxSources[channelIndex];
+                source.loop = false;
                 source.Stop();
-                _freeSfxChannels.Enqueue(channelIndex);
+                if (!_freeSfxChannels.Contains(channelIndex))
+                    _freeSfxChannels.Enqueue(channelIndex);
             }
+        }
+
+        public void StopSfxIfPlaying(int channel, string path)
+        {
+            if (!IsInitialized || channel < 0 || channel >= _sfxSources.Count || _sfxSources[channel] == null || string.IsNullOrEmpty(path)) return;
+            if (_audioClipCache.TryGetValue(path, out var clip) && _sfxSources[channel].clip == clip)
+                StopSfx(channel);
+        }
+
+        public void StopLoopSfx(int channel)
+        {
+            if (IsInitialized && channel >= 0 && channel < _sfxSources.Count && _sfxSources[channel] != null && _sfxSources[channel].loop)
+                StopSfx(channel);
         }
 
         public void StopLoopSfx()
         {
-            if (SfxVolume <= 0) return;
-
+            if (!IsInitialized) return;
             // 查找正在播放完成的声道
             for (int i = 0; i < _sfxSources.Count; i++)
             {
                 AudioSource source = _sfxSources[i];
-                if (source.isPlaying && source.loop == true)
+                if (source != null && source.isPlaying && source.loop == true)
                 {
                     source.loop = false;
                     source.Stop();
@@ -368,7 +416,7 @@ namespace Sango.Manager
             for (int i = 0; i < _sfxSources.Count; i++)
             {
                 AudioSource source = _sfxSources[i];
-                if (source.isPlaying && source.clip == clip)
+                if (source != null && source.isPlaying && source.clip == clip)
                 {
                     source.loop = false;
                     source.Stop();
@@ -382,8 +430,11 @@ namespace Sango.Manager
         /// </summary>
         public void StopAllSfx()
         {
+            if (!IsInitialized) return;
             foreach (AudioSource source in _sfxSources)
             {
+                if (source == null) continue;
+                source.loop = false;
                 source.Stop();
             }
 
@@ -402,7 +453,9 @@ namespace Sango.Manager
         public void SetBgmVolume(float volume)
         {
             BgmVolume = Mathf.Clamp01(volume);
-            _bgmSource.volume = BgmVolume;
+            if (!IsInitialized) return;
+            _bgmSource.volume = BgmVolume * MaxBgmVolume;
+            if (eventMusic != null) eventMusic.volume = BgmVolume * MaxBgmVolume * eventGain;
         }
 
         /// <summary>
@@ -412,8 +465,10 @@ namespace Sango.Manager
         public void SetSfxVolume(float volume)
         {
             SfxVolume = Mathf.Clamp01(volume);
+            if (!IsInitialized) return;
             foreach (AudioSource source in _sfxSources)
             {
+                if (source == null) continue;
                 source.volume = SfxVolume;
             }
         }
@@ -427,6 +482,61 @@ namespace Sango.Manager
             VoiceVolume = Mathf.Clamp01(volume);
         }
 
+        // Keep map playback (including its cursor and any pending fade) intact.
+        // A missing mod track must never silence the previous music.
+        AudioSource eventMusic;
+        bool resumeAfterEvent;
+        float eventGain;
+        AudioSource CurrentMusic => eventMusic != null ? eventMusic : _bgmSource;
+        public bool IsBgmPlaying => IsInitialized && CurrentMusic.isPlaying;
+
+        public bool PlayEventMusic(string path, bool loop, float gain)
+        {
+            if (!IsInitialized || BgmVolume <= 0) return false;
+            var clip = LoadAudioClip(path);
+            if (clip == null) return false;
+            if (eventMusic == null)
+            {
+                eventMusic = host.AddComponent<AudioSource>();
+                resumeAfterEvent = _bgmSource.isPlaying;
+                if (resumeAfterEvent) _bgmSource.Pause();
+            }
+            eventGain = Mathf.Clamp01(gain);
+            eventMusic.clip = clip;
+            eventMusic.loop = loop;
+            eventMusic.volume = BgmVolume * MaxBgmVolume * eventGain;
+            eventMusic.Play();
+            return true;
+        }
+
+        public void EndEventMusic()
+        {
+            if (eventMusic == null) return;
+            eventMusic.Stop();
+            if (Application.isPlaying) UnityEngine.Object.Destroy(eventMusic);
+            else UnityEngine.Object.DestroyImmediate(eventMusic);
+            eventMusic = null;
+            if (resumeAfterEvent && IsInitialized) _bgmSource.UnPause();
+            resumeAfterEvent = false;
+        }
+
+        // A recycled channel can be playing the same WAV for another unit.
+        // Ownership lasts for one playback only, independent of file name.
+        readonly object[] loopOwner = new object[SFX_CHANNEL_COUNT];
+
+        public System.Action PlayEventLoop(string path, float volume)
+        {
+            int channel = PlaySfxLoop(path, volume);
+            if (channel < 0) return null;
+            object owner = loopOwner[channel] = new object();
+            return () =>
+            {
+                if (loopOwner[channel] != owner) return;
+                loopOwner[channel] = null;
+                StopLoopSfx(channel);
+            };
+        }
+
         /// <summary>
         /// 加载音频剪辑
         /// </summary>
@@ -435,7 +545,8 @@ namespace Sango.Manager
         private AudioClip LoadAudioClip(string audioName)
         {
             // 检查缓存
-            if (_audioClipCache.TryGetValue(audioName, out AudioClip cachedClip))
+            if (!IsInitialized || string.IsNullOrEmpty(audioName)) return null;
+            if (_audioClipCache.TryGetValue(audioName, out AudioClip cachedClip) && cachedClip != null)
             {
                 return cachedClip;
             }
@@ -456,76 +567,28 @@ namespace Sango.Manager
         /// 获取空闲的音效声道
         /// </summary>
         /// <returns>声道索引，-1表示没有空闲声道</returns>
-        private int GetFreeSfxChannel(string resName)
-        {
-            if (!string.IsNullOrEmpty(resName))
-            {
-                // 查找正在播放完成的声道
-                for (int i = 0; i < _sfxSources.Count; i++)
-                {
-                    AudioSource source = _sfxSources[i];
-                    if (source.isPlaying && source.clip.name == resName)
-                    {
-                        return i;
-                    }
-                }
-            }
-
-            // 检查是否有空闲声道
-            if (_freeSfxChannels.Count > 0)
-            {
-                return _freeSfxChannels.Dequeue();
-            }
-
-            // 查找正在播放完成的声道
-            for (int i = 0; i < _sfxSources.Count; i++)
-            {
-                if (!_sfxSources[i].isPlaying)
-                {
-                    return i;
-                }
-            }
-
-
-            // 没有空闲声道，返回-1
-            return -1;
-        }
-
-        private int GetFreeSfxChannel(AudioClip clip)
+        private int GetFreeSfxChannel(AudioClip clip = null)
         {
             if (clip != null)
             {
-                int rs = -1;
-                // 查找正在播放完成的声道
                 for (int i = 0; i < _sfxSources.Count; i++)
                 {
                     AudioSource source = _sfxSources[i];
-                    if (source.isPlaying)
-                    {
-                        if (source.clip != clip && source.loop == true)
-                        {
-                            source.loop = false;
-                            source.Stop();
-                        }
-                        else if (source.clip == clip)
-                            rs = i;
-                    }
+                    if (source != null && source.isPlaying && !source.loop && source.clip == clip)
+                        return i;
                 }
-
-                if (rs >= 0)
-                    return rs;
             }
 
-            // 检查是否有空闲声道
-            if (_freeSfxChannels.Count > 0)
+            while (_freeSfxChannels.Count > 0)
             {
-                return _freeSfxChannels.Dequeue();
+                int index = _freeSfxChannels.Dequeue();
+                if (_sfxSources[index] != null) return index;
             }
 
             // 查找正在播放完成的声道
             for (int i = 0; i < _sfxSources.Count; i++)
             {
-                if (!_sfxSources[i].isPlaying)
+                if (_sfxSources[i] != null && !_sfxSources[i].isPlaying)
                 {
                     return i;
                 }
@@ -542,13 +605,14 @@ namespace Sango.Manager
         /// </summary>
         public void Update()
         {
+            if (!IsInitialized) return;
             // 处理淡入淡出逻辑
             HandleFade();
 
             // 回收完成播放的音效声道
             for (int i = 0; i < _sfxSources.Count; i++)
             {
-                if (!_sfxSources[i].isPlaying && !_freeSfxChannels.Contains(i))
+                if (_sfxSources[i] != null && !_sfxSources[i].isPlaying && !_freeSfxChannels.Contains(i))
                 {
                     _freeSfxChannels.Enqueue(i);
                 }
@@ -560,7 +624,7 @@ namespace Sango.Manager
         /// </summary>
         private void HandleFade()
         {
-            if (_fadeState == FadeState.None) return;
+            if (eventMusic != null || _fadeState == FadeState.None) return;
 
             _fadeTime += Time.deltaTime;
             float normalizedTime = Mathf.Clamp01(_fadeTime / _fadeDuration);

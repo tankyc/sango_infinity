@@ -13,9 +13,7 @@
  *     Picture / PictureClose / QuitScenario
  *   · Phase 2 演出增强：Bgm / Se / Voice / Camera / Window（复用 AudioManager / MapRender / Window）
  *   · Phase 2 流程增强：CallEvent（内联调用子事件，见 EventRunner.CallSubEvent）
- *   · 待实现（Phase 3，需表现层支持）：Battle / InfoPanel / SceneChange / WeatherEffect /
- *     FireEffect / CloseUp —— 目前只记日志并跳过，
- *     这样数据可以先写、演出后补，不会因为缺指令而卡住流程。
+ *   · 场景、图文、人物特写和音频句柄见 EventPresentation.cs。
  */
 
 using Newtonsoft.Json.Linq;
@@ -59,6 +57,7 @@ namespace Sango.Core.Event
             if (!skipPresentation && !CanOpenUI())
             {
                 skipPresentation = true;
+                ReleasePresentation();
                 Log.Warning($"事件 {Context?.definition} 检测到 UI 已不可用（场景销毁中），后续演出改为静默结算");
             }
 
@@ -80,6 +79,12 @@ namespace Sango.Core.Event
                 case EventOpType.Schedule: OpSchedule(stage); break;
                 case EventOpType.Duel: OpDuel(stage); break;
                 case EventOpType.DebateFake: OpDebateFake(stage); break;
+                case EventOpType.SceneChange: OpSceneChange(stage); break;
+                case EventOpType.Battle: OpBattle(stage); break;
+                case EventOpType.FireEffect: OpFire(stage); break;
+                case EventOpType.WeatherEffect: OpWeather(stage); break;
+                case EventOpType.CloseUp:
+                case EventOpType.InfoPanel:
                 case EventOpType.Picture: OpPicture(stage); break;
                 case EventOpType.PictureClose: OpPictureClose(); break;
                 case EventOpType.QuitScenario: OpQuitScenario(stage); break;
@@ -129,23 +134,23 @@ namespace Sango.Core.Event
         /// <param name="stage">指令</param>
         void OpTalk(EventStage stage)
         {
+            if (skipPresentation) return;
             string slotKey = stage.GetString("Slot");
             Person speaker = Context.GetSlot<Person>(slotKey);
 
             List<GameDialog.TalkData> talks = BuildTalks(stage, speaker);
 
             // 没有台词就不占位，直接继续（OpenTalk 会同步回调，重入由 Step 锁兜住）
-            if (talks.Count == 0 || skipPresentation)
+            if (talks.Count == 0)
             {
-                if (talks.Count == 0)
-                    Log.Warning($"事件 {Context.definition} 的 Talk 指令没有台词（Slot={slotKey}）");
+                Log.Warning($"事件 {Context.definition} 的 Talk 指令没有台词（Slot={slotKey}）");
                 return;
             }
 
             GameDialog.DialogStyle style = ParseStyle(stage.GetString("Style"), GameDialog.DialogStyle.ClickPersonSay);
 
             SetWaiting(true);
-            GameDialog.Instance.OpenTalk(talks, OnPresentationDone, style);
+            GameDialog.Instance.OpenTalk(talks, OnPresentationDone, style, OnPresentationAbandoned);
         }
 
         /// <summary>旁白文本框</summary>
@@ -165,14 +170,14 @@ namespace Sango.Core.Event
             SetWaiting(true);
             // window_dialog5（ClickSay）：点击继续，不带"确定/取消"按钮。
             // 事件里的旁白/情报只是"告知"，给玩家一对无意义的选择按钮反而会让人犹豫。
-            GameDialog.Instance.OpenTalk(talks, OnPresentationDone, GameDialog.DialogStyle.ClickSay);
+            GameDialog.Instance.OpenTalk(talks, OnPresentationDone, GameDialog.DialogStyle.ClickSay, OnPresentationAbandoned);
         }
 
         /// <summary>把指令的 Lines 数组转成台词链，并替换占位符</summary>
         /// <param name="stage">指令</param>
         /// <param name="speaker">说话人（可为 null）</param>
         /// <returns>台词链</returns>
-        List<GameDialog.TalkData> BuildTalks(EventStage stage, Person speaker)
+        internal List<GameDialog.TalkData> BuildTalks(EventStage stage, Person speaker)
         {
             List<GameDialog.TalkData> talks = new List<GameDialog.TalkData>();
 
@@ -187,11 +192,7 @@ namespace Sango.Core.Event
 
                     if (string.IsNullOrEmpty(raw)) continue;
 
-                    talks.Add(new GameDialog.TalkData
-                    {
-                        text = EvalTextOf(raw),
-                        person = speaker,
-                    });
+                    talks.Add(TalkLine(lines[i] as JObject, speaker, raw));
                 }
             }
             else
@@ -199,7 +200,7 @@ namespace Sango.Core.Event
                 // 兼容只写一句的简写
                 string single = stage.GetString("Text");
                 if (!string.IsNullOrEmpty(single))
-                    talks.Add(new GameDialog.TalkData { text = EvalTextOf(single), person = speaker });
+                    talks.Add(TalkLine(stage.Params, speaker, single));
             }
 
             return talks;
@@ -209,9 +210,13 @@ namespace Sango.Core.Event
         void OnPresentationDone()
         {
             if (Context == null) return;
-
             SetWaiting(false);
             Step();
+        }
+
+        void OnPresentationAbandoned()
+        {
+            if (Context != null) Abort("对话未能完成");
         }
 
         /// <summary>解析对话框风格</summary>
@@ -500,7 +505,7 @@ namespace Sango.Core.Event
             SetWaiting(true);
             // window_dialog5（ClickSay）：点击继续，不带"确定/取消"按钮。
             // 事件里的旁白/情报只是"告知"，给玩家一对无意义的选择按钮反而会让人犹豫。
-            GameDialog.Instance.OpenTalk(talks, OnPresentationDone, GameDialog.DialogStyle.ClickSay);
+            GameDialog.Instance.OpenTalk(talks, OnPresentationDone, GameDialog.DialogStyle.ClickSay, OnPresentationAbandoned);
         }
 
         #endregion
@@ -528,13 +533,40 @@ namespace Sango.Core.Event
         void OpSkipAll()
         {
             skipPresentation = true;
+            ReleasePresentation();
             Log.Info($"事件 {Context.definition} 进入跳过演出模式");
+        }
+
+        // 三种同步指令只读取参数，不持有 stage。直接借用参数树，避免首次播放也要逐条反序列化。
+        // 只识别标准字段组合，其他写法（大小写、类型转换等）仍走原有 Json.NET 路径。
+        static EventStage ReadParallelStage(JObject obj, EventStage scratch)
+        {
+            JToken disabled = obj["Disabled"];
+            int fields = disabled == null ? 2 : 3;
+            if ((disabled != null && disabled.Type != JTokenType.Boolean) ||
+                !(obj["Params"] is JObject parameters) || !(obj["Op"] is JValue op) ||
+                (obj.Count != fields && !(obj.Count == fields + 1 && obj["Comment"] is JValue)))
+                return obj.ToObject<EventStage>();
+
+            switch (op.Value)
+            {
+                case int number: scratch.Op = (EventOpType)number; break;
+                case long number when number >= int.MinValue && number <= int.MaxValue:
+                    scratch.Op = (EventOpType)number;
+                    break;
+                case nameof(EventOpType.SetVar): scratch.Op = EventOpType.SetVar; break;
+                case nameof(EventOpType.SetFlag): scratch.Op = EventOpType.SetFlag; break;
+                case nameof(EventOpType.Effect): scratch.Op = EventOpType.Effect; break;
+                default: return obj.ToObject<EventStage>();
+            }
+            scratch.Disabled = disabled != null && (bool)disabled;
+            scratch.Params = parameters;
+            return scratch;
         }
 
         /// <summary>
         /// 并行执行一组指令。
-        /// 一期是"顺序执行 + 全部不等待"的简化实现：把需要等待的演出指令降级为跳过，
-        /// 只跑同步的效果类指令。真正的并行演出（镜头推近的同时说话）要等 Phase 3 的演出层。
+        /// 同帧启动无等待的镜头、音频、背景和效果。等待、窗口和跳转仍交给主序列。
         /// </summary>
         /// <param name="stage">指令</param>
         void OpParallel(EventStage stage)
@@ -542,39 +574,22 @@ namespace Sango.Core.Event
             JArray ops = stage.GetArray("Ops");
             if (ops == null || ops.Count == 0) return;
 
-            bool resumeSkip = skipPresentation;
-            skipPresentation = true;    // 并行期间不等待任何演出
-
-            try
+            var scratch = new EventStage();
+            for (int i = 0; i < ops.Count; i++)
             {
-                for (int i = 0; i < ops.Count; i++)
+                if (!(ops[i] is JObject obj)) continue;
+                EventStage sub;
+                try { sub = ReadParallelStage(obj, scratch); }
+                catch (Exception e)
                 {
-                    JObject obj = ops[i] as JObject;
-                    if (obj == null) continue;
-
-                    EventStage sub;
-                    try
-                    {
-                        sub = obj.ToObject<EventStage>();
-                    }
-                    catch (Exception e)
-                    {
-                        Log.Error($"事件 {Context.definition} 解析 Parallel 子指令失败：{e.Message}");
-                        continue;
-                    }
-
-                    if (sub == null) continue;
-
-                    RunOpIfSynchronous(sub);
+                    Log.Error($"事件 {Context.definition} 解析 Parallel 子指令失败：{e.Message}");
+                    continue;
                 }
-            }
-            finally
-            {
-                skipPresentation = resumeSkip;
+                if (sub != null && !sub.Disabled) RunOpIfSynchronous(sub);
             }
         }
 
-        /// <summary>只执行同步类指令（Parallel 用；遇到演出/流程指令直接忽略）</summary>
+        /// <summary>并行子指令不能改变当前等待或跳转位置。</summary>
         /// <param name="stage">子指令</param>
         void RunOpIfSynchronous(EventStage stage)
         {
@@ -583,10 +598,16 @@ namespace Sango.Core.Event
                 case EventOpType.Effect:
                 case EventOpType.SetVar:
                 case EventOpType.SetFlag:
+                case EventOpType.Bgm:
+                case EventOpType.Se:
+                case EventOpType.Voice:
+                case EventOpType.Camera:
+                case EventOpType.SceneChange:
+                case EventOpType.WeatherEffect:
                     RunOp(stage);
                     break;
                 default:
-                    // 演出类 / 流程跳转类在 Parallel 里不生效——并行跳转会让程序计数器失去意义
+                    Log.Warning($"事件 {Context.definition} 的 Parallel 不支持 {stage.Op}");
                     break;
             }
         }
@@ -715,7 +736,7 @@ namespace Sango.Core.Event
             if (talks.Count == 0) return;
 
             SetWaiting(true);
-            GameDialog.Instance.OpenTalk(talks, OnPresentationDone, GameDialog.DialogStyle.ClickPersonSay);
+            GameDialog.Instance.OpenTalk(talks, OnPresentationDone, GameDialog.DialogStyle.ClickPersonSay, OnPresentationAbandoned);
         }
 
         #endregion
@@ -739,6 +760,7 @@ namespace Sango.Core.Event
             EventPictureArgs args = new EventPictureArgs
             {
                 Image = stage.GetString("Image"),
+                EvePicture = stage.GetInt("EvePicture", -1),
                 Title = EvalTextOf(stage.GetString("Title")),
                 Text = EvalTextOf(stage.GetString("Text")),
                 MinSeconds = stage.Params != null && stage.Params["MinSeconds"] != null
@@ -747,7 +769,24 @@ namespace Sango.Core.Event
                 PauseBgm = stage.GetBool("PauseBgm", false),
             };
 
-            if (string.IsNullOrEmpty(args.Image)
+            if (stage.Op == EventOpType.CloseUp)
+            {
+                Person person = Context.GetSlot<Person>(stage.GetString("Slot"));
+                if (person != null)
+                {
+                    args.Portrait = GameRenderHelper.LoadHeadIcon(person.headIconID, 1);
+                    args.Title ??= person.Name;
+                }
+            }
+            if (stage.Op == EventOpType.InfoPanel && stage.GetArray("Rows") is JArray rows)
+            {
+                var lines = new List<string>();
+                foreach (var row in rows)
+                    if (row.Type == JTokenType.String) lines.Add(EvalTextOf((string)row));
+                args.Text = string.Join("\n", lines);
+            }
+
+            if (string.IsNullOrEmpty(args.Image) && args.Portrait == null && args.EvePicture < 0
                 && string.IsNullOrEmpty(args.Title)
                 && string.IsNullOrEmpty(args.Text))
             {
@@ -758,12 +797,30 @@ namespace Sango.Core.Event
             Window.WindowInterface win = Window.Instance.Open(UIEventPicture.WindowName, args);
             if (win == null || !win.HasValid())
             {
-                // 缺预制件（还没做 window_event_picture）时降级为跳过，不要让事件卡在等待上
+                if (!string.IsNullOrEmpty(args.Text) || !string.IsNullOrEmpty(args.Title))
+                {
+                    SetWaiting(true);
+                    GameDialog.Instance.OpenTalk(new List<GameDialog.TalkData>
+                    {
+                        new GameDialog.TalkData { text = $"{args.Title}\n{args.Text}".Trim() }
+                    }, OnPresentationDone, GameDialog.DialogStyle.ClickSay, OnPresentationAbandoned);
+                    return;
+                }
                 Log.Warning($"事件 {Context.definition} 的图文窗口打开失败（缺 {UIEventPicture.WindowName} 预制件？），已跳过");
                 return;
             }
 
-            win.ugui_instance.OnCloseAction = OnPictureClosed;
+            activePicture = win.ugui_instance as UIEventPicture;
+            if (activePicture != null && !activePicture.HasContent)
+            {
+                activePicture.Close();
+                activePicture = null;
+                return;
+            }
+            if (stage.Params?["EveSeId"] != null) OpSe(stage);
+            if (stage.Params?["EveCutIn"] != null)
+                San11.San11Sound.Play(San11.San11Sound.EventCutIn(stage.GetInt("EveCutIn", -1)));
+            waitingWindow = new UGUIWindow.OpenSession(win.ugui_instance);
             SetWaiting(true);
         }
 
@@ -773,30 +830,11 @@ namespace Sango.Core.Event
         /// </summary>
         void OpPictureClose()
         {
-            Window.WindowInterface win = Window.Instance.GetWindow(UIEventPicture.WindowName);
-
-            if (win.HasValid())
-            {
-                // 先摘掉回调再关：本指令只是收场，不需要它再触发一次"续播"
-                win.ugui_instance.OnCloseAction = null;
-            }
-
+            if (skipPresentation) return;
+            waitingWindow = null;
+            activePicture = null;
             Window.Instance.Close(UIEventPicture.WindowName);
             SetWaiting(false);
-        }
-
-        /// <summary>
-        /// 图文窗口关闭回调。
-        ///
-        /// 【为什么只记标记、不在回调里直接续播】
-        /// 回调是在 <c>UGUIWindow.Close()</c> **内部**触发的，而它执行完 <c>OnClose()</c> 之后
-        /// 还有一句 <c>IsOpen = false;</c>。若在这时同步续播并又打开了同一个窗口实例
-        /// （窗口是复用的），那一句就会把新打开的状态覆盖成"已关闭"。
-        /// 因此推迟到下一帧的 <c>Update()</c> 里再续播。
-        /// </summary>
-        void OnPictureClosed()
-        {
-            pictureClosedPending = true;
         }
 
         #endregion
@@ -815,20 +853,7 @@ namespace Sango.Core.Event
         float endingDuration = DefaultEndingSeconds;
 
         /// <summary>
-        /// 退出剧本：弹一个确认对话框，**无论玩家点确定还是取消**，都会进入结局界面
-        /// （window_ending）展示若干秒，再关闭剧本、返回开始页面。
-        ///
-        /// 参数：`Text`（确认框正文，可省）／`EndingSeconds`（结局界面展示秒数，缺省 5）。
-        ///
-        /// 【为什么两个按钮结果一样】
-        /// 统一天下是剧本终局，此刻主循环已经停住（<c>Scenario.OnGamePause</c>），
-        /// "取消"并没有可以回去的游戏状态。保留取消按钮只是给玩家一个"我再想想"的缓冲，
-        /// 真正的收尾统一走结局界面，避免两条分支各写一套退出逻辑、日后行为分叉。
-        ///
-        /// 【为什么不用 Op: Choice（window_choice）】
-        /// Choice 是"剧情分支选择肢"，会入 PlayerChoice 系统栈并把选项当作事件分支；
-        /// 而这里是**收尾确认**，语义上就该走 GameDialog 的通用确认框（与设置里的
-        /// "返回主菜单"完全同一条链路），玩家一眼就知道这是系统级确认而非剧情选项。
+        /// 剧本终局只展示一条点击继续的通知，随后播放结局并返回开始页面。
         /// </summary>
         /// <param name="stage">指令</param>
         void OpQuitScenario(EventStage stage)
@@ -847,22 +872,11 @@ namespace Sango.Core.Event
 
             string text = EvalTextOf(stage.GetString("Text"));
             if (string.IsNullOrEmpty(text))
-                text = "是否退出当前剧本，返回开始页面？";
+                text = "本剧本已结束。点击查看结局，随后返回开始页面。";
 
             SetWaiting(true);
-            GameDialog.Instance.Open(GameDialog.DialogStyle.Normal, text, OnQuitConfirmed, OnQuitCancelled);
-        }
-
-        /// <summary>玩家点了"确定"：进入结局界面</summary>
-        void OnQuitConfirmed()
-        {
-            PlayEndingAndQuit();
-        }
-
-        /// <summary>玩家点了"取消"：同样进入结局界面（终局没有可返回的游戏状态）</summary>
-        void OnQuitCancelled()
-        {
-            PlayEndingAndQuit();
+            GameDialog.Instance.OpenWithCleanup(GameDialog.DialogStyle.ClickSay, text,
+                PlayEndingAndQuit, PlayEndingAndQuit, null, () => Abort("终局通知被关闭"));
         }
 
         /// <summary>
@@ -896,7 +910,7 @@ namespace Sango.Core.Event
             // 回收链路里的 GameSystemManager.Done() 会把本系统出栈并触发 OnDestroy，
             // 那时 Context 还在就会走"被外部中断"分支、打一条误导性的警告日志；
             // 这里先把事件正常收尾，OnDestroy 便无事可做。
-            Finish(false, "结局界面播放完毕，返回开始页面");
+            Finish(true, "结局界面播放完毕，返回开始页面");
 
             PlayerSystem player = GameSystem.GetSystem<PlayerSystem>();
             if (player == null)
@@ -925,17 +939,22 @@ namespace Sango.Core.Event
         /// <param name="stage">指令</param>
         void OpBgm(EventStage stage)
         {
+            if (skipPresentation) return;
             Sango.Manager.AudioManager audio = Sango.Manager.AudioManager.Instance;
             if (audio == null) return;
 
             string action = stage.GetString("Action", "Play");
             switch (action)
             {
-                case "Stop": audio.StopBgm(); return;
+                case "Stop":
+                    if (eventMusic) { audio.EndEventMusic(); eventMusic = false; }
+                    else audio.StopBgm();
+                    return;
                 case "Pause": audio.PauseBgm(); return;
                 case "Resume": audio.ResumeBgm(); return;
             }
 
+            if (stage.Params?["EveBgmId"] != null) { PlayEventTrack(stage); return; }
             bool loop = stage.GetBool("Loop", true);
             float fade = stage.Params != null && stage.Params["Fade"] != null
                 ? stage.Params.Value<float>("Fade")
@@ -957,25 +976,41 @@ namespace Sango.Core.Event
 
         /// <summary>
         /// 播放一次音效（不等待播放结束）。
-        /// 参数：Audio / MediaId（二选一）、Volume（0~1，默认 1）。
+        /// 音源选 Audio、原版 SeId、原版脚本 EveSeId 或游戏 MediaId。音量默认 1。
         /// </summary>
         /// <param name="stage">指令</param>
         void OpSe(EventStage stage)
         {
-            float volume = stage.Params != null && stage.Params["Volume"] != null
-                ? stage.Params.Value<float>("Volume")
-                : 1f;
+            if (skipPresentation) return;
+            if (stage.GetBool("Loop") || stage.GetString("Action") == "Stop")
+            {
+                ChangeLoop(stage);
+                return;
+            }
+            float volume = CueVolume(stage.Params);
+            if (volume <= 0) return;
 
             string res = stage.GetString("Audio");
             if (!string.IsNullOrEmpty(res))
             {
-                Sango.Manager.AudioManager.Instance.PlaySfx(res, volume);
+                Sango.Core.San11.San11Sound.PlayResource(res, volume);
+                return;
+            }
+
+            if (stage.Params?["SeId"] != null || stage.Params?["EveSeId"] != null)
+            {
+                int id = stage.Params["SeId"] != null ? stage.GetInt("SeId", -1)
+                    : Sango.Core.San11.San11Sound.FromEventCode(stage.GetInt("EveSeId", -1));
+                if (Sango.Core.San11.San11Sound.Resource(id) == null)
+                    Log.Warning($"事件 {Context.definition} 的原版音效 SeId {id} 不存在");
+                else
+                    Sango.Core.San11.San11Sound.PlayOriginal(id, volume);
                 return;
             }
 
             int mediaId = stage.GetInt("MediaId");
             if (mediaId > 0) GameMedia.Instance.PlaySfx(mediaId, volume);
-            else Log.Warning($"事件 {Context.definition} 的 Se 指令既没有 Audio 也没有 MediaId");
+            else Log.Warning($"事件 {Context.definition} 的 Se 指令缺少 Audio、SeId、EveSeId 或 MediaId");
         }
 
         /// <summary>
@@ -985,6 +1020,7 @@ namespace Sango.Core.Event
         /// <param name="stage">指令</param>
         void OpVoice(EventStage stage)
         {
+            if (skipPresentation) return;
             string res = stage.GetString("Audio");
             if (string.IsNullOrEmpty(res))
             {
@@ -992,11 +1028,7 @@ namespace Sango.Core.Event
                 return;
             }
 
-            float volume = stage.Params != null && stage.Params["Volume"] != null
-                ? stage.Params.Value<float>("Volume")
-                : 1f;
-
-            Sango.Manager.AudioManager.Instance.PlayVoice(res, volume);
+            Sango.Manager.AudioManager.Instance.PlayVoice(res, CueVolume(stage.Params));
         }
 
         /// <summary>
@@ -1133,16 +1165,9 @@ namespace Sango.Core.Event
 
             if (stage.GetBool("Wait", false) && win.ugui_instance != null)
             {
-                // 关闭回调只做标记，续播推迟到下一帧（理由同图文窗口）
-                win.ugui_instance.OnCloseAction = OnWindowClosed;
+                waitingWindow = new UGUIWindow.OpenSession(win.ugui_instance);
                 SetWaiting(true);
             }
-        }
-
-        /// <summary>Window 指令打开的窗口被玩家关闭</summary>
-        void OnWindowClosed()
-        {
-            windowClosedPending = true;
         }
 
         #endregion

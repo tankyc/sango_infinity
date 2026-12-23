@@ -1,0 +1,77 @@
+[
+  {
+    "Id": 1344,
+    "Name": "历史·吴下阿蒙",
+    "Category": "History",
+    "Description": "孙权、吕蒙、蒋钦同在玩家势力的一座城中。两位将领智力各加 1。 演出参考 64 号事件包第 44 块（从 0 计），条件与结算按本作设定。",
+    "Enabled": true,
+    "Priority": 170,
+    "Mode": "Semihistorical",
+    "Level": "Normal",
+    "Interrupt": true,
+    "Trigger": {
+      "Kind": "SeasonStart",
+      "Scope": "PlayerForce",
+      "Once": true,
+      "Chance": 100
+    },
+    "Slots": [
+      {"Key": "ActionForce", "Type": "Force", "Source": "PlayerForce"},
+      {"Key": "Quan", "Type": "Person", "Source": "Fixed", "SourceArg": "368", "Label": "孙权"},
+      {"Key": "Meng", "Type": "Person", "Source": "Fixed", "SourceArg": "662", "Label": "吕蒙"},
+      {"Key": "Jiang", "Type": "Person", "Source": "Fixed", "SourceArg": "268", "Label": "蒋钦"},
+      {"Key": "Town", "Type": "City", "Source": "DerivedOfSlot", "SourceArg": "Quan.CurrentCity"}
+    ],
+    "Conditions": {
+      "Type": "and",
+      "Children": [
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Quan",
+            "Name": "孙权",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Meng",
+            "Name": "吕蒙",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Jiang",
+            "Name": "蒋钦",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        }
+      ]
+    },
+    "Stages": [
+      {"Op": "Camera", "Params": {"Slot": "Town", "Seconds": 0.55}},
+      {"Op": "Wait", "Params": {"Seconds": 0.55}},
+      {"Op": "Bgm", "Params": {"EveBgmId": 18}},
+      {"Op": "Se", "Params": {"EveSeId": 601}},
+      {"Op": "Talk", "Params": {"Slot": "Jiang", "Text": "子明，听说今日又要议兵。上回那幅江防图，你还留着么？", "EveSeId": 606}},
+      {"Op": "SceneChange", "Params": {"EveScene": 5, "Fade": 0.4}},
+      {"Op": "Talk", "Params": {"Slot": "Quan", "Lines": [{"Slot": "Quan", "Text": "图就在这里。二位统领兵马，可曾读过前人守江的战例？", "EveSeId": 613},{"Slot": "Meng", "Text": "军中事务繁多，哪有工夫读书？"},{"Slot": "Quan", "Text": "不必钻研章句。只找几次与你眼下相似的战事，看看别人怎样运粮、怎样布防。", "EveSeId": 11}]}},
+      {"Op": "TalkWindow", "Params": {"Text": "几个月后，案上的书卷已经翻旧。蒋钦伸手去取旧图，吕蒙却铺开了另一幅。"}},
+      {"Op": "Talk", "Params": {"Slot": "Meng", "Lines": [{"Slot": "Meng", "Text": "上回只标出渡口，少算了回水湾。若敌船逆风停泊，我军便能从这里绕到背后。", "EveSeId": 610},{"Slot": "Jiang", "Text": "连枯水时的浅滩也标了！谁再叫你吴下阿蒙，我第一个不答应。", "EveSeId": 613}]}},
+      {"Op": "SceneChange", "Params": {"EveScene": -1}},
+      {"Op": "Picture", "Params": {"EvePicture": 21, "Title": "刮目相看", "Text": "{:Meng}与{:Jiang}把读书所得写进了新的江防图。", "MinSeconds": 1.5, "EveSeId": 612}},
+      {"Op": "Effect", "Params": {"Effects": [{"Type": "PersonAddAttribute", "Params": {"PersonSlot": "Meng", "Kind": "intelligence", "Value": 1}},{"Type": "PersonAddAttribute", "Params": {"PersonSlot": "Jiang", "Kind": "intelligence", "Value": 1}}]}},
+      {"Op": "InfoPanel", "Params": {"Title": "开卷有益", "Rows": ["{:Meng}、{:Jiang}的基础智力各增加 1。"]}},
+      {"Op": "End"}
+    ]
+  }
+]

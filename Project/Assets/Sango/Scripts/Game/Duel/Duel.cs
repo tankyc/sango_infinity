@@ -198,6 +198,8 @@ namespace Sango.Core.Duel
         /// <summary>体力动画数据。对应 Duel::HPAnim</summary>
         public class HPAnim
         {
+            // Preserve the decision for presentation after the action queue advances.
+            public int actionType = -1, actionResult = -1, specialType = -1;
             public int damage = 0;
             public int atkTeam = -1;
             public int defTeam = -1;
@@ -2473,6 +2475,9 @@ namespace Sango.Core.Duel
             for (int i = 0; i < actionCount; i++)
             {
                 int hpDamage = CalcSpecialDamage(specialAction);
+                hpAnimQueue[i].specialType = specialAction.type;
+                hpAnimQueue[i].actionResult = specialAction.result == (int)DuelSpecialResult.DuelSpecialResult_Miss
+                    ? (int)DuelActionResult.DuelActionResult_Dodged : (int)DuelActionResult.DuelActionResult_Hit;
                 blowAnimQueue[i].value = actionQueue[i].result != (int)DuelActionResult.DuelActionResult_Dodged ? 1 : 0;
 
                 hpAnimQueue[i].damage = hpDamage;
@@ -2810,6 +2815,8 @@ namespace Sango.Core.Duel
                 int atkSpirit = 0;
                 int defSpirit = 0;
                 int hpDamage = CalcDamage(out atkSpirit, out defSpirit, team, chara, actionQueue[i].type, actionQueue[i].result);
+                hpAnimQueue[i].actionType = actionQueue[i].type;
+                hpAnimQueue[i].actionResult = actionQueue[i].result;
 
                 hpAnimQueue[i].damage = hpDamage;
                 hpAnimQueue[i].atkTeam = team;

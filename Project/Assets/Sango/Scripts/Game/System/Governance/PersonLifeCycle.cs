@@ -92,6 +92,22 @@ namespace Sango.Core
             return (LifeMode)v;
         }
 
+        /// <summary>仅史实、长寿模式下未配属的自建武将受登场年限制，分到空城也算已配属。</summary>
+        internal static bool UsesCustomAppearanceYear(Scenario scenario, Person person)
+        {
+            if (!person.IsCustom || person.BelongCityId != 0)
+                return false;
+
+            LifeMode mode = GetLifeMode(scenario);
+            return mode == LifeMode.Historical || mode == LifeMode.Longevity;
+        }
+
+        internal static bool ShouldDeferCustomAppearance(Scenario scenario, Person person)
+        {
+            return scenario.Info != null && person.appearance > 0 && person.appearance > scenario.Info.year
+                && UsesCustomAppearanceYear(scenario, person);
+        }
+
         /// <summary>
         /// 月度关押计时推进：所有俘虏的 prisonTimer +1（上限 100）。
         ///
@@ -369,7 +385,7 @@ namespace Sango.Core
         /// 对应 Open311 Game::init_person 里的 person_dispatch 段：
         /// 遍历 is_ancient() / is_custom() 的武将尝试配属，配不上的 `set_mibun(-1)` 退场。
         /// 本项目没有"配属失败"的概念（城池总是存在的），所以规则简化为：
-        /// 只要归属为空且状态为 Invalid（未登场），就随机落到一座现存都市当在野武将。
+        /// 归属为空且状态为 Invalid（未登场）时，除仍在等待登场年的自建武将外，随机落到一座现存都市当在野武将。
         ///
         /// 【不处理 Error（state = 0）】那是"身份未初始化"的非法武将
         /// （见 <see cref="Person.HasValidState"/> / <see cref="Person.IsInvalidPerson"/>），
@@ -411,6 +427,8 @@ namespace Sango.Core
 
                 // 只处理"未登场"（Invalid）。Error（state = 0）是非法武将，不参与登场。
                 if (person.state != (int)PersonStateType.Invalid)
+                    continue;
+                if (ShouldDeferCustomAppearance(scenario, person))
                     continue;
 
                 City target = cities[GameRandom.Range(0, cities.Count)];

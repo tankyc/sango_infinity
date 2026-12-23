@@ -84,7 +84,7 @@ namespace Sango.Core
                 fire.generation = 0;
             }
 
-            if(fire.Render != null && fire.Render.IsVisible())
+            if (fire.Render?.IsEffectVisible() == true)
             {
                 GameMedia.Instance.PlaySfx(86);
             }

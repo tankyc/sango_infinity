@@ -80,6 +80,11 @@ namespace Sango.Core
         /// <summary>毒泉 / 栈道（无对应特技或科技时 +64，原版 :149-150 两处同值）</summary>
         public const int CostPoisonOrCliffroad = 64;
 
+        // 仅用于选路。移动范围、实际扣点仍按兵种的 MoveCost 计算。
+        internal static int PoisonPenalty(Troop troop, Cell cell)
+            => cell.TerrainType != null && cell.TerrainType.IsPoisonSpring && !troop.ignorePoison
+                ? CostPoisonOrCliffroad : 0;
+
         // ===== ZOC 代价（原版 :32-58，只看 6 邻格、取首个命中）=====
 
         public const int CostZocTroop = 16;
@@ -145,26 +150,9 @@ namespace Sango.Core
                 cost += GetZocCost(troop, cell);
             }
 
-            // ⑤ 毒泉 / 栈道（原版 :149-150）：无对应能力时 +64
-            //    项目用地形档位标记：`posKind == 3` 毒泉、`posKind == 5` 栈道
-            //    （见 TerrainType.posKind 注释，AI 位置评分用的也是这两档）。
-            //
-            //    【特技豁免暂未接】原版此处会检查"解毒"特技 / "难所行军"科技，
-            //    项目没有 `Troop.HasSkill(int)` 这样的入口，为避免瞎猜特技 Id，
-            //    当前一律要求 +64（偏保守：代价只高不低，不会规划出更危险的路线）。
-            if (cell.TerrainType != null)
-            {
-                int pk = cell.TerrainType.posKind;
-                int flags = troop.pathFlags;
-
-                // 毒泉：有「解毒」（bit0）则免
-                if (pk == 3 && (flags & (int)PathFlag.IgnorePoison) == 0)
-                    cost += CostPoisonOrCliffroad;
-
-                // 栈道：有「难所行军」/「藤甲」（bit1）则免
-                if (pk == 5 && (flags & (int)PathFlag.IgnoreCliffroad) == 0)
-                    cost += CostPoisonOrCliffroad;
-            }
+            cost += PoisonPenalty(troop, cell);
+            if (cell.TerrainType != null && cell.TerrainType.posKind == 5 && !troop.ignoreCliffroad)
+                cost += CostPoisonOrCliffroad;
 
             return cost;
         }
@@ -280,7 +268,7 @@ namespace Sango.Core
         ///
         /// 【当前状态：未接入】实际移动范围仍由 `Map.GetMoveRange` 承担 ——
         /// 它本来就实现了原版的关键结构（ZOC 格吃掉全部移动力、水陆移动力分开、`CanPassThrough` 硬阻挡），
-        /// 本轮把它的**地形消耗**换成了 `GetStepCost`（含敌我/ZOC/毒泉/着火），代价口径已对齐。
+        /// 实际移动范围按兵种消耗计算，选路附加的风险不扣移动力。
         /// 本方法保留作参考实现：若将来要严格复刻"DFS + 深度上限 10"，
         /// 需要先补上水陆移动力（`landMoveAbility` / `waterMoveAbility`）与 `CanPassThrough`，
         /// 否则直接替换会**丢失**这两条，比现状更远离原版。

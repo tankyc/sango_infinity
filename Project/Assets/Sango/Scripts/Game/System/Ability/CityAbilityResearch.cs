@@ -58,11 +58,8 @@ namespace Sango.Core.Player
                     return false;
                 if (payCity.gold < AbilityStudySystem.ResearchGoldCost)
                     return false;
-                // 【修正】这里原先把**金币**常量当成行动力门槛用（ResearchGoldCost * 2），
-                // 而实际扣的是 ResearchActionPointCost（见 AbilityStudySystem.cs:237-239）。
-                // 两者数值不同时，门槛会被放大成"2 倍金币值"，导致按钮长期灰着。
-                if (payCity.BelongCorps != null
-                    && payCity.BelongCorps.ActionPoint < AbilityStudySystem.ResearchActionPointCost * 2)
+                if (payCity.BelongCorps == null
+                    || payCity.BelongCorps.ActionPoint < AbilityStudySystem.ResearchActionPointCost)
                     return false;
 
                 return AbilityStudySystem.GetResearchableAbilities(force, Scenario.Cur).Count > 0;

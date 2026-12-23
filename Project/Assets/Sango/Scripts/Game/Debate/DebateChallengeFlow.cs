@@ -42,6 +42,14 @@ namespace Sango.Core.Debate
         /// <summary>是否正在等待玩家回答对话框</summary>
         public static bool IsPending { get; private set; }
 
+        internal static void ResetPending()
+        {
+            if (IsPending) DebateConsequence.ClearPending();
+            IsPending = false;
+            s_Challenger = null;
+            s_Challenged = null;
+        }
+
         /// <summary>
         /// 是否强制按"不观看"处理。
         ///
@@ -180,7 +188,7 @@ namespace Sango.Core.Debate
             }
 
             IsPending = true;
-            GameDialog.Instance.Open(
+            GameDialog.Instance.OpenWithCleanup(
                 GameDialog.DialogStyle.ChoosePersonSay,
                 question,
                 () =>
@@ -195,7 +203,7 @@ namespace Sango.Core.Debate
                     IsPending = false;
                     StartDebate(ResolveWithView(false));
                 },
-                challenger);
+                challenger, ResetPending);
             return true;
         }
 

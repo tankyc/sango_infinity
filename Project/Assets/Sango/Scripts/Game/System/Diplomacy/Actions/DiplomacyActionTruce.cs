@@ -27,10 +27,6 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 检查是否可以执行停战行为
-        /// </summary>
-        /// <returns>是否可以执行</returns>
-        /// <summary>
         /// 本次停战期限（回合）。0 = 用剧本参数 <c>diplomacyTruceDuration</c>。
         ///
         /// 【为什么需要】原版停战期限由 AI 按实力排名折算：
@@ -40,7 +36,7 @@ namespace Sango.Core
         public int TruceDuration { get; set; }
 
         /// <summary>结算用的停战期限：显式指定优先，否则取剧本参数，并 clamp 到 6~72。</summary>
-        int ResolveTruceDuration()
+        internal int ResolveTruceDuration()
         {
             int d = TruceDuration > 0 ? TruceDuration : Scenario.Cur.Variables.diplomacyTruceDuration;
             if (d < 6) d = 6;
@@ -54,19 +50,7 @@ namespace Sango.Core
                 return false;
 
             // 检查资金：优先检查执行外交的武将所属城市的资金
-            int availableGold = 0;
-            if (Diplomat != null && Diplomat.BelongCity != null)
-            {
-                // 如果有执行外交的武将，检查武将所属城市的资金
-                availableGold = Diplomat.BelongCity.gold;
-            }
-            else if (Sender.CapitalCity != null)
-            {
-                // 否则检查发送方首都的资金
-                availableGold = Sender.CapitalCity.gold;
-            }
-
-            if (availableGold < ResourceValue)
+            if (!CanPayDispatchCost())
                 return false;
 
             // 【原版对齐】原版 can_ceasefire_command（s11_sys_person_order_diplomacy.cpp:987-1020）
@@ -99,46 +83,13 @@ namespace Sango.Core
                 Receiver != null ? Receiver.mGovernor : null,
                 Sender,
                 Receiver,
-                Scenario.Cur.Variables.diplomacyTruceDuration,
+                ResolveTruceDuration(),
                 ResourceValue,
                 Scenario.Cur.Variables.difficulty);
 
             LastResult = result;
             SuccessRate = DiplomacyRules.ToSuccessRate(result);
             return SuccessRate;
-        }
-
-        /// <summary>
-        /// 派遣时触发的回调方法
-        /// 处理停战的资源消耗
-        /// </summary>
-        public override void OnDispatch()
-        {
-            // 调用基类方法
-            base.OnDispatch();
-
-            // 如果不需要资源，直接返回
-            if (ResourceValue <= 0)
-                return;
-
-            // 确定扣除资金的城市：优先武将所属城市，其次首都
-            City paymentCity = null;
-            if (Diplomat != null && Diplomat.BelongCity != null)
-            {
-                paymentCity = Diplomat.BelongCity;
-            }
-            else if (Sender != null && Sender.CapitalCity != null)
-            {
-                paymentCity = Sender.CapitalCity;
-            }
-
-            // 扣除资金
-            if (paymentCity != null && paymentCity.gold >= ResourceValue)
-            {
-                paymentCity.gold -= ResourceValue;
-
-                Sango.Log.Info($"@外交@{Sender.Name} 停战花费 {ResourceValue} 金");
-            }
         }
 
         /// <summary>
@@ -191,7 +142,7 @@ namespace Sango.Core
             //（s11_sys_person_order_diplomacy.cpp:1132-1151 只写 ceasefire_timer 与技巧点 +30）。
             // 这里原先 +300 raw（≈ +3 like），属于多算：停战只是停火，不代表关系变好。
 
-            Sango.Log.Info($"@外交@{Sender.Name} 与 {Receiver.Name} 达成了{Scenario.Cur.Variables.diplomacyTruceDuration / 3}个月的停战协议!!");
+            Sango.Log.Info($"@外交@{Sender.Name} 与 {Receiver.Name} 达成了{truce.leftCount}回合的停战协议!!");
 
             // 触发事件
             GameEvent.OnDiplomacyTruce?.Invoke(Sender, Receiver, true);
@@ -243,7 +194,7 @@ namespace Sango.Core
             //（s11_sys_person_order_diplomacy.cpp:1132-1151 只写 ceasefire_timer 与技巧点 +30）。
             // 这里原先 +300 raw（≈ +3 like），属于多算：停战只是停火，不代表关系变好。
 
-            Sango.Log.Info($"@外交@{Sender.Name} 与 {Receiver.Name} 达成了{Scenario.Cur.Variables.diplomacyTruceDuration / 3}个月的停战协议!!");
+            Sango.Log.Info($"@外交@{Sender.Name} 与 {Receiver.Name} 达成了{truce.leftCount}回合的停战协议!!");
 
             // 触发事件
             GameEvent.OnDiplomacyTruce?.Invoke(Sender, Receiver, true);

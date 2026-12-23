@@ -2,30 +2,27 @@ using Sango.Core;
 
 namespace Sango.Render
 {
-    public class CityFallCompleteEvent : RenderEventBase
+    public class CityFallCompleteEvent : WindowEvent
     {
         public City city;
-        Window.WindowInterface targetWindow;
+        bool paused;
 
         public override void Enter(Scenario scenario)
         {
             IsDone = false;
-            targetWindow = Window.Instance.Open("window_city_complete", city.Name);
+            WaitFor(Window.Instance.Open("window_city_complete", city.Name));
+            if (IsDone) return;
             GameMedia.Instance.PauseBgm();
+            paused = true;
             GameMedia.Instance.PlaySfx(57);
-            if (targetWindow == null)
-            {
-                IsDone = true;
-                return;
-            }
-            targetWindow.ugui_instance.OnCloseAction = OnWindowHide;
+            Sango.Core.San11.San11Sound.Play(123);
+            Sango.Core.San11.San11Sound.Play(25);
         }
 
-        void OnWindowHide()
+        public override void Exit(Scenario scenario)
         {
-            targetWindow.ugui_instance.OnCloseAction = null;
-            IsDone = true;
-            GameMedia.Instance.ResumeBgm();
+            if (paused) GameMedia.Instance.ResumeBgm();
+            paused = false;
         }
     }
 }

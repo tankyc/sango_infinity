@@ -50,6 +50,23 @@ namespace Sango.Core.Duel
         /// <returns>true 表示单挑已结束</returns>
         public virtual bool OnPhase(int delta)
         {
+            bool finished = AdvanceStep(delta);
+            // 对冲已表现命中。按原顺序处理胜负、伤亡、俘虏和剧情覆盖，避免每步停一帧。
+            // 只推进一击必杀与收场，遇到演出等待或输入等待则交回下一帧。
+            while (!finished && (flags & DuelStatusMask.Ftk) != 0 &&
+                   engine is IOpeningPassView pass && pass.ResolveFtkOnContact)
+            {
+                int target = nextPhase >= 0 ? nextPhase : phase;
+                if (target != (int)DuelPhase.DuelPhase_FTK && target != (int)DuelPhase.DuelPhase_Closing) break;
+                int oldPhase = phase, oldStep = step;
+                finished = AdvanceStep(0);
+                if (phase == oldPhase && step == oldStep && nextPhase < 0) break;
+            }
+            return finished;
+        }
+
+        private bool AdvanceStep(int delta)
+        {
             if (nextPhase >= 0)
             {
                 Sango.Log.Info($"on_phase_change {nextPhase} 0x{system.GetSeed():x}", Sango.Log.LogType.Game);
@@ -156,7 +173,7 @@ namespace Sango.Core.Duel
                 case 2:
                     if (IsManual())
                         state = DuelState.DuelState_Command;
-                    SetNextPhase((int)DuelPhase.DuelPhase_TurnStart);
+                    SetNextPhase((int)DuelPhase.DuelPhase_FTK);
                     break;
             }
             return false;
@@ -168,12 +185,14 @@ namespace Sango.Core.Duel
             switch (step)
             {
                 case 0:
+                    if (!IsIdle()) break;
                     step = 1;
                     break;
                 case 1:
                     step = 6;
                     if (!Utils.InRange(ftkTeam, 0, MaxTeamCount - 1))
                         ftkTeam = CalcFtkTeam();
+                    if (!Utils.InRange(ftkTeam, 0, MaxTeamCount - 1)) ftkType = -1;
                     if (Utils.InRange(ftkTeam, 0, MaxTeamCount - 1) && !Utils.InRange(ftkType, 0, (int)DuelFtkType.DuelFtkType_Max - 1))
                         ftkType = CalcFtkType();
                     // 判定演出：不论中不中，都先让表现层播"两卡冲到中间互挤"——
@@ -473,6 +492,16 @@ namespace Sango.Core.Duel
                     break;
                 case 4:
                     UpdateParamResult();
+                    // Resolve scripted results before the closing lines and the victory shot.
+                    if (param.outcome != null && param.outcome.winnerTeam >= 0)
+                    {
+                        ApplyOutcomeOverride();
+                        if (Utils.InRange(param.winnerTeam, 0, MaxTeamCount - 1))
+                        {
+                            winnerTeam = reverse ? GetOpponentTeam(param.winnerTeam) : param.winnerTeam;
+                            loserTeam = GetOpponentTeam(winnerTeam);
+                        }
+                    }
                     step = 5;
                     break;
                 case 5:

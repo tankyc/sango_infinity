@@ -26,6 +26,10 @@ namespace Sango.Core
         /// </summary>
         public override SangoObjectType ObjectType => SangoObjectType.Troops;
 
+        // 仅有事件绑定时才创建。定时项保留这个标记，不持有部队及其关联对象。
+        object eventBindingIdentity;
+        [JsonIgnore] internal object EventBindingIdentity => eventBindingIdentity ??= new object();
+
         /// <summary>
         /// 带颜色的部队名称
         /// </summary>
@@ -453,7 +457,7 @@ namespace Sango.Core
         /// <summary>
         /// 是否行动完毕
         /// </summary>
-        [JsonProperty]
+        [JsonIgnore]
         public override bool ActionOver
         {
             get => actionOver;
@@ -498,10 +502,13 @@ namespace Sango.Core
                 }
             }
         }
+        [JsonProperty("ActionOver")]
         private bool actionOver;
         // 额外行动的标志
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
         public bool isExtraAction = false;
         // 额外行动的次数
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
         public int ActionOverCount = 0;
         /// <summary>
         /// 额外移动的次数（"可再移动"，对应 TroopResetActionOver.mode=1）。
@@ -512,9 +519,10 @@ namespace Sango.Core
         /// 再移动走本计数，消费后清空 <see cref="MoveRange"/> 并置 <see cref="moveOnly"/>，只保留移动。
         /// </para>
         /// <para>
-        /// 不存档，回合开始随行动权一起清空。
+        /// 回合中存档时保留，回合开始随行动权一起清空。
         /// </para>
         /// </summary>
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
         public int MoveRefundCount = 0;
 
         /// <summary>
@@ -525,6 +533,7 @@ namespace Sango.Core
         /// 本位在消费 MoveRefundCount 时置 true，在本回合真正结束或回合开始时清零。
         /// </para>
         /// </summary>
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
         public bool moveOnly;
 
         /// <summary>
@@ -572,7 +581,6 @@ namespace Sango.Core
                     Render.MapObject.position = stopCell.Position;
                 Render.UpdateModelByCell(stopCell);
             }
-            GameMedia.Instance.StopLoopSfx();
             TryCheerSwornBrother();
         }
 
@@ -607,6 +615,7 @@ namespace Sango.Core
         {
             public Cell target;
             public int turn;
+            public bool ignorePoison;
             public readonly List<Cell> path = new List<Cell>();
         }
 
@@ -897,6 +906,9 @@ namespace Sango.Core
         /// BuffInstance.Master 已改为 SangoObject 并按 SangoObjectType 存档。
         /// </summary>
         public void AddBuff(int id, int turnCount, SangoObject src)
+            => TryAddBuff(id, turnCount, src);
+
+        public bool TryAddBuff(int id, int turnCount, SangoObject src)
         {
             // 【根因修复】buffManager 是 [JsonProperty] 字段：读档 / 新建时会被反序列化
             // 成新的 BuffManager，而它的 Master 只在 Troop.Init（:733 的 buffManager.Init(this)）
@@ -920,12 +932,13 @@ namespace Sango.Core
                     turnCount += add;
             }
 
-            buffManager.AddBuff(id, turnCount, src);
+            if (!buffManager.TryAddBuff(id, turnCount, src)) return false;
 
             // 【已生效后的通知】状态扩散 / 转嫁类特技挂在这里（煽惑 / 疑机 / 佯装）。
             // 无订阅者时只做一次 null 判断，不构造任何对象。
             if (GameEvent.OnTroopBuffApplied != null)
                 GameEvent.OnTroopBuffApplied.Invoke(this, id, src, turnCount);
+            return true;
         }
 
         /// <summary>
@@ -3147,7 +3160,8 @@ namespace Sango.Core
 
                 if (Render != null && Render.IsVisible())
                 {
-                    GameMedia.Instance.PlaySfx(83);
+                    // 5AFB30 checks the attacker's force first, then the defeated force.
+                    GameMedia.Instance.PlaySfx(atkForce?.IsPlayer == true ? 113 : BelongForce.IsPlayer ? 114 : 83);
                 }
 
                 OnDestroy(atk, atkBack);
@@ -3603,7 +3617,7 @@ namespace Sango.Core
         {
             step = null;
             ChasePathCache cache = chasePathCache;
-            if (cache == null || cache.path.Count < 2 || targetCell == null || map == null)
+            if (cache == null || cache.ignorePoison != ignorePoison || cache.path.Count < 2 || targetCell == null || map == null)
                 return false;
             Scenario sc = Scenario.Cur;
             if (sc == null || sc.Info == null)
@@ -3647,6 +3661,7 @@ namespace Sango.Core
             if (chasePathCache == null)
                 chasePathCache = new ChasePathCache();
             chasePathCache.target = targetCell;
+            chasePathCache.ignorePoison = ignorePoison;
             chasePathCache.turn = sc.Info.turnCount;
             chasePathCache.path.Clear();
             chasePathCache.path.AddRange(tempCellList);
@@ -3726,8 +3741,10 @@ namespace Sango.Core
             if (!IsAlive)
                 return;
 
-            Render.UpdateModelByCell(destCell);
+            Render?.UpdateModelByCell(destCell);
             UpdateTerrainBonus(destCell);
+            if (lastCell != null && destCell != lastCell && Render?.IsEffectVisible() == true)
+                PlayNearbyStoneFormation(destCell, lastCell);
 
             if (isEndMove)
             {
@@ -3748,7 +3765,7 @@ namespace Sango.Core
                 if (isNewEmitted && destCell.building == null)
                     ClearNewEmittedFlag(null);
 
-                if (Render.MapObject != null)
+                if (Render?.MapObject != null)
                 {
                     Render.MapObject.position = cell.Position;
                 }
@@ -3760,6 +3777,23 @@ namespace Sango.Core
                 // 只有整段移动结束才结算, 途中经过的格子不触发
                 if (!suppressSwornCheerDuringStep)
                     TryCheerSwornBrother();
+            }
+        }
+
+        // 石兵八阵仅在可见敌军从圈外进入相邻格时显现。只检查这一步的六邻格，不施加状态。
+        void PlayNearbyStoneFormation(Cell dest, Cell last)
+        {
+            if (BelongForce == null || FogIntel.GetCellVisibility(dest.x, dest.y) < FogVisibility.Visible)
+                return;
+            for (int dir = 0; dir < 6; ++dir)
+            {
+                var neighbor = dest.GetNeighbor(dir);
+                var formation = neighbor?.building;
+                if (formation?.BuildingType?.kind != (int)BuildingKindType.Golems ||
+                    !formation.isComplate || formation.BelongForce == null || !formation.IsEnemy(this) ||
+                    last.Distance(neighbor) <= 1)
+                    continue;
+                (formation.Render as BuildingRender)?.PlaySupport();
             }
         }
 

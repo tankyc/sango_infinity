@@ -1,0 +1,13 @@
+﻿{
+  "version": 1,
+  "mode": "patch",
+  "nodes": [
+    {"path":"","name":"AtlasToolbar","kind":"panel","pos":[0,0],"size":[406,44]},
+    {"path":"AtlasToolbar","name":"Command0","kind":"image","pos":[-176,0],"size":[46,36],"sprite":"Assets/UI/AtlasTexture/4846-6/4846-6_41.png"},
+    {"path":"AtlasToolbar","name":"Command1","kind":"image","pos":[-115,0],"size":[46,36],"sprite":"Assets/UI/AtlasTexture/4846-6/4846-6_44.png"},
+    {"path":"AtlasToolbar","name":"Command2","kind":"image","pos":[-54,0],"size":[46,36],"sprite":"Assets/UI/AtlasTexture/4846-6/4846-6_54.png"},
+    {"path":"AtlasToolbar","name":"Command3","kind":"image","pos":[7,0],"size":[46,36],"sprite":"Assets/UI/AtlasTexture/4846-6/4846-6_47.png"},
+    {"path":"AtlasToolbar","name":"Command4","kind":"image","pos":[68,0],"size":[46,36],"sprite":"Assets/UI/AtlasTexture/4846-6/4846-6_31.png"},
+    {"path":"AtlasToolbar","name":"Caption","kind":"ui.label","pos":[149,0],"size":[134,32],"text":"图标预览","fontSize":17,"textColor":"#9DBAB9","alignment":4}
+  ]
+}

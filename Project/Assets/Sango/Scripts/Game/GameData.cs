@@ -104,6 +104,23 @@ namespace Sango.Core
             return ScenarioCommonData;
         }
 
+        // 旧模组整表覆盖 ModelConfig。只补齐原 1..14 以外新增的植被画笔，已有编号始终归模组。
+        public static SangoObjectMap<ModelConfig> ParseModelConfigs(string json, string baseJson = null)
+        {
+            var converter = new SangoObjectMapConverter<ModelConfig>();
+            var models = JsonConvert.DeserializeObject<SangoObjectMap<ModelConfig>>(json, converter);
+            if (string.IsNullOrEmpty(baseJson)) return models;
+
+            var defaults = JsonConvert.DeserializeObject<SangoObjectMap<ModelConfig>>(baseJson, converter);
+            defaults.ForEach(model =>
+            {
+                if (model.Id > Render.MapModels.BuiltinModelCount && model.modelType == Render.MapModels.ObjTypePlant
+                    && !models.Check(model.Id))
+                    models.Add(model);
+            });
+            return models;
+        }
+
         public SangoObjectMap<ModelConfig> LoadModelConfig()
         {
             if (ModelConfigs != null)
@@ -113,13 +130,9 @@ namespace Sango.Core
             string commonDataFileName = "Data/Model/ModelConfig.json";
             ModManager.Instance.LoadFile(commonDataFileName, (System.Action<string>)(file =>
             {
-                //XmlDocument xmlDocument = new XmlDocument();
-                //xmlDocument.Load(file);
-                //ModelConfigs.Load(xmlDocument.LastChild);
-                Newtonsoft.Json.JsonSerializerSettings jsonSerializerSettings = new Newtonsoft.Json.JsonSerializerSettings();
-                jsonSerializerSettings.Converters.Add((Newtonsoft.Json.JsonConverter)new SangoObjectMapConverter<ModelConfig>());
-                ModelConfigs = Newtonsoft.Json.JsonConvert.DeserializeObject<SangoObjectMap<ModelConfig>>(File.ReadAllText(file), (Newtonsoft.Json.JsonSerializerSettings)jsonSerializerSettings);
-
+                string baseFile = $"{Path.ContentRootPath}/{commonDataFileName}";
+                string baseJson = file != baseFile && File.Exists(baseFile) ? File.ReadAllText(baseFile) : null;
+                ModelConfigs = ParseModelConfigs(File.ReadAllText(file), baseJson);
             }));
 
             //SimpleJSON.JSONArray node = new SimpleJSON.JSONArray();

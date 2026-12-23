@@ -40,6 +40,8 @@ namespace Sango.Core
         /// </summary>
         public int posKind;
 
+        [JsonIgnore] public bool IsPoisonSpring => posKind == 3;
+
         /// <summary>
         /// 火计火势系数（对应原版 FireTerrainCoef，s11_sys_anim_unit_strategy.cpp:8-10）。
         ///

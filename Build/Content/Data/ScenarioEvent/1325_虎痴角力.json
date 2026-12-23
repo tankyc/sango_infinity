@@ -1,0 +1,100 @@
+[
+  {
+    "Id": 1325,
+    "Name": "历史·虎痴角力",
+    "Category": "History",
+    "Description": "古之恶来之后，典韦和许褚同在曹操驻城。两人各获功绩 100。 演出参考 64 号事件包第 25 块（从 0 计），条件与结算按本作设定。",
+    "Enabled": true,
+    "Priority": 170,
+    "Mode": "Semihistorical",
+    "Level": "Normal",
+    "Interrupt": true,
+    "Trigger": {
+      "Kind": "MonthStart",
+      "Scope": "PlayerForce",
+      "Once": true,
+      "Chance": 100
+    },
+    "Slots": [
+      {"Key": "ActionForce", "Type": "Force", "Source": "PlayerForce"},
+      {"Key": "Cao", "Type": "Person", "Source": "Fixed", "SourceArg": "344", "Label": "曹操"},
+      {"Key": "Dian", "Type": "Person", "Source": "Fixed", "SourceArg": "472", "Label": "典韦"},
+      {"Key": "Xu", "Type": "Person", "Source": "Fixed", "SourceArg": "145", "Label": "许褚"},
+      {"Key": "Town", "Type": "City", "Source": "DerivedOfSlot", "SourceArg": "Cao.CurrentCity"}
+    ],
+    "Conditions": {
+      "Type": "and",
+      "Children": [
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Cao",
+            "Name": "曹操",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Dian",
+            "Name": "典韦",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "PersonBelongCheck",
+          "Params": {
+            "Slot": "Xu",
+            "Name": "许褚",
+            "Belong": "Present",
+            "CitySlot": "Town",
+            "ForceSlot": "ActionForce"
+          }
+        },
+        {
+          "Type": "ForceGovernorIs",
+          "Params": {
+            "Slot": "ActionForce",
+            "PersonSlot": "Cao"
+          }
+        },
+        {
+          "Type": "EventFired",
+          "Params": {
+            "EventId": 1324
+          }
+        }
+      ]
+    },
+    "Stages": [
+      {"Op": "Camera", "Params": {"Slot": "Town", "Seconds": 0.55}},
+      {"Op": "Wait", "Params": {"Seconds": 0.55}},
+      {"Op": "Bgm", "Params": {"EveBgmId": 17}},
+      {"Op": "Se", "Params": {"EveSeId": 600}},
+      {"Op": "SceneChange", "Params": {"EveScene": 2, "Fade": 0.4}},
+      {"Op": "Talk", "Params": {"Slot": "Cao", "Text": "仲康说你力大，我却不知你二人谁能胜过谁。今日只比气力，不动兵刃。"}},
+      {"Op": "Se", "Params": {"EveSeId": 608, "Loop": true}},
+      {"Op": "SceneChange", "Params": {"EveScene": 3, "Fade": 0.4}},
+      {"Op": "Talk", "Params": {"Slot": "Xu", "Lines": [{"Slot": "Xu", "Text": "地上划道线，谁先被拉过来，谁输！", "EveSeId": 600},{"Slot": "Dian", "Text": "好！你抓紧了。", "EveSeId": 610}]}},
+      {"Op": "Se", "Params": {"EveSeId": 606}},
+      {"Op": "Wait", "Params": {"Seconds": 0.4}},
+      {"Op": "Se", "Params": {"EveSeId": 605}},
+      {"Op": "TalkWindow", "Params": {"Text": "两人分执粗索，绳股一根根绷紧。脚下的泥土翻了起来。"}},
+      {"Op": "Talk", "Params": {"Slot": "Dian", "Text": "再来！", "EveSeId": 610}},
+      {"Op": "Se", "Params": {"EveSeId": 606}},
+      {"Op": "Se", "Params": {"Action": "Stop"}},
+      {"Op": "Se", "Params": {"EveSeId": 608, "Loop": true}},
+      {"Op": "Talk", "Params": {"Slot": "Cao", "Text": "住手！再比下去，我这营里就没有好绳了。往后你们各护一翼，可好？", "EveSeId": 609}},
+      {"Op": "Talk", "Params": {"Slot": "Dian", "Text": "主公放心，左翼交给我！", "EveSeId": 610}},
+      {"Op": "Talk", "Params": {"Slot": "Xu", "Text": "那就留着这把气力，上阵杀敌！", "EveSeId": 612}},
+      {"Op": "Se", "Params": {"Action": "Stop"}},
+      {"Op": "Effect", "Params": {"Effects": [{"Type": "PersonAddMerit", "Params": {"Slot": "Dian", "Value": 100}},{"Type": "PersonAddMerit", "Params": {"Slot": "Xu", "Value": 100}}]}},
+      {"Op": "InfoPanel", "Params": {"Title": "不分胜负", "Rows": ["{:Dian}、{:Xu}各获功绩 100。"]}},
+      {"Op": "End"}
+    ]
+  }
+]

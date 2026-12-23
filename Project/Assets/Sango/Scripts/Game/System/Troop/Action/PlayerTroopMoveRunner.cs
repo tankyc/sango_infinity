@@ -63,6 +63,14 @@ namespace Sango.Core.Player
                 return;
             }
 
+            bool cancelled = false;
+            void Interrupt()
+            {
+                if (cancelled) return;
+                cancelled = true;
+                onFinished?.Invoke(false);
+            }
+
             Cell start = troop.cell;
             for (int i = 1; i < sourcePath.Count; i++)
             {
@@ -70,6 +78,8 @@ namespace Sango.Core.Player
                 bool last = i == sourcePath.Count - 1;
                 var move = RenderEvent.Instance.Create<TroopMoveEvent>();
                 move.Init(troop, start, dest, last, last ? () => onFinished?.Invoke(troop.IsAlive) : null);
+                move.onInterrupted = Interrupt;
+                move.isCancelled = () => cancelled;
                 RenderEvent.Instance.Add(move);
                 start = dest;
             }
@@ -87,12 +97,20 @@ namespace Sango.Core.Player
             List<Cell> path = new List<Cell>(sourcePath);
             int stepIndex = 1;
 
+            bool finished = false;
             void Finish(bool reachedDest)
             {
+                if (finished) return;
+                finished = true;
                 troop.suppressSwornCheerDuringStep = false;
-                if (troop.IsAlive && stepIndex > 1)
-                    troop.FinalizeStopAt(troop.cell);
-                onFinished?.Invoke(reachedDest);
+                bool finalized = false;
+                try
+                {
+                    if (troop.IsAlive && stepIndex > 1)
+                        troop.FinalizeStopAt(troop.cell);
+                    finalized = true;
+                }
+                finally { onFinished?.Invoke(finalized && reachedDest && troop.IsAlive); }
             }
 
             // 通常只检查下一格。遇到只能借道的友军或建筑时，先确认能走到下一个合法站位。
@@ -172,6 +190,7 @@ namespace Sango.Core.Player
                     else
                         RunNextStep();
                 });
+                ev.onInterrupted = () => Finish(false);
                 RenderEvent.Instance.Add(ev);
             }
 

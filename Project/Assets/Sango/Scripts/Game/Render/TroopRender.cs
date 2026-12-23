@@ -12,6 +12,17 @@ namespace Sango.Render
         Troop Troop { get; set; }
         UGUIWindow HeadBar { get; set; }
         TroopModel TroopModel { get; set; }
+        San11MapUnit modelTemplate;
+        TroopType displayedType;
+        string configuredModel;
+        internal San11MapUnit MapUnit => TroopModel && TroopModel.Unit && TroopModel.Unit.isActiveAndEnabled ? TroopModel.Unit : null;
+        bool marching;
+
+        internal void March(bool active)
+        {
+            marching = active;
+            if (MapUnit) MapUnit.Moving = active;
+        }
 
         /// <summary>战争迷雾裁切开关的 Shader 属性 Id。</summary>
         static readonly int FogClipDisabledId = Shader.PropertyToID("_FogClipDisabled");
@@ -71,14 +82,14 @@ namespace Sango.Render
 
         public string OnModelAssetCheck(int currentModelId, string currentAsset)
         {
-            if (Troop.cell.TerrainType.isWater)
-            {
-                return Troop.WaterTroopType.model;
-            }
-            else
-            {
-                return Troop.TroopType.model;
-            }
+            return SelectModel(Troop.TroopType);
+        }
+
+        string SelectModel(TroopType type)
+        {
+            displayedType = type;
+            configuredModel = type?.model;
+            return San11TroopLibrary.ResolveModel(type, San11TroopLibrary.Enabled, out modelTemplate);
         }
 
 
@@ -97,7 +108,10 @@ namespace Sango.Render
             SetFogClipDisabled(obj, TroopModel, true);
             if (TroopModel != null)
             {
+                TroopModel.BindUnit(Troop, modelTemplate);
                 TroopModel.Init(Troop);
+                TroopModel.UpdateFlag(Troop);
+                March(marching);
                 TroopModel.SetSmokeShow(false);
             }
 
@@ -173,6 +187,13 @@ namespace Sango.Render
                 renderer.GetPropertyBlock(mpb);
                 mpb.SetFloat(FogClipDisabledId, disabled ? 1f : 0f);
                 renderer.SetPropertyBlock(mpb);
+            }
+
+            FlagRender[] flags = model.GetComponentsInChildren<FlagRender>(true);
+            for (int i = 0; i < flags.Length; i++)
+            {
+                if (flags[i] != null)
+                    flags[i].SetFogClipDisabled(disabled);
             }
 
             if (troopModel != null && troopModel.troopsRender != null)
@@ -261,7 +282,7 @@ namespace Sango.Render
         {
             if (TroopModel != null)
             {
-                TroopModel.SetSmokeShow(b);
+                TroopModel.SetSmokeShow(b && !(MapUnit && MapUnit.HasDust));
             }
         }
 
@@ -306,13 +327,18 @@ namespace Sango.Render
         public void UpdateModelByCell(Cell destCell)
         {
             if (!IsVisible()) return;
-            if (destCell.TerrainType.isWater)
+            // The destination is known before UpdateCell commits the new terrain.
+            var type = destCell.TerrainType.isWater ? Troop.WaterTroopType : Troop.LandTroopType;
+            if (type == displayedType && type?.model == configuredModel) return;
+            var previous = modelTemplate;
+            string asset = SelectModel(type);
+            if (asset != MapObject.modelAsset) MapObject.ChangeModel(asset);
+            else if (TroopModel && previous != modelTemplate)
             {
-                MapObject.ChangeModel(Troop.WaterTroopType.model);
-            }
-            else
-            {
-                MapObject.ChangeModel(Troop.LandTroopType.model);
+                TroopModel.BindUnit(Troop, modelTemplate);
+                TroopModel.UpdateTroop(Troop);
+                TroopModel.UpdateFlag(Troop);
+                March(marching);
             }
         }
 

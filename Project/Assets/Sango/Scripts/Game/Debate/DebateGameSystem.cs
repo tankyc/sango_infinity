@@ -16,7 +16,7 @@
  *   System::get_person_item_list        → 暂未接入（Item 预留，见 HasAllRhetoric）
  *   System::message / get_msg           → GameDialog + DebateMessageText
  *   System::history_log                 → PlayerMessage.AddTextMessage
- *   System::play_se                     → GameMedia.PlaySfx
+ *   System::play_se                     → San11Sound.Play
  *   System::person_set_shoubyou          → Person.injury
  *   System::person_add_stat_exp         → PersonAttributeValue.SetExp（属性经验，非武将等级经验）
  *   System::person_add_kouseki          → Person.GainMerit
@@ -225,7 +225,7 @@ namespace Sango.Core.Debate
         /// <summary>播放音效。对应 C++ System::play_se</summary>
         public virtual void PlaySe(int seId)
         {
-            GameMedia.Instance.PlaySfx(seId);
+            San11.San11Sound.Play(seId);
         }
 
         /// <summary>获取话题名称（用于日志）</summary>

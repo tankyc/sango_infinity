@@ -112,8 +112,8 @@ namespace Sango.Core
         ///     科技 / 官职 / 俘虏 / 计略在同一回合再结算一遍（一次回合两份收益）；
         ///   · AI 正在跨帧执行命令队列时被接管，半截队列会残留到下次 <c>AIPrepare</c> 之后被重复执行。
         /// 所以只允许在 <see cref="OnForceTurnStart"/>（AI 状态本来就在此整体复位）这个干净边界上生效。
-        /// 不序列化：存档里的权威口径是 <c>ScenarioInfo.playerForceList</c>，读档时 <c>CheckPlayer</c> 直接按它重建。
-        /// 唯一写入方是 <c>ForceControlService</c>。
+        /// 随 Scenario 的回合进度存档，区分本轮实际控制权和下轮移交目标。
+        /// 运行中由 <c>ForceControlService</c> 更新。
         /// </summary>
         internal int pendingPlayerControl = -1;
 
@@ -2114,14 +2114,12 @@ namespace Sango.Core
             if (other == null || other == this)
                 return null;
 
-            Alliance found = FindAgreementInList(AllianceList, other, type);
-            if (found != null)
-                return found;
-            return FindAgreementInList(other.AllianceList, other, type);
+            return FindAgreementInList(AllianceList, other, type)
+                ?? FindAgreementInList(other.AllianceList, other, type);
         }
 
-        /// <summary>在一条势力盟约列表里找指定类型的有效协议。</summary>
-        static Alliance FindAgreementInList(SangoObjectList<Alliance> list, Force other, AllianceType type)
+        /// <summary>从任一方的列表查找时，都要核实协议中同时包含查询双方。</summary>
+        Alliance FindAgreementInList(SangoObjectList<Alliance> list, Force other, AllianceType type)
         {
             if (list == null)
                 return null;
@@ -2130,7 +2128,7 @@ namespace Sango.Core
                 Alliance alliance = list[i];
                 if (alliance == null || alliance.allianceType != type || alliance.leftCount <= 0)
                     continue;
-                if (alliance.Contains(other))
+                if (alliance.Contains(this) && alliance.Contains(other))
                     return alliance;
             }
             return null;
@@ -2351,6 +2349,8 @@ namespace Sango.Core
                         return false;
 
                     aiCommandIndex++;
+                    if (aiCommandIndex < AICommandList.Count && AIDecisionScheduler.ShouldYield())
+                        return false;
                 }
 
                 // 整队跑完：清空队列并复位游标，供下一回合 AIPrepare 重新装填

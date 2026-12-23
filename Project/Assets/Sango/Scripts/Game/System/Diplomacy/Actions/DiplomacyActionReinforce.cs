@@ -52,7 +52,7 @@ namespace Sango.Core
             if (Sender.diplomacyBanTimer > 0)
                 return false;
 
-            if (Sender.CapitalCity == null)
+            if (Sender.CapitalCity == null || !CanPayDispatchCost())
                 return false;
 
             return true;

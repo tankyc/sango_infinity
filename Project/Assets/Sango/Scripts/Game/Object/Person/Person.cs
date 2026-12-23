@@ -147,6 +147,10 @@ namespace Sango.Core
         /// </summary>
         [JsonProperty] public int headIconID;
 
+        // 原版模型配置可由剧本或自建武将覆盖。旧存档缺省时按 Id 查武将库。
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public San11Model san11Model;
+
         /// <summary>
         /// 立绘id(弃用)
         /// </summary>
@@ -1527,7 +1531,7 @@ namespace Sango.Core
         [JsonProperty] public int missionParams2;
         [JsonProperty] public int missionParams3;
         /// <summary>
-        /// 外交任务扩展参数：俘虏交换/赎回时记录本次索要（赎回）的俘虏 Id。
+        /// 外交任务扩展参数：交换时记录索要的俘虏 Id，停战时记录回合数，援军时记录攻击目标城市 Id。
         /// 与 <see cref="missionParams3"/> 的资源值分开，供任务描述与外交事件还原武将名字。
         /// </summary>
         [JsonProperty] public int missionParams4;
@@ -1537,6 +1541,10 @@ namespace Sango.Core
         /// 新增字段对旧存档默认读为 0，不影响既有任务解析。
         /// </summary>
         [JsonProperty] public int missionParams5;
+
+        /// <summary>新派出的有偿交换在成交时从出发城付款。旧存档中的 AI 已在派遣时付款。</summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public int? exchangePaymentCityId { get; private set; }
 
         /// <summary>
         /// 在当前城市的停留回合数
@@ -2261,7 +2269,7 @@ namespace Sango.Core
                             continue;
                         if (x.state == (int)PersonStateType.Invalid)
                         {
-                            if (x.Age >= 16)
+                            if (x.Age >= 16 && !PersonLifeCycle.ShouldDeferCustomAppearance(scenario, x))
                             {
                                 // 【修复】父亲没有所在城市时依次回退到所属城/随机城，
                                 // 避免儿子登场后 CurrentCity 为空（会在回合结束的随机移动中空引用）；
@@ -2595,6 +2603,23 @@ namespace Sango.Core
                     break;
                 case (int)MissionType.PersonDiplomacy:
                     {
+                        if (missionParams2 == (int)DiplomacyActionType.Exchange && missionParams3 > 0)
+                        {
+                            // 迁城、城陷后不能改扣另一座城的钱。
+                            if (BelongCity == null || BelongCity.BelongForce != BelongForce
+                                || (exchangePaymentCityId.HasValue && exchangePaymentCityId != BelongCity.Id))
+                            {
+                                SetReturnHomeMission();
+                                return;
+                            }
+                            if (!exchangePaymentCityId.HasValue)
+                            {
+                                // 旧档在途任务只迁移一次。原 AI 预扣的赎金先退回，之后统一按成交结算。
+                                exchangePaymentCityId = BelongCity.Id;
+                                if (!IsPlayer)
+                                    BelongCity.gold += missionParams3;
+                            }
+                        }
                         City targetCity = scenario.citySet.Get(missionTarget);
                         if (DoMove(targetCity, scenario))
                         {
@@ -2719,6 +2744,8 @@ namespace Sango.Core
             this.missionParams3 = p3;
             this.missionParams4 = p4;
             this.missionParams5 = p5;
+            exchangePaymentCityId = missionType == MissionType.PersonDiplomacy
+                && p2 == (int)DiplomacyActionType.Exchange && p3 > 0 ? BelongCity?.Id : null;
             NotifyMissionChanged();
         }
 
@@ -2732,6 +2759,7 @@ namespace Sango.Core
             this.missionParams3 = 0;
             this.missionParams4 = 0;
             this.missionParams5 = 0;
+            exchangePaymentCityId = null;
             NotifyMissionChanged();
         }
 
@@ -3234,7 +3262,7 @@ namespace Sango.Core
                         continue;
                     if (x.state != (int)PersonStateType.Invalid)
                         continue;
-                    if (x.Age < 16)
+                    if (x.Age < 16 || PersonLifeCycle.ShouldDeferCustomAppearance(scenario, x))
                         continue;
                     // 【归属治理】成年出仕 = 入城（对应 Open311 的 person_debut -> person_enter）。
                     // 原先这里手写"赋三字段 + 裸 AddPerson + 裸 freePersons.Add + 手改 state"，
@@ -6242,6 +6270,7 @@ namespace Sango.Core
             person.nickNameID = personLib.nickNameID;
             person.nickName = personLib.nickName;
             person.headIconID = personLib.headIconID;
+            person.san11Model = personLib.san11Model?.Copy();
             person.imageID = personLib.imageID;
             person.image = personLib.image;
             person.image_old = personLib.image_old;

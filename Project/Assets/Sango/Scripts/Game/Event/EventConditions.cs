@@ -591,12 +591,13 @@ namespace Sango.Core.Event
 
     /// <summary>
     /// 武将归属判定。Belong 取值：
-    /// InForce（有势力）/ InCity（有归属城）/ Free（在野）/ Any（只要有对象）
+    /// InForce（有势力）/ InCity（有归属城）/ Free（在野）/ Any（只要有对象）/ Present（实际在城且未出征、未被俘）
     /// </summary>
     public class PersonBelongCheck : Condition
     {
         string slot;
         string belong = "InForce";
+        string expectedName;
         string forceSlot;
         string citySlot;
 
@@ -607,6 +608,7 @@ namespace Sango.Core.Event
         {
             slot = p.Value<string>("Slot") ?? "TargetPerson";
             belong = p.Value<string>("Belong") ?? "InForce";
+            expectedName = p.Value<string>("Name");
             forceSlot = p.Value<string>("ForceSlot");
             citySlot = p.Value<string>("CitySlot");
         }
@@ -619,8 +621,19 @@ namespace Sango.Core.Event
             Person person = EventConditionHelper.GetSlot<Person>(database, slot);
             if (person == null) return false;
 
+            if (!string.IsNullOrEmpty(expectedName) && person.Name != expectedName) return false;
             switch (belong)
             {
+                // A council needs the actual, available person in the city.
+                // A deployed general can still have the same home city.
+                case "Present":
+                    if (!person.IsValid || person.IsDead || person.IsPrisoner || person.Invisible ||
+                        person.mBelongTroop != null || person.CurrentCity == null) return false;
+                    if (!string.IsNullOrEmpty(citySlot) &&
+                        person.CurrentCity != EventConditionHelper.GetSlot<City>(database, citySlot)) return false;
+                    if (string.IsNullOrEmpty(forceSlot)) return true;
+                    return person.BelongForce != null &&
+                        person.BelongForce == EventConditionHelper.GetSlot<Force>(database, forceSlot);
                 case "InForce":
                     if (person.BelongForce == null) return false;
                     break;

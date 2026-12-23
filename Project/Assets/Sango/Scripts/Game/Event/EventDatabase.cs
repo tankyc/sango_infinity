@@ -43,6 +43,12 @@ namespace Sango.Core.Event
         readonly Dictionary<EventTriggerKind, List<EventDefinition>> byKind =
             new Dictionary<EventTriggerKind, List<EventDefinition>>();
 
+        // 保留公开索引的 Id 顺序。触发只读取重建时生成的有序快照。
+        readonly Dictionary<EventTriggerKind, EventDefinition[]> orderedByKind =
+            new Dictionary<EventTriggerKind, EventDefinition[]>();
+        readonly Dictionary<EventTriggerKind, EventDefinition[]> alwaysByKind =
+            new Dictionary<EventTriggerKind, EventDefinition[]>();
+
         /// <summary>是否已加载</summary>
         public bool Loaded { get; private set; }
 
@@ -63,6 +69,8 @@ namespace Sango.Core.Event
             allEvents.Clear();
             byId.Clear();
             byKind.Clear();
+            orderedByKind.Clear();
+            alwaysByKind.Clear();
             Loaded = false;
 
             int fileCount = 0;
@@ -222,6 +230,8 @@ namespace Sango.Core.Event
         void RebuildIndex()
         {
             byKind.Clear();
+            orderedByKind.Clear();
+            alwaysByKind.Clear();
             for (int i = 0; i < allEvents.Count; i++)
             {
                 EventDefinition def = allEvents[i];
@@ -234,6 +244,21 @@ namespace Sango.Core.Event
                 }
                 list.Add(def);
             }
+
+            var ordered = new List<EventDefinition>();
+            foreach (var group in byKind)
+            {
+                SortByPriority(group.Value, ordered);
+                orderedByKind.Add(group.Key, ordered.ToArray());
+                ordered.RemoveAll(def => !def.AlwaysEnabled);
+                if (ordered.Count > 0) alwaysByKind.Add(group.Key, ordered.ToArray());
+            }
+        }
+
+        internal EventDefinition[] GetOrdered(EventTriggerKind kind, bool alwaysOnly)
+        {
+            var index = alwaysOnly ? alwaysByKind : orderedByKind;
+            return index.TryGetValue(kind, out var events) ? events : System.Array.Empty<EventDefinition>();
         }
 
         /// <summary>
@@ -298,7 +323,7 @@ namespace Sango.Core.Event
         /// 【为什么外部传 startYear 而不是自己读 Scenario.Info.year】
         /// ScenarioInfo.year 是"**当前**年份"，会随游戏推进逐年增长；
         /// 而剧本过滤要的是"这个剧本从**哪一年开局**"（官渡之战只应出现在 200 年开局的剧本里）。
-        /// 项目没有存开局年份的字段，所以由 ScenarioEventManager 在剧本开始时捕获一次并缓存。
+        /// 由管理器优先读取剧本持久化的 startYear。
         /// </summary>
         /// <param name="def">事件定义</param>
         /// <param name="startYear">剧本开局年份（0 = 未知，跳过 YearRange 过滤）</param>

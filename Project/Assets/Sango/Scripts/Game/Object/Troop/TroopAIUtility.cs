@@ -3473,8 +3473,8 @@ namespace Sango.Core
                     return cfg.o311PosTerrainWetland;
 
                 case 3:
-                    // 毒泉：有「解毒」特技就反过来变成好位置
-                    return HasTroopFeature(troop, FeatureId_Gedoku)
+                    // 与实际移动免伤共用部队标记，也覆盖装备、事件等免疫来源。
+                    return troop.ignorePoison
                         ? cfg.o311PosTerrainPoisonWithFeat
                         : cfg.o311PosTerrainPoison;
 
@@ -3511,8 +3511,6 @@ namespace Sango.Core
             return force.Techniques.Contains(techniqueId);
         }
 
-        /// <summary>「解毒」（Features.json Id 9）</summary>
-        const int FeatureId_Gedoku = 9;
         /// <summary>「藤甲」（Features.json Id 32）</summary>
         const int FeatureId_Toukou = 32;
         /// <summary>「难所行军」（Techniques.json Id 18）</summary>

@@ -46,8 +46,20 @@ namespace Sango.Core.Event
                 return false;
             }
 
-            // 部队不能用 Fixed + Id 绑定：部队是运行时创建 / 销毁的对象，其 Id 每局都可能不同。
-            // 这是项目里最容易踩的坑（设计文档中单列了一条硬规矩）。
+            if (slot.Type != EventSlotType.Cell && slot.Alternatives != null && slot.Alternatives.Count > 0)
+            {
+                // 备选列表非空时不会走主来源。主来源的默认 Fixed 不应拦截有效备选。
+                for (int i = 0; i < slot.Alternatives.Count; i++)
+                {
+                    var alt = slot.Alternatives[i];
+                    if (alt == null) continue;
+                    if (alt.Source != EventSlotSource.Fixed ||
+                        (slot.Type != EventSlotType.Troop && !string.IsNullOrEmpty(alt.SourceArg))) return true;
+                }
+                reason = $"槽位 {slot.Key} 缺少可用的备选来源";
+                return false;
+            }
+
             if (slot.Type == EventSlotType.Troop && slot.Source == EventSlotSource.Fixed)
             {
                 reason = $"部队槽 {slot.Key} 不能用 Fixed 绑定：部队是运行时对象，Id 每局都会变，请改用 TroopOfPerson / ForceBestTroop / NeighborTroop / EventEntity";
@@ -70,6 +82,9 @@ namespace Sango.Core.Event
         /// <param name="context">运行时上下文（结果写入其 database 与 boundSlots）</param>
         /// <returns>true = 所有必需槽位都绑定成功；false = 有必需槽位失败（事件应放弃）</returns>
         public static bool ResolveAll(EventDefinition definition, EventContext context)
+            => ResolveAll(definition, context, null);
+
+        internal static bool ResolveAll(EventDefinition definition, EventContext context, List<BoundSlotRef> inherited)
         {
             if (definition == null || context == null) return false;
             if (definition.Slots == null || definition.Slots.Count == 0) return true;
@@ -78,6 +93,14 @@ namespace Sango.Core.Event
             {
                 EventActorSlot slot = definition.Slots[i];
                 if (slot == null || string.IsNullOrEmpty(slot.Key)) continue;
+
+                // 继承失败的同名同类型槽位不可重新抽取其他对象。派生槽位仍按定义顺序求值。
+                if (inherited != null && WasScheduled(slot, inherited))
+                {
+                    if (MatchType(context.GetSlot(slot.Key), slot.Type) || slot.Optional) continue;
+                    context.slotFailReason = $"继承槽位 {slot.Key} 的对象已失效";
+                    return false;
+                }
 
                 if (!Validate(slot, out string invalidReason))
                 {
@@ -135,6 +158,13 @@ namespace Sango.Core.Event
             return true;
         }
 
+        static bool WasScheduled(EventActorSlot slot, List<BoundSlotRef> bindings)
+        {
+            for (int i = 0; i < bindings.Count; i++)
+                if (bindings[i].Key == slot.Key && bindings[i].Type == slot.Type) return true;
+            return false;
+        }
+
         /// <summary>
         /// 解析单个槽位（不做 Optional 处理，由 ResolveAll 统一决定失败策略）。
         /// </summary>
@@ -181,6 +211,7 @@ namespace Sango.Core.Event
             {
                 case EventSlotSource.Fixed:
                     {
+                        if (slot.Type == EventSlotType.Troop) return null;
                         if (!int.TryParse(sourceArg, out int id))
                         {
                             Log.Warning($"槽位 {slot.Key} 的 SourceArg \"{sourceArg}\" 不是合法 Id");
@@ -222,13 +253,13 @@ namespace Sango.Core.Event
                 case EventSlotSource.ForceBestPerson:
                     {
                         Force force = ResolveScopeForce(sourceArg, scopeSlot, context, slot);
-                        return FindBestPerson(force, slot, filters);
+                        return FindBestPerson(force, sourceArg, filters, context);
                     }
 
                 case EventSlotSource.ForceRandomPerson:
                     {
                         Force force = ResolveScopeForce(sourceArg, scopeSlot, context, slot);
-                        return FindRandomPerson(force, slot, filters);
+                        return FindRandomPerson(force, filters, context);
                     }
 
                 case EventSlotSource.CityGovernor:
@@ -240,7 +271,7 @@ namespace Sango.Core.Event
                 case EventSlotSource.CityRandomPerson:
                     {
                         City city = ResolveScopeCity(sourceArg, scopeSlot, context, slot);
-                        return FindRandomPersonInCity(city, slot, filters);
+                        return FindRandomPersonInCity(city, filters, context);
                     }
 
                 case EventSlotSource.PlayerMainCity:
@@ -394,25 +425,21 @@ namespace Sango.Core.Event
             return null;
         }
 
-        /// <summary>在势力内按属性挑最高的武将（如"智力最高者当军师"）</summary>
-        /// <param name="force">势力</param>
-        /// <param name="slot">槽位（SourceArg 为属性名，空则默认智力）</param>
-        /// <param name="filters">筛选</param>
-        /// <returns>武将；无候选人返回 null</returns>
-        static Person FindBestPerson(Force force, EventActorSlot slot, EventSlotFilter filters)
+        // 按原 Force.ForEachPerson 的全局顺序单趟选择，平分时保留第一个。
+        static Person FindBestPerson(Force force, string attributeName, EventSlotFilter filters, EventContext context)
         {
-            if (force == null) return null;
-
-            string attributeName = string.IsNullOrEmpty(slot.SourceArg) ? "Intelligence" : slot.SourceArg;
-            List<Person> candidates = CollectForcePersons(force, filters, null);
-            if (candidates.Count == 0) return null;
-
+            var persons = Scenario.Cur?.personSet;
+            if (force == null || persons == null) return null;
+            if (string.IsNullOrEmpty(attributeName)) attributeName = "Intelligence";
+            var readAttribute = AttributeReader(attributeName);
             Person best = null;
             int bestValue = int.MinValue;
-            for (int i = 0; i < candidates.Count; i++)
+            for (int i = 0; i < persons.Count; i++)
             {
-                Person person = candidates[i];
-                int value = ToAttributeValue(person, attributeName);
+                Person person = persons[i];
+                if (person == null || !person.IsAlive || person.BelongForce != force ||
+                    !PassFilters(person, filters, context)) continue;
+                int value = readAttribute != null ? readAttribute(person) : ReadOtherAttribute(person, attributeName);
                 if (best == null || value > bestValue)
                 {
                     best = person;
@@ -429,95 +456,96 @@ namespace Sango.Core.Event
         public static int ToAttributeValue(Person person, string attributeName)
         {
             if (person == null || string.IsNullOrEmpty(attributeName)) return 0;
+            var read = AttributeReader(attributeName);
+            return read != null ? read(person) : ReadOtherAttribute(person, attributeName);
+        }
+
+        static System.Func<Person, int> AttributeReader(string name)
+        {
+            switch (name)
+            {
+                case nameof(Person.Command): return p => p.Command;
+                case nameof(Person.Strength): return p => p.Strength;
+                case nameof(Person.Intelligence): return p => p.Intelligence;
+                case nameof(Person.Politics): return p => p.Politics;
+                case nameof(Person.Glamour): return p => p.Glamour;
+                case nameof(Person.loyalty): return p => p.loyalty;
+                default: return null;
+            }
+        }
+
+        static int ReadOtherAttribute(Person person, string attributeName)
+        {
             object value = EventValue.GetObjectField(person, attributeName);
             return value is int i ? i : 0;
         }
 
-        /// <summary>收集势力内符合条件的武将</summary>
-        /// <param name="force">势力</param>
-        /// <param name="filters">筛选</param>
-        /// <param name="exclude">需要排除的武将</param>
-        /// <returns>候选列表</returns>
-        static List<Person> CollectForcePersons(Force force, EventSlotFilter filters, List<Person> exclude)
+        // 每线程缓存一份空缓冲。借出时摘下，属性求值重入也不会清空外层名单。
+        sealed class PersonCandidates
         {
-            List<Person> result = new List<Person>();
-            if (force == null) return result;
+            [System.ThreadStatic] static PersonCandidates spare;
+            public readonly List<Person> ordered = new List<Person>();
+            public readonly HashSet<Person> seen = new HashSet<Person>();
 
-            force.ForEachPerson(person =>
+            public static PersonCandidates Rent()
             {
-                if (person == null) return;
-                if (exclude != null && exclude.Contains(person)) return;
-                if (!PassFilters(person, filters)) return;
-                result.Add(person);
-            });
+                var buffer = spare ?? new PersonCandidates();
+                spare = null;
+                return buffer;
+            }
 
-            return result;
+            public void Release()
+            {
+                if (ordered.Capacity > 4096 || seen.Count > 4096) return;
+                ordered.Clear();
+                seen.Clear();
+                spare = this;
+            }
+
+            public Person Pick() => ordered.Count == 0 ? null : ordered[GameRandom.Range(0, ordered.Count)];
         }
 
-        /// <summary>在势力内随机挑一个符合条件的武将</summary>
-        /// <param name="force">势力</param>
-        /// <param name="slot">槽位</param>
-        /// <param name="filters">筛选</param>
-        /// <returns>武将；无候选人返回 null</returns>
-        static Person FindRandomPerson(Force force, EventActorSlot slot, EventSlotFilter filters)
+        static Person FindRandomPerson(Force force, EventSlotFilter filters, EventContext context)
         {
-            List<Person> candidates = CollectForcePersons(force, filters, null);
-            if (candidates.Count == 0) return null;
-            return candidates[GameRandom.Range(0, candidates.Count)];
+            var persons = Scenario.Cur?.personSet;
+            if (force == null || persons == null) return null;
+            var candidates = PersonCandidates.Rent();
+            try
+            {
+                for (int i = 0; i < persons.Count; i++)
+                {
+                    Person p = persons[i];
+                    if (p != null && p.IsAlive && p.BelongForce == force && PassFilters(p, filters, context))
+                        candidates.ordered.Add(p);
+                }
+                return candidates.Pick();
+            }
+            finally { candidates.Release(); }
         }
 
-        /// <summary>在城内随机挑一个符合条件的武将</summary>
-        /// <param name="city">城市</param>
-        /// <param name="slot">槽位</param>
-        /// <param name="filters">筛选</param>
-        /// <returns>武将；无候选人返回 null</returns>
-        static Person FindRandomPersonInCity(City city, EventActorSlot slot, EventSlotFilter filters)
+        static Person FindRandomPersonInCity(City city, EventSlotFilter filters, EventContext context)
         {
             if (city == null) return null;
-
-            List<Person> candidates = new List<Person>();
-            CollectFromList(city.wildPersons, candidates, filters);
-            CollectFromList(city.freePersons, candidates, filters);
-            CollectFromList(city.allPersons, candidates, filters);
-
-            if (candidates.Count == 0) return null;
-            return candidates[GameRandom.Range(0, candidates.Count)];
-        }
-
-        /// <summary>
-        /// 把列表中符合条件的武将并入候选集（自动去重）。
-        /// 注意：城市的人员名单容器类型并不统一 —— wildPersons 是 SangoObjectList，
-        /// freePersons / allPersons 是 List，因此这里需要两个重载。
-        /// </summary>
-        /// <param name="source">来源列表</param>
-        /// <param name="into">目标候选集</param>
-        /// <param name="filters">筛选</param>
-        static void CollectFromList(SangoObjectList<Person> source, List<Person> into, EventSlotFilter filters)
-        {
-            if (source == null) return;
-
-            source.ForEach(person =>
+            var candidates = PersonCandidates.Rent();
+            try
             {
-                if (person == null || into.Contains(person)) return;
-                if (!PassFilters(person, filters)) return;
-                into.Add(person);
-            });
+                CollectFromList(city.wildPersons, candidates, filters, context);
+                CollectFromList(city.freePersons, candidates, filters, context);
+                CollectFromList(city.allPersons?.objects, candidates, filters, context);
+                return candidates.Pick();
+            }
+            finally { candidates.Release(); }
         }
 
-        /// <summary>把 List 中的武将并入候选集（自动去重）</summary>
-        /// <param name="source">来源列表</param>
-        /// <param name="into">目标候选集</param>
-        /// <param name="filters">筛选</param>
-        static void CollectFromList(List<Person> source, List<Person> into, EventSlotFilter filters)
+        // 集合只判重，抽签用的列表始终按首次通过筛选的顺序排列。
+        static void CollectFromList(List<Person> source, PersonCandidates into, EventSlotFilter filters, EventContext context)
         {
             if (source == null) return;
-
             for (int i = 0; i < source.Count; i++)
             {
                 Person person = source[i];
-                if (person == null || into.Contains(person)) continue;
-                if (!PassFilters(person, filters)) continue;
-                into.Add(person);
+                if (person == null || !into.seen.Add(person)) continue;
+                if (PassFilters(person, filters, context)) into.ordered.Add(person);
             }
         }
 
@@ -601,13 +629,10 @@ namespace Sango.Core.Event
             }
         }
 
-        /// <summary>
-        /// 武将是否通过全部筛选条件。
-        /// </summary>
-        /// <param name="person">武将</param>
-        /// <param name="filters">筛选条件（可为 null = 全通过）</param>
-        /// <returns>是否通过</returns>
         public static bool PassFilters(Person person, EventSlotFilter filters)
+            => PassFilters(person, filters, null);
+
+        static bool PassFilters(Person person, EventSlotFilter filters, EventContext context)
         {
             if (person == null) return false;
             if (filters == null) return true;
@@ -635,6 +660,40 @@ namespace Sango.Core.Event
 
             if (filters.ExcludeIds != null && filters.ExcludeIds.Contains(person.Id)) return false;
 
+            if (filters.ExcludeSlotKeys != null)
+            {
+                for (int i = 0; i < filters.ExcludeSlotKeys.Count; i++)
+                    if (context?.GetSlot(filters.ExcludeSlotKeys[i]) == person) return false;
+            }
+
+            if (filters.SameForceAsSlot != null && filters.SameForceAsSlot.Count > 0)
+            {
+                Force force = person.BelongForce;
+                if (force == null) return false;
+                for (int i = 0; i < filters.SameForceAsSlot.Count; i++)
+                {
+                    Force expected = context?.GetSlot(filters.SameForceAsSlot[i]) switch
+                    {
+                        Force f => f,
+                        Person p => p.BelongForce,
+                        Corps c => c.BelongForce,
+                        Troop t => t.BelongForce,
+                        BuildingBase b => b.BelongForce,
+                        _ => null
+                    };
+                    if (force != expected) return false;
+                }
+            }
+
+            if (filters.SkillIdList != null && filters.SkillIdList.Count > 0)
+            {
+                for (int i = 0; i < filters.SkillIdList.Count; i++)
+                {
+                    int id = filters.SkillIdList[i];
+                    if (id > 0 && person.HasFeature(id)) return true;
+                }
+                return false;
+            }
             return true;
         }
 

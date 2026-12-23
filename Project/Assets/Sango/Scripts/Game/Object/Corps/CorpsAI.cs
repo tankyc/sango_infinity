@@ -21,6 +21,8 @@ namespace Sango.Core
                 {
                     if (!c.DoAI(scenario))
                         return false;
+                    if (c.ActionOver && i + 1 < scenario.citySet.Count && AIDecisionScheduler.ShouldYield())
+                        return false;
                 }
             }
             return true;
@@ -101,12 +103,6 @@ namespace Sango.Core
             {
                 Troop troop = unitList[i];
 
-                // 【帧预算】本帧 AI 耗时已超预算时安全返回 false：
-                // 已行动的部队 ActionOver 为真，下一帧重新收集时会被过滤掉，
-                // 因此跨帧续跑不会重复执行。
-                if (i > 0 && AIDecisionScheduler.ShouldYield())
-                    return false;
-
                 // 【出城串行】同一据点的多支新兵不能并行出城：
                 // 它们都还站在同一个城格上，而 FindLeaveBuildingCell 选落脚点时
                 // 移动中的部队尚未写入目标格的 troop 引用（CanStay 拦不住），
@@ -121,6 +117,9 @@ namespace Sango.Core
                 }
 
                 if (!troop.DoAI(scenario))
+                    return false;
+                // 跳过排队中的部队不算已经推进，至少让一支部队完成行动再让出。
+                if (troop.ActionOver && i + 1 < unitList.Count && AIDecisionScheduler.ShouldYield())
                     return false;
             }
             return true;

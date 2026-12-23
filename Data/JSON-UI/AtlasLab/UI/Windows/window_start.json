@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "mode": "patch",
+  "nodes": [
+    {
+      "path": "", "name": "JsonAtlasPreview", "kind": "ui.buttonBlue",
+      "min": [1, 0], "max": [1, 0], "pivot": [1, 0],
+      "pos": [-36, 150], "size": [190, 52],
+      "text": "图集试样", "fontSize": 25, "outline": "TextOutline",
+      "click": "open:window_mod_atlas"
+    }
+  ]
+}

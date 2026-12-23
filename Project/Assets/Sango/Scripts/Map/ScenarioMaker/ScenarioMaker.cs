@@ -97,6 +97,12 @@ namespace Sango.ScenarioMaker
                 Sango.Log.Warning("保存路径为空");
                 return;
             }
+            // 地图工具也可以保存到自建目录，须与游戏内编辑器同步刷新两份剧本目录。
+            if (CustomScenarioFiles.IsCustomPath(path))
+            {
+                CustomScenarioFiles.Save(Scenario, path);
+                return;
+            }
             Scenario.FilePath = path;
             Scenario.Info.dateTime = DateTime.Now.ToFileTime();
             Scenario.Export(path);
