@@ -164,7 +164,9 @@ Tools/**/__pycache__/
 /Build/Mods111
 /Temp
 /Docs
-/Tools
+/Tools/*
+!/Tools/San11Troops/
+!/Tools/San11Events/
 /Project/Assets/San11ResDemo2
 /Project/Assets/San11ResDemo
 /Project/Assets/Screenshots
@@ -187,3 +189,6 @@ Tools/**/__pycache__/
 /Project/Assets/HybridCLR
 /.codebuddy
 /.dsh-plugins
+/.screenshots
+/Data/ModularCity_ThreeKingdoms
+/Data/水墨UI风格参考
