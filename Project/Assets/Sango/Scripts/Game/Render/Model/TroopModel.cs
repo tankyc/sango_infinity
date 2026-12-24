@@ -10,6 +10,7 @@ namespace Sango.Render.Model
         public Animation animation;
         public ParticleSystem smoke;
         San11MapUnit pooledUnit, sourceTemplate;
+        TroopFiles looseFiles;
         Workshop.UnitVisual custom;
         internal San11MapUnit Unit => bound && custom == null ? pooledUnit : null;
         internal bool Marching;
@@ -26,7 +27,11 @@ namespace Sango.Render.Model
         {
             ReleaseUnit();
             if (type > 0) custom = Workshop.UnitVisual.Acquire(type);
-            if (custom == null && !template) return;
+            if (custom == null && !template)
+            {
+                if (type is 6 or 7) looseFiles = TroopFiles.Transport(gameObject, type);
+                return;
+            }
             // Two variants may share the same troopType and shell but use
             // different sheets. Compare the actual prefab when reusing a shell.
             if (custom == null && (!pooledUnit || sourceTemplate != template))
@@ -52,6 +57,7 @@ namespace Sango.Render.Model
                 }
             }
             if (custom != null) return;
+            looseFiles = TroopFiles.Bind(Unit);
             Unit.transform.localPosition = Vector3.zero;
             Unit.transform.localRotation = Quaternion.identity;
             Unit.Terrain = true;
@@ -68,8 +74,16 @@ namespace Sango.Render.Model
         {
             ClearPose();
             Marching = false;
+            looseFiles?.Dispose();
+            looseFiles = null;
             if (!bound) return;
-            if (Unit) Unit.gameObject.SetActive(false);
+            if (Unit)
+            {
+                // The shell can be rebound while already inactive. OnDisable alone
+                // cannot detach the previous cast in that case.
+                Unit.ResetPose();
+                Unit.gameObject.SetActive(false);
+            }
             custom?.Dispose();
             custom = null;
             bound = false;
@@ -81,7 +95,7 @@ namespace Sango.Render.Model
 
         internal void Pose(int action, float elapsed, float progress, Vector3 offset)
         {
-            if (!bound && (!staged || motion != action)) SetAniShow(action == 2 ? 1 : action == 3 ? 3 : 0);
+            if (!bound && (!staged || motion != action)) SetAniShow(action is 2 or 4 ? 1 : action == 3 ? 3 : 0);
             staged = true;
             motion = action;
             sampleTime = elapsed;
@@ -89,7 +103,7 @@ namespace Sango.Render.Model
             if (!bound && troopsRender) troopsRender.StageOffset = offset;
             if (Unit)
             {
-                Unit.motion = action;
+                Unit.motion = Unit.StageMotion(action);
                 Unit.progress = progress;
                 Unit.offset = offset;
             }
@@ -216,17 +230,18 @@ namespace Sango.Render.Model
             }
         }
 
+        internal static float Strength(int troops)
+        {
+            float rest=1f-Mathf.Clamp01(troops/20000f);
+            return 1f-rest*rest;
+        }
+
         public void UpdateTroop(Troop troop)
         {
-            if (custom != null) strength = 1 - Mathf.Pow(1 - Mathf.Clamp01(troop.troops / 20000f), 2);
-            if (troopsRender != null)
-            {
-                float p = Mathf.Clamp01((float)troop.troops / 20000f);
-                p = (1f-p) * (1f-p);
-                p = 1f - p;
-                troopsRender.SetShowPercent(p);
-                if (Unit) Unit.SetStrength(p);
-            }
+            float p=Strength(troop.troops);
+            if(custom!=null) strength=p;
+            if(troopsRender) troopsRender.SetShowPercent(p);
+            if(Unit) Unit.SetStrength(p);
         }
 
         /// <summary>
@@ -246,7 +261,7 @@ namespace Sango.Render.Model
         {
             if (custom != null)
             {
-                motion = name == 0 ? 0 : name == 3 ? 3 : 2;
+                motion = name == 0 ? 0 : name == 3 ? 3 : name == 1 && onlyRenderAni ? 4 : 2;
                 started = Time.time;
                 return;
             }

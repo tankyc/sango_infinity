@@ -172,13 +172,8 @@ namespace Sango.Core
         /// </summary>
         [JsonProperty] public SkillTimeline timeline;
 
-        /// <summary>
-        /// 技能时间轴实例
-        /// 负责处理具体的时间控制逻辑
-        /// </summary>
-        private SkillTimelineInstance timelineInstance;
-
-        internal void EndPerformance() => timelineInstance?.Reset();
+        // Only non-queued callers of UpdateRender need this compatibility player.
+        SkillTimelineInstance directPerformance;
 
         protected List<SkillEffect> effects;
         protected SkillVisualizer skillVisualizer;
@@ -216,6 +211,7 @@ namespace Sango.Core
         /// </summary>
         public void BeginNewCast()
         {
+            directPerformance?.Reset();
             castSerialSeed++;
             // 溢出回绕：跳过 0，否则刚发号又会被当成"尚未发号"
             if (castSerialSeed <= 0) castSerialSeed = 1;
@@ -244,9 +240,6 @@ namespace Sango.Core
         /// 是否光环连击实例：连击是额外赠送的攻击，不再扣气力、不再触发连击/反击。
         /// </summary>
         public bool isAuraCombo = false;
-
-        // 时间轴事件处理相关
-        private List<Cell> tempTimelineCellList = new List<Cell>();
 
         protected void InitSkillEffects()
         {
@@ -336,7 +329,6 @@ namespace Sango.Core
             InitSkillEffects();
             InitSkillVisualizer();
             InitTimeline();
-            InitTimelineInstance();
             skillCriticalMethod = SkillCriticalMethod.Create(criticalMethod);
             skillSuccessMethod = SkillSuccessMethod.Create(successMethod);
             skillRangeFilterMethod = SkillRangeFilterMethod.Create(rangeFilterMethod);
@@ -347,25 +339,12 @@ namespace Sango.Core
 
         protected void InitTimeline()
         {
-            EndPerformance();
-            timelineInstance = null;
+            directPerformance?.Reset();
             timeline = null;
             if (skill.timelineData != null)
             {
                 timeline = new SkillTimeline();
                 timeline.Init(skill.timelineData);
-            }
-        }
-
-        /// <summary>
-        /// 初始化时间轴实例
-        /// </summary>
-        protected void InitTimelineInstance()
-        {
-            if (timeline != null)
-            {
-                timelineInstance = new SkillTimelineInstance();
-                timelineInstance.Init(timeline, this);
             }
         }
 
@@ -1114,132 +1093,14 @@ namespace Sango.Core
         }
 
 
-        // 落雷技能Id与结算时序:第二段特效序列 519(1.775~4.575s)→522(2.15~3.45s)→521×3(上2.205/中2.305/下2.405开始,各2.16s)
-        // 三处间隔0.1s消失,下处最晚4.565s结束;伤害结算再提前0.5s到3.82s(雷击连击中段即出数字)
         const int ThunderSkillId = 29;
-        const float ThunderDamageDelay = 3.82f;
-        const float ThunderSkillOverTime = 4.6f;
         const int ThunderDamageMin = 1500;
         const int ThunderDamageMax = 2500;
 
-        // 妖术(Id=30):buff在524特效播放完毕后结算,让负面状态图标与光效视觉联动更紧密
-        // 524时序:startDelay(1.475)+前12帧/9fps(1.333)+后20帧/40fps(0.5)=3.308s
-        const int DemonSkillId = 30;
-        const float DemonEffectDelay = 3.3f;
-        const float DemonSkillOverTime = 4.5f;
-        bool spellSoundPlayed;
-
         public bool UpdateRender(Cell spellCell, Scenario scenario, float time, System.Action action)
         {
-            TroopCast unused = null;
-            return UpdateRender(spellCell, scenario, time, action, ref unused, false, false);
-        }
-
-        internal bool UpdateRender(Cell spellCell, Scenario scenario, float time, System.Action action,
-            ref TroopCast playback, bool critical, bool mapVisuals = true)
-        {
-            if (time <= 0f)
-            {
-                spellSoundPlayed = false;
-                master.FaceTo(spellCell);
-                tempTimelineCellList.Clear();
-                // 传 true：概率波及（连环）要在这里先掷骰，Action 结算时复用同一份快照，
-                // 保证特效格与掉血格一致。
-                GetAttackCells(master, spellCell, tempTimelineCellList, true);
-
-                // 重置时间轴实例
-                if (timelineInstance != null)
-                {
-                    timelineInstance.Reset();
-                }
-
-                if (timelineInstance != null && timeline.workshop == null && master.Render.IsVisible())
-                {
-                    GameMedia.Instance.PlaySfx(skill.actionSound);
-                }
-            }
-
-            // 使用时间轴实例处理技能表现
-            if (timelineInstance != null)
-            {
-                bool isComplete = timelineInstance.ProcessEvents(master, spellCell, time, action);
-                if (isComplete)
-                {
-                    EndPerformance();
-                    master.Render.SetAniShow(0);
-                    return true;
-                }
-            }
-            else
-            {
-                // 传统处理方式（兼容旧技能）
-                if (time <= 0f)
-                {
-                    if (mapVisuals && playback == null)
-                    {
-                        playback = TroopCast.Begin(this, spellCell, tempTimelineCellList, critical);
-                        if (playback != null)
-                            master.Render.SetSmokeShow(false);
-                    }
-                    if (playback == null)
-                    {
-                        if (master.Render.IsVisible())
-                            GameMedia.Instance.PlaySfx(skill.actionSound);
-                        if (mapVisuals && IsStrategy() && master.Render.IsEffectVisible())
-                            San11.San11Sound.Play(San11.San11Sound.StrategyAttack((StrategyType)skill.strategyType));
-                        if (mapVisuals && master.IsPlayerControl && master.Render.IsEffectVisible())
-                        {
-                            if (skill.Id == ThunderSkillId) San11.San11Sound.Play(121);
-                            if (skill.Id == DemonSkillId) San11.San11Sound.Play(120);
-                        }
-                        PlaySkillVisual(master, spellCell, tempTimelineCellList);
-                    }
-                }
-                // Match the start delays of 522 and 524 in SkillVisualizer. Advancing
-                // the active cast owns this sound, so skipping cannot leave a timer.
-                if (mapVisuals && !spellSoundPlayed &&
-                    (skill.Id == ThunderSkillId && time >= 2.15f || skill.Id == DemonSkillId && time >= 1.475f))
-                {
-                    spellSoundPlayed = true;
-                    if (master.Render.IsEffectVisible())
-                        San11.San11Sound.Play(skill.Id == ThunderSkillId ? 85 : 81);
-                }
-                if (skill.Id == ThunderSkillId)
-                {
-                    if (time > ThunderDamageDelay)
-                        action();
-                    if (time > ThunderSkillOverTime)
-                    {
-                        master.Render.SetAniShow(0);
-                        return true;
-                    }
-                }
-                else if (skill.Id == DemonSkillId)
-                {
-                    // 妖术:buff在525特效结束后结算
-                    if (time > DemonEffectDelay)
-                        action();
-                    if (time > DemonSkillOverTime)
-                    {
-                        master.Render.SetAniShow(0);
-                        return true;
-                    }
-                }
-                else
-                {
-                    playback?.AdvanceSound(time, skill.actionSound);
-                    if (time > 1.2f)
-                        action();
-                    // Apply the visual offset after the original action has committed the actual cells.
-                    playback?.Sample(time, Camera.main);
-                    if (time > 2.5f)
-                    {
-                        master.Render.SetAniShow(0);
-                        return true;
-                    }
-                }
-            }
-            return false;
+            directPerformance ??= new SkillTimelineInstance();
+            return directPerformance.Play(this, spellCell, time, action, false, false);
         }
 
         List<Cell> tempCellList = new List<Cell>();
@@ -1293,8 +1154,11 @@ namespace Sango.Core
             spellRollCell = null;
         }
 
-        public void Action(Cell spellCell, int criticalFactor)
+        public void Action(Cell spellCell, int criticalFactor) => ResolveAction(spellCell,criticalFactor,null);
+
+        internal void ResolveAction(Cell spellCell, int criticalFactor, TroopCast playback)
         {
+            playback?.Capture(master,counter:true);
             // 记录本次出手的主目标格。多目标战法在下面循环里逐个结算命中格，
             // 但这里收到的是施法时选中的那一格，不会随循环变化。
             castSpellCell = spellCell;
@@ -1383,6 +1247,7 @@ namespace Sango.Core
                     Sango.Log.Info($"{troop.BelongForce?.Name}的[{troop.Name} - {troop.TroopType?.Name}] 使用<{this.Name}> 攻击 {beAtkTroop.BelongForce?.Name}的[{beAtkTroop.Name} - {beAtkTroop.TroopType?.Name}], 造成伤害:{damage}, 目标剩余兵力: {beAtkTroop.GetTroopsNum()}");
                     BattleLearning.Before(troop,beAtkTroop,out var studyAttacker,out var studyDefender);
                     var encounter = AIPlanningState.Contact(troop, beAtkTroop, out bool playerAttacks);
+                    playback?.Capture(beAtkTroop);
                     int targetTroopsBefore = beAtkTroop.troops;
                     beAtkTroop.ChangeTroops(-damage, this, 0);
                     AIPlanningState.Damage(encounter, playerAttacks, targetTroopsBefore, beAtkTroop.troops);
@@ -1577,7 +1442,8 @@ namespace Sango.Core
                 }
             }
 
-            DoOffset(troop, targetTroop, targetDamage);
+            ResolveOffset(troop, targetTroop, targetDamage, playback);
+            playback?.CommitHits();
 
             int effectTargetCount = DoEffect(troop, spellCell, tempCellList);
 
@@ -1681,7 +1547,10 @@ namespace Sango.Core
             troop.GainEP(expEvent, isDestroyEnemyTroop);
         }
 
-        public void DoOffset(Troop troop, Troop targetTroop, int targetDamage)
+        public void DoOffset(Troop troop, Troop targetTroop, int targetDamage) =>
+            ResolveOffset(troop,targetTroop,targetDamage,null);
+
+        void ResolveOffset(Troop troop, Troop targetTroop, int targetDamage, TroopCast playback)
         {
             if (targetTroop == null || offsetAction == null || offsetAction.Length <= 0) return;
 
@@ -1769,6 +1638,7 @@ namespace Sango.Core
                                             // 【第三个参数传 0】它是"反击强度因子"（0 = 非反击）。位移撞击的
                                             // 传 -blockFactor 会让 isAttackBack 误判为 true，
                                             // 使配了 atkBack = 0（仅非反击）的特技错误地作用于撞击伤害。
+                                            playback?.Capture(blockTroop,blocker:true);
                                             blockTroop.ChangeTroops(-blockDmg, this, 0);
                                             if (!blockTroop.IsAlive)
                                             {
@@ -1806,6 +1676,7 @@ namespace Sango.Core
                                             // 【第三个参数传 0】它是"反击强度因子"（0 = 非反击）。位移撞击的
                                             // 传 -blockFactor 会让 isAttackBack 误判为 true，
                                             // 使配了 atkBack = 0（仅非反击）的特技错误地作用于撞击伤害。
+                                            playback?.Capture(blockTroop,blocker:true);
                                             blockTroop.ChangeTroops(-blockDmg, this, 0);
                                             if (!blockTroop.IsAlive)
                                             {
@@ -2017,6 +1888,7 @@ namespace Sango.Core
 
         public override void Clear()
         {
+            directPerformance?.Reset();
             // 实例会被对象池复用，计略技巧点的一次性标记必须随清理复位，
             // 否则复用后的第一次计略会因为标记残留而拿不到技巧点。
             strategyTechniquePointGiven = false;

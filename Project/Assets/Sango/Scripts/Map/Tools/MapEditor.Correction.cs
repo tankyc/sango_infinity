@@ -172,95 +172,95 @@ namespace Sango.Tools
 
         void DrawCorrections()
         {
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("重新检查")) ScanCorrections();
-            if (GUILayout.Button("导入日志")) PickCorrectionLog();
-            if (correctionLog != null && GUILayout.Button("移除日志")) UseCorrectionLog(null);
-            GUILayout.EndHorizontal();
+            form.BeginRow();
+            if (form.Button("重新检查")) ScanCorrections();
+            if (form.Button("导入日志")) PickCorrectionLog();
+            if (correctionLog != null && form.Button("移除日志")) UseCorrectionLog(null);
+            form.EndRow();
             var log = correctionLog;
             if (log != null)
-                GUILayout.Label($"日志共 {log.CellMessages} 次缺城、{log.Hits.Count} 格，{log.RouteMessages} 次寻路失败、{log.Routes.Count} 条路线");
+                form.Label($"日志共 {log.CellMessages} 次缺城、{log.Hits.Count} 格，{log.RouteMessages} 次寻路失败、{log.Routes.Count} 条路线");
             if (BorderReport == null || !CurrentWidth)
             {
-                GUILayout.Label(scanError ?? "地图或历史已更改，请重新检查。");
+                form.Label(scanError ?? "地图或历史已更改，请重新检查。");
                 return;
             }
             DrawCheckTabs();
             if (RequestedWidth != reserve)
-                GUILayout.Label("当前保留宽度会覆盖整张地图。边缘清理已停用，请在「边缘」选更小的宽度。");
+                form.Label("当前保留宽度会覆盖整张地图。边缘清理已停用，请在「边缘」选更小的宽度。");
             if (correctionTab == CheckTab.Border) { DrawBorderCheck(); return; }
             if (correctionTab == CheckTab.Islands) { DrawIslandCheck(); return; }
             if (scenario == null)
             {
-                GUILayout.Label("请关联地图对应的剧本，用它核对区域编号和城池连接。可直接扫描，也可导入异常日志。");
-                if (GUILayout.Button("向当前地图载入剧本")) OpenScenarioDialog(false);
+                form.Label("请关联地图对应的剧本，用它核对区域编号和城池连接。可直接扫描，也可导入异常日志。");
+                if (form.Button("向当前地图载入剧本")) OpenScenarioDialog(false);
                 return;
             }
             if (correctionTab == CheckTab.Routes) { DrawRouteIssues(); return; }
             var report = AreaReport;
             if (log != null && log.Hits.Count > 0)
             {
-                GUILayout.Label($"命中 {report.LogMatched}    已有归属 {report.LogValid}    不可通行 {report.LogBlocked}    越界 {report.LogOutside}    保留格 {report.LogReserved}");
-                if (report.LogOutside > 0) GUILayout.Label("日志含图外坐标，请核对地图版本。越界格不会修改。");
+                form.Label($"命中 {report.LogMatched}    已有归属 {report.LogValid}    不可通行 {report.LogBlocked}    越界 {report.LogOutside}    保留格 {report.LogReserved}");
+                if (report.LogOutside > 0) form.Label("日志含图外坐标，请核对地图版本。越界格不会修改。");
                 bool wasFiltered = logOnly;
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Toggle(logOnly, "只看日志命中", GUI.skin.button)) logOnly = true;
-                if (GUILayout.Toggle(!logOnly, "全图", GUI.skin.button)) logOnly = false;
-                GUILayout.EndHorizontal();
+                form.BeginRow();
+                if (form.Toggle(logOnly, "只看日志命中")) logOnly = true;
+                if (form.Toggle(!logOnly, "全图")) logOnly = false;
+                form.EndRow();
                 if (wasFiltered != logOnly) SelectFault(0);
             }
-            GUILayout.Label($"可用区   未分配 {report.Missing}    编号失效 {report.Invalid}    配置清空 {report.Locked}");
-            if (report.Covered > 0) GUILayout.Label($"另有 {report.Covered} 格由 MapFix 提供归属，另存新图后请复查。");
+            form.Label($"可用区   未分配 {report.Missing}    编号失效 {report.Invalid}    配置清空 {report.Locked}");
+            if (report.Covered > 0) form.Label($"另有 {report.Covered} 格由 MapFix 提供归属，另存新图后请复查。");
             if (FaultCount == 0)
             {
-                GUILayout.Label(logOnly ? "当前剧本下无匹配的缺城地格。可切换到全图检查。" : "未发现可通行地格缺少所属城池。");
+                form.Label(logOnly ? "当前剧本下无匹配的缺城地格。可切换到全图检查。" : "未发现可通行地格缺少所属城池。");
                 return;
             }
             DrawFault();
             int count = logOnly ? report.LoggedSuggestions : report.Suggested;
-            DrawSection($"批量修正   {count} / {FaultCount} 格");
-            GUILayout.Label("只建议填补周边可通行地格归属一致的连片缺口。多城交界和孤立地格请手动指定。");
-            if (count > 0 && GUILayout.Button($"按建议修正 {count} 格")) AskCorrect(true);
+            form.Section($"批量修正   {count} / {FaultCount} 格");
+            form.Label("只建议填补周边可通行地格归属一致的连片缺口。多城交界和孤立地格请手动指定。");
+            if (count > 0 && form.Button($"按建议修正 {count} 格")) AskCorrect(true);
         }
 
         void DrawFault()
         {
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("上一格")) SelectFault(faultIndex - 1);
-            if (GUILayout.Button($"定位 {faultIndex+1}/{FaultCount}"))
+            form.BeginRow();
+            if (form.Button("上一格")) SelectFault(faultIndex - 1);
+            if (form.Button($"定位 {faultIndex+1}/{FaultCount}"))
             {
                 var current = AreaReport.Cells[faultIndex];
                 LocateCorrection(current.X, current.Y);
             }
-            if (GUILayout.Button("下一格")) SelectFault(faultIndex + 1);
-            GUILayout.EndHorizontal();
+            if (form.Button("下一格")) SelectFault(faultIndex + 1);
+            form.EndRow();
             var cell = AreaReport.Cells[faultIndex];
-            DrawSection($"({cell.X},{cell.Y})    原区域 {cell.Before}" + (cell.Hits == 0 ? "" : $"    日志 {cell.Hits} 次"));
+            form.Section($"({cell.X},{cell.Y})    原区域 {cell.Before}" + (cell.Hits == 0 ? "" : $"    日志 {cell.Hits} 次"));
             if (cell.Locked)
             {
-                GUILayout.Label("MapFix 明确清空了此格归属。修改地图不会生效，请检查同名覆盖文件。");
+                form.Label("MapFix 明确清空了此格归属。修改地图不会生效，请检查同名覆盖文件。");
                 return;
             }
-            if (cell.Suggested > 0) GUILayout.Label("建议归属  " + AreaName(cell.Suggested));
-            else if (cell.First == 0) GUILayout.Label("没有相邻有效区域，请核对后填写编号。");
+            if (cell.Suggested > 0) form.Label("建议归属  " + AreaName(cell.Suggested));
+            else if (cell.First == 0) form.Label("没有相邻有效区域，请核对后填写编号。");
             else
             {
-                GUILayout.Label("周边归属不唯一，可选邻城或输入其他编号。");
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button(AreaName(cell.First))) targetArea = cell.First.ToString();
-                if (GUILayout.Button(AreaName(cell.Second))) targetArea = cell.Second.ToString();
-                GUILayout.EndHorizontal();
+                form.Label("周边归属不唯一，可选邻城或输入其他编号。");
+                form.BeginRow();
+                if (form.Button(AreaName(cell.First))) targetArea = cell.First.ToString();
+                if (form.Button(AreaName(cell.Second))) targetArea = cell.Second.ToString();
+                form.EndRow();
             }
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("归属编号", GUILayout.Width(72));
-            targetArea = GUILayout.TextField(targetArea, 5, GUILayout.Width(80));
+            form.BeginRow();
+            form.Label("归属编号", 72);
+            targetArea = form.Field(targetArea, 5, 80);
             if (int.TryParse(targetArea, out int id) && MapAreaAudit.Valid(scenario, id))
             {
-                if (GUILayout.Button("改为 " + AreaName(id))) AskCorrect(false, id);
+                if (form.Button("改为 " + AreaName(id))) AskCorrect(false, id);
             }
-            else GUILayout.Label("请输入有效据点号");
-            GUILayout.EndHorizontal();
-            if (GUILayout.Button("用区域笔刷手动调整"))
+            else form.Label("请输入有效据点号");
+            form.EndRow();
+            if (form.Button("用区域笔刷手动调整"))
             {
                 grid_brush.brushType = GridBrush.BrushType.Area;
                 grid_brush.size = 0;
@@ -274,27 +274,27 @@ namespace Sango.Tools
         {
             if (routeReport.Count == 0)
             {
-                GUILayout.Label("未发现主城路网、邻接或关港归属异常。");
+                form.Label("未发现主城路网、邻接或关港归属异常。");
                 return;
             }
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("上一项")) routeIndex = (routeIndex + routeReport.Count - 1) % routeReport.Count;
-            GUILayout.Label($"{routeIndex + 1} / {routeReport.Count}", GUILayout.Width(85));
-            if (GUILayout.Button("下一项")) routeIndex = (routeIndex + 1) % routeReport.Count;
-            GUILayout.EndHorizontal();
+            form.BeginRow();
+            if (form.Button("上一项")) routeIndex = (routeIndex + routeReport.Count - 1) % routeReport.Count;
+            form.Label($"{routeIndex + 1} / {routeReport.Count}", 85);
+            if (form.Button("下一项")) routeIndex = (routeIndex + 1) % routeReport.Count;
+            form.EndRow();
             var issue = routeReport[routeIndex];
-            GUILayout.Label(issue.Message);
-            GUILayout.BeginHorizontal();
-            if (issue.From != null && GUILayout.Button("定位起点")) LocateCorrection(issue.From.x, issue.From.y);
-            if (issue.To != null && GUILayout.Button("定位终点")) LocateCorrection(issue.To.x, issue.To.y);
-            GUILayout.EndHorizontal();
-            if (issue.From != null && GUILayout.Button("编辑城池连接"))
+            form.Label(issue.Message);
+            form.BeginRow();
+            if (issue.From != null && form.Button("定位起点")) LocateCorrection(issue.From.x, issue.From.y);
+            if (issue.To != null && form.Button("定位终点")) LocateCorrection(issue.To.x, issue.To.y);
+            form.EndRow();
+            if (issue.From != null && form.Button("编辑城池连接"))
             {
                 FocusCorrection(issue.From.x, issue.From.y);
                 SelectTool(Tool.City);
                 city_brush.InspectConnections(issue.From);
             }
-            GUILayout.Label("主城之间经关港也可通行。单向连接可能是剧本设计，需核实后手动调整，不会自动跨区连线。");
+            form.Label("主城之间经关港也可通行。单向连接可能是剧本设计，需核实后手动调整，不会自动跨区连线。");
         }
 
         bool FocusCorrection(int x, int y)
@@ -327,18 +327,17 @@ namespace Sango.Tools
             return box;
         }
 
-        void DrawCorrectionMarker(MapWorkspaceLayout layout)
+        void DrawCorrectionMarker(MapWorkspaceLayout layout, StudioOverlay overlay)
         {
             var point = sceneCamera.WorldToScreenPoint(faultPoint);
-            if (point.z > 0 && Event.current.type == EventType.Repaint)
+            if (point.z > 0)
             {
                 float x = point.x / layout.Scale, y = (Screen.height - point.y) / layout.Scale;
-                Fill(new Box(x-16,y-3,32,6), MapEditorTheme.Ink);
-                Fill(new Box(x-3,y-16,6,32), MapEditorTheme.Ink);
-                Fill(new Box(x-15,y-1,30,2), MapEditorTheme.Gold);
-                Fill(new Box(x-1,y-15,2,30), MapEditorTheme.Gold);
+                overlay.Fill(new Box(x-16,y-3,32,6), MapEditorTheme.Ink);
+                overlay.Fill(new Box(x-3,y-16,6,32), MapEditorTheme.Ink);
+                overlay.Fill(new Box(x-15,y-1,30,2), MapEditorTheme.Gold);
+                overlay.Fill(new Box(x-1,y-15,2,30), MapEditorTheme.Gold);
             }
-            if (Button(CorrectionBar(layout), markerCaption, true)) OpenDrawer(Drawer.Correction);
         }
     }
 }

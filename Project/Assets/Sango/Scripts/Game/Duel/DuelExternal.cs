@@ -21,7 +21,7 @@ namespace Sango.Core.Duel
 {
     #region 基础工具
 
-    /// <summary>32 位位集合，对应 C++ 的 bitset4&lt;N&gt;（以 4 字节存储的位图）</summary>
+    /// <summary>32 位位集合</summary>
     public struct Bitset32
     {
         public uint Value;
@@ -64,10 +64,10 @@ namespace Sango.Core.Duel
         public static Bitset32 Empty { get { return new Bitset32(0u); } }
     }
 
-    /// <summary>通用工具函数，对应 C++ 的 utils 命名空间与部分 std 算法</summary>
+    /// <summary>通用工具函数</summary>
     public static class Utils
     {
-        /// <summary>判断对象是否有效（非 null 且存活）。对应 utils::is_alive / utils::is_active</summary>
+        /// <summary>判断对象是否有效（非 null 且存活）</summary>
         public static bool IsAlive(object obj)
         {
             if (obj == null) return false;
@@ -80,13 +80,13 @@ namespace Sango.Core.Duel
         /// <summary>同 IsAlive，语义上用于"数据有效"判断</summary>
         public static bool IsActive(object obj) { return IsAlive(obj); }
 
-        /// <summary>判断 value 是否落在 [low, high] 闭区间内。对应 utils::in_range</summary>
+        /// <summary>判断 value 是否落在 [low, high] 闭区间内</summary>
         public static bool InRange(int value, int low, int high)
         {
             return value >= low && value <= high;
         }
 
-        /// <summary>将 flags 中第 bit 位置 1。对应 utils::set_bits</summary>
+        /// <summary>将 flags 中第 bit 位置 1</summary>
         public static void SetBits(ref int flags, int bit)
         {
             if (bit < 0 || bit >= 32) return;
@@ -107,7 +107,6 @@ namespace Sango.Core.Duel
             return (flags & (1 << bit)) != 0;
         }
 
-        /// <summary>对应 std::clamp</summary>
         public static int Clamp(int value, int low, int high)
         {
             if (value < low) return low;
@@ -115,7 +114,7 @@ namespace Sango.Core.Duel
             return value;
         }
 
-        /// <summary>对应 std::ranges::contains（用于定长数组）</summary>
+        /// <summary>判断定长数组是否包含指定元素</summary>
         public static bool Contains<T>(T[] array, T value)
         {
             if (array == null) return false;
@@ -299,7 +298,7 @@ namespace Sango.Core.Duel
     #region 外部对象存根
 
     /// <summary>
-    /// 消息对象。对应 C++ Message。
+    /// 消息对象。
     /// 接入时可桥接到项目自身的文本格式化系统。
     /// </summary>
     public class Message
@@ -324,13 +323,13 @@ namespace Sango.Core.Duel
         }
     }
 
-    /// <summary>玩家数量上限。对应 C++ Player_Max</summary>
+    /// <summary>玩家数量上限</summary>
     public static class DuelPlayer
     {
         public const int Max = 8;
     }
 
-    /// <summary>日志接口。对应 C++ Logger</summary>
+    /// <summary>日志接口</summary>
     public interface Logger
     {
         void Debug(string text);

@@ -91,7 +91,7 @@ namespace Sango.Core.Duel
         private static RequestOptions s_Options = new RequestOptions();
 
         /// <summary>
-        /// 该部队是否由玩家**亲自操作**（玩家直属军团，等价 C++ 的 district.is_player() &amp;&amp; get_number()==1）。
+        /// 该部队是否由玩家**亲自操作**（玩家直属军团）。
         ///
         /// 判断对话要不要弹一律用它，不用势力级的 Troop.IsPlayer：
         /// 玩家势力里交给 AI 托管（非直属军团 / 委任）的部队触发单挑时，不该弹对话框。

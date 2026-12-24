@@ -11,10 +11,15 @@ namespace Sango.EditorTools
             Ink, Steel, Clay, Jade, Pine, Thatch, Eave, Ridge,
             Loess, Ochre, Lime, RedEarth, Rock, Granite, Walk, Court,
             Red, Timber, Bronze, Dark, Plaster, Rail, Bracket, Gate,
-            Hall, Loft, House, Slits, Planks, Stairs, Pickets, Road
+            Hall, Loft, House, Slits, Planks, Stairs, Pickets, Road,
+            // 32–75 为独立的设施图集编号。城内景物复用横向构件纹样两侧的空白带。
+            Elm=76, Willow, Pond, Loam, Canvas, Awning
         }
 
         const int Tile = 256, Pad = 14, Columns = 8, Rows = 4;
+
+        const int Band=76;
+        static readonly Surface[] BandTiles = { Surface.Eave, Surface.Ridge, Surface.Rail };
 
         // 横向构件按实际长宽比取样。若给矮墙/窗格套满正方形 UV，远景会过早切到低分辨率 mip。
         static float Aspect(Surface s)
@@ -31,6 +36,14 @@ namespace Sango.EditorTools
 
         internal static Vector2 UV(Surface surface, float u, float v)
         {
+            if (surface>=Surface.Elm)
+            {
+                int slot=(int)surface-(int)Surface.Elm;
+                int cell=(int)BandTiles[slot/2];
+                float x=cell%Columns*Tile+Lerp(Pad+.5f,Tile-Pad-.5f,u);
+                float y=cell/Columns*Tile+slot%2*(Tile-Band)+Lerp(Pad+.5f,Band-Pad-.5f,v);
+                return new Vector2(x/(Columns*Tile),y/(Rows*Tile));
+            }
             float edge = (Pad + .5f) / Tile;
             v = .5f + (v-.5f)*Aspect(surface);
             return new Vector2(((int)surface % Columns + Lerp(edge, 1-edge, u)) / Columns,
@@ -89,18 +102,25 @@ namespace Sango.EditorTools
 
         static Color Stone(Surface s, float u, float v)
         {
-            bool paving = s == Surface.Walk || s == Surface.Court || s == Surface.Road;
+            if (s == Surface.Court)
+            {
+                // 一张贴图横跨整城。小块旧砖半埋在夯土中，留出墙根的阴影。
+                float rows=v*39+.17f*Noise(u*19,v*17);
+                float bricks=u*26+.5f*Floor(rows)+.12f*Noise(u*21,v*14);
+                float wear=SmoothStep(0,1,.38f+1.62f*Noise(u*6,v*7));
+                float value=.94f+.37f*Noise(u*7,v*9)+.31f*Noise(u*38,v*35)+.18f*Noise(u*130,v*118);
+                if (Joint(rows)<.08f || Joint(bricks)<.045f) value*=1-.27f*wear;
+                else value+=wear*.27f*Noise(Floor(bricks),Floor(rows));
+                float edge=Min(Min(u,1-u),Min(v,1-v));
+                value*=.5f+.5f*SmoothStep(0,1,edge*5);
+                return Color.Lerp(Pigment(0x776751),Pigment(0x6e675b),wear)*value;
+            }
+            bool paving = s == Surface.Walk || s == Surface.Road;
             float y = v * (paving ? 10 : 4) + .09f*Noise(u*14, v*11);
             float x = u * (paving ? 6 : 8) + Floor(y)*.5f + .14f*Noise(u*9,v*4);
             float light = .96f + .32f*Noise(Floor(x),Floor(y)) + .26f*Noise(u*15,v*18);
             if (Joint(y)<.057f || Joint(x)<.034f) light *= .58f;
             else if (Fract(y)>.90f || Fract(x)<.05f) light += .12f;
-            if (s == Surface.Court)
-            {
-                float ao = Min(Min(u,1-u),Min(v,1-v));
-                light *= .49f + .51f*SmoothStep(0,1,ao*5);
-                return Pigment(0x726658) * light;
-            }
             if (s == Surface.Road) return Pigment(Abs(u-.5f)>.45f ? 0x554e43 : 0x92836b)*light;
             if (!paving) light *= .49f + .60f*v;
             return Pigment(s==Surface.Rock ? 0x605c53 : s==Surface.Granite ? 0x7e8079 : 0x8d8574)*light;
@@ -189,6 +209,25 @@ namespace Sango.EditorTools
             return shade;
         }
 
+        static Color BandColor(Surface surface,float u,float v)
+        {
+            float tint=1+.29f*Noise(u*18,v*5)+.22f*Noise(u*52,v*16);
+            if(surface==Surface.Canvas || surface==Surface.Awning)
+            {
+                bool market=surface==Surface.Awning;
+                float seam=Joint(u*(market ? 5 : 3));
+                float edge=Min(v,1-v);
+                Color cloth=Pigment(market ? 0xbcb29a : 0x987449);
+                if(edge<.053f || Abs(edge-.105f)<.012f) cloth=Pigment(market ? 0x923c28 : 0x583728);
+                return cloth*tint*(.84f+.16f*Sin(PI*v))*(seam<.032f ? .66f : 1);
+            }
+            if(surface==Surface.Pond)
+                return Pigment(0x3d6159)*(tint+.075f*Sin(44*v+3*Sin(18*u)));
+            if(surface==Surface.Loam)
+                return Pigment(0x736345)*(tint+.12f*Noise(u*116,v*25));
+            return Pigment(surface==Surface.Elm?0x395335:0x596c38)*tint*(.65f+.48f*v);
+        }
+
         internal static byte[] Bake()
         {
             int width = Columns*Tile, height = Rows*Tile;
@@ -201,7 +240,15 @@ namespace Sango.EditorTools
                 float v = Clamp01((y%Tile-Pad)/(float)(Tile-2*Pad-1));
                 v = Clamp01(.5f+(v-.5f)/Aspect(id));
                 Color c;
-                if (id <= Surface.Thatch) c = Roof(Tiles[(int)id],u,v,id==Surface.Thatch);
+                int row=y%Tile;
+                int band=(row<Band || row>=Tile-Band) ? System.Array.IndexOf(BandTiles,id) : -1;
+                if (band>=0)
+                {
+                    int half=row>=Tile-Band ? 1 : 0;
+                    v=Clamp01((row-half*(Tile-Band)-Pad)/(float)(Band-2*Pad-1));
+                    c=BandColor(Surface.Elm+band*2+half,u,v);
+                }
+                else if (id <= Surface.Thatch) c = Roof(Tiles[(int)id],u,v,id==Surface.Thatch);
                 else if (id >= Surface.Loess && id <= Surface.RedEarth) c = Wall(id,u,v);
                 else if ((id >= Surface.Rock && id <= Surface.Court) || id==Surface.Road) c = Stone(id,u,v);
                 else if (id==Surface.Gate) c = GateTimber(u,v);

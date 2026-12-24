@@ -1,0 +1,223 @@
+{
+  "version": 1,
+  "archive": "36164c43e427fbf1888806e3bd5f26a6911c1b7f8105a644e07052d353873e79",
+  "units": [
+    {
+      "id": 1,
+      "key": "Soldiers/Unit1",
+      "source": 2200,
+      "frames": 228
+    },
+    {
+      "id": 2,
+      "key": "Soldiers/Unit2",
+      "source": 2201,
+      "frames": 204
+    },
+    {
+      "id": 3,
+      "key": "Soldiers/Unit3",
+      "source": 2202,
+      "frames": 184
+    },
+    {
+      "id": 4,
+      "key": "Soldiers/Unit4",
+      "source": 2203,
+      "frames": 216
+    },
+    {
+      "id": 5,
+      "key": "Soldiers/Unit5",
+      "source": 2204,
+      "frames": 193
+    },
+    {
+      "id": 15,
+      "key": "Specials/XianZhen",
+      "source": 2202,
+      "frames": 184
+    },
+    {
+      "id": 16,
+      "key": "Specials/QingZhou",
+      "source": 2201,
+      "frames": 204
+    },
+    {
+      "id": 17,
+      "key": "Specials/BaiEr",
+      "source": 2201,
+      "frames": 204
+    },
+    {
+      "id": 18,
+      "key": "Specials/HuBao",
+      "source": 2204,
+      "frames": 193
+    },
+    {
+      "id": 19,
+      "key": "Specials/DaJi",
+      "source": 2201,
+      "frames": 204
+    },
+    {
+      "id": 20,
+      "key": "Specials/HuWei",
+      "source": 2202,
+      "frames": 184
+    },
+    {
+      "id": 21,
+      "key": "Specials/BaiMa",
+      "source": 2204,
+      "frames": 193
+    },
+    {
+      "id": 22,
+      "key": "Specials/XiLiang",
+      "source": 2204,
+      "frames": 193
+    },
+    {
+      "id": 23,
+      "key": "Specials/TengJia",
+      "source": 2202,
+      "frames": 184
+    },
+    {
+      "id": 24,
+      "key": "Specials/Xiang",
+      "source": 2204,
+      "frames": 193
+    },
+    {
+      "id": 25,
+      "key": "Specials/WuDang",
+      "source": 2203,
+      "frames": 216
+    },
+    {
+      "id": 26,
+      "key": "Specials/JinFan",
+      "source": 2203,
+      "frames": 216
+    },
+    {
+      "id": 8,
+      "key": "Ships/2221",
+      "source": 2221,
+      "slots": [
+        "2221_51",
+        "2221_55",
+        "2221_52",
+        "2221_52",
+        "2221_53",
+        "2221_54",
+        "2221_54",
+        "2221_51"
+      ]
+    },
+    {
+      "id": 9,
+      "key": "Ships/2223",
+      "source": 2223,
+      "slots": [
+        "2223_62",
+        "2223_67",
+        "2223_63",
+        "2223_64",
+        "2223_65",
+        "2223_66",
+        "2223_66",
+        "2223_62"
+      ]
+    },
+    {
+      "id": 10,
+      "key": "Ships/2225",
+      "source": 2225,
+      "slots": [
+        "2225_62",
+        "2225_67",
+        "2225_63",
+        "2225_64",
+        "2225_65",
+        "2225_66",
+        "2225_66",
+        "2225_62"
+      ]
+    },
+    {
+      "id": 11,
+      "key": "Siege/2227",
+      "source": 2227,
+      "slots": [
+        "2227_37",
+        "2227_40",
+        "2227_38",
+        "2227_38",
+        "2227_39",
+        "2227_39",
+        "2227_39",
+        "2227_37"
+      ]
+    },
+    {
+      "id": 12,
+      "key": "Siege/2233",
+      "source": 2233,
+      "slots": [
+        "2233_48",
+        "2233_50",
+        "2233_50",
+        "2233_50",
+        "2233_49",
+        "2233_49",
+        "2233_49",
+        "2233_48"
+      ]
+    },
+    {
+      "id": 13,
+      "key": "Siege/2229",
+      "source": 2229,
+      "slots": [
+        "2229_41",
+        "2229_43",
+        "2229_43",
+        "2229_43",
+        "2229_42",
+        "2229_42",
+        "2229_42",
+        "2229_41"
+      ]
+    },
+    {
+      "id": 14,
+      "key": "Siege/2231",
+      "source": 2231,
+      "slots": [
+        "2231_44",
+        "2231_47",
+        "2231_45",
+        "2231_45",
+        "2231_46",
+        "2231_46",
+        "2231_46",
+        "2231_44"
+      ]
+    },
+    {
+      "id": 6,
+      "key": "Transport/Troops6",
+      "source": 2219
+    },
+    {
+      "id": 7,
+      "key": "Transport/Troops7",
+      "source": 2219
+    }
+  ]
+}

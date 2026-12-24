@@ -10,7 +10,7 @@ namespace Sango.UI
     /// <summary>
     /// 剧本选择界面
     /// </summary>
-    public class UIScenarioSelect : UGUIWindow
+    public partial class UIScenarioSelect : UGUIWindow
     {
         public int curSelectIndex;
         public UIScenarioItem uIScenarioItem;
@@ -52,12 +52,16 @@ namespace Sango.UI
         {
             if (objects == null || objects.Length == 0) { OnOpen(); return; }
             int type = objects.Length > 1 && objects[1] is int value ? value : 0;
-            Begin(objects[0] as List<ShortScenario>, type, objects.Length > 2 ? objects[2] as ScenarioEdit : null);
+            Begin(objects[0] as List<ShortScenario>, type, objects.Length > 2 ? objects[2] as ScenarioEdit : null,
+                objects.Length > 3 && objects[3] is true);
         }
 
-        void Begin(List<ShortScenario> source, int type, ScenarioEdit edit)
+        bool studioListing;
+        int visibleType;
+        void Begin(List<ShortScenario> source, int type, ScenarioEdit edit, bool libraryMode = false)
         {
             ResetSession();
+            studioListing = libraryMode;
             if (Application.isMobilePlatform && sureButton && sureButton.TryGetComponent<Button>(out var confirm))
                 EditorMobileLayout.Expand(confirm.targetGraphic, 3, 6);
             CreatePool ??= new CreatePool<UIScenarioItem>(uIScenarioItem);
@@ -119,6 +123,8 @@ namespace Sango.UI
 
         void ResetSession()
         {
+            CloseLibrary();
+            studioListing = false;
             if (heading && originalHeading != null) heading.text = originalHeading;
             if (instruction && originalInstruction != null) instruction.text = originalInstruction;
             originalHeading = originalInstruction = null;
@@ -324,6 +330,7 @@ namespace Sango.UI
 
         void ShowScenarioByType(int type)
         {
+            visibleType = type;
             ResetRows();
             if (all_scenario_list != null)
             {
@@ -347,6 +354,8 @@ namespace Sango.UI
 #else
             sureButton.SetActive(count > 0);
 #endif
+            // The workshop binds its own seven visible rows. Defer the map and city pool until Preview.
+            if (studioListing) return;
             for (int i = 0; i < count; i++)
             {
                 var scenario = show_scenario_list[i];
@@ -382,9 +391,14 @@ namespace Sango.UI
 
         internal void RequestDelete(UIScenarioItem item)
         {
-            if (manager == null || !IsOpen || !CurrentItem(item) || ScenarioTestMode.ShouldAutoConfirmDialog ||
-                GameDialog.Instance.HasCurrent) return;
-            var scenario = show_scenario_list[item.targetIndex];
+            if (CurrentItem(item)) RequestDeleteAt(item.targetIndex);
+        }
+
+        void RequestDeleteAt(int index)
+        {
+            if (manager == null || !IsOpen || (uint)index >= show_scenario_list.Count ||
+                ScenarioTestMode.ShouldAutoConfirmDialog || GameDialog.Instance.HasCurrent) return;
+            var scenario = show_scenario_list[index];
             var session = new OpenSession(this);
             var edit = manager;
             string title = PromptText(scenario.Info?.name ?? scenario.Name ?? "", 13);
@@ -413,6 +427,7 @@ namespace Sango.UI
             }
             all_scenario_list = ShortScenario.all_scenario_info_list;
             ShowScenarioByType(2);
+            library?.Filter();
         }
 
         public void OnToggleScenarioType(bool index) => SwitchTab(index, 1);

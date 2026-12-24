@@ -124,9 +124,14 @@ namespace Sango.Core.San11
 
             public void Animate(San11Renderer r, float delta, float entryOffset, int rank = 0)
             {
+                float previousClock = clock;
                 clock += delta;
                 float before = elapsed;
                 elapsed += delta;
+                // Closing may be delivered while the stone is still descending.
+                // Start the reaction when the strike lands.
+                if (r.platforms != null && (cue == Cue.Fall || cue == Cue.PushFall))
+                    elapsed = r.platforms.ReactionTime;
                 if (script != null && r.InScene && rank == 0 && cue != Cue.Idle)
                 {
                     int id = script.Release(cue,before,elapsed,out float age);
@@ -134,7 +139,7 @@ namespace Sango.Core.San11
                     if (cue == Cue.Peerless && script.FlurryTick(before, elapsed))
                         San11Sound.Play(146);
                 }
-                bool hold = cue == Cue.Lose || cue == Cue.Win || cue == Cue.Fall || cue == Cue.Knockdown;
+                bool hold = cue == Cue.Lose || cue == Cue.Win || cue == Cue.Fall || cue == Cue.PushFall || cue == Cue.Knockdown;
                 if (elapsed >= duration && !hold) cue = Cue.Idle;
                 float t = duration > 0 ? Mathf.Clamp01(elapsed / duration) : 0;
                 float blend = cue == Cue.Idle ? 0 : Mathf.SmoothStep(0, 1, Mathf.Min(t, hold ? 1 : 1 - t) * 6);
@@ -191,6 +196,7 @@ namespace Sango.Core.San11
                     if (cue == Cue.Retreat) pos.x -= sign * 1200 * t;
                     if (cue == Cue.Feint) pos.x -= sign * 650 * wave;
                 }
+                Vector3 previousPos = model.GetColumn(3);
                 model = Matrix4x4.TRS(pos,rotation,Vector3.one);
                 // 505500: both riders use command 49 for the opening clash.
                 bool clash = riding && cue == Cue.Charge && elapsed >= 1;
@@ -232,12 +238,25 @@ namespace Sango.Core.San11
                         mount.Sample(horses[4],Mathf.Min(f,horses[4].Frames-1),run,
                             Mathf.Repeat(f-horses[4].Frames,run.Frames)/run.Frames,
                             Mathf.Clamp01((f-horses[4].Frames)/10),inPlace:true);
+                        if (!r.stopped && !r.Dark && r.camera.Time <= San11Camera.ChargeEnd)
+                            r.effects.Hooves(r.previousChargeFrame,f,horses[4].Frames,run.Frames,
+                                pos,rotation,Vector3.left * (sign * ChargeSpeed / 60));
                     }
                     else
                     {
                         // Horse command 132 in 4FF730 loops independently of each strike.
-                        Motion gait = introducing || cue == Cue.Win || cue == Cue.Lose || cue == Cue.Knockdown ? stand : run;
-                        mount.Sample(gait,frame + phase * gait.Frames);
+                        Motion gait = introducing || r.stopped || cue == Cue.Win || cue == Cue.Lose || cue == Cue.Knockdown ? stand : run;
+                        float gaitFrame = frame + phase * gait.Frames;
+                        mount.Sample(gait,gaitFrame);
+                        if (gait == run && r.rideStep > 0 && !r.Dark)
+                        {
+                            // Track each rider's lane motion during replacement and formation.
+                            float from = previousClock * 60 + phase * gait.Frames;
+                            Vector3 rewind = Vector3.right * (RideSpeed / 60);
+                            if (r.rideStep < delta) from = gaitFrame - r.rideStep * 60;
+                            else if (previousClock > 0) rewind += (previousPos-pos) / (delta*60);
+                            r.effects.Hooves(from,gaitFrame,0,run.Frames,pos,rotation,rewind);
+                        }
                     }
                 }
 
@@ -308,8 +327,8 @@ namespace Sango.Core.San11
         readonly List<(Piece part, Skeleton pose, int id)> scenery = new List<(Piece,Skeleton,int)>();
         readonly int[] hp = {1000,1000};
         readonly bool[] angry = new bool[2];
-        readonly float[] collapse = {-1,-1};
-        float hoofTime;
+        float rideStep, previousChargeFrame;
+        const float ChargeDistance = 3150, ChargeSpeed = ChargeDistance / San11Camera.ContactTime;
         San11Camera camera;
         readonly San11StageCamera stageCamera;
         internal Camera StageCamera => stageCamera.Lens;
@@ -321,10 +340,12 @@ namespace Sango.Core.San11
         internal float GroundOffset { get; private set; }
         internal float GroundSpan { get; private set; }
         bool stopped;
-        Motion[,] platforms;
+        San11Platforms platforms;
         San11Bursts effects;
         public bool InScene => camera != null;
         internal int CameraSlot => camera?.Slot ?? -1;
+        internal bool HasDust => effects != null && effects.HasDust;
+        internal bool HasEffect(int id) => effects != null && effects.HasEffect(id);
         readonly float[] entryTime = new float[2], entryDuration = new float[2];
         public bool Switching => entryTime[0] > 0 || entryTime[1] > 0 || returning;
         public float Aspect = 16f/9;
@@ -423,10 +444,11 @@ namespace Sango.Core.San11
             angry[side] = anger;
             hp[side] = value;
             camera?.Level(side,value);
-            if (!duel && InScene && previous != Mathf.Clamp((1000-value)/250,0,3))
+            int level = Mathf.Clamp((1000-value)/250,0,3);
+            if (!duel && InScene && previous != level)
             {
                 San11Sound.Play(162); // 51AC1B: platform height changed, slot 10
-                effects.Spawn(angry[0] || angry[1] ? 240 : 226, Position(side)+new Vector3(0,0,-100));
+                platforms.Move(side,level);
             }
         }
 
@@ -436,14 +458,13 @@ namespace Sango.Core.San11
             if (!duel)
             {
                 float x = Mathf.Lerp(300,400, -camera.Height[side]/600);
-                float fall = Mathf.Max(0,collapse[side]-.12f);
-                return new Vector3(-sign*x,camera.Height[side]-2200*fall*fall,0);
+                return new Vector3(-sign*x,camera.Height[side]-platforms.FallDistance(side),0);
             }
             if (camera.Charging)
             {
                 // Keep both riders in frame while the duel resolves a decisive pass.
                 float progress = Mathf.Min(camera.Time, San11Camera.ChargeEnd)/San11Camera.ContactTime;
-                return new Vector3(sign * 3150 * (progress-1),0,side == 0 ? -210 : 0);
+                return new Vector3(sign * ChargeDistance * (progress-1),0,side == 0 ? -210 : 0);
             }
             return new Vector3(0,0,side == 0 ? -250 : 0);
         }
@@ -454,6 +475,7 @@ namespace Sango.Core.San11
         public void Charge(int winner)
         {
             stopped = false;
+            effects?.ClearDust();
             for (int side = 0; side < 2; side++) Pose(side, Cue.Charge, San11Camera.ChargeDuration);
             camera?.Charge(winner);
         }
@@ -467,6 +489,7 @@ namespace Sango.Core.San11
                 if (cue == Cue.Charge || cue == Cue.Enter) stopped = false;
             }
             if (!InScene) return;
+            if (duel && (cue == Cue.Charge || cue == Cue.Win)) effects.ClearDust();
             camera.Event(side,cue,duration);
             var pos = Position(side);
             if (!duel)
@@ -484,11 +507,12 @@ namespace Sango.Core.San11
                     case Cue.Compose: case Cue.Agitate: Emit(224,110); break;
                     case Cue.Provoked: Emit(231,110); break;
                     case Cue.Rage: Emit(227,50,0); Emit(228,50); Emit(229,0); break;
-                    case Cue.Ftk: effects.Spawn(238,Position(1-side)); break;
-                    case Cue.Fall:
-                        collapse[side] = 0;
-                        Emit(238,0,0); Emit(220,30);
-                        Emit(angry[0] || angry[1] ? 241 : 232,0,-100);
+                    case Cue.Ftk:
+                        platforms.BreakLedge(1-side); // 519150 -> 51C5D0
+                        effects.Spawn(238,Position(1-side));
+                        break;
+                    case Cue.Fall: case Cue.PushFall:
+                        platforms.Fall(side,cue==Cue.PushFall);
                         break;
                 }
                 return;
@@ -532,10 +556,17 @@ namespace Sango.Core.San11
             {
                 foreach (var layer in scene.Layers) scenery.Add((new Piece(layer.part),layer.pose,layer.id));
                 GroundSpan = scene.GroundSpan;
-                effects = new San11Bursts(scene.Effects,material);
-                platforms = scene.Platforms;
+                effects = new San11Bursts(scene.Effects,material,scene.HoofEffect);
                 camera = scene.Camera;
-                if (!duel) for (int i=0; i<2; i++) camera.Level(i,hp[i]);
+                if (!duel)
+                {
+                    platforms = new San11Platforms(scene.Platforms);
+                    for (int i=0; i<2; i++)
+                    {
+                        camera.Level(i,hp[i]);
+                        if (camera.DropRemaining(i)>0) platforms.Move(i,Mathf.Clamp((1000-hp[i])/250,0,3));
+                    }
+                }
             }
             catch
             {
@@ -562,8 +593,18 @@ namespace Sango.Core.San11
                 if (returning && formTime >= 2) ClearRanks();
             }
             bool approaching = camera.Charging;
+            previousChargeFrame = camera.Time * 60;
             bool beforeContact = approaching && camera.Time < San11Camera.ContactTime;
-            projection = camera.Sample(delta,Aspect,StageCamera);
+            float settledTime = duel ? 0 : delta - Mathf.Max(camera.DropRemaining(0),camera.DropRemaining(1));
+            projection = camera.Sample(delta,Aspect,StageCamera,platforms?.Framing == true);
+            // Charge uses world-space motion. The tracking shot moves the ground
+            // instead. Use unwrapped travel so particles never jump at a tile seam.
+            rideStep = duel && !stopped && !camera.Charging && camera.IntroSide < 0
+                ? (approaching ? camera.Time : delta) : 0;
+            float travel = RideSpeed * rideStep;
+            if (approaching && !camera.Charging) effects.ClearDust();
+            effects.Advance(delta,travel);
+            platforms?.Advance(delta,settledTime,camera,effects,angry[0] || angry[1]);
             // 505500: slot 38 (8386E8 -> 204), then 150 ms before the next shot.
             if (beforeContact)
             {
@@ -572,21 +613,11 @@ namespace Sango.Core.San11
                     effects.Spawn(204, new Vector3(0,200,0), Quaternion.identity, time-San11Camera.ContactTime);
             }
             UpdateLight();
-            // During the charge the horses move in world space. Once riding abreast
-            // the camera follows them and the repeating scenery travels toward +X.
-            if (duel && !stopped && !camera.Charging && camera.IntroSide < 0)
+            if (travel > 0)
             {
-                float travel = RideSpeed * (approaching ? camera.Time : delta);
                 GroundOffset += travel;
                 if (GroundOffset >= GroundSpan * .5f)
                     GroundOffset -= GroundSpan * Mathf.Floor(GroundOffset / GroundSpan + .5f);
-            }
-            if (camera.Charging && camera.Time < San11Camera.ContactTime && (hoofTime-=delta)<=0)
-            {
-                hoofTime=.16f;
-                for (int i=0;i<2;i++)
-                    if (players[i]!=null)
-                        effects.Spawn(192,Position(i)+new Vector3(i==0 ? -150 : 150,0,0));
             }
             properties.Clear();
             properties.SetVector(LocalLight, lightDirection);
@@ -606,17 +637,9 @@ namespace Sango.Core.San11
                 if (id == 1734 || id == 1736)
                 {
                     int side = id == 1734 ? 0 : 1;
-                    float level = -camera.Height[side]/200;
-                    if (last != id)
-                    {
-                        if (collapse[side]>=0) collapse[side] += delta;
-                        int part = collapse[side]>=0 ? 1 : level==0 ? 4 : level<1 ? 0 : 2;
-                        Motion clip = platforms[side,part];
-                        float frame = part==1 ? collapse[side]*60 : Mathf.Clamp01(level)*(clip.Frames-1);
-                        layer.pose.Sample(clip, Mathf.Min(frame,clip.Frames-1));
-                    }
+                    if (last != id) platforms.Sample(side,layer.pose);
                     last = id;
-                    layer.part.Draw(this,layer.pose,projection * Matrix4x4.Translate(new Vector3(side==0 ? -400 : 400,camera.Height[side],0)));
+                    layer.part.Draw(this,layer.pose,projection * Matrix4x4.Translate(San11Platforms.Origin(side,camera.Height[side])));
                     continue;
                 }
                 if (San11Scenery.Repeats(id))
@@ -636,11 +659,7 @@ namespace Sango.Core.San11
             if (!Target.IsCreated()) CreateTarget();
             commands.Clear();
             // Transform the camera-local key into PK world space after sampling the lens.
-            if (InScene)
-            {
-                effects.Advance(delta);
-                DrawScene(delta);
-            }
+            if (InScene) DrawScene(delta);
             else
             {
                 UpdateLight();

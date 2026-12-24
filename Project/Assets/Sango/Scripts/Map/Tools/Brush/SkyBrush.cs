@@ -189,49 +189,47 @@ namespace Sango.Tools
         static Box Frame(Vector3 a, Vector3 b) => Box.MinMaxRect(
             Mathf.Min(a.z, b.z), Mathf.Min(a.x, b.x), Mathf.Max(a.z, b.z), Mathf.Max(a.x, b.x));
 
-        public override void OnGUI()
+        internal override void BindPanel()
         {
             if (sky == null) return;
             if (sky.InvalidSky)
             {
-                GUILayout.Label("天空文件与地图不匹配或已损坏。请修复同名 .sky 文件后重新打开地图。");
+                form.Label("天空文件与地图不匹配或已损坏。请修复同名 .sky 文件后重新打开地图。");
                 return;
             }
             if (Table == null && Count == 0)
             {
-                GUILayout.Label("这张地图没有可用的天空分区。载入四季贴图后，点按替换整块天空，或沿对角线拖出新区。");
-                if (GUILayout.Button("载入四季天空贴图")) LoadChoices();
+                form.Label("这张地图没有可用的天空分区。载入四季贴图后，点按替换整块天空，或沿对角线拖出新区。");
+                if (form.Button("载入四季天空贴图")) LoadChoices();
                 return;
             }
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("上一分区")) Selected = (Selected + Count - 1) % Count;
-            GUILayout.Label($"分区 {Selected}", GUILayout.Width(80));
-            if (GUILayout.Button("下一分区")) Selected = (Selected + 1) % Count;
-            GUILayout.EndHorizontal();
-            if (Table != null) width = GUILayout.SelectionGrid(width, Widths, 4);
+            form.BeginRow();
+            if (form.Button("上一分区")) Selected = (Selected + Count - 1) % Count;
+            form.Label($"分区 {Selected}", 80);
+            if (form.Button("下一分区")) Selected = (Selected + 1) % Count;
+            form.EndRow();
+            if (Table != null) width = form.Choices(width, Widths, 4);
             DrawTextures();
             int first = Selected / 16 * 16;
             for (int i = first; i < Mathf.Min(first + 16, Count); i += 4)
             {
-                GUILayout.BeginHorizontal();
+                form.BeginRow();
                 for (int j = i; j < Mathf.Min(i + 4, Count); j++)
                 {
-                    if (GUILayout.Toggle(Selected == j, j.ToString(), GUI.skin.button)) Selected = j;
-                    if (Event.current.type != EventType.Repaint) continue;
-                    var cell = GUILayoutUtility.GetLastRect();
-                    MapEditor.Fill(new Box(cell.x + 3, cell.yMax - 5, cell.width - 6, 4), Colors[j % Colors.Length]);
+                    if (form.Toggle(Selected == j, j.ToString())) Selected = j;
+                    form.Stripe(Colors[j % Colors.Length]);
                 }
-                GUILayout.EndHorizontal();
+                form.EndRow();
             }
             if (Table == null)
             {
-                GUILayout.Label("点按替换整块天空，沿对角线拖出新区。后画的区域优先显示。");
-                if (sky.allAreas.Count > 1 && GUILayout.Button("移除取样的矩形 · 可撤销")) RemoveSampled();
-                if (GUILayout.Button("载入更多四季贴图")) LoadChoices();
+                form.Label("点按替换整块天空，沿对角线拖出新区。后画的区域优先显示。");
+                if (sky.allAreas.Count > 1 && form.Button("移除取样的矩形 · 可撤销")) RemoveSampled();
+                if (form.Button("载入更多四季贴图")) LoadChoices();
             }
             else
             {
-                MapEditor.DrawSection("天空分区图 · 200 × 200");
+                form.Section("天空分区图 · 200 × 200");
                 DrawPreview();
             }
         }
@@ -251,24 +249,22 @@ namespace Sango.Tools
         {
             if (Table != null && !sky.RegionTexture(Selected, 0))
             {
-                GUILayout.Label("四季贴图不完整，仍可按颜色编辑分区。");
+                form.Label("四季贴图不完整，仍可按颜色编辑分区。");
                 return;
             }
-            var box = GUILayoutUtility.GetRect(80, 55, GUILayout.ExpandWidth(true));
+            form.BeginRow();
             int n = Table == null ? 1 : 4;
             for (int i = 0; i < n; ++i)
             {
                 var image = Table == null ? palette[Selected].GetTexture(sky.curSeason) : sky.RegionTexture(Selected, i);
-                if (image) GUI.DrawTexture(new Box(box.x + i * box.width / n, box.y, box.width / n, box.height),
-                    image, ScaleMode.ScaleToFit);
+                form.Picture(image, 65, passive:true);
             }
+            form.EndRow();
         }
 
         void DrawPreview()
         {
             const int size = San11Sky.Size;
-            var area = GUILayoutUtility.GetRect(100, 200, GUILayout.ExpandWidth(true));
-            if (Event.current.type != EventType.Repaint) return;
             if (!preview) preview = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
             if (previewRevision != Table.Revision)
             {
@@ -279,22 +275,21 @@ namespace Sango.Tools
                 preview.Apply(false);
                 previewRevision = Table.Revision;
             }
-            var picture = new Box(area.center.x - size / 2f, area.y, size, size);
-            GUI.DrawTexture(picture, preview);
+            form.Picture(preview, size + 8, passive:true);
             int index = hovered ? Table.IndexAt(hover) : -1;
-            if (index >= 0) Mark(picture.x + index / size, picture.y + index % size, Color.white, 7);
+            if (index >= 0) form.MarkPreview(index, size);
         }
 
-        static void Mark(float x, float y, Color color, float size)
+        static void Mark(StudioOverlay overlay, float x, float y, Color color, float size)
         {
             float half = size * .5f;
-            MapEditor.Fill(new Box(x - half - 1, y - half - 1, size + 2, size + 2), Color.black);
-            MapEditor.Fill(new Box(x - half, y - half, size, size), color);
+            overlay.Fill(new Box(x - half - 1, y - half - 1, size + 2, size + 2), Color.black);
+            overlay.Fill(new Box(x - half, y - half, size, size), color);
         }
 
-        internal void DrawOverlay()
+        internal void DrawOverlay(StudioOverlay overlay)
         {
-            if (!hovered || Count == 0 || Event.current.type != EventType.Repaint) return;
+            if (!hovered || Count == 0) return;
             var camera = editor.map.mapCamera.camera;
             if (!camera) return;
             float scale = MapEditor.GuiScale;
@@ -314,7 +309,7 @@ namespace Sango.Tools
                         hover.y, (x + 28.5f) * step));
                     if (screen.z <= 0) continue;
                     bool inside = Mathf.Abs(x - cx) <= radius && Mathf.Abs(y - cy) <= radius;
-                    Mark(screen.x / scale, (Screen.height - screen.y) / scale,
+                    Mark(overlay, screen.x / scale, (Screen.height - screen.y) / scale,
                         Colors[Table.Region(x * size + y)], inside ? 8 : 4);
                 }
             }
@@ -329,21 +324,12 @@ namespace Sango.Tools
                         hover.y, i < 2 ? bounds.xMin : bounds.xMax));
                     corners[i] = new Vector3(p.x / scale, (Screen.height - p.y) / scale, p.z);
                 }
-                var matrix = GUI.matrix;
-                try
+                for (int i = 0; i < 4; ++i)
                 {
-                    for (int i = 0; i < 4; ++i)
-                    {
-                        var a = corners[i];
-                        var b = corners[(i + 1) & 3];
-                        if (a.z <= 0 || b.z <= 0) continue;
-                        Vector2 delta = b - a;
-                        var rotation = Quaternion.Euler(0, 0, Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg);
-                        GUI.matrix = matrix * Matrix4x4.TRS(new Vector3(a.x, a.y, 0), rotation, Vector3.one);
-                        MapEditor.Fill(new Box(0, -1.5f, delta.magnitude, 3), Colors[Selected % Colors.Length]);
-                    }
+                    var a = corners[i];
+                    var b = corners[(i + 1) & 3];
+                    if (a.z > 0 && b.z > 0) overlay.Segment(a, b, Colors[Selected % Colors.Length]);
                 }
-                finally { GUI.matrix = matrix; }
             }
         }
 

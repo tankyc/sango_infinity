@@ -21,6 +21,7 @@ namespace Sango.UI
             EnsureEditorButton("effectEditor", "特效编辑器", () => EffectEditor.Show());
             EnsureEditorButton("unitEditor", "兵模编辑器", () => BattleWorkshop.Show(false));
             EnsureEditorButton("tacticEditor", "战法编辑器", () => BattleWorkshop.Show(true));
+            EnsureEditorButton("troopPractice", "部队演练", TroopPractice.Show);
             try { UiDesigner.Install((RectTransform)transform); }
             catch (Exception e) { Debug.LogWarning("界面工坊入口加载失败 " + e.Message); }
         }

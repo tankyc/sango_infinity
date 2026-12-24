@@ -3,57 +3,6 @@ using Box = UnityEngine.Rect;
 
 namespace Sango.Tools
 {
-    // IMGUI buttons take mouse capture on press. Let a vertical finger swipe take
-    // it back before release, without hijacking horizontal sliders or the scrollbar.
-    internal struct PanelSwipe
-    {
-        Vector2 origin;
-        float initialY;
-        bool pressed, scrolling, cancelled;
-
-        internal bool Step(EventType type, Vector2 point, Box viewport, bool multi, ref Vector2 scroll)
-        {
-            if (type == EventType.MouseDown)
-            {
-                this = default;
-                viewport.width -= 26;
-                if (!viewport.Contains(point)) return false;
-                origin = point;
-                initialY = scroll.y;
-                pressed = true;
-            }
-            if (!pressed) return false;
-            if (multi) cancelled = true;
-            if (type == EventType.MouseUp)
-            {
-                bool consumed = scrolling || cancelled;
-                this = default;
-                return consumed;
-            }
-            if (type != EventType.MouseDrag) return false;
-            if (cancelled) return true;
-            Vector2 delta = point - origin;
-            if (!scrolling)
-            {
-                if (delta.sqrMagnitude < 64) return false;
-                if (Mathf.Abs(delta.x) >= Mathf.Abs(delta.y)) { pressed = false; return false; }
-                scrolling = true;
-            }
-            scroll.y = Mathf.Max(0, initialY - delta.y);
-            return true;
-        }
-
-        internal void Handle(Box viewport, ref Vector2 scroll)
-        {
-            if (!MapEditor.TouchMode || !GUI.enabled) return;
-            var evt = Event.current;
-            if (evt.button != 0 || !Step(evt.type, evt.mousePosition, viewport, Input.touchCount > 1, ref scroll))
-                return;
-            GUIUtility.hotControl = 0;
-            evt.Use();
-        }
-    }
-
     // Draw and hit-test in the same top-left coordinate system, including cutouts.
     internal readonly struct MapWorkspaceLayout
     {
@@ -66,7 +15,9 @@ namespace Sango.Tools
             if (safe.width <= 0 || safe.height <= 0) safe = new Box(0, 0, width, height);
             float preferred = touch ? (dpi > 0 ? Mathf.Clamp(dpi / 165, 1, 4) :
                 Mathf.Min(width, height) / 400f) : Mathf.Clamp(height / 1000f, 1, 1.8f);
-            Scale = Mathf.Max(.01f, Mathf.Min(preferred, Mathf.Min(safe.height / 360f, safe.width / 400f)));
+            // Leave room for the mode grid and brush size above the bottom tools on phones.
+            float minHeight = touch && safe.width > safe.height * 1.4f ? 460f : 360f;
+            Scale = Mathf.Max(.01f, Mathf.Min(preferred, Mathf.Min(safe.height / minHeight, safe.width / 400f)));
             Bounds = new Box(safe.x / Scale, (height - safe.yMax) / Scale, safe.width / Scale, safe.height / Scale);
             float w = Bounds.width, h = Bounds.height;
             BottomTools = touch || h < 54 + 24 + ToolCount * 58 + 12 || w < 890;

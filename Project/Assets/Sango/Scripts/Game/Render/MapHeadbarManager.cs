@@ -4,6 +4,29 @@ using Sango.UI;
 
 namespace Sango.Render
 {
+    // 只恢复本次换季实际关掉的画布，保留迷雾、用户设置和对象池的显隐状态。
+    internal struct SeasonCanvasVisibility
+    {
+        Canvas disabledCanvas;
+
+        internal void SetHidden(Transform root, bool hidden)
+        {
+            if (hidden)
+            {
+                if (root != null && root.TryGetComponent(out Canvas canvas) && canvas.enabled)
+                {
+                    disabledCanvas = canvas;
+                    canvas.enabled = false;
+                }
+                return;
+            }
+
+            if (disabledCanvas != null)
+                disabledCanvas.enabled = true;
+            disabledCanvas = null;
+        }
+    }
+
     /// <summary>
     /// 地图头顶状态条（部队 / 城市 / 关隘 / 港口 / 设施）的集中驱动。
     ///
@@ -66,9 +89,25 @@ namespace Sango.Render
             /// （对象池复用会换 prefab 尺寸，所以重复注册时也要重取）。
             /// </summary>
             public float localHeight;
+            public SeasonCanvasVisibility seasonVisibility;
         }
 
         static MapHeadbarManager instance;
+        static bool seasonHidden;
+
+        internal static void SetSeasonHidden(bool hidden)
+        {
+            seasonHidden = hidden;
+            if (instance == null) return;
+            foreach (Entry entry in instance.entries)
+                entry.seasonVisibility.SetHidden(entry.headbar, hidden);
+        }
+
+        void OnDestroy()
+        {
+            foreach (Entry entry in entries)
+                entry.seasonVisibility.SetHidden(entry.headbar, false);
+        }
 
         /// <summary>
         /// 全局单例。首次访问时自动创建，随场景卸载一起销毁（销毁后再次访问会重建）。
@@ -173,6 +212,8 @@ namespace Sango.Render
                     mgr.entries[i].billboard = headbar.GetComponent<BillboardUI>();
                     // 对象池复用可能换成别的 headbar 尺寸，保底用的高度必须重取
                     mgr.entries[i].localHeight = GetLocalHeight(headbar);
+                    if (seasonHidden)
+                        mgr.entries[i].seasonVisibility.SetHidden(headbar.transform, true);
                     mgr.forceRefresh = true;
                     return;
                 }
@@ -190,6 +231,8 @@ namespace Sango.Render
                 e.billboard.enabled = false;
 
             mgr.entries.Add(e);
+            if (seasonHidden)
+                e.seasonVisibility.SetHidden(e.headbar, true);
             mgr.forceRefresh = true;
         }
 
@@ -211,7 +254,10 @@ namespace Sango.Render
             for (int i = list.Count - 1; i >= 0; i--)
             {
                 if (list[i].headbar == t)
+                {
+                    list[i].seasonVisibility.SetHidden(t, false);
                     list.RemoveAt(i);
+                }
             }
         }
 
@@ -290,6 +336,7 @@ namespace Sango.Render
                 // 对象被销毁（退出战斗、切场景）时顺手清理，避免空引用
                 if (e.headbar == null || e.anchor == null)
                 {
+                    e.seasonVisibility.SetHidden(e.headbar, false);
                     entries.RemoveAt(i);
                     continue;
                 }

@@ -16,6 +16,38 @@ namespace Sango.Workshop
         EffectLibrary bank;
         internal string Error { get; private set; }
 
+        // Keep only resources in the current draft. Decode them before the playhead
+        // reaches the first frame of a new clip, including after a silent seek.
+        internal void Prepare(BattleScore score)
+        {
+            var keys = new HashSet<int>();
+            foreach (var cue in score.cues)
+                if (cue.kind == CueKind.Effect) keys.Add(cue.effect);
+            foreach (int key in effects.Keys.ToArray())
+            {
+                if (keys.Contains(key) && effects[key] != null) continue;
+                effects[key]?.Dispose();
+                effects.Remove(key);
+                revisions.Remove(key);
+            }
+            Error = null;
+            foreach (int key in keys)
+            {
+                // A peak can only occur when a clip starts. Reuse the same pool for
+                // non-overlapping clips, including when the author jumps backwards.
+                int peak = 0;
+                foreach (var start in score.cues)
+                {
+                    if (start.kind != CueKind.Effect || start.effect != key) continue;
+                    int count = 0;
+                    foreach (var other in score.cues)
+                        if (other.kind == CueKind.Effect && other.effect == key && other.Active(start.time)) count++;
+                    peak = Math.Max(peak, count);
+                }
+                Get(key)?.PrepareWorld(peak);
+            }
+        }
+
         internal EffectPlayback Get(int key)
         {
             uint revision = EffectLibrary.Revision(key);
@@ -110,10 +142,22 @@ namespace Sango.Workshop
             Range(d.y, 1, 4096, "贴图高度");
             pixels += (long)d.x * d.y;
             Require(pixels <= 32L << 20, "单兵模贴图合计不得超过 3200 万像素");
-            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            var tex = LoadImage(b, d);
             allocated.Add(tex);
-            Require(tex.LoadImage(b, true) && tex.width == d.x && tex.height == d.y, "图片解码失败");
             return tex;
+        }
+
+        internal static Texture2D LoadImage(byte[] bytes, Vector2Int size)
+        {
+            Range(size.x, 1, 4096, "贴图宽度");
+            Range(size.y, 1, 4096, "贴图高度");
+            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            try
+            {
+                Require(tex.LoadImage(bytes, true) && tex.width == size.x && tex.height == size.y, "图片解码失败");
+                return tex;
+            }
+            catch { San11Renderer.Free(tex); throw; }
         }
 
         internal UnitVisual(UnitDesign d, Dictionary<string, byte[]> imports = null)
@@ -149,13 +193,18 @@ namespace Sango.Workshop
                     quad.triangles = new[] { 0, 2, 1, 0, 3, 2 };
                     foreach (var m in d.motions)
                     {
-                        Texture2D first = null;
-                        foreach (string key in m.frames)
+                        Vector2Int first = default;
+                        for (int i = 0; i < m.frames.Length; ++i)
                         {
-                            if (!textures.TryGetValue(key, out var tex)) textures.Add(key, tex = Decode(Bytes(key, 16 << 20)));
-                            tex.wrapMode = TextureWrapMode.Clamp;
-                            if (!first) first = tex;
-                            Require(first.width == tex.width && first.height == tex.height, "同一动作的序列帧尺寸需一致");
+                            string key = m.frames[i];
+                            if (!textures.TryGetValue(key, out var tex))
+                            {
+                                textures.Add(key, tex = Decode(Bytes(key, 16 << 20)));
+                                tex.wrapMode = TextureWrapMode.Clamp;
+                            }
+                            var size = m.Region(i).Size(tex.width, tex.height);
+                            if (i == 0) first = size;
+                            Require(first == size, "同一动作的单帧尺寸需一致");
                         }
                     }
                 }
@@ -195,7 +244,7 @@ namespace Sango.Workshop
             float scale = 1, float strength = 1, float flash = 1)
         {
             var d = Design;
-            var m = d.motions[action];
+            var m = d.Playback(action);
             count = Mathf.Clamp(Mathf.CeilToInt(d.count * strength), 1, d.count);
             rows = (count + d.columns - 1) / d.columns;
             var heading = direction * Quaternion.Euler(0, d.yaw, 0);
@@ -214,11 +263,15 @@ namespace Sango.Workshop
                 Vector3 view = camera.orthographic ? -camera.transform.forward : camera.transform.position - center;
                 view.y = 0;
                 float angle = Vector3.SignedAngle(heading * Vector3.forward, view, Vector3.up);
-                var tex = textures[m.frames[m.Index(time, angle)]];
+                int index = m.Index(time, angle);
+                var tex = textures[m.frames[index]];
+                var region = m.Region(index);
+                var uv = region.UV(tex);
+                props.SetVector("_FrameRect", new Vector4(uv.x, uv.y, uv.width, uv.height));
                 props.SetTexture("_MainTex", tex);
                 props.SetFloat("_Flat", 1);
                 props.SetColor("_Base", new Color(flash, flash, flash, 1));
-                float aspect = (float)tex.width / tex.height;
+                float aspect = region.Whole ? (float)tex.width / tex.height : (float)region.width / region.height;
                 Submit(quad, Matrix4x4.TRS(Vector3.left * (aspect * d.pivot), Quaternion.identity, new Vector3(aspect, 1, 1)));
             }
             drawCamera = null;

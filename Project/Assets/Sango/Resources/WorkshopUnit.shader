@@ -3,6 +3,7 @@ Shader "Sango/WorkshopUnit"
     Properties
     {
         _MainTex ("Color", 2D) = "white" {}
+        _FrameRect ("Frame UV", Vector) = (0,0,1,1)
         _Base ("Tint", Color) = (1,1,1,1)
     }
     SubShader
@@ -20,7 +21,7 @@ Shader "Sango/WorkshopUnit"
             #pragma fragment frag
             #include "UnityCG.cginc"
             sampler2D _MainTex;
-            float4 _Base;
+            float4 _Base, _FrameRect;
             float _Skin, _Flat, _Palette;
             float4x4 _Bones[128];
             struct Input
@@ -47,7 +48,7 @@ Shader "Sango/WorkshopUnit"
                     v.normal = mul((float3x3)skin, v.normal);
                 }
                 o.vertex = UnityObjectToClipPos(v.vertex);
-                o.uv = v.uv;
+                o.uv = _FrameRect.xy + v.uv * _FrameRect.zw;
                 o.tint = _Palette > .5 ? v.color.rgb * lerp(half3(1,1,1), _Base.rgb, v.color.a) : _Base.rgb;
                 o.light = _Flat > .5 ? 1 : .62 + .38 * saturate(dot(UnityObjectToWorldNormal(v.normal), float3(.35,.84,-.4)));
                 return o;

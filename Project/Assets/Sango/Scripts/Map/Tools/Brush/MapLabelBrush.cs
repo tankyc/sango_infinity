@@ -19,29 +19,29 @@ namespace Sango.Tools
 
         public MapLabelBrush(MapEditor editor) : base(editor) { }
 
-        public override void OnGUI()
+        internal override void BindPanel()
         {
-            MapEditor.DrawSection("标记内容");
+            form.Section("标记内容");
             string lastText = text;
             int lastColor = color, lastSize = size;
-            text = GUILayout.TextField(text, 80);
-            color = GUILayout.SelectionGrid(color, Names, 4);
-            GUILayout.Label($"字号   {size}");
-            size = Mathf.RoundToInt(GUILayout.HorizontalSlider(size, 12, 48));
-            snap = GUILayout.Toggle(snap, "贴合格子中心");
+            text = form.Field(text, 80);
+            color = form.Choices(color, Names, 4);
+            form.Label($"字号   {size}");
+            size = Mathf.RoundToInt(form.Range(size, 12, 48));
+            snap = form.Toggle(snap, "贴合格子中心");
             if (preview && (text != lastText || color != lastColor || size != lastSize))
                 preview.UpdateLabel(text, Colors[color], size);
             if (selected && selected.isAdded)
             {
-                GUILayout.Label("已选中  " + selected.labelText + "    点按目的地移动");
-                if (GUILayout.Button("删除选中标记")) DeleteSelection();
+                form.Label("已选中  " + selected.labelText + "    点按目的地移动");
+                if (form.Button("删除选中标记")) DeleteSelection();
             }
-            else if (GUILayout.Button(placing ? "停止放置" : "放置新标记"))
+            else if (form.Button(placing ? "停止放置" : "放置新标记"))
             {
                 if (placing) Clear();
                 else BeginPlacement();
             }
-            GUILayout.Label(placing ? "点按地图放置，开启连续放置可重复使用。" : "点按已有标记选择，点按其他位置移动。");
+            form.Label(placing ? "点按地图放置，开启连续放置可重复使用。" : "点按已有标记选择，点按其他位置移动。");
         }
 
         void BeginPlacement()
@@ -81,9 +81,9 @@ namespace Sango.Tools
         public override void Update()
         {
             if (Input.GetMouseButtonDown(1)) { Clear(); return; }
-            if (Input.GetKeyDown(KeyCode.Space) && GUIUtility.keyboardControl == 0) BeginPlacement();
+            if (Input.GetKeyDown(KeyCode.Space) && !editor.EditingText) BeginPlacement();
             if (selected && !selected.isAdded) selected = null;
-            if (selected && GUIUtility.keyboardControl == 0 && Input.GetKeyDown(KeyCode.Delete)) { DeleteSelection(); return; }
+            if (selected && !editor.EditingText && Input.GetKeyDown(KeyCode.Delete)) { DeleteSelection(); return; }
             if (!editor.TryGetTerrainPoint(out var point)) return;
             if (preview) preview.position = Target(point);
             if (editor.PointerPressed) Modify(point, editor);

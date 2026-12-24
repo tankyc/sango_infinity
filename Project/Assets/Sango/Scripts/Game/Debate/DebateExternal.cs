@@ -5,14 +5,12 @@
  * 【重要说明】本文件只保留"工程里没有等价物"的通用工具，业务相关类型一律直连工程真实实现：
  *   · Person  → 直接使用 Sango.Core.Person，额外访问器见 DebatePersonAdapter.cs
  *   · Force   → 直接使用 Sango.Core.Force（本命名空间不再定义同名存根，否则会遮蔽真实类型）
- *   · Troop   → 直接使用 Sango.Core.Troop（对应 C++ MilitaryUnitObject）
- *   · Corps   → 直接使用 Sango.Core.Corps（对应 C++ District）
  *   · Item    → 暂不接入，书籍判定预留为 DebateGameSystem.HasAllRhetoric
  *   · 业务层   → DebateGameSystem（见 DebateGameSystem.cs）
  *   · 表现层   → IDebateView / DebateViewBase（见 DebateView.cs）
  *
  * 保留在这里的：
- *   Utils      —— C++ utils:: 命名空间的等价工具（is_alive / in_range / clamp / swap）
+ * Utils      —— C++ utils:: 命名空间的等价工具（is_alive / in_range / clamp / swap）
  *   IAlive     —— 供 Utils.IsAlive 使用的存活标记接口
  *   DebateRandom —— 随机数发生器，默认转发到工程的 GameRandom
  *   Message / Logger —— 消息对象与日志接口（日志统一走 Sango.Log，Logger 仅留给测试注入）
@@ -25,10 +23,10 @@ namespace Sango.Core.Debate
 {
     #region 基础工具
 
-    /// <summary>通用工具函数，对应 C++ 的 utils 命名空间与部分 std 算法</summary>
+    /// <summary>通用工具函数</summary>
     public static class Utils
     {
-        /// <summary>判断对象是否有效（非 null 且存活）。对应 utils::is_alive / utils::is_active</summary>
+        /// <summary>判断对象是否有效（非 null 且存活）</summary>
         public static bool IsAlive(object obj)
         {
             if (obj == null) return false;
@@ -45,13 +43,12 @@ namespace Sango.Core.Debate
         /// <summary>同 IsAlive，语义上用于"数据有效"判断</summary>
         public static bool IsActive(object obj) { return IsAlive(obj); }
 
-        /// <summary>判断 value 是否落在 [low, high] 闭区间内。对应 utils::in_range</summary>
+        /// <summary>判断 value 是否落在 [low, high] 闭区间内</summary>
         public static bool InRange(int value, int low, int high)
         {
             return value >= low && value <= high;
         }
 
-        /// <summary>对应 std::clamp</summary>
         public static int Clamp(int value, int low, int high)
         {
             if (value < low) return low;
@@ -59,7 +56,7 @@ namespace Sango.Core.Debate
             return value;
         }
 
-        /// <summary>交换两个值。对应 std::swap</summary>
+        /// <summary>交换两个值</summary>
         public static void Swap<T>(ref T a, ref T b)
         {
             T temp = a;
@@ -118,7 +115,7 @@ namespace Sango.Core.Debate
     #region 消息文本
 
     /// <summary>
-    /// 消息对象。对应 C++ Message。
+    /// 消息对象。
     /// 文本模板见 DebateMessageText（DebateGameSystem.cs），渲染由业务层 GetMessage 完成。
     /// </summary>
     public class Message
@@ -133,7 +130,7 @@ namespace Sango.Core.Debate
         public void SetObj0Obj1(DebateMessageId id, object obj0, object obj1) { Id = id; Objs[0] = obj0; Objs[1] = obj1; }
     }
 
-    /// <summary>日志接口。对应 C++ Logger</summary>
+    /// <summary>日志接口</summary>
     public interface Logger
     {
         void Debug(string text);

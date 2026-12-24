@@ -9,14 +9,15 @@ using UnityEngine.UI;
 
 namespace Sango.Workshop
 {
-    // Sampling is reversible. Only the forward event cursor can request an actual combat action.
+    // A score can be sampled on either stage. Only the cast owner can settle combat.
     internal sealed class BattlePerformance : IDisposable
     {
         readonly BattleCue[] points;
-        static readonly Action<int> PlaySound = id => GameMedia.Instance.PlaySfx(id);
+        internal static readonly Action<BattleCue> PlaySound = cue => WorkshopData.PlaySound(cue.sound, cue.originalSound);
         static readonly System.Collections.Generic.HashSet<BattlePerformance> active = new();
         readonly BattleScore score;
-        readonly StageEffects effects = new();
+        readonly StageEffects effects;
+        readonly bool ownsEffects;
         int cursor;
         TroopRender caster, target;
         Vector3 from, to;
@@ -24,6 +25,9 @@ namespace Sango.Workshop
         Camera shaking;
         Vector3 shake, savedPosition;
         bool moved, initialized, disposed;
+        internal bool Finished => disposed;
+        internal string Error => effects.Error;
+        internal float Duration => score.duration;
 
         // A queue reset can discard an active child event without calling Exit.
         internal static void CancelAll()
@@ -31,21 +35,30 @@ namespace Sango.Workshop
             foreach (var item in active.ToArray()) item.Dispose();
         }
 
-        internal BattlePerformance(BattleScore data)
+        internal BattlePerformance(BattleScore data, StageEffects stage = null)
         {
             data.Validate();
             score = data;
+            ownsEffects = stage == null;
+            effects = stage ?? new StageEffects();
             points = data.cues.Where(c => c.Point).OrderBy(c => c.time).ToArray();
         }
 
-        internal void Advance(float time, Action hit, Action<int> sound)
+        // A seek is silent. A restart includes the zero-time cues exactly once.
+        internal void Seek(float time)
         {
-            // A hit can end the battle and synchronously cancel the remaining cues.
-            while (!disposed && cursor < points.Length && points[cursor].time <= time)
+            cursor = 0;
+            if (time <= 0) return;
+            while (cursor < points.Length && points[cursor].time <= time) cursor++;
+        }
+
+        internal void Advance(float time, Action hit, Action<BattleCue> sound)
+        {
+            while (!Finished && cursor < points.Length && points[cursor].time <= time)
             {
                 var c = points[cursor++];
                 if (c.kind == CueKind.Hit) hit?.Invoke();
-                else sound?.Invoke(c.sound);
+                else sound?.Invoke(c);
             }
         }
 
@@ -72,9 +85,64 @@ namespace Sango.Workshop
                 scale * c.scale, null, default, null, camera, layer);
         }
 
-        internal void Play(Troop troop, Cell cell, float time, Action hit)
+        internal readonly struct Pose
         {
-            if (disposed) return;
+            internal readonly int motion;
+            internal readonly float age, progress;
+            internal readonly Vector3 offset;
+            internal readonly bool active;
+
+            internal Pose(BattleCue c, float time, Vector3 span, float scale)
+            {
+                active = true;
+                motion = c.motion;
+                age = time - c.time;
+                progress = age / c.length;
+                offset = Offset(c, progress, span, scale);
+            }
+
+            internal void Apply(TroopRender unit)
+            {
+                if (active) unit.StagePose(motion, age, progress, offset);
+                else unit.ClearStagePose();
+            }
+        }
+
+        internal struct Frame
+        {
+            internal Pose caster, target;
+            internal string caption, hit;
+            internal Vector3 shake;
+            internal string Line => string.IsNullOrEmpty(hit) ? caption :
+                string.IsNullOrEmpty(caption) ? hit : caption + "   ·   " + hit;
+        }
+
+        // Both cameras consume the same poses, effect clock, impact, captions and shake.
+        internal Frame Sample(float time, Vector3 a, Vector3 b, Camera camera, float scale, int layer, bool preview)
+        {
+            Frame frame = default;
+            if (disposed || time >= Duration) return frame;
+            foreach (var c in score.cues)
+            {
+                float age = time - c.time;
+                if (c.kind == CueKind.Hit && age >= 0 && age < .45f) frame.hit = c.hitText;
+                if (!c.Active(time)) continue;
+                switch (c.kind)
+                {
+                    case CueKind.Caster: frame.caster = new Pose(c, time, b - a, scale); break;
+                    case CueKind.Target: frame.target = new Pose(c, time, a - b, scale); break;
+                    case CueKind.Effect: Effect(effects, c, age, a, b, camera, scale, layer, preview); break;
+                    case CueKind.Caption: frame.caption = c.text; break;
+                    case CueKind.Shake: frame.shake = Shake(c, age) * scale; break;
+                }
+            }
+            return frame;
+        }
+
+        // Return true only when crossing the end naturally, never after cancellation.
+        internal bool Play(Troop troop, Cell cell, float time)
+        {
+            if (Finished) return false;
             if (!initialized)
             {
                 active.Add(this);
@@ -85,40 +153,28 @@ namespace Sango.Workshop
                 to = cell.Position;
             }
             bool visible = caster?.IsEffectVisible() == true;
-            Advance(time, hit, visible ? PlaySound : null);
-            if (disposed) return;
-            var cam = Camera.main;
-            if (!visible || !cam || time >= score.duration) { Clear(); return; }
-            float scale = (Scenario.Cur?.Map?.GridSize ?? 20) / 20f;
-            bool first = false, second = false;
-            string line = null;
-            Vector3 nextShake = default;
-            foreach (var c in score.cues)
+            Advance(time, null, visible ? PlaySound : null);
+            if (Finished) return false;
+            if (time >= Duration)
             {
-                if (!c.Active(time)) continue;
-                float age = time - c.time, t = age / c.length;
-                switch (c.kind)
-                {
-                    case CueKind.Caster:
-                        first = true;
-                        caster.StagePose(c.motion, age, t, Offset(c, t, to - from, scale));
-                        break;
-                    case CueKind.Target:
-                        if (target == null || target == caster || !target.IsEffectVisible()) break;
-                        second = true;
-                        target.StagePose(c.motion, age, t, Offset(c, t, from - to, scale));
-                        break;
-                    case CueKind.Effect:
-                        Effect(effects, c, age, from, to, cam, scale, 0, false);
-                        break;
-                    case CueKind.Caption: line = c.text; break;
-                    case CueKind.Shake: nextShake = Shake(c, age) * scale; break;
-                }
+                // Damage can kill either actor or reset the render queue synchronously.
+                // Clear poses and close the gate before handing control back to combat.
+                Dispose();
+                return true;
             }
-            if (!first) caster.ClearStagePose();
-            if (!second && target != caster) target?.ClearStagePose();
-            SetCaption(line);
-            SetShake(cam, nextShake);
+            var cam = Camera.main;
+            if (!visible || !cam) { Clear(); return false; }
+            float scale = (Scenario.Cur?.Map?.GridSize ?? 20) / 20f;
+            var frame = Sample(time, from, to, cam, scale, 0, false);
+            frame.caster.Apply(caster);
+            if (target != null && target != caster)
+            {
+                if (target.IsEffectVisible()) frame.target.Apply(target);
+                else target.ClearStagePose();
+            }
+            SetCaption(frame.Line);
+            SetShake(cam, frame.shake);
+            return false;
         }
 
         void SetCaption(string line)
@@ -192,7 +248,7 @@ namespace Sango.Workshop
             Camera.onPostRender -= After;
             RenderPipelineManager.beginCameraRendering -= Begin;
             RenderPipelineManager.endCameraRendering -= End;
-            effects.Dispose();
+            if (ownsEffects) effects.Dispose();
         }
     }
 }

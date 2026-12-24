@@ -7,15 +7,17 @@ using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 
+using Studio = Sango.Tools;
+
 namespace Sango.UI
 {
     public sealed partial class UIEventEditor
     {
-        static readonly Color32 Ink = new Color32(14, 24, 30, 255), Slate = new Color32(22, 36, 44, 255),
-            Tile = new Color32(37, 55, 64, 255), Deep = new Color32(32, 91, 85, 255),
-            Bright = new Color32(242, 239, 222, 255), Muted = new Color32(179, 199, 203, 255),
-            Jade = new Color32(109, 221, 197, 255), Gold = new Color32(242, 204, 139, 255),
-            Red = new Color32(255, 158, 137, 255);
+        static readonly Color32 Ink = Studio.StudioUI.Ink, Slate = Studio.StudioUI.Panel,
+            Tile = Studio.StudioUI.Control, Deep = Studio.StudioUI.Selected,
+            Bright = Studio.StudioUI.Paper, Muted = Studio.StudioUI.Muted,
+            Jade = Studio.StudioUI.Jade, Gold = Studio.StudioUI.Gold,
+            Red = Studio.StudioUI.Danger;
 
         static RectTransform Rect(Transform parent, string name)
         {
@@ -89,7 +91,7 @@ namespace Sango.UI
             var image = Paint(r, bg ?? Tile);
             var button = r.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
-            button.navigation = new Navigation { mode = Navigation.Mode.None };
+            Studio.StudioButtonSkin.Apply(button);
             button.onClick.AddListener(() => Run(click));
             if (!string.IsNullOrEmpty(text)) Label(Fill(r, "Label", 8, 0, 8), text, 25, fg ?? Bright, TextAnchor.MiddleCenter);
         }

@@ -156,7 +156,7 @@ namespace Sango.Tests.EditMode
         [Test]
         public void SpecialModelUsesItsConfiguredShellAndCanReturnToThePool()
         {
-            var type=new Sango.Core.TroopType {Id=18,kind=5,model="Assets/San11Troops/Soldiers/Unit5.prefab"};
+            var type=new Sango.Core.TroopType {Id=18,kind=5,model="Assets/Troops/Soldiers/Unit5.prefab"};
             var troop=new Sango.Core.Troop {Id=23, LandTroopType=type};
             string path=San11TroopLibrary.ResolveModel(type,true,out var template);
             using var stage=new TroopStage(bank,TroopExample.All[19],false,false,template){idleOnly=true};
@@ -195,7 +195,7 @@ namespace Sango.Tests.EditMode
             Assert.AreEqual(type.model,San11TroopLibrary.ResolveModel(type,true,out visual));
             Assert.AreEqual(bank.Unit(3),visual);
             type.model="Assets/Model/Prefab/Troops6.prefab";
-            Assert.AreEqual(type.model,San11TroopLibrary.ResolveModel(type,true,out visual));
+            Assert.AreEqual("Assets/Troops/Transport/Troops6.prefab",San11TroopLibrary.ResolveModel(type,true,out visual));
             Assert.IsNull(visual);
         }
 
@@ -232,6 +232,44 @@ namespace Sango.Tests.EditMode
                 }
             }
             Assert.AreEqual(222, count);
+        }
+
+        [Test]
+        public void SkinWeightsKeepOarsAndWheelsAtEveryQuality()
+        {
+            var w=San11MapUnit.SkinWeight(new Vector4(0,1,2,3),new Vector4(0,.25f,0,.75f));
+            Assert.AreEqual(3,w.boneIndex0);
+            Assert.AreEqual(.75f,w.weight0);
+            Assert.AreEqual(1,w.boneIndex1);
+            Assert.AreEqual(.25f,w.weight1);
+            var scene=EditorSceneManager.NewPreviewScene();
+            var baked=new Mesh();
+            try
+            {
+                var parent=new GameObject("Skin quality");
+                SceneManager.MoveGameObjectToScene(parent,scene);
+                foreach(int type in new[]{8,9,10,11})
+                {
+                    var unit=UnityEngine.Object.Instantiate(bank.Unit(type),parent.transform,false);
+                    var skin=unit.GetComponent<SkinnedMeshRenderer>();
+                    Assert.IsTrue(skin.sharedMesh.boneWeights.All(b=>b.weight0==1),type.ToString());
+                    unit.clips[1].SampleAnimation(unit.gameObject,unit.clips[1].length*.37f);
+                    skin.quality=SkinQuality.Bone4;
+                    skin.BakeMesh(baked);
+                    var vertices=baked.vertices;
+                    Assert.Greater(vertices.Max(v=>v.x),type==11 ? 3.5f : 4f);
+                    Assert.Less(vertices.Min(v=>v.x),type==11 ? -3.5f : -4f);
+                    foreach(var quality in new[]{SkinQuality.Bone1,SkinQuality.Bone2})
+                    {
+                        skin.quality=quality;
+                        skin.BakeMesh(baked);
+                        var actual=baked.vertices;
+                        for(int i=0;i<actual.Length;++i)
+                            Assert.Less((vertices[i]-actual[i]).sqrMagnitude,.00001f);
+                    }
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(baked); EditorSceneManager.ClosePreviewScene(scene); }
         }
 
         [Test]
@@ -428,7 +466,7 @@ namespace Sango.Tests.EditMode
             Assert.IsTrue(stage.Draw(.82f,18).IsCreated());
             Assert.AreEqual(spec.action is 15 or 16 ? 0 : spec.motion,stage.attacker.motion);
             stage.Draw(1.3f,-10);
-            if (stage.defender) Assert.AreEqual(4,stage.defender.motion);
+            if (stage.defender) Assert.AreEqual(stage.defender.sheet ? 5 : 4,stage.defender.motion);
             stage.Draw(.1f,0);
             if (stage.defender)
             {
@@ -476,7 +514,7 @@ namespace Sango.Tests.EditMode
             }
             stage.Draw(hit,0);
             Assert.AreEqual(5,Center(),.001f);
-            Assert.AreEqual(4,stage.defender.motion);
+            Assert.AreEqual(stage.defender.sheet ? 5 : 4,stage.defender.motion);
             stage.Draw(hit+.1f,0);
             float expected=blocked ? -10 : number==10 ? 10 : 30;
             Assert.That((Center()-5)/(expected-5),Is.InRange(.5f,1f));
@@ -488,6 +526,164 @@ namespace Sango.Tests.EditMode
             stage.Draw(release,0);
             Assert.AreEqual(-17.5f,Center(),.001f);
             Assert.AreEqual(Vector3.zero,stage.defender.offset);
+        }
+
+
+        [TestCase(5,2,29)]
+        [TestCase(5,5,29)]
+        [TestCase(7,2,30)]
+        [TestCase(1,2,31)]
+        [TestCase(3,2,32)]
+        [TestCase(4,2,33)]
+        [TestCase(11,2,34)]
+        [TestCase(16,2,35)]
+        public void EachRankRewindsAndOnlyLossesDisappear(int number,int victim,int route)
+        {
+            var random=Random.state;
+            using var stage=new TroopStage(bank,TroopExample.All[number-1],false,route==32,null,bank.Unit(victim),10000,6000);
+            var unit=stage.defender;
+            stage.Draw(1.28f,0);
+            var hit=unit.Reaction;
+            Assert.NotNull(hit);
+            Assert.AreEqual(route,hit.route);
+            Assert.AreEqual(57,hit.before);
+            Assert.AreEqual(39,hit.after);
+            var live=hit.Sample(38);
+            var lost=hit.Sample(39);
+            Assert.AreEqual(1,live.alpha);
+            Assert.AreNotEqual(4,live.motion,"Surviving soldiers must not play the falling track");
+            if(route!=33) Assert.That(lost.alpha,Is.InRange(.001f,.999f));
+            if(route==29 && victim==5)
+            {
+                Assert.AreEqual(5,live.motion);
+                Assert.AreEqual(6,lost.motion);
+                Assert.AreEqual(0,lost.height);
+            }
+            if(route==30) Assert.AreEqual(6,lost.motion);
+            if(route is 29 or 31 or 34 or 35 && victim==2) Assert.Greater(live.height,0);
+            Assert.AreEqual(0,hit.Sample(0).height);
+            stage.Draw(2.5f,0);
+            Assert.AreEqual(0,hit.Sample(39).alpha);
+            Assert.AreEqual(0,hit.Sample(38).height);
+            Assert.AreEqual(-1,hit.Sample(38).motion);
+            stage.Draw(.25f,0);
+            Assert.IsNull(unit.Reaction);
+            stage.Draw(1.28f,70);
+            Assert.AreEqual(lost.position,unit.Reaction.Sample(39).position);
+            Assert.AreEqual(lost.alpha,unit.Reaction.Sample(39).alpha);
+            Assert.AreEqual(random,Random.state);
+            stage.playback.Finish();
+            Assert.IsNull(unit.Reaction);
+        }
+
+        [TestCase(0,0)]
+        [TestCase(10000,57)]
+        public void NoLossAndWipeHaveDistinctLastFrames(int strength,int expected)
+        {
+            using var stage=new TroopStage(bank,TroopExample.All[4],false,false,null,null,10000,strength);
+            stage.Draw(2.45f,0);
+            var hit=stage.defender.Reaction;
+            Assert.AreEqual(expected,hit.after);
+            Assert.AreEqual(expected,Enumerable.Range(0,hit.before).Count(i=>hit.Sample(i).alpha>0));
+        }
+
+        [Test]
+        public void PracticeUsesItsOwnCameraAndCloses()
+        {
+            var window=Sango.UI.TroopPractice.Open(bank);
+            try
+            {
+                window.Draw();
+                var image=window.GetComponentInChildren<UnityEngine.UI.RawImage>();
+                Assert.IsTrue(image.texture is RenderTexture rt && rt.IsCreated());
+            }
+            finally { window.Close(); }
+        }
+
+
+        // Bind real troop shells in a preview scene, without registering them in a scenario.
+        // Feed the render updates that ChangeTroops produces, including reuse before the next frame.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CombatSnapshotsSurviveLossAndPoolReuse(bool wipe)
+        {
+            var scene=EditorSceneManager.NewPreviewScene();
+            TroopCast cast=null;
+            try
+            {
+                const System.Reflection.BindingFlags flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+                var template=bank.Unit(2);
+                var prefab=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Mods/Content/"+template.replaces);
+                var troop=new Sango.Core.Troop {Id=27, IsAlive=true, troops=10000,
+                    LandTroopType=new Sango.Core.TroopType {Id=2,model=template.replaces}};
+                var shell=((GameObject)PrefabUtility.InstantiatePrefab(prefab,scene))
+                    .GetComponent<Sango.Render.Model.TroopModel>();
+                shell.BindUnit(troop,template);
+                shell.UpdateTroop(troop);
+                var render=(TroopRender)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(TroopRender));
+                typeof(TroopRender).GetProperty("TroopModel",flags).SetValue(render,shell);
+                typeof(Sango.Core.Troop).GetProperty("Render").SetValue(troop,render);
+                var marker=new GameObject("Visible troop");
+                SceneManager.MoveGameObjectToScene(marker,scene);
+                render.MapObject=marker.AddComponent<MapObject>();
+                typeof(MapObject).GetField("_visible",flags).SetValue(render.MapObject,true);
+                var camera=marker.AddComponent<Camera>();
+                camera.enabled=false;
+                camera.scene=scene;
+                var attacker=UnityEngine.Object.Instantiate(template,marker.transform,false);
+                attacker.transform.position=Vector3.left*20;
+                cast=new TroopCast(attacker,bank.Resolve(3,false,false),Vector3.zero,false,false);
+                var initial=shell.Unit;
+                cast.TargetAt(Vector3.zero,initial,false,troop);
+                cast.Capture(troop);
+                troop.troops=wipe ? 0 : 6000;
+                troop.IsAlive=!wipe;
+                shell.UpdateTroop(troop);
+                if(wipe)
+                {
+                    shell.BindUnit(troop,null);
+                    shell.BindUnit(new Sango.Core.Troop {Id=28},template);
+                    Assert.AreSame(initial,shell.Unit);
+                    Assert.IsNull(shell.Unit.Owner);
+                }
+                cast.CommitHits();
+                cast.Sample(1.34f,camera);
+                Assert.AreEqual(1,cast.TargetCount);
+                if(wipe)
+                {
+                    Assert.IsNull(shell.Unit.Reaction);
+                    Assert.IsNull(shell.Unit.Owner);
+                    Assert.AreEqual(0,cast.Reactions[0].after);
+                    Assert.IsTrue(cast.Reactions[0].detached);
+                    Assert.That(cast.Reactions[0].Sample(3).alpha,Is.InRange(.01f,.99f));
+                }
+                else
+                {
+                    Assert.AreEqual(57,initial.Reaction.before);
+                    Assert.AreEqual(39,initial.Reaction.after);
+                    Assert.AreEqual(31,initial.Reaction.route);
+                }
+            }
+            finally
+            {
+                cast?.Finish();
+                EditorSceneManager.ClosePreviewScene(scene);
+            }
+        }
+
+        [Test]
+        public void CollisionStaggersTheSecondTarget()
+        {
+            using var stage=new TroopStage(bank,TroopExample.All[2],false,true,null,null,10000,6000);
+            stage.Draw(1.26f,0);
+            var hits=stage.playback.Reactions;
+            Assert.AreEqual(2,hits.Count);
+            Assert.AreEqual(32,hits[0].route);
+            Assert.AreEqual(29,hits[1].route);
+            Assert.Less(hits[0].Sample(50).alpha,1);
+            Assert.AreEqual(1,hits[1].Sample(50).alpha);
+            stage.Draw(1.6f,0);
+            Assert.Less(hits[1].Sample(50).alpha,1);
         }
 
         static IEnumerable<int> Cases() => Enumerable.Range(1,52);

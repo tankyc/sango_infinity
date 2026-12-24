@@ -7,9 +7,11 @@ namespace Sango.Render
     // The catalog is loaded like any Content asset. No LINK reader runs on the map.
     public sealed class San11TroopLibrary : ScriptableObject
     {
-        public const string Path = "Assets/San11Troops/Catalog.asset";
+        public const string Root = "Assets/Troops/";
+        public const string Path = Root + "Catalog.asset";
+        const string LegacyRoot = "Assets/San11Troops/";
         public const string Preference = "Sango.San11Troops";
-        public static bool Enabled => PlayerPrefs.GetInt(Preference, Application.isEditor || Debug.isDebugBuild ? 1 : 0) != 0;
+        public static bool Enabled => PlayerPrefs.GetInt(Preference, 1) != 0;
         public string archiveSha256;
         public int version;
         public Mesh quad;
@@ -58,6 +60,10 @@ namespace Sango.Render
             template = null;
             string path = type?.model;
             if (string.IsNullOrEmpty(path)) return path;
+            // Old scenarios and local drafts may still refer to the former virtual directory.
+            if (path.StartsWith(LegacyRoot, StringComparison.Ordinal)) path = Root + path.Substring(LegacyRoot.Length);
+            if (path is "Assets/Model/Prefab/Troops6.prefab" or "Assets/Model/Prefab/Troops7.prefab")
+                path = Root + "Transport/" + System.IO.Path.GetFileName(path);
 
             var prefab = Loader.ObjectLoader.LoadObject<GameObject>(path);
             if (prefab && prefab.TryGetComponent<San11MapUnit>(out var direct))

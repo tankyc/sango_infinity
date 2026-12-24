@@ -12,6 +12,7 @@ namespace Sango.Core.San11
         public readonly San11Camera Camera;
         public readonly Motion[,] Platforms = new Motion[2,5];
         public readonly San11Effects Effects;
+        public readonly int HoofEffect;
         // WKMD 1744 extends from -9780 to +9780. The grassland and forest
         // ground meshes extend from -10000 to +10000. Keep the sky domes fixed.
         public readonly float GroundSpan;
@@ -53,6 +54,8 @@ namespace Sango.Core.San11
 
             if (duel)
             {
+                // 4FCE90: field 0 uses slots 50/52/51/53, the others 15/17/16/18.
+                HoofEffect = field == 0 ? 217 : 192;
                 GroundSpan = field == 0 ? 19560 : 20000;
                 switch (field)
                 {

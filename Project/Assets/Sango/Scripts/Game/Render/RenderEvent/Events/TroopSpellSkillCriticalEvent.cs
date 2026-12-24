@@ -12,13 +12,14 @@ namespace Sango.Render
         public Cell spellCell;
         public int criticalFactor;
         private bool isAction = false;
-        TroopCast playback;
+        readonly SkillTimelineInstance performer = new();
         private float time = 0;
         private bool isCritWindowShown = false;
         private float critWindowTime = 0;
 
         public void Init(SkillInstance skill, Cell spellCell, int criticalFactor)
         {
+            performer.Reset();
             this.troop = skill.master;
             this.skill = skill;
             this.spellCell = spellCell;
@@ -60,33 +61,31 @@ namespace Sango.Render
             if(!troop.IsPlayer)
             {
                 if (!skill.IsNormal())
-                    troop.Render.ShowSkill(skill, false, true);
+                    troop.Render?.ShowSkill(skill, false, true);
             }
         }
 
         public override void Exit(Scenario scenario)
         {
-            skill?.EndPerformance();
-            playback?.Finish();
-            playback = null;
+            performer.Reset();
             Sango.Window.Instance.Close("window_skill_crit");
             if (IsVisible())
             {
                 troop.Render.SetSmokeShow(false);
             }
-            GameEvent.OnSkillActionEnd?.Invoke(skill, spellCell, targetTroop, targetBuilding);
+            if (isAction) GameEvent.OnSkillActionEnd?.Invoke(skill, spellCell, targetTroop, targetBuilding);
         }
 
         public override bool IsVisible()
         {
-            return troop.Render.IsVisible();
+            return troop?.Render?.IsVisible() == true;
         }
 
         public override bool Update(Scenario scenario, float deltaTime)
         {
-            if (!IsVisible()/* || Input.GetMouseButtonDown(0)*/)
+            if (!IsVisible() && !(isAction && !troop.IsAlive && performer.Playback?.HasTail == true))
             {
-                Action();
+                performer.Skip(Action);
                 troop?.Render?.SetAniShow(0);
                 IsDone = true;
                 return IsDone;
@@ -103,12 +102,12 @@ namespace Sango.Render
                         isCritWindowShown = true;
 
                         if (!skill.IsNormal())
-                            troop.Render.ShowSkill(skill, false, true);
+                            troop.Render?.ShowSkill(skill, false, true);
                     }
                     return IsDone;
                 }
             }
-            IsDone = skill.UpdateRender(spellCell, scenario, time, Action, ref playback, true);
+            IsDone = performer.Play(skill, spellCell, time, Action, true);
             time += deltaTime;
             return IsDone;
         }
@@ -117,8 +116,8 @@ namespace Sango.Render
         public void Action()
         {
             if (isAction) return;
-            skill.Action(spellCell, criticalFactor);
             isAction = true;
+            skill.ResolveAction(spellCell, criticalFactor, performer.Playback);
         }
 
     }

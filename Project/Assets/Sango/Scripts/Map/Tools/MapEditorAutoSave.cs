@@ -1,7 +1,6 @@
 using System;
 using IO = System.IO;
 using UnityEngine;
-using Box = UnityEngine.Rect;
 
 namespace Sango.Tools
 {
@@ -113,16 +112,6 @@ namespace Sango.Tools
             notifyUntil = Time.realtimeSinceStartup + 3.5f;
         }
 
-        public void DrawSaveNotification()
-        {
-            if (string.IsNullOrEmpty(message) || Time.realtimeSinceStartup >= notifyUntil) return;
-            var layout = new MapWorkspaceLayout(Screen.width, Screen.height, Screen.safeArea, Screen.dpi, MapEditor.TouchMode, false);
-            var bounds = layout.Bounds;
-            float width = Mathf.Min(520, bounds.width - 20);
-            float bottom = layout.BottomTools ? layout.Tools.y : bounds.yMax;
-            var area = new Box(bounds.center.x - width * .5f, bottom - 60, width, 52);
-            MapEditor.DrawPanel(area);
-            GUI.Label(new Box(area.x + 12, area.y, width - 24, 52), message);
-        }
+        internal string Notification => Time.realtimeSinceStartup < notifyUntil ? message : null;
     }
 }

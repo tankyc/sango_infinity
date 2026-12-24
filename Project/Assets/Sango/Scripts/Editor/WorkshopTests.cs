@@ -19,6 +19,7 @@ namespace Sango.Tests.EditMode
     {
         BattleWorkshop editor;
         string root, old;
+        string addedContent;
         ScenarioCommonData common;
         static readonly PropertyInfo Custom = typeof(Sango.Path).GetProperty(nameof(Sango.Path.CustomEditRootPath));
 
@@ -31,6 +32,8 @@ namespace Sango.Tests.EditMode
             Custom.SetValue(null, root);
             common = new ScenarioCommonData();
             string dir = IO.Path.GetFullPath(IO.Path.Combine(Application.dataPath, "../../Build/Content/Data/Common"));
+            var content = IO.Path.GetFullPath(IO.Path.Combine(dir, "../.."));
+            addedContent = Sango.Path.AddSearchPath(content) ? content : null;
             common.Load(IO.Path.Combine(dir, "TroopTypes.json"));
             common.Load(IO.Path.Combine(dir, "Skills.json"));
         }
@@ -38,7 +41,8 @@ namespace Sango.Tests.EditMode
         [TearDown]
         public void TearDown()
         {
-            if (editor) Obj.DestroyImmediate(editor.gameObject);
+            if (editor) editor.Close();
+            if (addedContent != null) Sango.Path.RemoveSearchPath(addedContent);
             Custom.SetValue(null, old);
             if (IO.Directory.Exists(root)) IO.Directory.Delete(root, true);
         }
@@ -188,7 +192,7 @@ namespace Sango.Tests.EditMode
             Assert.AreEqual(1, common.TroopTypes.Get(2).skills.Count(n => n == 1005));
             var timeline = new SkillTimeline();
             timeline.Init(common.Skills.Get(1005).timelineData);
-            Assert.AreEqual(7, timeline.workshop.cues.Count);
+            Assert.AreEqual(draft.score.cues.Count, timeline.workshop.cues.Count);
             Assert.AreEqual(2.5f, timeline.duration);
             int hits = 0, sounds = 0;
             using var p = new BattlePerformance(timeline.workshop);
@@ -271,8 +275,12 @@ namespace Sango.Tests.EditMode
             int hits = 0;
             run.Init(timeline, null);
             run.ProcessEvents(source, cell, 1.5f, () => hits++);
+            Assert.AreEqual(0, hits, "Hit is a presentation cue, not a combat callback");
+            run.ProcessEvents(source, cell, 2.5f, () => hits++);
             run.Init(timeline, null);
             run.ProcessEvents(source, cell, 1.5f, () => hits++);
+            Assert.AreEqual(1, hits);
+            run.ProcessEvents(source, cell, 3, () => hits++);
             run.Reset();
             Assert.AreEqual(2, hits);
             timeline.events.Add(new SkillTimelineEvent_ExecuteDamage { time = .4f });
@@ -280,6 +288,114 @@ namespace Sango.Tests.EditMode
             Assert.IsNull(timeline.workshop);
             Assert.AreEqual(1.25f, timeline.duration);
             Assert.IsEmpty(timeline.events);
+        }
+
+        [Test]
+        public void SettlementWaitsForTheScoreAndSurvivesReentryAndSkip()
+        {
+            var score = new BattleScore { duration = 4 };
+            score.cues.Add(new BattleCue { kind = CueKind.Sound, time = 4, sound = 67 });
+            var timeline = new SkillTimeline { workshop = score };
+            var caster = new Troop { cell = new Cell() };
+            var target = new Cell();
+            var run = new SkillTimelineInstance();
+            run.Init(timeline, null);
+            int count = 0;
+            void Commit()
+            {
+                count++;
+                run.ProcessEvents(caster, target, 4, () => count++);
+                run.Skip(() => count++);
+            }
+            Assert.AreEqual(4, run.Duration);
+            foreach (float t in new[] { 0, 0, 1.2f, 2.5f, 3.999f })
+                Assert.IsFalse(run.ProcessEvents(caster, target, t, Commit));
+            Assert.AreEqual(0, count);
+            Assert.IsTrue(run.ProcessEvents(caster, target, 4f, Commit));
+            Assert.IsTrue(run.ProcessEvents(caster, target, 5f, Commit));
+            Assert.AreEqual(1, count);
+            run.Reset();
+            run.ProcessEvents(caster, target, 1f, Commit);
+            run.Skip(Commit);
+            run.Skip(Commit);
+            Assert.IsTrue(run.ProcessEvents(caster, target, 5f, Commit));
+            Assert.AreEqual(2, count);
+            run.Reset();
+        }
+
+        [Test]
+        public void TacticScriptsDeferAllCombatEventsAndResolveOnceEvenWithoutADamageCue()
+        {
+            var skill = new SkillInstance { skill = common.Skills.Get(3) };
+            var run = new SkillTimelineInstance();
+            int count = 0;
+            foreach (var events in new[] { "[]", "[{'type':'ExecuteDamage'}, {'type':'ExecuteOffset'}, {'type':'ExecuteEffect'}, {'type':'ExecuteDamage'}]" })
+            {
+                var timeline = new SkillTimeline();
+                timeline.Init(Newtonsoft.Json.Linq.JObject.Parse("{'duration':1,'events':" + events + "}"));
+                run.Init(timeline, skill);
+                int before = count;
+                Assert.IsFalse(run.ProcessEvents(null, null, .5f, () => count++));
+                Assert.AreEqual(before, count);
+                Assert.IsTrue(run.ProcessEvents(null, null, 1, () => count++));
+                Assert.IsTrue(run.ProcessEvents(null, null, 2, () => count++));
+                Assert.AreEqual(before + 1, count);
+            }
+        }
+
+        [Test]
+        public void PreviewSeekIsSilentAndReplayIncludesBothBoundaries()
+        {
+            var score = new BattleScore();
+            score.cues.Add(new BattleCue { kind = CueKind.Sound, time = 0, sound = 67 });
+            score.cues.Add(new BattleCue { kind = CueKind.Sound, time = score.duration, sound = 52, originalSound = true });
+            using var player = new BattlePerformance(score);
+            var seen = new List<string>();
+            void Step(float time) => player.Advance(time, () => seen.Add("hit"),
+                c => seen.Add((c.originalSound ? "SE" : "") + c.sound));
+            Step(0); Step(0); Step(1.2f); Step(1.5f); Step(3);
+            CollectionAssert.AreEqual(new[] { "67", "82", "hit", "SE52" }, seen);
+            seen.Clear();
+            player.Seek(1.2f);
+            Step(1.2f); Step(score.duration);
+            CollectionAssert.AreEqual(new[] { "SE52" }, seen);
+            player.Seek(0);
+            Step(0);
+            CollectionAssert.AreEqual(new[] { "SE52", "67" }, seen);
+        }
+
+        [Test]
+        public void SavedPerformerRestoresEffectsSoundBankAndImpactText()
+        {
+            var media = new GameMedia();
+            media.Load(Sango.Path.FindFileExact("Data/MediaData.json"));
+            using var effects = new StageEffects();
+            foreach (var original in common.Skills.objects.Values.Where(s => s.kind == 2).ToArray())
+            {
+                var draft = BattleSkill.From(original, 2);
+                draft.Validate();
+                var cues = draft.score.cues;
+                Assert.IsTrue(cues.Any(c => c.kind == CueKind.Effect), original.Name);
+                Assert.IsTrue(cues.Any(c => c.kind == CueKind.Sound), original.Name);
+                foreach (var cue in cues)
+                {
+                    if (cue.kind == CueKind.Effect) Assert.NotNull(effects.Get(cue.effect), effects.Error);
+                    if (cue.kind != CueKind.Sound) continue;
+                    string path = cue.originalSound ? Sango.Core.San11.San11Sound.Resource(cue.sound) : media.MediaData[cue.sound].res;
+                    Assert.IsTrue(IO.File.Exists(Sango.Path.FindFileExact(path)), $"{original.Name} · {path}");
+                }
+                if (original.Id == 9 || original.Id == 18)
+                {
+                    Assert.IsTrue(cues.Any(c => c.kind == CueKind.Effect && c.anchor == 2));
+                    Assert.AreEqual(2, cues.Count(c => c.kind == CueKind.Sound && c.originalSound));
+                }
+                cues.Single(c => c.kind == CueKind.Hit).hitText = "击中";
+                WorkshopData.Save(WorkshopData.SkillFile(draft.id), draft);
+                var savedSkill = WorkshopData.Load<BattleSkill>(WorkshopData.SkillFile(draft.id));
+                savedSkill.Apply(common);
+                var loaded = BattleSkill.From(original, 2);
+                Assert.AreEqual(JsonConvert.SerializeObject(draft.score), JsonConvert.SerializeObject(loaded.score));
+            }
         }
 
         [Test]
@@ -408,14 +524,119 @@ namespace Sango.Tests.EditMode
             Assert.AreEqual(32, first.Texture(keys[0]).width);
         }
 
+        static byte[] ColorSheet()
+        {
+            var t = new Texture2D(64, 64);
+            try
+            {
+                t.SetPixels(0, 32, 32, 32, Enumerable.Repeat(Color.red, 1024).ToArray());
+                t.SetPixels(32, 32, 32, 32, Enumerable.Repeat(Color.green, 1024).ToArray());
+                t.SetPixels(0, 0, 64, 32, Enumerable.Repeat(Color.blue, 2048).ToArray());
+                t.Apply();
+                return t.EncodeToPNG();
+            }
+            finally { Obj.DestroyImmediate(t); }
+        }
+
         [Test]
-        public void SequenceStepsDrawInOrderAndFrameEditsUndo()
+        public void AtlasGridValidatesBordersAndAppendsByFacing()
+        {
+            var grid = new AtlasGrid { columns = 3, rows = 2, marginX = 1, marginY = 2,
+                gapX = 2, gapY = 4, byColumn = true, first = 2, count = 3 };
+            var cells = grid.Slice(36, 48, 1);
+            Assert.AreEqual(1, cells[0].x);
+            Assert.AreEqual(26, cells[0].y);
+            Assert.AreEqual(13, cells[1].x);
+            Assert.AreEqual(2, cells[1].y);
+            Assert.AreEqual(new Vector2Int(10, 20), cells[2].Size(36, 48));
+            Assert.Throws<IO.InvalidDataException>(() => grid.Slice(37, 48, 1));
+            Assert.Throws<IO.InvalidDataException>(() => grid.Slice(36, 48, 6));
+            grid.count = int.MaxValue;
+            Assert.Throws<IO.InvalidDataException>(() => grid.Slice(36, 48, 1));
+            grid = new AtlasGrid { columns = 2, rows = 6, reverse = true };
+            cells = grid.Slice(64, 192, 6);
+            var m = new UnitDesign.Motion { directions = 6 };
+            m.SetFrames(Enumerable.Repeat("atlas", 12).ToArray(), cells, false);
+            m.SetFrames(Enumerable.Repeat("single", 6).ToArray(), null, true);
+            for (int i = 0; i < 6; i++)
+            {
+                Assert.AreEqual(32, m.Region(3*i).x);
+                Assert.AreEqual(32*i, m.Region(3*i).y);
+                Assert.AreEqual(0, m.Region(3*i+1).x);
+                Assert.IsTrue(m.Region(3*i+2).Whole);
+                Assert.AreEqual("single", m.frames[3*i+2]);
+            }
+        }
+
+        [Test]
+        public void FourSlotDraftsAndRangedTimelinesUpgradeOnce()
+        {
+            var legacy = new UnitDesign { type = 5 };
+            Array.Resize(ref legacy.motions, 4);
+            legacy.motions[0].frames = new[] { Guid.NewGuid().ToString("N") };
+            legacy.motions[2].frames = legacy.motions[0].frames;
+            legacy.motions[2].animation = 7;
+            var unit = JsonConvert.DeserializeObject<UnitDesign>(JsonConvert.SerializeObject(legacy));
+            unit.Validate(5);
+            Assert.AreEqual(5, unit.motions.Length);
+            Assert.AreSame(unit.motions[2], unit.Playback(4));
+            Assert.AreEqual(7, unit.motions[4].animation);
+            var d = new BattleSkill { version = 1, id = 7, ranged = true };
+            var skill = JsonConvert.DeserializeObject<BattleSkill>(JsonConvert.SerializeObject(d));
+            skill.Validate();
+            Assert.AreEqual(4, skill.score.cues[1].motion);
+            Assert.AreEqual(3, skill.score.cues[3].motion);
+            skill.score.cues[1].motion = 2;
+            Assert.AreEqual(2, JsonConvert.DeserializeObject<BattleSkill>(JsonConvert.SerializeObject(skill)).score.cues[1].motion);
+        }
+
+        [Test]
+        public void AtlasDialogRoundTripsSharedSourceAndRejectsBadAppend()
+        {
+            editor = BattleWorkshop.Show(false, common);
+            string path = IO.Path.Combine(root, "sheet.png");
+            byte[] data = ColorSheet();
+            IO.File.WriteAllBytes(path, data);
+            editor.ShowAtlas(path);
+            var fields = editor.GetComponentsInChildren<InputField>();
+            fields.First(f => f.name == "Input0").text = "3";
+            Click("确认导入");
+            Assert.IsEmpty(editor.Unit.motions[0].frames);
+            fields.First(f => f.name == "Input0").text = "2";
+            fields.First(f => f.name == "Input1").text = "2";
+            Click("确认导入");
+            Assert.AreEqual(4, editor.Unit.motions[0].frames.Length);
+            Click("近战");
+            editor.ImportAtlas(data, new AtlasGrid { columns = 2, rows = 2, count = 2 }, 1, 10, false);
+            Click("远程");
+            editor.ImportAtlas(data, new AtlasGrid { columns = 2, rows = 2, first = 3 }, 1, 15, false);
+            Assert.Throws<IO.InvalidDataException>(() => editor.ImportAtlas(data, new AtlasGrid(), 1, 12, true));
+            Assert.AreEqual(2, editor.Unit.motions[4].frames.Length);
+            Click("保存");
+            var saved = WorkshopData.Load<UnitDesign>(WorkshopData.UnitFile(editor.Unit.type));
+            Assert.AreEqual(1, saved.motions.SelectMany(m => m.frames).Distinct().Count());
+            Assert.AreEqual(0, saved.motions[2].Region(0).y);
+            Assert.AreEqual(32, saved.motions[4].Region(0).y);
+            Assert.AreEqual(15, saved.motions[4].fps);
+            editor.Open(false, saved.type);
+            Click("受击");
+            editor.ImportAtlas(data, new AtlasGrid { columns = 2, rows = 2, first = 2, count = 1 }, 1, 12, false);
+            Assert.AreEqual(saved.motions[0].frames[0], editor.Unit.motions[3].frames[0]);
+            using var visual = new UnitVisual(saved);
+            saved.motions[4].regions[0].x = 50;
+            Assert.Throws<IO.InvalidDataException>(() => new UnitVisual(saved));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SequenceStepsDrawInOrderAndFrameEditsUndo(bool atlas)
         {
             editor = BattleWorkshop.Show(false, common);
             string f1 = IO.Path.Combine(root, "1.png"), f2 = IO.Path.Combine(root, "2.png");
             IO.File.WriteAllBytes(f1, Png(Color.red));
             IO.File.WriteAllBytes(f2, Png(Color.green));
-            editor.Import(new[] { f2, f1 }, false, false, false);
+            if (atlas) editor.ImportAtlas(ColorSheet(), new AtlasGrid { columns = 2, rows = 2, count = 2 }, 1, 12, false);
+            else editor.Import(new[] { f2, f1 }, false, false, false);
             string first = editor.Unit.motions[0].frames[0];
             Click("归零");
             Click("下帧");
@@ -440,10 +661,12 @@ namespace Sango.Tests.EditMode
             }
             Click("左移");
             Assert.AreEqual(first, editor.Unit.motions[0].frames[1]);
+            if (atlas) Assert.AreEqual(32, editor.Unit.motions[0].Region(0).x);
             Click("删除帧");
             Assert.AreEqual(1, editor.Unit.motions[0].frames.Length);
             Click("撤销");
             Assert.AreEqual(2, editor.Unit.motions[0].frames.Length);
+            if (atlas) Assert.AreEqual(32, editor.Unit.motions[0].Region(0).x);
         }
 
         void Click(string name) => editor.GetComponentsInChildren<Button>().First(b => b.name == name).onClick.Invoke();
@@ -462,7 +685,8 @@ namespace Sango.Tests.EditMode
             var d = new UnitDesign { type = type.Id, effect = 2025 };
             d.motions[0].frames = new[] { key };
             d.Save(new Dictionary<string, byte[]> { [key] = Png(Color.cyan) });
-            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Mods/Content/" + type.model);
+            string shellPath = Sango.Render.San11TroopLibrary.ResolveModel(type, true, out var template);
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Mods/Content/" + shellPath);
             var scene = UnityEditor.SceneManagement.EditorSceneManager.NewPreviewScene();
             try
             {
@@ -471,7 +695,8 @@ namespace Sango.Tests.EditMode
                 var troop = new Troop { Id = 3, LandTroopType = type };
                 bool original = shell.troopsRender.enabled;
                 var at = go.transform.position;
-                shell.BindUnit(troop, null, type.Id);
+                shell.BindUnit(troop, template, type.Id);
+                Assert.IsNull(shell.Unit, "The custom design must take precedence over the original template");
                 Assert.IsFalse(shell.troopsRender.enabled);
                 shell.Pose(2, .4f, .5f, Vector3.forward * 4);
                 Assert.AreEqual(at, go.transform.position);
@@ -483,6 +708,181 @@ namespace Sango.Tests.EditMode
                 Assert.AreEqual(Vector3.zero, shell.troopsRender.StageOffset);
             }
             finally { UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene); }
+        }
+
+        [Test]
+        public void WorkshopUsesMapResolverAndSupportsComparingDrafts()
+        {
+            editor = BattleWorkshop.Show(false, common);
+            var type = common.TroopTypes.Get(editor.Unit.type);
+            Sango.Render.San11TroopLibrary.ResolveModel(type, Sango.Render.San11TroopLibrary.Enabled, out var expected);
+            Assert.NotNull(editor.MapActor);
+            if (expected)
+            {
+                Assert.AreSame(expected.sheet, editor.MapActor.Unit.sheet);
+                Assert.IsFalse(editor.MapActor.Unit.gameObject.activeInHierarchy);
+            }
+            string png = IO.Path.Combine(root, "idle.png");
+            IO.File.WriteAllBytes(png, Png(Color.red));
+            editor.Import(new[] { png }, false, false, false);
+            Assert.IsNull(editor.MapActor);
+            string frame = editor.Unit.motions[0].frames[0];
+            Click("看游戏兵模");
+            Assert.NotNull(editor.MapActor);
+            Click("看自定义");
+            Assert.AreEqual(frame, editor.Unit.motions[0].frames[0]);
+            editor.Save();
+            editor.Open(true, 3);
+            Assert.NotNull(editor.MapActor);
+            Assert.IsNull(editor.MapEnemy, "Defender should use the saved custom override");
+            editor.Open(false, type.Id);
+            Click("已启用");
+            Assert.NotNull(editor.MapActor);
+            editor.Save();
+            editor.Open(true, 3);
+            Assert.NotNull(editor.MapActor);
+            Assert.NotNull(editor.MapEnemy, "Disabled override must revert to the map asset");
+            IO.File.WriteAllText(WorkshopData.UnitFile(2), "{invalid");
+            editor.Open(true, 3);
+            Assert.NotNull(editor.MapActor);
+            Assert.NotNull(editor.MapEnemy, "Invalid caster must not hide the defender");
+        }
+
+        [UnityEngine.TestTools.UnityTest]
+        public System.Collections.IEnumerator WorkshopHitAndAttackSamples()
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                Assert.Ignore("Requires a graphics device");
+            var samples = new[] { (2,3), (5,3), (5,2), (5,4), (8,1), (9,1), (10,1), (11,1) };
+            const int width = 352, height = 288;
+            var camera = new GameObject("Action samples", typeof(Camera)).GetComponent<Camera>();
+            var rt = new RenderTexture(width, height, 24);
+            var image = new Texture2D(width * 4, height * 2, TextureFormat.RGB24, false);
+            try
+            {
+                camera.enabled = false;
+                camera.orthographic = true;
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = new Color32(20,39,44,255);
+                camera.targetTexture = rt;
+                camera.cullingMask = 1 << 30;
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    yield return null;
+                    var (type, action) = samples[i];
+                    using var preview = new MapTroopPreview(common.TroopTypes.Get(type), true);
+                    var unit = preview.Unit;
+                    if (unit.sheet) unit.SetStrength(.06f);
+                    else unit.GetComponent<SkinnedMeshRenderer>().quality = SkinQuality.Bone2;
+                    var angle = Quaternion.Euler(unit.sheet ? 18 : type == 11 ? 20 : 48, unit.sheet ? 60 : 24, 0);
+                    camera.orthographicSize = unit.sheet ? 6 : type == 11 ? 7 : 9;
+                    camera.transform.SetPositionAndRotation(Vector3.up * 2 - angle * Vector3.forward * 60, angle);
+                    float t = action == 4 ? .7f : .45f;
+                    preview.Draw(camera, 30, Vector3.zero, Quaternion.Euler(0,180,0), action, preview.Duration(action)*t, t, Color.white);
+                    if (unit.sheet)
+                    {
+                        int native = action == 3 ? 5 : action == 4 ? 3 : 2;
+                        Assert.AreEqual(native, unit.motion);
+                        for (int face = 0; face < 6; face++)
+                        {
+                            var track = unit.sheet.tracks[native*6 + face];
+                            var frame = unit.SoldierFrame(0, face, 0);
+                            Assert.IsTrue(track.keys.Any(k => k.uv == frame.uv));
+                        }
+                    }
+                    int x = i % 4 * width, y = i < 4 ? height : 0;
+                    var previous = RenderTexture.active;
+                    try
+                    {
+                        camera.Render();
+                        RenderTexture.active = rt;
+                        image.ReadPixels(new Rect(0,0,width,height), x, y, false);
+                    }
+                    finally { RenderTexture.active = previous; }
+                    Assert.Greater(image.GetPixels(x,y,width,height).Count(c => c.r > .35f || c.g > .35f || c.b > .35f), 100);
+                }
+                image.Apply();
+                IO.File.WriteAllBytes(IO.Path.Combine(Application.dataPath, "../Logs/WorkshopActions.png"), image.EncodeToPNG());
+            }
+            finally
+            {
+                camera.targetTexture = null;
+                Obj.DestroyImmediate(camera.gameObject);
+                Obj.DestroyImmediate(rt);
+                Obj.DestroyImmediate(image);
+            }
+        }
+
+        [UnityEngine.TestTools.UnityTest]
+        public System.Collections.IEnumerator MapPreviewsRenderBothCatalogAndStandardModels()
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                Assert.Ignore("Requires a graphics device");
+            var types = common.TroopTypes.objects.Values.OrderBy(t => t.Id).ToArray();
+            Assert.GreaterOrEqual(types.Length, 26);
+            const int w = 256, h = 192, columns = 6;
+            var camera = new GameObject("Isolated troops", typeof(Camera)).GetComponent<Camera>();
+            var rt = new RenderTexture(w, h, 24);
+            var atlas = new Texture2D(columns * w, (types.Length + columns - 1) / columns * h, TextureFormat.RGB24, false);
+            atlas.SetPixels(Enumerable.Repeat<Color>(new Color32(20,39,44,255), atlas.width * atlas.height).ToArray());
+            var failures = new List<string>();
+            try
+            {
+                camera.enabled = false;
+                camera.orthographic = true;
+                camera.orthographicSize = 12;
+                camera.cullingMask = 1 << 30;
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = new Color32(20,39,44,255);
+                var rot = Quaternion.Euler(32,25,0);
+                camera.transform.SetPositionAndRotation(Vector3.up * 2.4f - rot * Vector3.forward * 72, rot);
+                camera.targetTexture = rt;
+                foreach (bool catalog in new[] { true, false })
+                {
+                    for (int i = 0; i < types.Length; i++)
+                    {
+                        yield return null; // Previous camera submissions expire at the frame boundary.
+                        var type = types[i];
+                        using var preview = new MapTroopPreview(type, catalog);
+                        Sango.Render.San11TroopLibrary.ResolveModel(type, catalog, out var expected);
+                        Assert.AreEqual(expected != null, preview.Unit != null, type.Name);
+                        if (expected)
+                        {
+                            Assert.AreSame(expected.sheet, preview.Unit.sheet);
+                            Assert.AreEqual(expected.troopType, preview.Unit.troopType);
+                            Assert.IsFalse(preview.Unit.gameObject.activeInHierarchy);
+                            Assert.AreEqual(preview.Unit.sheet ? 5 : 4, preview.Unit.StageMotion(3));
+                            Assert.AreEqual(2, preview.Unit.StageMotion(2));
+                            if (preview.Unit.troopType is 4 or 5) Assert.AreEqual(3, preview.Unit.StageMotion(4));
+                        }
+                        for (int action = 0; action < 5; action++) Assert.Greater(preview.Duration(action), 0);
+                        preview.Draw(camera, 30, Vector3.zero, Quaternion.Euler(0,180,0), 0, .35f, .2f, Color.white);
+                        var prev = RenderTexture.active;
+                        int x = w * (i % columns), y = atlas.height - (i / columns + 1) * h;
+                        try
+                        {
+                            camera.Render();
+                            RenderTexture.active = rt;
+                            atlas.ReadPixels(new Rect(0,0,w,h), x,y,false);
+                        }
+                        finally { RenderTexture.active = prev; }
+                        var pixels = atlas.GetPixels(x,y,w,h);
+                        int visible = pixels.Count(c => c.r > .35f || c.g > .35f || c.b > .35f);
+                        if (visible < 80 || pixels.Count(c => c.r > .98f && c.g < .02f && c.b > .98f) > 20)
+                            failures.Add($"{type.Id} {type.Name} catalog={catalog} visible={visible}");
+                    }
+                    var file = catalog ? "WorkshopCatalog.png" : "WorkshopStandard.png";
+                    IO.File.WriteAllBytes(IO.Path.Combine(Application.dataPath, "../Logs", file), atlas.EncodeToPNG());
+                }
+                Assert.IsEmpty(failures, string.Join(", ", failures));
+            }
+            finally
+            {
+                camera.targetTexture = null;
+                Obj.DestroyImmediate(camera.gameObject);
+                Obj.DestroyImmediate(atlas);
+                Obj.DestroyImmediate(rt);
+            }
         }
 
         [Test]
@@ -518,6 +918,97 @@ namespace Sango.Tests.EditMode
         }
 
         [Test]
+        public void SeparateQueuedCastsDoNotShareCursorsOrSettlement()
+        {
+            var caster = new Troop { cell = new Cell() };
+            var skill = new SkillInstance { master = caster, skill = common.Skills.Get(3) };
+            var cell = new Cell();
+            foreach (bool authored in new[] { false, true })
+            {
+                skill.timeline = authored ? new SkillTimeline { workshop = new BattleScore { duration = 3 } } : null;
+                int first = 0, second = 0;
+                var a = new SkillTimelineInstance();
+                var b = new SkillTimelineInstance();
+                Assert.IsFalse(a.Play(skill, cell, 0, () => first++, false));
+                Assert.IsFalse(b.Play(skill, cell, 0, () => second++, true));
+                Assert.IsFalse(a.Play(skill, cell, 1.3f, () => first++, false));
+                Assert.AreEqual(0, first);
+                b.Skip(() => second++);
+                Assert.AreEqual(1, second);
+                Assert.IsTrue(a.Play(skill, cell, authored ? 3 : 2.5f, () => first++, false));
+                a.Skip(() => first++);
+                Assert.AreEqual(1, first);
+                a.Reset();
+                b.Reset();
+            }
+        }
+
+        [Test]
+        public void FullPreviewPlaysSavedCuesAndEndsWithASimulatedResult()
+        {
+            var draft = BattleSkill.From(common.Skills.Get(3), 2);
+            draft.score.cues.Single(c => c.kind == CueKind.Hit).hitText = "测试命中";
+            WorkshopData.Save(WorkshopData.SkillFile(3), draft);
+            var original = common.Skills.Get(3).timelineData;
+            editor = BattleWorkshop.Show(true, common);
+            var draw = (Action)Delegate.CreateDelegate(typeof(Action), editor, "DrawStage");
+            var seek = (Action<float>)Delegate.CreateDelegate(typeof(Action<float>), editor, "Seek");
+            var sounds = new List<int>();
+            typeof(BattleWorkshop).GetField("previewSound", BindingFlags.NonPublic | BindingFlags.Instance)
+                .SetValue(editor, (Action<BattleCue>)(cue => sounds.Add(cue.sound)));
+            string Label(string name) => editor.GetComponentsInChildren<Text>().Single(t => t.name == name).text;
+            seek(2);
+            Assert.IsEmpty(sounds);
+            for (int n = 1; n <= 2; n++)
+            {
+                Click("完整预演");
+                editor.AdvancePreview(1.28f);
+                draw();
+                Assert.AreEqual("测试命中", Label("Subtitle"));
+                Assert.IsFalse(Label("Note").Contains("缺少"), Label("Note"));
+                Assert.AreEqual(n, sounds.Count);
+                Assert.AreEqual(67, sounds.Last());
+                editor.AdvancePreview(2);
+                draw();
+                StringAssert.Contains("模拟结算", Label("Subtitle"));
+                Assert.AreSame(original, common.Skills.Get(3).timelineData);
+            }
+        }
+
+        [Test]
+        public void ClosingMidPreviewReleasesTheDetachedCameraAndTexture()
+        {
+            editor = BattleWorkshop.Show(true, common);
+            Click("完整预演");
+            editor.AdvancePreview(.4f);
+            var camera = editor.PreviewCamera;
+            var texture = camera.targetTexture;
+            Assert.IsTrue(camera && texture);
+            Click("退出");
+            Assert.IsFalse(camera);
+            Assert.IsFalse(texture);
+            Assert.IsFalse(editor);
+        }
+
+        [Test]
+        public void AuthorCanSelectANativeSoundAndReopenIt()
+        {
+            editor = BattleWorkshop.Show(true, common);
+            Click("＋音效");
+            Click("原生 SE 库");
+            Click("SE 000");
+            Click("对齐命中");
+            Click("保存");
+            editor.Open(true, 3);
+            var cues = editor.Skill.score.cues;
+            var sound = cues.Single(c => c.kind == CueKind.Sound && c.originalSound);
+            Assert.AreEqual(0, sound.sound);
+            Assert.AreEqual(cues.Single(c => c.kind == CueKind.Hit).time, sound.time);
+            Assert.IsFalse(WorkshopData.IsSound(87, true));
+            Assert.IsFalse(WorkshopData.IsSound(10, false));
+        }
+
+        [Test]
         public void TimelineControlsRoundTrip()
         {
             editor = BattleWorkshop.Show(true, common);
@@ -538,16 +1029,26 @@ namespace Sango.Tests.EditMode
             Assert.NotNull(common.Skills.Get(editor.Skill.id));
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
-        public void WorkshopLayout(bool tactics)
+        [TestCase(true, false, false)]
+        [TestCase(false, false, false)]
+        [TestCase(false, true, false)]
+        [TestCase(false, false, true)]
+        public void WorkshopLayout(bool tactics, bool imported, bool atlas)
         {
             editor = BattleWorkshop.Show(tactics, common);
-            if (!tactics)
+            if (imported)
             {
                 var model = IO.Path.Combine(root, "sample.glb");
                 IO.File.WriteAllBytes(model, Glb(skin: true));
                 editor.Import(new[] { model }, true, false, false);
+            }
+            if (atlas)
+            {
+                string path = IO.Path.Combine(root, "atlas.png");
+                IO.File.WriteAllBytes(path, ColorSheet());
+                editor.ShowAtlas(path);
+                foreach (var input in editor.GetComponentsInChildren<InputField>())
+                    if (input.name is "Input0" or "Input1") input.text = "2";
             }
             Canvas.ForceUpdateCanvases();
             var camera = new GameObject("capture", typeof(Camera)).GetComponent<Camera>();
@@ -567,6 +1068,8 @@ namespace Sango.Tests.EditMode
                 var safe = (RectTransform)editor.transform.Find("Safe");
                 var size = new Vector2(1280, 768);
                 EditorMobileLayout.Fit(safe, ((RectTransform)canvas.transform).rect.size, size, new Rect(Vector2.zero, size), size);
+                if (atlas) EditorMobileLayout.Fit((RectTransform)editor.transform.Find("Modal/Safe"),
+                    ((RectTransform)canvas.transform).rect.size, size, new Rect(Vector2.zero, size), size);
                 Canvas.ForceUpdateCanvases();
                 var corners = new Vector3[4];
                 foreach (var button in editor.GetComponentsInChildren<Button>())
@@ -583,7 +1086,22 @@ namespace Sango.Tests.EditMode
                 RenderTexture.active = rt;
                 tex.ReadPixels(new Rect(0, 0, 1280, 768), 0, 0);
                 tex.Apply();
-                IO.File.WriteAllBytes(IO.Path.Combine(Application.dataPath, tactics ? "../Logs/WorkshopSkill.png" : "../Logs/WorkshopUnit.png"), tex.EncodeToPNG());
+                string file = atlas ? "WorkshopAtlas.png" : tactics ? "WorkshopSkill.png" : imported ? "WorkshopUnit.png" : "WorkshopMapUnit.png";
+                IO.File.WriteAllBytes(IO.Path.Combine(Application.dataPath, "../Logs", file), tex.EncodeToPNG());
+                if (tactics)
+                {
+                    var seek = (Action<float>)Delegate.CreateDelegate(typeof(Action<float>), editor, "Seek");
+                    var draw = (Action)Delegate.CreateDelegate(typeof(Action), editor, "DrawStage");
+                    seek(1.27f);
+                    draw();
+                    editor.PreviewCamera.Render();
+                    Canvas.ForceUpdateCanvases();
+                    camera.Render();
+                    RenderTexture.active = rt;
+                    tex.ReadPixels(new Rect(0, 0, 1280, 768), 0, 0);
+                    tex.Apply();
+                    IO.File.WriteAllBytes(IO.Path.Combine(Application.dataPath, "../Logs/WorkshopImpact.png"), tex.EncodeToPNG());
+                }
                 if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
                 {
                     Assert.Less(tex.GetPixel(8, 8).r, .18f);

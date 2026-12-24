@@ -286,9 +286,8 @@ namespace Sango.ScenarioMaker
             }
         }
 
-        /// <summary>
-        /// 右侧详情面板
-        /// </summary>
+        internal System.Action<Scenario> DocumentChanged;
+
         private void DrawDetailPanel()
         {
             GUILayout.BeginVertical(GUI.skin.box);
@@ -298,14 +297,14 @@ namespace Sango.ScenarioMaker
             switch (currentTab)
             {
                 case EditTab.Info:
-                    ScenarioMakerPropertyDrawer.DrawObject(scenario.Info, scenario);
+                    if (ScenarioMakerPropertyDrawer.DrawObject(scenario.Info, scenario)) DocumentChanged?.Invoke(scenario);
                     break;
                 case EditTab.Person:
                     {
                         Person person = scenario.personSet.Get(selectedPersonId);
                         if (person != null)
                         {
-                            ScenarioMakerPropertyDrawer.DrawObject(person, scenario);
+                            if (ScenarioMakerPropertyDrawer.DrawObject(person, scenario)) DocumentChanged?.Invoke(scenario);
                         }
                     }
                     break;
@@ -314,7 +313,7 @@ namespace Sango.ScenarioMaker
                         Force force = scenario.forceSet.Get(selectedForceId);
                         if (force != null)
                         {
-                            ScenarioMakerPropertyDrawer.DrawObject(force, scenario);
+                            if (ScenarioMakerPropertyDrawer.DrawObject(force, scenario)) DocumentChanged?.Invoke(scenario);
                         }
                     }
                     break;
@@ -323,7 +322,7 @@ namespace Sango.ScenarioMaker
                         Corps corps = scenario.corpsSet.Get(selectedCorpsId);
                         if (corps != null)
                         {
-                            ScenarioMakerPropertyDrawer.DrawObject(corps, scenario);
+                            if (ScenarioMakerPropertyDrawer.DrawObject(corps, scenario)) DocumentChanged?.Invoke(scenario);
                         }
                     }
                     break;
@@ -332,7 +331,7 @@ namespace Sango.ScenarioMaker
                         City city = scenario.citySet.Get(selectedCityId);
                         if (city != null)
                         {
-                            ScenarioMakerPropertyDrawer.DrawObject(city, scenario);
+                            if (ScenarioMakerPropertyDrawer.DrawObject(city, scenario)) DocumentChanged?.Invoke(scenario);
                         }
                     }
                     break;
@@ -354,6 +353,7 @@ namespace Sango.ScenarioMaker
                     {
                         Person person = new Person { Id = -1, Name = "新武将" };
                         scenario.Add(person);
+                        DocumentChanged?.Invoke(scenario);
                         selectedPersonId = person.Id;
                         Sango.Log.Info($"添加武将: {person.Name}");
                     }
@@ -362,6 +362,7 @@ namespace Sango.ScenarioMaker
                     {
                         Force force = new Force { Id = -1 };
                         scenario.Add(force);
+                        DocumentChanged?.Invoke(scenario);
                         selectedForceId = force.Id;
                         Sango.Log.Info($"添加势力: ID={force.Id}");
                     }
@@ -370,6 +371,7 @@ namespace Sango.ScenarioMaker
                     {
                         Corps corps = new Corps { Id = -1, number = 1 };
                         scenario.Add(corps);
+                        DocumentChanged?.Invoke(scenario);
                         selectedCorpsId = corps.Id;
                         Sango.Log.Info($"添加军团: ID={corps.Id}");
                     }
@@ -383,6 +385,7 @@ namespace Sango.ScenarioMaker
                             city.CityLevelType = scenario.CommonData.CityLevelTypes.Get(1);
                         }
                         scenario.Add(city);
+                        DocumentChanged?.Invoke(scenario);
                         selectedCityId = city.Id;
                         Sango.Log.Info($"添加城池: {city.Name}");
                     }
@@ -404,6 +407,7 @@ namespace Sango.ScenarioMaker
                         if (person != null)
                         {
                             scenario.Remove(person);
+                            DocumentChanged?.Invoke(scenario);
                             selectedPersonId = 0;
                             Sango.Log.Info($"删除武将: {person.Name}");
                         }
@@ -415,6 +419,7 @@ namespace Sango.ScenarioMaker
                         if (force != null)
                         {
                             scenario.Remove(force);
+                            DocumentChanged?.Invoke(scenario);
                             selectedForceId = 0;
                             Sango.Log.Info($"删除势力: ID={force.Id}");
                         }
@@ -426,6 +431,7 @@ namespace Sango.ScenarioMaker
                         if (corps != null)
                         {
                             scenario.Remove(corps);
+                            DocumentChanged?.Invoke(scenario);
                             selectedCorpsId = 0;
                             Sango.Log.Info($"删除军团: ID={corps.Id}");
                         }
@@ -437,6 +443,7 @@ namespace Sango.ScenarioMaker
                         if (city != null)
                         {
                             scenario.Remove(city);
+                            DocumentChanged?.Invoke(scenario);
                             selectedCityId = 0;
                             Sango.Log.Info($"删除城池: {city.Name}");
                         }

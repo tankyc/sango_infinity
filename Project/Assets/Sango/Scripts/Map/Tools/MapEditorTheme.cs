@@ -1,32 +1,29 @@
 using UnityEngine;
-using Box = UnityEngine.Rect;
 
 namespace Sango.Tools
 {
-    // Own all runtime UI textures. No writes to the shared skin or imported assets.
+    // Only needed when a legacy floating inspector is actually opened.
     internal sealed class MapEditorTheme : System.IDisposable
     {
-        internal static readonly Color Ink = new Color32(17, 30, 35, 255);
-        internal static readonly Color Panel = new Color32(24, 42, 47, 255);
-        internal static readonly Color Jade = new Color32(114, 222, 195, 255);
-        internal static readonly Color Gold = new Color32(242, 200, 127, 255);
-        internal static readonly Color Text = new Color32(236, 241, 232, 255);
-        internal static readonly Color Muted = new Color32(165, 192, 190, 255);
+        internal static Color Ink => StudioUI.Ink;
+        internal static Color Gold => StudioUI.Gold;
+        internal static Color Jade => StudioUI.Jade;
+        internal static Color Muted => StudioUI.Muted;
+        static Color Text => StudioUI.Paper;
         internal readonly GUISkin Skin;
-        internal readonly GUIStyle Title, Section, Hint, Caption, Button, Chosen, Hero, Mark;
+        internal readonly GUIStyle Section;
         readonly Texture2D normal, hover, selected, dark, thumb;
-        Texture2D contours;
 
         internal MapEditorTheme()
         {
             Skin = UnityEngine.Object.Instantiate(GUI.skin);
             var source = Resources.Load<GUISkin>("GUISkin/MapEditor");
             if (source && source.font) Skin.font = source.font;
-            normal = Fill(new Color32(44, 68, 72, 255));
-            hover = Fill(new Color32(58, 97, 97, 255));
+            normal = Fill(StudioUI.Control);
+            hover = Fill(StudioUI.Line);
             selected = Fill(Jade);
             dark = Fill(Ink);
-            thumb = Fill(new Color32(104, 150, 146, 255));
+            thumb = Fill(StudioUI.Muted);
             Skin.label.fontSize = 15;
             Skin.label.normal.textColor = Text;
             Skin.label.wordWrap = true;
@@ -51,16 +48,7 @@ namespace Sango.Tools
             Skin.verticalScrollbar.fixedWidth = 20;
             Skin.verticalScrollbarThumb.fixedWidth = 20;
             Skin.verticalScrollbarThumb.normal.background = thumb;
-            Button = new GUIStyle(Skin.button) { fixedHeight = 0 };
-            Chosen = new GUIStyle(Button) { fontStyle = FontStyle.Bold };
-            Chosen.normal.background = Chosen.hover.background = selected;
-            Chosen.normal.textColor = Chosen.hover.textColor = Ink;
-            Title = Label(19, Text, true);
             Section = Label(16, Gold, true);
-            Hint = Label(14, Muted, false);
-            Caption = Label(15, Text, false);
-            Hero = Label(30, Text, true);
-            Mark = Label(13, Jade, true);
         }
 
         static void Style(GUIStyle style, Texture2D background, Color text)
@@ -95,37 +83,8 @@ namespace Sango.Tools
             return texture;
         }
 
-        // A small procedural contour plate for the empty workspace only.
-        internal void DrawContours(Box area)
-        {
-            if (!contours)
-            {
-                const int width = 512, height = 256;
-                contours = new Texture2D(width, height, TextureFormat.RGBA32, false);
-                var pixels = contours.GetPixelData<Color32>(0);
-                for (int y = 0; y < height; ++y)
-                    for (int x = 0; x < width; ++x)
-                    {
-                        float z = Mathf.PerlinNoise(x * .009f, y * .009f) * 15 +
-                                  Mathf.PerlinNoise(x * .024f, y * .024f) * 2;
-                        float band = Mathf.Abs(Mathf.Repeat(z, 1) - .5f);
-                        pixels[y * width + x] = Color.Lerp(Ink, new Color32(43, 79, 79, 255),
-                            Mathf.Clamp01((.12f - band) * 7) + z * .012f);
-                    }
-                contours.Apply(false, true);
-            }
-            GUI.DrawTexture(area, contours, ScaleMode.ScaleAndCrop);
-        }
-
-        internal void ReleaseContours()
-        {
-            if (contours) UnityEngine.Object.Destroy(contours);
-            contours = null;
-        }
-
         public void Dispose()
         {
-            ReleaseContours();
             UnityEngine.Object.Destroy(Skin);
             UnityEngine.Object.Destroy(normal);
             UnityEngine.Object.Destroy(hover);

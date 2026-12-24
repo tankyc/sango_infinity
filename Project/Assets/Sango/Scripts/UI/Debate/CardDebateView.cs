@@ -1240,7 +1240,12 @@ namespace Sango.Core.Debate
                 if (winType == (int)DebateWinType.DebateWinType_PushOn)
                     San11Sound.Play(171); // 51AF60, slot 17
                 Present(winner, Cue.Win, 1.4f);
-                Present(1 - winner, winType == (int)DebateWinType.DebateWinType_HaveMercy ? Cue.Lose : Cue.Fall, 1.4f);
+                Present(1 - winner, (DebateWinType)winType switch
+                {
+                    DebateWinType.DebateWinType_HaveMercy => Cue.Lose,
+                    DebateWinType.DebateWinType_PushOn => Cue.PushFall,
+                    _ => Cue.Fall
+                }, 1.4f);
             }
 
             // 先只说收场对白。胜负大字与「退出」按钮**等对白播完**才亮（见 UpdateResultReveal）——
@@ -1907,7 +1912,7 @@ namespace Sango.Core.Debate
                     continue;
                 }
 
-                // 「再考」这一合用过就不能再用（对应 C++ can_rethink_）：
+                // 「再考」这一合用过就不能再用：
                 // 不禁用的话玩家可以反复点它，出牌 → 重抽 → 再出牌，回合永远走不完。
                 bool usable = hasCard && (card != (int)DebateCard.DebateCard_Rethink || debate.CanRethink(team));
 

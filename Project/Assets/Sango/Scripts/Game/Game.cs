@@ -105,6 +105,7 @@ namespace Sango.Core
             if (shutdown) return;
             shutdown = true;
             inited = false;
+            SeasonTransition.Cancel();
             //MapRender.Instance.Clear();
             Sango.Log.Info("游戏关闭");
 
@@ -230,6 +231,12 @@ namespace Sango.Core
             Lua.Tick();
 
             if (!inited) return;
+
+            if (SeasonTransition.Tick())
+            {
+                GameMedia.Instance.Update();
+                return;
+            }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             // F7：开发期快速开关剧本测试模式

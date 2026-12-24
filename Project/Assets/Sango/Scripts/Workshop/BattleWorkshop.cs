@@ -30,14 +30,16 @@ namespace Sango.UI
         int selection = -1, action, frameIndex, page;
         bool playing, loop = true, rules, recovered;
         float age, speed = 1;
-        float Duration => Tactics ? Score.duration : Unit.mesh ? (actor?.Model?.Duration(Motion.animation) ?? 2f)
-            : Motion.frames.Length == 0 ? 2f : (float)Motion.frames.Length / Motion.directions / Motion.fps;
+        float Duration => Tactics ? Score.duration : ShowingMap ? (MapActor?.Duration(action) ?? 2f)
+            : Unit.mesh ? (actor?.Model?.Duration(Motion.animation) ?? 2f)
+            : Unit.Playback(action).Duration;
         int opponent = 3;
         EffectEditor editingEffect;
         int effectKey = -1;
         bool effectPending;
-        static readonly string[] Actions = { "待机", "行军", "攻击", "受击" };
-        static readonly string[] Lanes = { "我方", "对方", "特效", "音效", "字幕", "震屏", "结算" };
+        static readonly string[] Actions = { "待机", "行军", "近战", "受击", "远程" };
+        static readonly int[] ActionOrder = { 0, 1, 2, 4, 3 };
+        static readonly string[] Lanes = { "我方", "对方", "特效", "音效", "字幕", "震屏", "命中" };
         static readonly string[] Anchors = { "我方", "对方", "飞向对方" };
         static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
         static string F(float n) => n.ToString("0.###", Invariant);
@@ -69,7 +71,12 @@ namespace Sango.UI
                 e.Open(tactics, tactics ? e.SkillIds().FirstOrDefault() : e.Types().FirstOrDefault());
                 return e;
             }
-            catch { San11Renderer.Free(root); instance = null; throw; }
+            catch
+            {
+                if (instance) instance.Close();
+                else San11Renderer.Free(root);
+                throw;
+            }
         }
 
         int[] Types() => common.TroopTypes.objects.Keys.Where(k => k > 0).OrderBy(k => k).ToArray();
@@ -126,6 +133,7 @@ namespace Sango.UI
                 Skill = draft;
                 Unit = null;
                 opponent = Types().FirstOrDefault(k => k != draft.troop);
+                if (opponent == 0) opponent = draft.troop;
             }
             else
             {
@@ -137,6 +145,7 @@ namespace Sango.UI
                 Skill = null;
             }
             recovered = broken;
+            compare = !tactics && !Unit.enabled;
             Dismiss();
             undo.Clear();
             redo.Clear();
@@ -149,7 +158,7 @@ namespace Sango.UI
             orbit = tactics ? 0 : 25;
             playing = !tactics;
             saved = Snapshot();
-            Status(tactics ? "拖动片段调整时间，点击轨道名添加片段。预览不结算伤害。" : "为待机动作导入序列帧，或切换到模型模式。拖动舞台旋转视角。");
+            Status(tactics ? "点轨道名添加片段，拖动调整时机。完整预演会播放音效、命中提示和模拟结算。" : "拖动舞台旋转视角，滚轮缩放。导入序列帧或 GLB 后可与游戏兵模对照。");
             ReloadStage();
             Build();
             if (broken) Status("作品损坏，已载入默认草稿。保存时会在原目录备份损坏文件（.bak）。", true);
@@ -158,11 +167,17 @@ namespace Sango.UI
         void Change(Action mutate, bool reload = false)
         {
             string before = Snapshot();
+            bool wasEnabled = !Tactics && Unit.enabled;
             try
             {
                 mutate();
                 if (Tactics) Skill.Validate();
                 else Unit.Validate(Unit.type, false);
+                if (!Tactics)
+                {
+                    compare = wasEnabled != Unit.enabled && !Unit.enabled;
+                    if (compare && actor != null && MapActor == null) MapActor = GameModel(Unit.type);
+                }
                 if (reload) ReloadStage(true);
                 if (!Tactics) actor?.CheckFormation();
                 Remember(before);
@@ -179,6 +194,7 @@ namespace Sango.UI
         void Remember(string before)
         {
             if (before == Snapshot()) return;
+            if (Tactics) ResetPreview();
             undo.Add(before);
             if (undo.Count > 30) undo.RemoveAt(0);
             redo.Clear();
@@ -188,6 +204,7 @@ namespace Sango.UI
         {
             if (Tactics) Skill = JsonConvert.DeserializeObject<BattleSkill>(text);
             else Unit = JsonConvert.DeserializeObject<UnitDesign>(text);
+            compare = !Tactics && !Unit.enabled;
             age = 0;
             frameIndex = 0;
             ReloadStage();
@@ -212,8 +229,8 @@ namespace Sango.UI
                 foreach (var c in Score.cues)
                 {
                     if (c.kind == CueKind.Effect) Require(effects.Get(c.effect) != null, effects.Error);
-                    if (c.kind == CueKind.Sound && GameMedia.Instance.MediaData.Count > 0)
-                        Require(GameMedia.Instance.MediaData.ContainsKey(c.sound), $"音效 {c.sound} 不存在");
+                    if (c.kind == CueKind.Sound && (c.originalSound || GameMedia.Instance.MediaData.Count > 0))
+                        Require(IsSound(c.sound, c.originalSound), $"音效 {c.sound} 不存在或不是音效资源");
                 }
                 WorkshopData.Save(SkillFile(Skill.id), Skill, recovered);
             }
@@ -311,19 +328,29 @@ namespace Sango.UI
                 pending.Add(key, b);
                 ordered.Add(key);
             }
+            ApplyImport(pending, () =>
+            {
+                if (model)
+                {
+                    Unit.model = ordered[0];
+                    Unit.mesh = true;
+                    foreach (var m in Unit.motions) m.animation = -1;
+                }
+                else if (texture) Unit.texture = ordered[0];
+                else Motion.SetFrames(ordered.ToArray(), null, append);
+            });
+            Status(model ? $"模型已载入 · {actor.Model.Vertices} 顶点 · {actor.Model.Names.Count} 个动作" :
+                texture ? "已替换基础色贴图" : $"已按文件名数字顺序导入 {paths.Length} 帧");
+        }
+
+        void ApplyImport(Dictionary<string, byte[]> pending, Action apply)
+        {
             foreach (var p in pending) imports.Add(p.Key, p.Value);
             try
             {
                 Change(() =>
                 {
-                    if (model)
-                    {
-                        Unit.model = pending.Keys.First();
-                        Unit.mesh = true;
-                        foreach (var m in Unit.motions) m.animation = -1;
-                    }
-                    else if (texture) Unit.texture = pending.Keys.First();
-                    else Motion.frames = (append ? Motion.frames : Array.Empty<string>()).Concat(ordered).ToArray();
+                    apply();
                     age = frameIndex = 0;
                 }, true);
             }
@@ -333,29 +360,33 @@ namespace Sango.UI
                 throw;
             }
             playing = true;
-            Status(model ? $"模型已载入 · {actor.Model.Vertices} 顶点 · {actor.Model.Names.Count} 个动作" :
-                texture ? "已替换基础色贴图" : $"已按文件名数字顺序导入 {paths.Length} 帧");
         }
 
-        void Browse(bool model = false, bool texture = false, bool append = false)
+        void Browse(bool model = false, bool texture = false, bool append = false, bool atlas = false)
         {
             playing = false;
+            void SelectedFiles(string[] paths)
+            {
+                if (paths == null || paths.Length == 0 || string.IsNullOrWhiteSpace(paths[0])) return;
+                if (atlas) ShowAtlas(paths[0]);
+                else Import(paths, model, texture, append);
+            }
 #if UNITY_EDITOR_WIN || (UNITY_STANDALONE_WIN && !UNITY_EDITOR)
-            var paths = WindowDialog.OpenFileDialog(model ? "选择 Blender 导出的 GLB" : texture ? "选择模型贴图" : "选择序列帧（可多选）",
-                model ? "glTF 2.0|*.glb;*.blg" : "图片|*.png;*.jpg;*.jpeg", !model && !texture);
-            Import(paths, model, texture, append);
+            var paths = WindowDialog.OpenFileDialog(model ? "选择 Blender 导出的 GLB" : texture ? "选择模型贴图" : atlas ? "选择图集" : "选择序列帧（可多选）",
+                model ? "glTF 2.0|*.glb;*.blg" : "图片|*.png;*.jpg;*.jpeg", !model && !texture && !atlas);
+            SelectedFiles(paths);
 #elif UNITY_EDITOR
-            if (!model && !texture)
+            if (!model && !texture && !atlas)
             {
                 string dir = UnityEditor.EditorUtility.OpenFolderPanel("序列帧文件夹", "", "");
                 if (!string.IsNullOrEmpty(dir)) Folder(dir, append);
                 return;
             }
             var path = UnityEditor.EditorUtility.OpenFilePanel("选择素材", "", model ? "glb,blg" : "png,jpg,jpeg");
-            if (!string.IsNullOrEmpty(path)) Import(new[] {path}, model, texture, append);
+            SelectedFiles(new[] {path});
 #else
             if (model) InputBox("GLB 文件路径", "", path => Import(new[] {path}, true, false, false));
-            else NativeImagePicker.PickImage(path => { if (this) Safe(() => Import(new[] {path}, false, texture, append)); },
+            else NativeImagePicker.PickImage(path => { if (this) Safe(() => SelectedFiles(new[] {path})); },
                 null, error => { if (this) Status(error, true); });
 #endif
         }
@@ -388,35 +419,60 @@ namespace Sango.UI
                 return;
             }
             if (Input.GetKeyDown(KeyCode.Escape)) { if (modal) Dismiss(); else Exit(); return; }
+            atlasTick?.Invoke();
             if (!modal && Input.GetKeyDown(KeyCode.Space)) Toggle();
-            if (playing && !modal)
-            {
-                float next = age + Time.unscaledDeltaTime * speed;
-                if (Tactics)
-                    foreach (var c in Score.cues)
-                        if (c.kind == CueKind.Sound && (age == 0 || c.time > age) && c.time <= next)
-                            GameMedia.Instance.PlaySfx(c.sound);
-                age = Mathf.Min(next, Duration);
-                if (age >= Duration)
-                {
-                    if (loop) age = 0;
-                    else playing = false;
-                }
-            }
+            if (playing && !modal) AdvancePreview(Time.unscaledDeltaTime * speed);
             DrawStage();
             UpdateClock();
         }
 
+        internal void AdvancePreview(float delta)
+        {
+            float next = age + delta;
+            age = Mathf.Min(next, Duration);
+            preview?.Advance(age, null, previewSound);
+            if (age < Duration) return;
+            if (!loop) { playing = false; return; }
+            age = (next - Duration) % Duration;
+            preview?.Seek(0);
+            preview?.Advance(age, null, previewSound);
+        }
+
+        void ReplayPerformance()
+        {
+            age = 0;
+            loop = false;
+            playing = true;
+            ResetPreview();
+            Build();
+        }
+
         void Toggle()
         {
-            if (age >= Duration) age = 0;
+            if (age >= Duration) { age = 0; SeekPreview(0); }
             playing = !playing;
         }
 
-        void Exit() => Confirm(() => { instance = null; gameObject.SetActive(false); San11Renderer.Free(gameObject); });
-        void OnDestroy()
+        void Exit() => Confirm(Close);
+
+        // The stage camera is outside the canvas. EditMode can destroy the canvas
+        // without invoking OnDestroy, so release both through the same close path.
+        internal void Close()
         {
+            gameObject.SetActive(false);
+            ReleaseResources();
+            San11Renderer.Free(gameObject);
+        }
+
+        void OnDestroy() => ReleaseResources();
+
+        bool released;
+        void ReleaseResources()
+        {
+            if (released) return;
+            released = true;
             if (instance == this) instance = null;
+            ReleaseAtlas();
             ReleaseStage();
         }
     }

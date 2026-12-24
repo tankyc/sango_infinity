@@ -7,7 +7,7 @@ namespace Sango.Core.San11
         Spirit, Guard, WeakPoint, Peerless, Hidden, Feint, Shout, Ignore, Compose, Agitate, Rethink, Rage, Draw,
         Topic, StrongTopic, Counter, HeavyHit, Dismissed, Provoked, Fall, Push, Mercy,
         StrikeA, StrikeB, StrikeC, StrikeD, StrikeE, Block, HighBlock, Knockdown, Speak,
-        HiddenHit, FeintHit, Count }
+        HiddenHit, FeintHit, PushFall, Count }
 
     // 517AB0 indexes 8B4F20 by action, relative height and angerTimer.
     // 51C0C0 skips an unavailable command. Keep the idle pose for that case.
@@ -21,7 +21,7 @@ namespace Sango.Core.San11
                 Cue.Shout or Cue.Ftk => 5, Cue.Counter => 6, Cue.Compose or Cue.Rage => 7,
                 Cue.Agitate or Cue.Mercy => 8, Cue.Ignore or Cue.Rethink => 9,
                 Cue.Hit => 10, Cue.HeavyHit => 11, Cue.Dismissed => 12, Cue.Provoked => 13,
-                Cue.Enter or Cue.Speak => 14, Cue.Push => 15, Cue.Win => 16, Cue.Lose => 18, Cue.Fall => 20,
+                Cue.Enter or Cue.Speak => 14, Cue.Push => 15, Cue.Win => 16, Cue.Lose => 18, Cue.Fall or Cue.PushFall => 20,
                 _ => 0
             };
             int column = angry ? 3 : relation < 0 ? 1 : relation > 0 ? 2 : 0;

@@ -187,7 +187,7 @@ namespace Sango.Core.San11
             Cue.Shout or Cue.Ftk => 160,
             Cue.Topic or Cue.StrongTopic when angry => 160, // 5195C0
             Cue.HeavyHit => 161,
-            Cue.Fall or Cue.Lose => 163,
+            Cue.Fall or Cue.PushFall or Cue.Lose => 163,
             Cue.Counter => 164,
             Cue.Provoked => 166,
             Cue.Rethink => 168,

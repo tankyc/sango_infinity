@@ -398,22 +398,24 @@ namespace Sango.Tests.EditMode
             }
         }
 
-        [Test]
-        public void DuelEffectsRenderFromMountedPackAndRejectChangedEntries()
+        [TestCase(true)]
+        [TestCase(false)]
+        public void StageEffectsRenderFromMountedPackAndRejectChangedEntries(bool duel)
         {
             if (archive == null) Assert.Ignore("Requires Assets/san11pkres.bin");
             using var source = new San11Archive(archive);
-            var bank = new San11Effects(source,true,CancellationToken.None);
+            var bank = new San11Effects(source,duel,CancellationToken.None);
             using var fx = new San11DuelEffects(bank);
-            using var renderer = new San11Renderer(true,512);
-            var camera = new San11Camera(source,true);
+            using var renderer = new San11Renderer(duel,512);
+            var camera = new San11Camera(source,duel);
             var vp = camera.Sample(0,2,renderer.StageCamera);
+            var ids = duel ? new[] {186,192,193,194,195,196,200,202,203,204,217} : new[] {220,226,232,238,240,241};
             var material = new Material(Resources.Load<Shader>("San11Performance"));
             try
             {
                 using var cmd = new UnityEngine.Rendering.CommandBuffer();
                 using var bursts = new San11Bursts(bank,material);
-                foreach (int id in new[] {186,193,194,195,196,200,202,203,204})
+                foreach (int id in ids)
                 {
                     Assert.IsTrue(fx.Append(id,.1f,Vector3.zero,Quaternion.identity,Quaternion.identity,out var done),$"effect {id}");
                     Assert.IsFalse(done);
@@ -431,10 +433,158 @@ namespace Sango.Tests.EditMode
                 }
             }
             finally { UnityEngine.Object.DestroyImmediate(material); }
-            var entry = bank.Entries[204];
-            bank.Entries[204] = (entry.length,entry.tag ^ 1u);
+            foreach (int id in ids)
+            {
+                var entry = bank.Entries[id];
+                bank.Entries[id] = (entry.length,entry.tag ^ 1u);
+            }
             using var mod = new San11DuelEffects(bank);
-            Assert.IsFalse(mod.Append(204,.1f,Vector3.zero,Quaternion.identity,Quaternion.identity,out _));
+            foreach (int id in ids)
+                Assert.IsFalse(mod.Append(id,.1f,Vector3.zero,Quaternion.identity,Quaternion.identity,out _));
+        }
+
+        [Test]
+        public void HoofContactsTrackTheGroundAtDifferentFrameRates()
+        {
+            if (archive == null) Assert.Ignore("Requires Assets/san11pkres.bin");
+            using var source = new San11Archive(archive);
+            var bank = new San11Effects(source,true,CancellationToken.None);
+            using var renderer = new San11Renderer(true,768);
+            var camera = new San11Camera(source,true);
+            var vp = camera.Sample(0,2,renderer.StageCamera);
+            var material = new Material(Resources.Load<Shader>("San11Performance"));
+            using var cmd = new UnityEngine.Rendering.CommandBuffer();
+            try
+            {
+                Color32[] Render(San11Bursts bursts,string name)
+                {
+                    cmd.Clear();
+                    cmd.SetRenderTarget(renderer.Target);
+                    cmd.ClearRenderTarget(true,true,Color.black);
+                    bursts.Draw(cmd,vp,camera,0);
+                    Graphics.ExecuteCommandBuffer(cmd);
+                    return Capture(renderer.Target,"San11-hooves-" + name);
+                }
+                var origin = camera.Target + Vector3.left * 350;
+                var facing = Quaternion.Euler(0,-90,0);
+                Vector3 travel = Vector3.right * (San11Renderer.RideSpeed/60);
+                const float end = 60.5f;
+                using var reference = new San11Bursts(bank,material);
+                foreach (int tick in new[] {4,9,20,28,35,40,51,59})
+                {
+                    int frame = tick % 31;
+                    var offset = new Vector3(frame == 4 || frame == 20 ? 20 : -20,0,frame < 20 ? 0 : -150);
+                    reference.Spawn(192,origin + facing*offset + travel*(end-tick),facing,(end-tick)/60);
+                }
+                var expected = Render(reference,"reference");
+                Assert.Greater(expected.Count(p=>p.r>10),100);
+                foreach (int fps in new[] {15,30,60,120})
+                {
+                    using var bursts = new San11Bursts(bank,material,192);
+                    for (float t=0;t<end;t+=60f/fps)
+                    {
+                        float next = Mathf.Min(t+60f/fps,end);
+                        bursts.Advance((next-t)/60,travel.x*(next-t));
+                        bursts.Hooves(t,next,0,31,origin,facing,travel);
+                        bursts.Hooves(next,next,0,31,origin,facing,travel);
+                    }
+                    var actual = Render(bursts,fps.ToString());
+                    Assert.Less(actual.Where((p,i)=>Mathf.Abs(p.r-expected[i].r)>4).Count(),25,$"{fps} fps");
+                    bursts.Spawn(204,camera.Target,Quaternion.identity,.1f);
+                    for (int rider=0;rider<6;rider++)
+                        bursts.Hooves(0,end,0,31,origin,facing,travel);
+                    bursts.ClearDust();
+                    Assert.Greater(Render(bursts,"clash"+fps).Count(p=>p.b>10),100);
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(material); }
+        }
+
+        [TestCase(0,false,false)]
+        [TestCase(1,true,false)]
+        [TestCase(0,true,true)]
+        [TestCase(1,false,true)]
+        public void DebatePlatformEffectsFollowBothLevelsAndRespectTheResult(int loser,bool angry,bool pursue)
+        {
+            if (archive == null) Assert.Ignore("Requires Assets/san11pkres.bin");
+            using var stage = new San11Renderer(false,1024);
+            var scene = new San11Scenery(archive,false,CancellationToken.None);
+            stage.Install(scene);
+            for (int side=0;side<2;side++)
+            {
+                var look = new Look(library.PersonLibrary.Get(side==0 ? 290 : 246),false,side);
+                stage.Set(side,new San11Actor(archive,look,false,side,CancellationToken.None));
+            }
+            string name = $"San11-platform-{loser}-{(pursue ? "push" : "fall")}-";
+            int winner = 1-loser;
+            stage.Level(loser,0);
+            stage.Level(winner,750,angry);
+            stage.Draw(.15f);
+            int moving = angry ? 240 : 226, burst = angry ? 241 : 232;
+            Assert.IsTrue(stage.HasEffect(moving));
+            Capture(stage.Target,name+"descent");
+            stage.Draw(.30f);
+            Assert.AreEqual(-200,scene.Camera.Height[winner],.01f);
+            Assert.AreEqual(-300,scene.Camera.Height[loser],.01f);
+            Assert.IsTrue(stage.HasEffect(moving));
+            Capture(stage.Target,name+"ledge");
+            stage.Play(winner,Cue.Win,1.4f);
+            stage.Play(loser,pursue ? Cue.PushFall : Cue.Fall,1.4f);
+            stage.Draw(.2f);
+            Assert.IsFalse(stage.HasEffect(burst));
+            stage.Draw(.35f);
+            Assert.IsFalse(stage.HasEffect(moving));
+            Assert.AreEqual(pursue,stage.HasEffect(238));
+            Assert.AreEqual(pursue,stage.HasEffect(220));
+            Assert.AreEqual(!pursue,stage.HasEffect(burst));
+            if (pursue)
+            {
+                Capture(stage.Target,name+"lightning");
+                stage.Draw(.7f);
+            }
+            Assert.IsTrue(stage.HasEffect(burst));
+            Assert.IsFalse(stage.HasEffect(angry ? 232 : 241));
+            Assert.AreEqual(0,scene.Camera.Time);
+            Capture(stage.Target,name+"impact");
+            stage.Draw(.55f);
+            Capture(stage.Target,name+"debris");
+            stage.Draw(.55f);
+            Assert.IsFalse(stage.HasEffect(burst));
+            Capture(stage.Target,name+"broken");
+            stage.Draw(.6f);
+            stage.Draw(.2f);
+            Assert.AreEqual(.2f,scene.Camera.Time,.01f);
+            Assert.AreEqual(77+winner,scene.Camera.Slot);
+            stage.Draw(1);
+            Assert.AreEqual(-1,scene.Camera.Slot);
+        }
+
+        [Test]
+        public void DebateInstantWinDoesNotReplayLightningAndMercyKeepsThePillar()
+        {
+            if (archive == null) Assert.Ignore("Requires Assets/san11pkres.bin");
+            foreach (bool mercy in new[] {true,false})
+            {
+                using var stage = new San11Renderer(false,768);
+                var scene = new San11Scenery(archive,false,CancellationToken.None);
+                stage.Install(scene);
+                if (!mercy)
+                {
+                    stage.Play(0,Cue.Ftk,1.5f);
+                    stage.Draw(.2f);
+                    Assert.IsTrue(stage.HasEffect(238));
+                    stage.Draw(2);
+                    Assert.IsFalse(stage.HasEffect(238));
+                }
+                stage.Play(0,Cue.Win,1.4f);
+                stage.Play(1,mercy ? Cue.Lose : Cue.Fall,1.4f);
+                stage.Draw(.2f);
+                Assert.IsFalse(stage.HasEffect(238) || stage.HasEffect(220));
+                Assert.AreEqual(!mercy,stage.HasEffect(232));
+                var pillar = scene.Layers.First(l=>l.id==1736).pose;
+                stage.Draw(3.5f);
+                Assert.AreEqual(mercy,pillar.World[4].m13 > -1000);
+            }
         }
 
         [Test]
@@ -502,6 +652,7 @@ namespace Sango.Tests.EditMode
             var scene = new San11Scenery(archive,duel,CancellationToken.None,field);
             Assert.AreEqual(duel ? new[]{4,3,5}[field] : 9,scene.Layers.Select(l=>l.id).Distinct().Count());
             Assert.AreEqual(duel ? 33 : 24,scene.Effects.Definitions.Count);
+            Assert.AreEqual(duel ? (field == 0 ? 217 : 192) : 0,scene.HoofEffect);
             Assert.IsTrue(scene.Effects.Definitions.All(p => p.Value.Count > 0));
             if (duel) Assert.IsTrue(scene.Effects.Definitions[197].Any(l => l.Type==6));
             var camera = scene.Camera;
@@ -531,10 +682,44 @@ namespace Sango.Tests.EditMode
             var idle = Capture(renderer.Target,"San11-field"+field);
             if (duel)
             {
+                (int left,int right) DustPixels(string shot)
+                {
+                    Assert.IsTrue(renderer.HasDust);
+                    var riding = Capture(renderer.Target,"San11-"+shot+field);
+                    // Clear only the dust, then draw the identical pose and camera again.
+                    renderer.Blackout(1);
+                    renderer.Blackout(0);
+                    renderer.Draw(0);
+                    Assert.IsFalse(renderer.HasDust);
+                    var clean = Capture(renderer.Target,"San11-"+shot+"-clean"+field);
+                    int left = 0, right = 0, width = renderer.Target.width;
+                    // Only compare ground pixels. Alpha-tested foliage and rider
+                    // edges in the upper half can vary between MSAA resolves.
+                    for (int i=0;i<clean.Length/2;i++)
+                    {
+                        if (Mathf.Abs(riding[i].r-clean[i].r)<=8) continue;
+                        if (i%width < width/2) left++;
+                        else right++;
+                    }
+                    return (left,right);
+                }
+                renderer.Draw(.65f);
+                var riding = DustPixels("riding");
+                Assert.Greater(riding.left+riding.right,100);
                 renderer.Play(0,Cue.Charge,3);
                 renderer.Draw(.65f);
                 Capture(renderer.Target,"San11-charge"+field);
-                renderer.Draw(2.4f);
+                renderer.Draw(1.25f);
+                var charging = DustPixels("approach");
+                Assert.Greater(charging.left,50);
+                Assert.Greater(charging.right,50);
+                renderer.Draw(1.15f);
+                Assert.IsTrue(renderer.HasDust);
+                renderer.Play(0,Cue.Draw,1);
+                renderer.Play(1,Cue.Draw,1);
+                renderer.Draw(1.1f);
+                Assert.IsFalse(renderer.HasDust,"Settled dust must expire without new hoof contacts");
+                renderer.Play(0,Cue.Enter,.1f);
             }
             else
             {
@@ -760,6 +945,7 @@ namespace Sango.Tests.EditMode
                 var root = UnityEngine.Object.Instantiate(prefab, canvas.transform, false);
                 root.SetActive(true);
                 Core.Duel.Duel battle = null;
+                DebateTestInstance debateGame = null;
                 System.Action bind;
                 Person Actor(int id)
                 {
@@ -814,7 +1000,7 @@ namespace Sango.Tests.EditMode
                 }
                 else
                 {
-                    var game = new DebateTestInstance(Actor(290), Actor(246), challengedControl: true);
+                    var game = debateGame = new DebateTestInstance(Actor(290), Actor(246), challengedControl: true);
                     game.Init();
                     var card = root.GetComponent<CardDebateView>() ?? root.AddComponent<CardDebateView>();
                     view = card;
@@ -1218,6 +1404,27 @@ namespace Sango.Tests.EditMode
                         $"busy={card.DuelIsAnimating(battle)} speech={card.DuelIsMessageBoxVisible(battle)}");
                     Assert.IsNotNull(root.transform.Find("San11 duel HUD"));
                     Assert.IsNull(root.transform.Find("San11 duel loading"));
+                }
+                else
+                {
+                    // Exercise the real window's outcome mapping, including mercy.
+                    bool mercy = width == 1024;
+                    debateGame.Param.outcome = new DebateOutcomeOverride { winnerTeam=0,winType=mercy ? 2 : 1 };
+                    debateGame.Debate.ApplyOutcomeOverride();
+                    debateGame.Debate.GetCharacter(1).hp = 0;
+                    ((CardDebateView)view).DebateClosing(debateGame.Debate);
+                    stage.Tick(.25f);
+                    camera.Render();
+                    Capture(target,$"San11-debate-sinking-{width}");
+                    stage.Tick(.75f);
+                    camera.Render();
+                    Capture(target,$"San11-debate-strike-{width}");
+                    stage.Tick(.75f);
+                    camera.Render();
+                    Capture(target,$"San11-debate-collapse-{width}");
+                    stage.Tick(.95f);
+                    if (mercy) Assert.AreEqual(-1,stage.CameraSlot);
+                    else Assert.AreEqual(75,stage.CameraSlot);
                 }
                 WithContent(false, bind);
                 CheckLayers(root.transform, duel, true);

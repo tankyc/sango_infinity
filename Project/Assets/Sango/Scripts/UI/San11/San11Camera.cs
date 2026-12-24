@@ -137,6 +137,7 @@ namespace Sango.Core.San11
         int replacementSide = -1;
         float hold;
         bool dropping;
+        internal float DropRemaining(int side) => Mathf.Abs(Height[side] + 200 * levels[side]) * (.3f/200);
 
         public San11Camera(San11Archive file, bool duel)
         {
@@ -233,9 +234,9 @@ namespace Sango.Core.San11
             }
         }
 
-        public Matrix4x4 Sample(float dt, float aspect, Camera lensCamera)
+        public Matrix4x4 Sample(float dt, float aspect, Camera lensCamera, bool showCollapse = false)
         {
-            if (!dropping) Time += dt;
+            if (!dropping && !showCollapse) Time += dt;
             if (hold > 0 && Time >= hold)
             {
                 if (next <= -2)
@@ -254,9 +255,10 @@ namespace Sango.Core.San11
             }
             // 51C2C0 / 83AD54, 300 ms per level.
             for (int i = 0; i < 2; i++) Height[i] = Mathf.MoveTowards(Height[i], -200 * levels[i], dt * (200/.3f));
-            if (dropping)
+            if (dropping || showCollapse)
             {
-                // 8B45B0, level transition wide shot.
+                // Keep the 8B45B0 wide shot through the falling debris before
+                // starting the queued winner close-up.
                 Eye = new Vector3(0,-80,2700);
                 Target = Vector3.zero;
                 Fov = 40;

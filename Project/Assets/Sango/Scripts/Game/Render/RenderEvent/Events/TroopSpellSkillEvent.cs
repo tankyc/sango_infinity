@@ -18,11 +18,12 @@ namespace Sango.Render
         /// </summary>
         public bool isAssistAttack;
         private bool isAction = false;
-        TroopCast playback;
+        readonly SkillTimelineInstance performer = new();
         private float time = 0;
 
         public void Init(SkillInstance skill, Cell spellCell, int criticalFactor)
         {
+            performer.Reset();
             this.troop = skill.master;
             this.skill = skill;
             this.spellCell = spellCell;
@@ -57,6 +58,12 @@ namespace Sango.Render
             {
                 if (isAssistAttack)
                     GameEvent.OnTroopAssistAttack?.Invoke(troop, targetTroop);
+                // The authored score owns the opening sound, caption and effects.
+                if (skill.timeline?.workshop != null)
+                {
+                    troop.Render.ShowSkill(skill, false, false);
+                    return;
+                }
                 if (!skill.IsStrategy()) Sango.Core.San11.San11Sound.DrumTower(troop);
                 if (skill.IsStrategy())
                 {
@@ -84,21 +91,19 @@ namespace Sango.Render
                 troop.Render.SetSmokeShow(true);
             }
             if (!skill.IsNormal())
-                troop.Render.ShowSkill(skill, false, false);
+                troop.Render?.ShowSkill(skill, false, false);
         }
 
         public override void Exit(Scenario scenario)
         {
             CancelPlayback();
-            GameEvent.OnSkillActionEnd?.Invoke(skill, spellCell, targetTroop, targetBuilding);
+            if (isAction) GameEvent.OnSkillActionEnd?.Invoke(skill, spellCell, targetTroop, targetBuilding);
         }
 
         // A scenario can be unloaded before the scripted attack reaches its hit frame.
         internal void CancelPlayback()
         {
-            skill?.EndPerformance();
-            playback?.Finish();
-            playback = null;
+            performer.Reset();
             if (troop != null && troop.Render != null && IsVisible())
             {
                 troop.Render.SetSmokeShow(false);
@@ -107,26 +112,26 @@ namespace Sango.Render
 
         public override bool IsVisible()
         {
-            return troop.Render.IsVisible();
+            return troop?.Render?.IsVisible() == true;
         }
 
         public override bool Update(Scenario scenario, float deltaTime)
         {
             // 放在最前面: 目标已消失时不能再走下面的分支, 否则会当场 Action() 把伤害打到空格里
-            if (IsAssistCancelled())
+            if (!isAction && IsAssistCancelled())
             {
                 Troop.LogAssist($"[{(troop == null ? "null" : troop.Name)}] 的援助取消: 目标[{(targetTroop == null ? "null" : targetTroop.Name)}]已不在场, 不播动画也不出手");
                 IsDone = true;
                 return IsDone;
             }
-            if (!IsVisible() || Input.GetMouseButtonDown(0))
+            if (Input.GetMouseButtonDown(0) || (!IsVisible() && !(isAction && !troop.IsAlive && performer.Playback?.HasTail == true)))
             {
-                Action();
+                performer.Skip(Action);
                 troop?.Render?.SetAniShow(0);
                 IsDone = true;
                 return IsDone;
             }
-            IsDone = skill.UpdateRender(spellCell, scenario, time, Action, ref playback, false);
+            IsDone = performer.Play(skill, spellCell, time, Action, false);
             time += deltaTime;
             return IsDone;
         }
@@ -135,8 +140,8 @@ namespace Sango.Render
         public void Action()
         {
             if (isAction) return;
-            skill.Action(spellCell, criticalFactor);
             isAction = true;
+            skill.ResolveAction(spellCell, criticalFactor, performer.Playback);
         }
 
     }

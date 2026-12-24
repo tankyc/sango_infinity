@@ -568,9 +568,12 @@ namespace Sango.UI
             BindAll();
         }
 
+        System.Action personUpdated;
+
         public override void OnOpen()
         {
             base.OnOpen();
+            personUpdated = null;
             editMode = PersonEditMode.Create;
             targetPerson = null;
             InitSnapshot();
@@ -586,6 +589,7 @@ namespace Sango.UI
         public override void OnOpen(params object[] objs)
         {
             base.OnOpen(objs);
+            personUpdated = objs?.Length > 1 ? objs[1] as System.Action : null;
             if (objs != null && objs.Length > 0)
             {
                 if (objs[0] is Person)
@@ -2484,6 +2488,9 @@ namespace Sango.UI
             ApplySnapshotToTarget();
             if (editMode == PersonEditMode.Person)
             {
+                var notify = personUpdated;
+                personUpdated = null;
+                notify?.Invoke();
                 Log.Info("武将编辑已保存：" + snapshot.familyName + snapshot.giveName);
                 Close();
             }
@@ -2498,6 +2505,7 @@ namespace Sango.UI
 
         private void OnBackClick()
         {
+            personUpdated = null;
             // Back();
             Close();
             if (editMode != PersonEditMode.Person)

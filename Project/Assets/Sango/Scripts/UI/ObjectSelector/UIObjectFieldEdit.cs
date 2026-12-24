@@ -54,7 +54,7 @@ namespace Sango.UI
                     {
                         if(textItem.obj is Person)
                         {
-                            Window.Instance.Open("window_create_person", textItem.obj);
+                            Window.Instance.Open("window_create_person", textItem.obj, (System.Action)uIObjectDisplayPlane.OnRefresh);
                         }
                     }
                 }

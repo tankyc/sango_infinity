@@ -36,6 +36,7 @@ namespace Sango.Core
 
             // 1) 表现层队列：必须最先清。旧剧本的事件若留在队列里，新剧本第一次 Run 会"续播"它
             //    （CurEvent 的 IsInited 已经是 true，会跳过 Enter 直接 Update 旧对象）。
+            SeasonTransition.Cancel();
             RenderEvent.Instance.Reset();
             // Reset 会直接丢掉正在播放的移动事件，不再走各自的 Exit。
             Sango.Manager.AudioManager.Instance.StopLoopSfx();

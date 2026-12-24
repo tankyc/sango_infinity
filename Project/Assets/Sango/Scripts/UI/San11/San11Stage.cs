@@ -341,10 +341,19 @@ namespace Sango.Core.San11
         public void Play(int side, Cue cue, float seconds)
         {
             if (disposed || (uint)side >= 2) return;
-            if (cue == Cue.Win || cue == Cue.Lose || cue == Cue.Fall)
+            if (cue == Cue.Win || cue == Cue.Lose || cue == Cue.Fall || cue == Cue.PushFall)
             {
                 pending.Clear();
                 contactDelay = 0;
+                // A lethal hit may still have a delayed height update. Apply it
+                // before queuing the result camera so it cannot cancel the shot.
+                if (!duel)
+                    for (int i=0;i<2;i++)
+                        if (levelDelay[i]>0)
+                        {
+                            levelDelay[i] = 0;
+                            renderer.Level(i,health[i],angry[i]);
+                        }
             }
             // Fire on delivery, never on renderer reload, portrait drawing or scheduling.
             if (duel)

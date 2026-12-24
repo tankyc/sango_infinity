@@ -152,14 +152,19 @@ namespace Sango.Core.San11
             colors[v]=colors[v+1]=colors[v+2]=colors[v+3]=new Color(1,1,1,alpha);
         }
 
-        Mesh Upload(int count)
+        void ReserveMeshes(int count)
         {
-            if (batchIndex==batches.Count)
+            while (batches.Count<count)
             {
                 var next=new Mesh { name="FX particle layer" };
                 next.MarkDynamic();
                 batches.Add(next);
             }
+        }
+
+        Mesh Upload(int count)
+        {
+            ReserveMeshes(batchIndex+1);
             var mesh=batches[batchIndex++];
             mesh.Clear();
             mesh.SetVertices(positions,0,count*4);
@@ -169,17 +174,35 @@ namespace Sango.Core.San11
             return mesh;
         }
 
+        void WorldMaterials()
+        {
+            if (alpha) return;
+            var shader=Resources.Load<Shader>("San11EffectWorld");
+            alpha=new Material(shader);
+            add=new Material(shader);
+            add.SetInt("_Dst",(int)BlendMode.One);
+        }
+
+        // Allocate off the scrub path. Single-particle layers share the immutable quad.
+        internal void PrepareWorld(int simultaneous)
+        {
+            WorldMaterials();
+            int dynamicLayers=0;
+            for (int i=0;i<images.Length;i++)
+            {
+                var layer=Design.layers[i];
+                if (!images[i] || layer.hidden) continue;
+                int samples=layer.source>=0 ? sources[layer.source].Particles?.Length ?? 1 : 1;
+                if ((layer.particles>0 ? layer.particles : samples)>1) ++dynamicLayers;
+            }
+            ReserveMeshes(Math.Min(Application.isMobilePlatform ? 192 : 512, simultaneous*dynamicLayers));
+        }
+
         internal void Draw(float age, Vector3 origin, Quaternion heading, Quaternion facing, float scale,
             CommandBuffer cmd, Matrix4x4 vp, Material stage, Camera camera = null, int layer = 0)
         {
             if (age<0) return;
-            if (cmd==null && !alpha)
-            {
-                var shader=Resources.Load<Shader>("San11EffectWorld");
-                alpha=new Material(shader);
-                add=new Material(shader);
-                add.SetInt("_Dst",(int)BlendMode.One);
-            }
+            if (cmd==null) WorldMaterials();
             // A projectile volley or many marching units can submit the same
             // edit hundreds of times. Bound draw calls per effect per frame.
             bool world=cmd==null && Application.isPlaying;

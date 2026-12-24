@@ -148,9 +148,16 @@ namespace Sango.Core.San11
             Data.Check(ValidKey(key),"特效编号");
             if (key >= 1000 || saved!=null && !saved.layers.Exists(l=>l.source>=0))
                 return new List<San11Effects.Layer>();
-            var e = Index.effects[key];
-            return San11Effects.Decode(Read(e.file,e.link,"KSEF0131"));
+            return San11Effects.Decode(Definition(key));
         }
+
+        internal Data Definition(int key)
+        {
+            var e = Index.effects[key];
+            return Read(e.file,e.link,"KSEF0131");
+        }
+
+        internal Data Atlas => atlas ??= Read("effect.wft",124,"WFTX0010");
 
         internal EffectDesign Original(int key, List<San11Effects.Layer> sources)
         {
@@ -377,8 +384,7 @@ namespace Sango.Core.San11
                 // Some templates in 69..71 point outside this atlas. Keep the
                 // index visible and editable instead of silently substituting art.
                 if (l.image>32) return null;
-                atlas ??= Read("effect.wft",124,"WFTX0010");
-                pixels=atlas.Value.Pixels(out w,out h,l.image,page!=null);
+                pixels=Atlas.Pixels(out w,out h,l.image,page!=null);
                 if (l.image==32) Scratch(pixels,key,w,h);
             }
             var texture = new Texture2D(w,h,TextureFormat.RGBA32,false) { wrapMode=TextureWrapMode.Clamp };

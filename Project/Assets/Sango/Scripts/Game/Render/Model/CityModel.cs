@@ -37,7 +37,7 @@ namespace Sango.Render.Model
             if (size == appliedSize) return;
             appliedSize = size;
             // 只缩放可见部分，保持根节点上的选择范围、地块和头顶板不变。
-            float width = size == 1 ? .79f : size == 2 ? .9f : 1f;
+            float width = size == 1 ? .835f : size == 2 ? .94f : 1f;
             var scale = new Vector3(width, size == 1 ? .87f : size == 2 ? .95f : 1f, width);
             fortress.transform.localScale = scale;
             if (flags == null) return;

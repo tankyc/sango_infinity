@@ -19,10 +19,10 @@ namespace Sango.Tools
         };
         bool showReference, showOffset, showColors, showLayerTools;
 
-        public override void OnGUI()
+        internal override void BindPanel()
         {
-            MapEditor.DrawSection("地形画笔");
-            int mode = GUILayout.SelectionGrid((int)brushType, Names, 4, GUILayout.Height(82));
+            form.Section("地形画笔");
+            int mode = form.Choices((int)brushType, Names, 4);
             if (mode != (int)brushType)
             {
                 brushType = (BrushType)mode;
@@ -38,9 +38,9 @@ namespace Sango.Tools
             else if (brushType == BrushType.Texture) DrawLayers();
             else DrawHeightPanel();
 
-            showReference = GUILayout.Toggle(showReference, showReference ? "收起参考图" : "参考图与地格显示", GUI.skin.button);
+            showReference = form.Toggle(showReference, showReference ? "收起参考图" : "参考图与地格显示");
             if (!showReference) return;
-            if (GUILayout.Button(overlayTexture ? "更换参考图" : "选择参考图"))
+            if (form.Button(overlayTexture ? "更换参考图" : "选择参考图"))
                 PickImage(image =>
                 {
                     if (overlayTexture) UnityEngine.Object.Destroy(overlayTexture);
@@ -56,25 +56,25 @@ namespace Sango.Tools
             }
             float grid = Slider("地格", gridInfoAlpha * 100, 0, 100) / 100;
             if (grid != gridInfoAlpha) Shader.SetGlobalFloat("_terrainTypeAlpha", gridInfoAlpha = grid);
-            if (GUILayout.Button(showTerrainTypes ? "隐藏地格类型" : "显示地格类型"))
+            if (form.Button(showTerrainTypes ? "隐藏地格类型" : "显示地格类型"))
             {
                 showTerrainTypes = !showTerrainTypes;
                 RefreshTypeOverlay();
             }
         }
 
-        static float Slider(string label, float value, int min, int max)
+        float Slider(string label, float value, int min, int max)
         {
             float original = Mathf.Clamp(value, min, max);
             int displayed = Mathf.RoundToInt(original);
             value = displayed;
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(label, GUILayout.Width(50), GUILayout.Height(36));
-            if (GUILayout.Button("−", GUILayout.Width(36))) value--;
-            value = Mathf.Round(GUILayout.HorizontalSlider(value, min, max));
-            if (GUILayout.Button("+", GUILayout.Width(36))) value++;
-            value = Mathf.Clamp(EditorUtility.IntField((int)value, GUILayout.Width(52), GUILayout.Height(36)), min, max);
-            GUILayout.EndHorizontal();
+            form.BeginRow();
+            form.Label(label, 50);
+            if (form.Button("−", MapEditor.TouchMode ? 44 : 36)) value--;
+            value = Mathf.Round(form.Range(value, min, max));
+            if (form.Button("+", MapEditor.TouchMode ? 44 : 36)) value++;
+            value = Mathf.Clamp(form.Integer((int)value, 52), min, max);
+            form.EndRow();
             // 不操作控件时保留真实值。否则调色面板会反复量化采样色，快捷键的微调也会被抹掉。
             return value == displayed ? original : value;
         }
@@ -87,22 +87,22 @@ namespace Sango.Tools
                 bool target = water || brushType == BrushType.PullHeight;
                 opacity = Slider(water ? "水位" : target ? "高度" : "强度", opacity, target ? 0 : 1, 255);
             }
-            showHeightText = GUILayout.Toggle(showHeightText, water ? "显示顶点水位" : "显示顶点高度", GUI.skin.button);
+            showHeightText = form.Toggle(showHeightText, water ? "显示顶点水位" : "显示顶点高度");
             if (!showHeightText) HideHeightText(0);
             if (!water)
             {
-                showOffset = GUILayout.Toggle(showOffset, showOffset ? "收起全图调整" : "全图高度调整", GUI.skin.button);
+                showOffset = form.Toggle(showOffset, showOffset ? "收起全图调整" : "全图高度调整");
                 if (showOffset)
                 {
                     heightAdd = (int)Slider("偏移", heightAdd, -255, 255);
-                    if (GUILayout.Button("应用到全部顶点") && heightAdd != 0)
+                    if (form.Button("应用到全部顶点") && heightAdd != 0)
                     {
                         editor.undoRedoManager.AddCommand(new TerrainHeightOffset(editor.map, heightAdd), true);
                         heightAdd = 0;
                     }
                 }
             }
-            if (GUILayout.Button(water ? "导出水位 BMP" : "导出高度 BMP")) ExportVertices();
+            if (form.Button(water ? "导出水位 BMP" : "导出高度 BMP")) ExportVertices();
         }
 
         void DrawPaintPanel()
@@ -110,35 +110,29 @@ namespace Sango.Tools
             brushOpacity = Slider("浓度", brushOpacity * 100, 0, 100) / 100;
             if (brushType == BrushType.BaseMap)
             {
-                brushBlendMode = GUILayout.SelectionGrid(brushBlendMode, BlendModes, 2);
-                MapEditor.DrawSection("底图颜色");
-                GUILayout.BeginHorizontal();
-                bool sampleBase = GUILayout.Button("取底图颜色");
-                bool sampleScreen = GUILayout.Button("取屏幕颜色");
-                GUILayout.EndHorizontal();
+                brushBlendMode = form.Choices(brushBlendMode, BlendModes, 2);
+                form.Section("底图颜色");
+                form.BeginRow();
+                bool sampleBase = form.Button("取底图颜色");
+                bool sampleScreen = form.Button("取屏幕颜色");
+                form.EndRow();
                 if (sampleBase || sampleScreen)
                 {
-                    GUIUtility.keyboardControl = 0;
                     RequestColorSample(sampleScreen);
                 }
                 if (editor.SamplingArmed)
-                    GUILayout.Label(sampleMode == 1 ? "在地图上松开，读取画面颜色" : "在地图上松开，读取本季底色");
-                GUILayout.BeginHorizontal();
-                for (int i = 0; i < Swatches.Length; i++)
-                {
-                    if (GUILayout.Button(GUIContent.none)) SetColor(Swatches[i]);
-                    var r = GUILayoutUtility.GetLastRect();
-                    MapEditor.Fill(new UnityEngine.Rect(r.x + 4, r.y + 4, r.width - 8, r.height - 8), Swatches[i]);
-                }
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                showColors = GUILayout.Toggle(showColors, "调色   #" + ColorUtility.ToHtmlStringRGB(brushColor), GUI.skin.button);
-                GUILayout.Label("", GUILayout.Width(48), GUILayout.Height(36));
-                MapEditor.Fill(GUILayoutUtility.GetLastRect(), brushColor);
-                GUILayout.EndHorizontal();
+                    form.Label(sampleMode == 1 ? "在地图上松开，读取画面颜色" : "在地图上松开，读取本季底色");
+                form.BeginRow();
+                foreach (var swatch in Swatches)
+                    if (form.Swatch(swatch)) SetColor(swatch);
+                form.EndRow();
+                form.BeginRow();
+                showColors = form.Toggle(showColors, "调色   #" + ColorUtility.ToHtmlStringRGB(brushColor));
+                form.Swatch(brushColor, 48);
+                form.EndRow();
                 if (showColors)
                 {
-                    colorMode = GUILayout.SelectionGrid(colorMode, ColorModes, 2);
+                    colorMode = form.Choices(colorMode, ColorModes, 2);
                     if (colorMode == 0)
                     {
                         var c = new Color(Slider("红", brushColor.r * 255, 0, 255) / 255,
@@ -162,20 +156,26 @@ namespace Sango.Tools
                     }
                 }
             }
-            else GUILayout.Label("擦除会恢复载入地图时的底色。");
+            else form.Label("擦除会恢复载入地图时的底色。");
             if (Input.touchPressureSupported)
-                pressureEnabled = GUILayout.Toggle(pressureEnabled, "按压力度控制浓度", GUI.skin.button);
-            MapEditor.DrawSection("笔触");
-            int selected = GUILayout.SelectionGrid(brushIndex, brushTexture, 4);
-            if (selected != brushIndex) Shader.SetGlobalTexture("_BrushTex", brushTexture[brushIndex = selected]);
+                pressureEnabled = form.Toggle(pressureEnabled, "按压力度控制浓度");
+            form.Section("笔触");
+            for (int i = 0; i < brushTexture.Length; i += 4)
+            {
+                form.BeginRow();
+                for (int j = i; j < i + 4 && j < brushTexture.Length; j++)
+                    if (form.Picture(brushTexture[j], 60, j == brushIndex, form.TileWidth) && j != brushIndex)
+                        Shader.SetGlobalTexture("_BrushTex", brushTexture[brushIndex = j]);
+                form.EndRow();
+            }
             int season = editor.map.curSeason;
-            MapEditor.DrawSection("本季底图");
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("导入")) PickImage(image => ReplaceCanvas(season, image));
-            if (GUILayout.Button("导出 PNG")) ExportCanvas(season);
-            if (GUILayout.Button("还原") && baseMap[season]) ReplaceCanvas(season, originals[season]);
-            GUILayout.EndHorizontal();
-            GUILayout.Label(editor.map.mapBaseColor.texture[season], GUILayout.Height(120), GUILayout.MaxWidth(270));
+            form.Section("本季底图");
+            form.BeginRow();
+            if (form.Button("导入")) PickImage(image => ReplaceCanvas(season, image));
+            if (form.Button("导出 PNG")) ExportCanvas(season);
+            if (form.Button("还原") && baseMap[season]) ReplaceCanvas(season, originals[season]);
+            form.EndRow();
+            form.Picture(editor.map.mapBaseColor.texture[season], 128, passive:true);
         }
 
         void SetColor(Color color)
@@ -236,68 +236,64 @@ namespace Sango.Tools
             int season = editor.map.curSeason;
             var data = layer.layerDatas[textureIndex];
             int first = textureIndex / 8 * 8;
+            form.Section("图层 " + (textureIndex + 1) + " / " + count);
             string name = data.GetDiffuseName(season);
-            if (name != null && name.Length > 16) name = name.Substring(0, 16) + "…";
-            MapEditor.DrawSection("图层 " + (textureIndex + 1) + " / " + count + "    " + name);
+            if (!string.IsNullOrEmpty(name))
+                form.Label(name);
             for (int i = first; i < first + 8 && i < count; i += 4)
             {
-                GUILayout.BeginHorizontal();
+                form.BeginRow();
                 for (int j = i; j < i + 4 && j < count; j++)
                 {
-                    if (GUILayout.Toggle(j == textureIndex, layer.layerDatas[j].GetDiffuse(season), GUI.skin.button,
-                        GUILayout.Height(56), GUILayout.Width(60)))
-                        textureIndex = j;
-                    if (Event.current.type == EventType.ContextClick && GUILayoutUtility.GetLastRect().Contains(Event.current.mousePosition))
-                    {
-                        Event.current.Use();
-                        ImportLayer(season, layer.layerDatas[j]);
-                    }
+                    if (!form.Picture(layer.layerDatas[j].GetDiffuse(season), 62, j == textureIndex, form.TileWidth)) continue;
+                    if (form.RightClick) ImportLayer(season, layer.layerDatas[j]);
+                    else textureIndex = j;
                 }
-                GUILayout.EndHorizontal();
+                form.EndRow();
             }
             if (count > 8)
             {
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("上一页") && first > 0) textureIndex = first - 8;
-                if (GUILayout.Button("下一页") && first + 8 < count) textureIndex = first + 8;
-                GUILayout.EndHorizontal();
+                form.BeginRow();
+                if (form.Button("上一页") && first > 0) textureIndex = first - 8;
+                if (form.Button("下一页") && first + 8 < count) textureIndex = first + 8;
+                form.EndRow();
             }
             data = layer.layerDatas[textureIndex];
-            showLayerTools = GUILayout.Toggle(showLayerTools, "图层设置", GUI.skin.button);
+            showLayerTools = form.Toggle(showLayerTools, "图层设置");
             if (!showLayerTools) return;
-            GUILayout.Label(data.GetDiffuse(season), GUILayout.Height(98), GUILayout.MaxWidth(260));
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(data.isWaterLayer ? "水面缩放" : "缩放", GUILayout.Width(72));
-            var scale = new Vector2(EditorUtility.FloatField(data.textureScale.x, GUILayout.Width(80)),
-                EditorUtility.FloatField(data.textureScale.y, GUILayout.Width(80)));
-            GUILayout.EndHorizontal();
+            form.Picture(data.GetDiffuse(season), 106, passive:true);
+            form.BeginRow();
+            form.Label(data.isWaterLayer ? "水面缩放" : "缩放", 72);
+            var scale = new Vector2(form.Decimal(data.textureScale.x, 80),
+                form.Decimal(data.textureScale.y, 80));
+            form.EndRow();
             if (scale != data.textureScale && !float.IsNaN(scale.sqrMagnitude) && !float.IsInfinity(scale.sqrMagnitude))
             {
                 data.UpdateTextureScale(scale);
                 editor.map.mapTerrain.RefreshScale(textureIndex);
                 editor.autoSave.MarkDirty();
             }
-            GUILayout.BeginHorizontal();
-            bool enabled = GUI.enabled;
-            GUI.enabled = enabled && count < 256;
-            if (GUILayout.Button("新增图层")) ImportLayer(season, null);
-            GUI.enabled = enabled;
-            if (GUILayout.Button("替换贴图")) ImportLayer(season, data);
-            GUILayout.EndHorizontal();
+            form.BeginRow();
+            bool enabled = form.Enabled;
+            form.Enabled = enabled && count < 256;
+            if (form.Button("新增图层")) ImportLayer(season, null);
+            form.Enabled = enabled;
+            if (form.Button("替换贴图")) ImportLayer(season, data);
+            form.EndRow();
             if (!MapEditor.TouchMode)
             {
-                GUILayout.BeginHorizontal();
-                GUI.enabled = enabled && count < 256;
-                if (GUILayout.Button("批量新增")) ImportMany(season, true);
-                GUI.enabled = enabled;
-                if (GUILayout.Button("从首层覆盖")) ImportMany(season, false);
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("批量 4800-0")) ImportFolder(0);
-                if (GUILayout.Button("批量 4801-1")) ImportFolder(1);
-                GUILayout.EndHorizontal();
+                form.BeginRow();
+                form.Enabled = enabled && count < 256;
+                if (form.Button("批量新增")) ImportMany(season, true);
+                form.Enabled = enabled;
+                if (form.Button("从首层覆盖")) ImportMany(season, false);
+                form.EndRow();
+                form.BeginRow();
+                if (form.Button("批量 4800-0")) ImportFolder(0);
+                if (form.Button("批量 4801-1")) ImportFolder(1);
+                form.EndRow();
             }
-            if (GUILayout.Button("导出图层 BMP")) ExportVertices();
+            if (form.Button("导出图层 BMP")) ExportVertices();
         }
 
         void ImportLayer(int season, MapLayer.LayerData target)

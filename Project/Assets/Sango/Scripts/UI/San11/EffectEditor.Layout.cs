@@ -5,13 +5,15 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using System.IO;
 
+using Studio = Sango.Tools;
+
 namespace Sango.UI
 {
     public sealed partial class EffectEditor
     {
-        static readonly Color32 Ink=new(13,23,30,255), Panel=new(23,39,48,255), Tile=new(37,58,69,255),
-            Accent=new(118,224,200,255), Gold=new(246,206,144,255), TextColor=new(233,237,229,255),
-            Muted=new(163,192,198,255), Danger=new(255,160,134,255);
+        static readonly Color32 Ink = Studio.StudioUI.Ink, Panel = Studio.StudioUI.Panel, Tile = Studio.StudioUI.Control,
+            Accent = Studio.StudioUI.Jade, Gold = Studio.StudioUI.Gold, TextColor = Studio.StudioUI.Paper,
+            Muted = Studio.StudioUI.Muted, Danger = Studio.StudioUI.Danger;
         static readonly string[] Groups={ "通用","地图","环境","平面","扩展","前台","单挑","舌战","室内","附加" };
         Font font;
         RectTransform frame,modal,controls;
@@ -79,7 +81,7 @@ namespace Sango.UI
             var r=Paint(Box(p,text,x,y,w,h),primary ? Accent : Tile,true);
             var b=r.gameObject.AddComponent<Button>();
             b.targetGraphic=r.GetComponent<Image>();
-            b.navigation=new Navigation { mode=Navigation.Mode.None };
+            Studio.StudioButtonSkin.Apply(b);
             Label(Fill(r,"Caption",4,0,4,0),text,21,primary ? Ink : TextColor);
             b.onClick.AddListener(()=>Safe(click));
             return b;
@@ -132,7 +134,7 @@ namespace Sango.UI
             var header=Paint(Fill(frame,"Header"),Panel);
             header.anchorMin=Vector2.up;
             header.offsetMin=new Vector2(0,-72);
-            Label(Box(header,"Brand",8,0,152,72),"特效编辑器",25,Gold);
+            Studio.StudioButtonSkin.Brand(Label(Box(header,"Brand",14,0,150,72),"特效编辑器",25,Gold),Studio.StudioIcon.Spark);
             title=Label(Fill(header,"Title",168,0,784,0),"",21,TextColor,TextAnchor.MiddleLeft);
             var tools=Box(header,"Tools",-772,7,772,58);
             tools.anchorMin=tools.anchorMax=Vector2.one;

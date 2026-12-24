@@ -1,121 +1,155 @@
-using System;
 using System.Collections.Generic;
+using Sango.Render;
 using UnityEngine;
 
 namespace Sango.Core
 {
-    /// <summary>
-    /// 技能时间轴实例
-    /// 负责处理具体的时间控制逻辑
-    /// </summary>
+    /// <summary>每次出手一个表演器。技能只持有配置，事件持有本次播放状态。</summary>
     public class SkillTimelineInstance
     {
-        /// <summary>
-        /// 时间轴配置
-        /// </summary>
-        private SkillTimeline _timeline;
-
-        /// <summary>
-        /// 技能实例
-        /// </summary>
-        private SkillInstance _skillInstance;
-
-        /// <summary>
-        /// 已处理的事件索引
-        /// </summary>
-        private int _lastProcessedEventIndex = -1;
+        SkillTimeline timeline;
+        SkillInstance skill;
         Workshop.BattlePerformance performance;
+        internal TroopCast Playback { get; private set; }
+        int cursor;
+        bool started, settled, soundPlayed;
+        public float Duration => timeline?.workshop?.duration ?? timeline?.duration ?? 2.5f;
 
-        /// <summary>
-        /// 时间轴总长度
-        /// </summary>
-        public float Duration => _timeline?.duration ?? 2.5f;
-
-        /// <summary>
-        /// 初始化时间轴实例
-        /// </summary>
-        /// <param name="timeline">时间轴配置</param>
-        /// <param name="skillInstance">技能实例</param>
         public void Init(SkillTimeline timeline, SkillInstance skillInstance)
         {
             Reset();
-            _timeline = timeline;
-            _skillInstance = skillInstance;
+            this.timeline = timeline;
+            skill = skillInstance;
         }
 
-        /// <summary>
-        /// 处理时间轴事件
-        /// </summary>
-        /// <param name="troop">释放技能的部队</param>
-        /// <param name="spellCell">施法目标单元格</param>
-        /// <param name="time">当前时间</param>
-        /// <returns>是否处理完成</returns>
+        // The event supplies the success/critical roll. Never roll a second time
+        // in a timeline callback, even on a skipped frame or a synchronous reset.
+        void Settle(System.Action action)
+        {
+            if (settled) return;
+            settled = true;
+            action?.Invoke();
+        }
+
+        internal void Skip(System.Action action)
+        {
+            if (performance?.Finished == true) return;
+            Release();
+            Settle(action);
+        }
+
+        internal bool Play(SkillInstance instance, Cell cell, float time, System.Action action, bool critical, bool mapVisuals = true)
+        {
+            if (!started)
+            {
+                started = true;
+                skill = instance;
+                timeline = skill.timeline;
+                var master = skill.master;
+                master.FaceTo(cell);
+                // Cache the same probability roll for area visuals and ResolveAction.
+                var cells = new List<Cell>();
+                skill.GetAttackCells(master, cell, cells, true);
+                if (timeline == null && mapVisuals)
+                {
+                    Playback = TroopCast.Begin(skill, cell, cells, critical);
+                    if (Playback != null) master.Render.SetSmokeShow(false);
+                }
+                if (timeline?.workshop == null && Playback == null)
+                {
+                    if (master.Render?.IsVisible() == true) GameMedia.Instance.PlaySfx(skill.skill.actionSound);
+                    if (timeline == null)
+                    {
+                        if (mapVisuals && master.Render?.IsEffectVisible() == true)
+                        {
+                            if (skill.IsStrategy()) San11.San11Sound.Play(San11.San11Sound.StrategyAttack((StrategyType)skill.skill.strategyType));
+                            if (master.IsPlayerControl && skill.Id is 29 or 30)
+                                San11.San11Sound.Play(skill.Id == 29 ? 121 : 120);
+                        }
+                        skill.PlaySkillVisual(master, cell, cells);
+                    }
+                }
+            }
+
+            if (timeline != null)
+                return ProcessEvents(skill.master, cell, time, action);
+
+            if (skill.skill.kind == 2)
+            {
+                // The native attack and its effects finish first. Casualty and
+                // displacement reactions require the committed result.
+                if (!settled)
+                {
+                    Playback?.AdvanceSound(time, skill.skill.actionSound);
+                    Playback?.Sample(time, Camera.main, deferReaction: true);
+                    if (time < Duration) return false;
+                    Settle(action);
+                }
+                return Playback == null || Playback.SettlementComplete(time - Duration, Camera.main);
+            }
+
+            // Normal attacks and strategies retain their original impact clocks.
+            if (mapVisuals && !soundPlayed &&
+                (skill.Id == 29 && time >= 2.15f || skill.Id == 30 && time >= 1.475f))
+            {
+                soundPlayed = true;
+                if (skill.master.Render?.IsEffectVisible() == true)
+                    San11.San11Sound.Play(skill.Id == 29 ? 85 : 81);
+            }
+            if (skill.Id is 29 or 30)
+            {
+                // 落雷 522、妖术 524 的施法与效果时间。
+                if (time > (skill.Id == 29 ? 3.82f : 3.3f)) Settle(action);
+                return time > (skill.Id == 29 ? 4.6f : 4.5f);
+            }
+            Playback?.AdvanceSound(time, skill.skill.actionSound);
+            if (time > TroopCast.Hit) Settle(action);
+            Playback?.Sample(time, Camera.main);
+            return time > Duration;
+        }
+
         public bool ProcessEvents(Troop troop, Cell spellCell, float time, System.Action action)
         {
-            if (_timeline == null || _timeline.events == null)
-                return false;
-
-            if (_timeline.workshop != null)
+            if (timeline == null) return false;
+            if (timeline.workshop != null)
             {
-                performance ??= new Workshop.BattlePerformance(_timeline.workshop);
-                performance.Play(troop, spellCell, time, action);
-                return time >= _timeline.duration;
+                if (settled) return true;
+                performance ??= new Workshop.BattlePerformance(timeline.workshop);
+                var current = performance;
+                if (current.Play(troop, spellCell, time)) Settle(action);
+                return current.Finished;
             }
 
-            // 处理事件
-            ProcessTimelineEvents(troop, spellCell, time, action);
-
-            // 检查是否完成
-            return time > _timeline.duration;
-        }
-
-        /// <summary>
-        /// 处理时间轴事件
-        /// </summary>
-        /// <param name="troop">释放技能的部队</param>
-        /// <param name="spellCell">施法目标单元格</param>
-        /// <param name="time">当前时间</param>
-        private void ProcessTimelineEvents(Troop troop, Cell spellCell, float time, System.Action action)
-        {
-            if (_timeline == null || _timeline.events == null)
-                return;
-
-            for (int i = _lastProcessedEventIndex + 1; i < _timeline.events.Count; i++)
+            // Legacy tactic scripts can contain separate damage, offset and effect
+            // events. ResolveAction already performs all three in the correct order.
+            bool tactic = skill?.skill?.kind == 2;
+            while (cursor < timeline.events.Count && timeline.events[cursor].time <= time)
             {
-                SkillTimelineEvent timelineEvent = _timeline.events[i];
-                if (time >= timelineEvent.time)
-                {
-                    ProcessTimelineEvent(troop, spellCell, timelineEvent, action);
-                    _lastProcessedEventIndex = i;
-                }
-                else
-                {
-                    break;
-                }
+                var cue = timeline.events[cursor++];
+                if (tactic && cue is SkillTimelineEvent_ExecuteDamage or SkillTimelineEvent_ExecuteOffset or SkillTimelineEvent_ExecuteEffect)
+                    continue;
+                if (cue is SkillTimelineEvent_ExecuteDamage && action != null) Settle(action);
+                else cue.Execute(skill, troop, spellCell);
             }
+            if (time < Duration) return false;
+            if (tactic) Settle(action);
+            return true;
         }
 
-        /// <summary>
-        /// 处理单个时间轴事件
-        /// </summary>
-        /// <param name="troop">释放技能的部队</param>
-        /// <param name="spellCell">施法目标单元格</param>
-        /// <param name="timelineEvent">时间轴事件</param>
-        private void ProcessTimelineEvent(Troop troop, Cell spellCell, SkillTimelineEvent timelineEvent, System.Action action)
+        void Release()
         {
-            // The queued event already owns the critical roll, miss handling and once-only guard.
-            if (timelineEvent is SkillTimelineEvent_ExecuteDamage && action != null) action();
-            else timelineEvent.Execute(_skillInstance, troop, spellCell);
-        }
-
-        /// <summary>
-        /// 重置时间轴实例
-        /// </summary>
-        public void Reset()
-        {
+            if (started) skill?.master?.Render?.SetAniShow(0);
             performance?.Dispose();
             performance = null;
-            _lastProcessedEventIndex = -1;
+            Playback?.Finish();
+            Playback = null;
+        }
+
+        public void Reset()
+        {
+            Release();
+            cursor = 0;
+            started = settled = soundPlayed = false;
         }
     }
 }

@@ -6,49 +6,6 @@ namespace Sango.EditorTools
 {
     internal sealed partial class HanCityMesh
     {
-        // 县城留出操练场。低矮的单进官署、两座粮仓和围栏与府城的台榭区分开。
-        void CountyYard()
-        {
-            float y = Highland || Frontier ? 1.9f : 1.22f;
-            Block(0,.3f,4,15.9f,y-.3f,10.3f,earth,S.Walk,.52f);
-            for (int i = 0; i < 3; i++)
-                Block(0,.3f,-3.75f+i,5.6f,(y-.3f)*(i+1)/3f,1.08f,S.Granite,S.Walk);
-            Pavilion(0,y,4,14.1f,3.22f,8.86f,South ? 4.28f : 2.93f,tile,S.Hall,true);
-            for (int s = -1; s <= 1; s += 2)
-            {
-                Ward(11.4f*s,11.55f,9.8f,5.1f,2.3f,South ? S.Thatch : tile);
-                Ward(12.44f*s,-10.55f,8.68f,5.85f,2.35f,Frontier ? S.Timber : tile);
-                Block(9.98f*s,.31f,1.42f,.46f,1.46f,12,S.Pickets,S.Timber);
-                Block(13.27f*s,.31f,-4.49f,6.98f,1.46f,.42f,S.Pickets,S.Timber);
-                // 晒场边堆粮，留直通衙署的中轴。
-                for (int i = 0; i < 3; i++)
-                {
-                    float z = i*3.25f-1.51f;
-                    Block(13.6f*s,.31f,z,3.36f,1.37f,2.78f,S.Timber,S.Planks);
-                    Roof(13.6f*s,1.79f,z,3.83f,3.08f,1.12f,S.Thatch);
-                }
-            }
-        }
-
-        // 大城的主殿之外加第二道院墙、后寝、阙楼和两侧夹道。
-        void UpperWard()
-        {
-            for (int s = -1; s <= 1; s += 2)
-            {
-                Block(9.23f*s,.32f,1.18f,.72f,4.06f,17.38f,earth,S.Granite,.17f);
-                Block(9.23f*s,4.38f,1.18f,.87f,.45f,17.57f,S.Red,S.Ridge);
-                Block(6.35f*s,.32f,-8.38f,5.85f,3.87f,.75f,earth,S.Walk);
-                Block(6.35f*s,4.19f,-8.38f,6,.48f,.91f,S.Red,S.Ridge);
-                Block(6.39f*s,.31f,-6.58f,4.53f,4.21f,4.08f,Highland ? S.Granite : earth,S.Walk,.76f);
-                if (damage == 2 && s < 0)
-                    Wreck(6.39f*s,4.52f,-6.58f,4.35f,3.96f);
-                else
-                    Pavilion(6.39f*s,4.52f,-6.58f,4.86f,2.15f,4.49f,1.72f,tile,S.Loft);
-            }
-            Block(0,.33f,9.1f,17.96f,2.48f,1.05f,earth,S.Granite);
-            Pavilion(0,2.81f,9.55f,12.52f,2.5f,3.4f,1.7f,tile,S.Hall);
-        }
-
         // 完整墙身在缺口两侧终止，断面由分段残墙、外翻的夯土和碎石组成。
         void Breach(float x, float z, float span)
         {
@@ -59,6 +16,8 @@ namespace Sango.EditorTools
                 WallSection(x+s*(gap+side)*.5f+bias*.5f,z,side-s*bias);
             x += bias;
 
+            // 按旋转后碎块的外缘约束落点，避免断墙或散石越过 40 × 45 地块。
+            float edge = turn%2==0 ? -19.98f : -22.48f;
             var random = new System.Random(741 + turn*195 + RoundToInt(x*17));
             float Rand(float min, float max) => Lerp(min,max,(float)random.NextDouble());
             // 每段前后错落，剥掉夯土墙皮后露出深色的断面。共用端点，斜视时缝隙不会透光。
@@ -92,6 +51,9 @@ namespace Sango.EditorTools
                     var tilt = Quaternion.Euler(Rand(-31,31),Rand(-44,44),Rand(-36,36));
                     Vector3 u = tilt*Vector3.right*Rand(.44f,.82f), v = tilt*Vector3.forward*Rand(.37f,.66f);
                     Vector3 top = p+tilt*Vector3.up*Rand(.31f,.86f);
+                    float shift = Max(0,edge+Abs(u.z)+Abs(v.z)-Min(p.z,top.z));
+                    p.z += shift;
+                    top.z += shift;
                     Vector3 bottom = p-Vector3.up*.56f;
                     Vector3 a1=top-u-v, b1=top+u-v, c1=top+u+v, d1=top-u+v;
                     Face(a1,d1,c1,b1,(i+j)%3 == 0 ? S.Granite : S.Walk);
@@ -111,6 +73,7 @@ namespace Sango.EditorTools
                 var center = new Vector3(px,.01f,pz);
                 var r = Quaternion.Euler(Rand(-18,18),Rand(-41,41),Rand(-32,32));
                 Vector3 u = r*Vector3.right*Rand(.38f,.85f), v = r*Vector3.forward*Rand(.31f,.59f);
+                center.z=Max(center.z,edge+Abs(u.z)+Abs(v.z));
                 Vector3 up = center+Vector3.up*Rand(.7f,1.86f);
                 Vector3 a=center-u-v, b=center+u-v, c=center+u+v, d=center-u+v;
                 Face(a,up,up,b,S.Rock);

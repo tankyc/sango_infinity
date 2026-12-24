@@ -45,7 +45,7 @@ namespace Sango.Core.San11
             {
                 stop.ThrowIfCancellationRequested();
                 Data m = archive.Read(125 + id, "KSEF0131");
-                if (duel) Entries.Add(id, (m.Length,m.EntryTag()));
+                Entries.Add(id, (m.Length,m.EntryTag()));
                 var layers = Decode(m);
                 Definitions.Add(id, layers);
                 foreach (var layer in layers)
@@ -218,8 +218,12 @@ namespace Sango.Core.San11
             public Quaternion Rotation;
             public float Age;
         }
-        readonly Burst[] active = new Burst[12];
-        int cursor;
+        // Reserve the first slots (and the procedural draw budget) for combat.
+        // Each of six mounts can have two 31-frame strides of dust in flight.
+        const int ActionSlots = 12, DustSlots = 6 * 4 * 2;
+        readonly Burst[] active;
+        readonly int hoofEffect;
+        int cursor, dustCursor;
         readonly Dictionary<int,List<San11Effects.Layer>> definitions;
         readonly Dictionary<int,Texture2D> textures = new Dictionary<int,Texture2D>();
         readonly Mesh quad;
@@ -233,10 +237,15 @@ namespace Sango.Core.San11
         readonly San11DuelEffects samples;
         readonly EffectOverrides edits = new();
 
-        public San11Bursts(San11Effects bank, Material material)
+        public San11Bursts(San11Effects bank, Material material, int hoofEffect = 0)
         {
             this.material = material;
             definitions = bank.Definitions;
+            this.hoofEffect = hoofEffect;
+            // The two stages are mutually exclusive. Give each moving platform
+            // a persistent emitter outside the ring of short-lived impacts.
+            int extra = definitions.ContainsKey(226) ? 2 : (hoofEffect == 0 ? 0 : DustSlots);
+            active = new Burst[ActionSlots + extra];
             try
             {
                 foreach (var pair in bank.Textures)
@@ -254,9 +263,9 @@ namespace Sango.Core.San11
                 quad.colors = new[] {Color.white,Color.white,Color.white,Color.white};
                 quad.triangles = new[] {0,1,2,0,2,3};
                 quad.UploadMeshData(true);
+                samples = new San11DuelEffects(bank);
                 if (definitions.TryGetValue(197,out var strips))
                 {
-                    samples = new San11DuelEffects(bank);
                     for (int side=0;side<2;side++)
                         foreach (var layer in strips)
                             if (layer.Type==6) trails.Add(new San11Trail(side,layer));
@@ -271,7 +280,49 @@ namespace Sango.Core.San11
         {
             if (!definitions.ContainsKey(id)) return;
             active[cursor] = new Burst {Id=id,Position=position,Rotation=rotation,Age=age};
-            cursor = (cursor+1)%active.Length;
+            cursor = (cursor+1)%ActionSlots;
+        }
+
+        public void TrackPlatform(int side,int id,Vector3 position,float age)
+        {
+            active[ActionSlots+side] = new Burst { Id=id, Position=position, Rotation=Quaternion.identity, Age=age };
+        }
+
+        internal bool HasDust => hoofEffect != 0 && System.Array.FindIndex(active,ActionSlots,b => b.Id != 0) >= 0;
+        internal bool HasEffect(int id)
+        {
+            foreach (var burst in active)
+                if (burst.Id == id) return true;
+            return false;
+        }
+
+        public void ClearDust()
+        {
+            System.Array.Clear(active,ActionSlots,active.Length-ActionSlots);
+            dustCursor = 0;
+        }
+
+        // 4FCE90 / 838D08 / 8387E0. Emit once on entering each contact
+        // window (4..6, 9..11, 20..22, 28..30), independent of display FPS.
+        // 505500 plays command 135 once before looping command 132.
+        public void Hooves(float from, float to, int startFrames, int loopFrames,
+            Vector3 position, Quaternion rotation, Vector3 rewindPerFrame)
+        {
+            if (hoofEffect == 0 || to <= from) return;
+            // KSEF 192 and 217 end at tick 56. Bound catch-up after a stall.
+            int first = Mathf.Max(Mathf.FloorToInt(from)+1,Mathf.FloorToInt(to)-56);
+            for (int tick=first; tick<=to; tick++)
+            {
+                int frame = tick < startFrames ? tick : (tick-startFrames) % loopFrames;
+                if (frame != 4 && frame != 9 && frame != 20 && frame != 28) continue;
+                var offset = new Vector3(frame == 4 || frame == 20 ? 20 : -20,0,frame < 20 ? 0 : -150);
+                float lag = to-tick;
+                active[ActionSlots+dustCursor] = new Burst {
+                    Id = hoofEffect, Age = lag/60, Rotation = rotation,
+                    Position = position + rotation*offset + rewindPerFrame*lag
+                };
+                dustCursor = (dustCursor+1)%DustSlots;
+            }
         }
 
         public void Weapon(int side, Matrix4x4 joint, bool swing)
@@ -282,10 +333,14 @@ namespace Sango.Core.San11
 
         // Advance existing particles before processing this frame's contact keys.
         // A newly crossed key already carries the elapsed fraction of this frame.
-        public void Advance(float dt)
+        public void Advance(float dt, float groundTravel = 0)
         {
             for (int i=0;i<active.Length;i++)
-                if (active[i].Id != 0) active[i].Age += dt;
+            {
+                if (active[i].Id == 0) continue;
+                active[i].Age += dt;
+                if (i >= ActionSlots) active[i].Position.x += groundTravel;
+            }
         }
 
         public void Draw(CommandBuffer cmd, Matrix4x4 vp, San11Camera camera, float dt)

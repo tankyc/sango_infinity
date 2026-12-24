@@ -439,11 +439,11 @@ namespace Sango.Tools
             }
         }
 
-        public override void OnGUI()
+        internal override void BindPanel()
         {
             if (editor.scenario == null) return;
-            MapEditor.DrawSection("城池与关港");
-            var mode = (CityEditorType)GUILayout.SelectionGrid((int)controlType, toolbarTitle, 3, GUILayout.Height(80));
+            form.Section("城池与关港");
+            var mode = (CityEditorType)form.Choices((int)controlType, toolbarTitle, 3);
             if (mode != controlType)
             {
                 ClosePropertyEditorWindow();
@@ -457,7 +457,7 @@ namespace Sango.Tools
             }
             if (mode == CityEditorType.Create)
             {
-                var type = (CityType)GUILayout.SelectionGrid((int)currentCityType, cityTypeNames, 3);
+                var type = (CityType)form.Choices((int)currentCityType, cityTypeNames, 3);
                 if (type != currentCityType)
                 {
                     currentCityType = type;
@@ -465,53 +465,53 @@ namespace Sango.Tools
                     ClearPreviewModel();
                     modelPage = 0;
                 }
-                MapEditor.DrawSection(selectedModelConfig == null ? "选择模型" : "待放置  " + selectedModelConfig.Name);
+                form.Section(selectedModelConfig == null ? "选择模型" : "待放置  " + selectedModelConfig.Name);
                 int last = Mathf.Max(0, (currentModelList.Count - 1) / 8);
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("上一页")) modelPage = Mathf.Max(0, modelPage - 1);
-                GUILayout.Label($"{modelPage + 1} / {last + 1}");
-                if (GUILayout.Button("下一页")) modelPage = Mathf.Min(last, modelPage + 1);
-                GUILayout.EndHorizontal();
+                form.BeginRow();
+                if (form.Button("上一页")) modelPage = Mathf.Max(0, modelPage - 1);
+                form.Label($"{modelPage + 1} / {last + 1}");
+                if (form.Button("下一页")) modelPage = Mathf.Min(last, modelPage + 1);
+                form.EndRow();
                 for (int i = modelPage * 8; i < Mathf.Min(modelPage * 8 + 8, currentModelList.Count); i++)
-                    if (GUILayout.Button(currentModelList[i].Name)) SelectModel(currentModelList[i]);
+                    if (form.Button(currentModelList[i].Name)) SelectModel(currentModelList[i]);
                 return;
             }
-            if (mode == CityEditorType.None && GUILayout.Button("编辑城池属性")) OpenPropertyEditorWindow();
-            if (selectedCity == null) { GUILayout.Label("点按地图上的城池或关港进行选择。"); return; }
-            MapEditor.DrawSection(selectedCity.Name);
+            if (mode == CityEditorType.None && form.Button("编辑城池属性")) OpenPropertyEditorWindow();
+            if (selectedCity == null) { form.Label("点按地图上的城池或关港进行选择。"); return; }
+            form.Section(selectedCity.Name);
             if (mode == CityEditorType.Move)
             {
-                GUILayout.Label("点按新的位置完成移动。");
+                form.Label("点按新的位置完成移动。");
                 return;
             }
             if (mode == CityEditorType.None)
             {
-                if (GUILayout.Button(confirmDelete ? "确认删除所选城池" : "删除城池"))
+                if (form.Button(confirmDelete ? "确认删除所选城池" : "删除城池"))
                 {
                     if (confirmDelete) DeleteSelected();
                     else confirmDelete = true;
                 }
                 return;
             }
-            if (GUILayout.Button(mode == CityEditorType.Connect ? "连接到另一座城池" : "更改关港归属"))
+            if (form.Button(mode == CityEditorType.Connect ? "连接到另一座城池" : "更改关港归属"))
             {
                 isConnecting = true;
                 connectStartCity = selectedCity;
                 connectHint = "请点按目标城池或关港";
             }
-            if (!string.IsNullOrEmpty(connectHint)) GUILayout.Label(connectHint);
+            if (!string.IsNullOrEmpty(connectHint)) form.Label(connectHint);
             if (mode != CityEditorType.Connect) return;
-            MapEditor.DrawSection("邻接城市");
+            form.Section("邻接城市");
             for (int i = 0; i < selectedCity.NeighborList.Count; i++)
             {
                 var other = selectedCity.NeighborList[i];
                 if (other == null) continue;
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(other.Name);
-                if (GUILayout.Button("移除", GUILayout.Width(76)))
+                form.BeginRow();
+                form.Label(other.Name);
+                if (form.Button("移除", 76))
                     editor.undoRedoManager.AddCommand(new CityNeighborEditCommand(editor, selectedCity, other, false,
                         "移除连接  " + other.Name), true);
-                GUILayout.EndHorizontal();
+                form.EndRow();
             }
         }
 
@@ -642,7 +642,7 @@ namespace Sango.Tools
         {
             if (editor.scenario?.citySet == null) return;
             if (Input.GetMouseButtonDown(1)) { Clear(); OnEnter(); return; }
-            if (Input.GetKeyDown(KeyCode.Delete) && selectedCity != null && propertyEditorWindow == null && GUIUtility.keyboardControl == 0)
+            if (Input.GetKeyDown(KeyCode.Delete) && selectedCity != null && propertyEditorWindow == null && !editor.EditingText)
             {
                 DeleteSelected();
                 return;

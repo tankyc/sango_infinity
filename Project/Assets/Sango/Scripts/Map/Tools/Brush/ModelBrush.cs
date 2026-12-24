@@ -167,18 +167,18 @@ namespace Sango.Tools
             }
         }
 
-        public override void OnGUI()
+        internal override void BindPanel()
         {
             if (refresh) Rebuild();
             if (locate && target && placed) ShowPage(objects.IndexOf(target) / PageSize);
             locate = false;
-            MapEditor.DrawSection("模型类别");
-            int category = GUILayout.SelectionGrid(type, Types, 4, GUILayout.Height(78));
+            form.Section("模型类别");
+            int category = form.Choices(type, Types, 4);
             if (category != type) { type = category; page = 0; ClearTarget(); ClearPreview(); Rebuild(); }
-            GUILayout.BeginHorizontal();
-            snap = GUILayout.Toggle(snap, "吸附格心");
-            if (!placed) random = GUILayout.Toggle(random, "随机朝向");
-            if (GUILayout.Button(placed ? "模型库" : "已放置"))
+            form.BeginRow();
+            snap = form.Toggle(snap, "吸附格心");
+            if (!placed) random = form.Toggle(random, "随机朝向");
+            if (form.Button(placed ? "模型库" : "已放置"))
             {
                 placed = !placed;
                 page = 0;
@@ -186,45 +186,45 @@ namespace Sango.Tools
                 ClearPreview();
                 Rebuild();
             }
-            GUILayout.EndHorizontal();
+            form.EndRow();
             if (!placed)
             {
-                if (preview && GUILayout.Button("取消放置  " + config.Name)) ClearPreview();
-                MapEditor.DrawSection("搜索名称或编号");
-                string input = GUILayout.TextField(filter);
+                if (preview && form.Button("取消放置  " + config.Name)) ClearPreview();
+                form.Section("搜索名称或编号");
+                string input = form.Field(filter);
                 if (input != filter) { filter = input; page = 0; Rebuild(); }
                 if (preview && !random)
                 {
-                    yaw = GUILayout.HorizontalSlider(yaw, 0, 360);
+                    yaw = form.Range(yaw, 0, 360);
                     preview.transform.localRotation = Quaternion.Euler(0, yaw, 0);
                 }
             }
             else if (target && target.isAdded)
             {
-                MapEditor.DrawSection(caption);
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button(moving ? "取消移动" : "移动到…")) { moving = !moving; copying = confirmDelete = false; }
-                if (GUILayout.Button(copying ? "取消复制" : "复制到…")) { copying = !copying; moving = confirmDelete = false; }
-                if (GUILayout.Button("定位")) editor.ForceCameraToPosition(target.position);
-                GUILayout.EndHorizontal();
-                if (moving || copying) GUILayout.Label("在地图上点选目标位置");
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("左转 30°")) Edit(target.position, target.rotation - Vector3.up * 30, target.bindId);
-                if (GUILayout.Button("右转 30°")) Edit(target.position, target.rotation + Vector3.up * 30, target.bindId);
-                if (GUILayout.Button(confirmDelete ? "取消删除" : "删除")) confirmDelete = !confirmDelete;
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("缩小")) Resize(1 / 1.1f);
-                if (GUILayout.Button("重置比例")) Edit(target.position, target.rotation, target.bindId, Vector3.one);
-                if (GUILayout.Button("放大")) Resize(1.1f);
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("绑定编号");
-                binding = GUILayout.TextField(binding, 10, GUILayout.Width(104));
-                if (GUILayout.Button("应用") && int.TryParse(binding, out var id) && id != target.bindId)
+                form.Section(caption);
+                form.BeginRow();
+                if (form.Button(moving ? "取消移动" : "移动到…")) { moving = !moving; copying = confirmDelete = false; }
+                if (form.Button(copying ? "取消复制" : "复制到…")) { copying = !copying; moving = confirmDelete = false; }
+                if (form.Button("定位")) editor.ForceCameraToPosition(target.position);
+                form.EndRow();
+                if (moving || copying) form.Label("在地图上点选目标位置");
+                form.BeginRow();
+                if (form.Button("左转 30°")) Edit(target.position, target.rotation - Vector3.up * 30, target.bindId);
+                if (form.Button("右转 30°")) Edit(target.position, target.rotation + Vector3.up * 30, target.bindId);
+                if (form.Button(confirmDelete ? "取消删除" : "删除")) confirmDelete = !confirmDelete;
+                form.EndRow();
+                form.BeginRow();
+                if (form.Button("缩小")) Resize(1 / 1.1f);
+                if (form.Button("重置比例")) Edit(target.position, target.rotation, target.bindId, Vector3.one);
+                if (form.Button("放大")) Resize(1.1f);
+                form.EndRow();
+                form.BeginRow();
+                form.Label("绑定编号");
+                binding = form.Field(binding, 10, 104);
+                if (form.Button("应用") && int.TryParse(binding, out var id) && id != target.bindId)
                     Edit(target.position, target.rotation, id);
-                GUILayout.EndHorizontal();
-                if (confirmDelete && GUILayout.Button($"确认删除物件 {target.objId}"))
+                form.EndRow();
+                if (confirmDelete && form.Button($"确认删除物件 {target.objId}"))
                 {
                     var item = target;
                     ClearTarget();
@@ -232,22 +232,19 @@ namespace Sango.Tools
                 }
             }
             else if (selection && selection.NumberOfSelectedObjects > 1)
-                GUILayout.Label($"已选择 {selection.NumberOfSelectedObjects} 个物件");
-            else GUILayout.Label("点选地图上的模型，或从下方列表定位。");
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("上一页")) ShowPage(page - 1);
-            GUILayout.Label($"{page + 1} / {PageCount}");
-            if (GUILayout.Button("下一页")) ShowPage(page + 1);
-            GUILayout.EndHorizontal();
-            if (Count == 0) GUILayout.Label("没有匹配的模型");
+                form.Label($"已选择 {selection.NumberOfSelectedObjects} 个物件");
+            else form.Label("点选地图上的模型，或从下方列表定位。");
+            form.BeginRow();
+            if (form.Button("上一页")) ShowPage(page - 1);
+            form.Label($"{page + 1} / {PageCount}");
+            if (form.Button("下一页")) ShowPage(page + 1);
+            form.EndRow();
+            if (Count == 0) form.Label("没有匹配的模型");
             for (int row = 0; row < PageSize && captions[row] != null; ++row)
             {
                 int i = page * PageSize + row;
-                var background = GUI.backgroundColor;
-                if (placed ? objects[i] == target : preview && config == library[i])
-                    GUI.backgroundColor = new Color(1f, .78f, .38f);
-                bool clicked = GUILayout.Button(captions[row]);
-                GUI.backgroundColor = background;
+                bool current = placed ? objects[i] == target : preview && config == library[i];
+                bool clicked = form.Button(captions[row], selected:current);
                 if (!clicked) continue;
                 if (!placed) SelectModel(library[i]);
                 else SelectObject(objects[i]);
@@ -379,26 +376,23 @@ namespace Sango.Tools
             return nearest;
         }
 
-        internal void DrawSelectionHud()
+        internal void DrawSelectionHud(StudioOverlay overlay)
         {
             if (!target || !target.isAdded || !target.visible || !editor.SceneCamera) return;
             var point = editor.SceneCamera.WorldToScreenPoint(target.position);
             if (point.z <= 0) return;
             var screen = new Vector2(point.x, Screen.height - point.y) / MapEditor.GuiScale;
             if (!MapEditor.GuiBounds.Contains(screen)) return;
-            var color = GUI.color;
-            GUI.color = new Color(1, .8f, .35f);
             const int side = 19;
             for (int i = -1; i <= 1; i += 2)
                 for (int j = -1; j <= 1; j += 2)
                 {
                     float x = screen.x + i * side, y = screen.y + j * side;
-                    GUI.DrawTexture(new UnityEngine.Rect(x - (i > 0 ? 9 : 0), y - (j > 0 ? 2 : 0), 9, 2), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new UnityEngine.Rect(x - (i > 0 ? 2 : 0), y - (j > 0 ? 9 : 0), 2, 9), Texture2D.whiteTexture);
+                    overlay.Fill(new UnityEngine.Rect(x - (i > 0 ? 9 : 0), y - (j > 0 ? 2 : 0), 9, 2), StudioUI.Gold);
+                    overlay.Fill(new UnityEngine.Rect(x - (i > 0 ? 2 : 0), y - (j > 0 ? 9 : 0), 2, 9), StudioUI.Gold);
                 }
-            GUI.color = color;
             if (MapEditor.TouchMode)
-                GUI.Box(new UnityEngine.Rect(screen.x - 90, screen.y - 58, 180, 32), caption);
+                overlay.Caption(new UnityEngine.Rect(screen.x - 90, screen.y - 58, 180, 32), caption);
         }
 
         int NextObjectId()

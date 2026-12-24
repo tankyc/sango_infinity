@@ -6,6 +6,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Sango.Core;
 using Sango.Core.San11;
+using Sango.Render;
 using UnityEngine;
 using IO = System.IO;
 
@@ -16,6 +17,29 @@ namespace Sango.Workshop
         internal static string Root => IO.Path.Combine(Sango.Path.CustomEditRootPath ?? Application.persistentDataPath, "BattleWorkshop");
         internal static string UnitFile(int id) => IO.Path.Combine(Root, $"unit_{id}.json");
         internal static string SkillFile(int id) => IO.Path.Combine(Root, $"skill_{id}.json");
+
+        // GameMedia also contains music, dialogue and empty slots. Native SE numbers
+        // have a separate namespace (including a valid 0).
+        internal static bool IsSound(int id) => IsSound(id, false);
+        internal static bool IsSound(int id, bool original)
+        {
+            if (original) return San11Sound.Resource(id) != null;
+            if (id <= 0 || id is >= 9 and <= 13 or >= 2244 and <= 2248) return false;
+            if (!GameMedia.Instance.MediaData.TryGetValue(id, out var media) || string.IsNullOrWhiteSpace(media?.res))
+                return false;
+            string path = media.res.Replace('\\', '/');
+            return IO.Path.HasExtension(path) && (id <= 114 ||
+                path.IndexOf("/SFX/", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                path.IndexOf("/SE_", StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        internal static void PlaySound(int id, bool original)
+        {
+            if (!IsSound(id, original)) return;
+            if (original) San11Sound.Play(id);
+            else GameMedia.Instance.PlaySfx(id);
+        }
+
         internal static string Asset(string key)
         {
             Require(key?.Length == 32 && Guid.TryParseExact(key, "N", out _), "素材编号无效");
@@ -113,6 +137,66 @@ namespace Sango.Workshop
         }
     }
 
+    // Coordinates are in source pixels from the top left. All zero means a standalone image.
+    [Serializable]
+    internal struct FrameRegion
+    {
+        public int x, y, width, height;
+        internal bool Whole => x == 0 && y == 0 && width == 0 && height == 0;
+
+        internal Vector2Int Size(int w, int h)
+        {
+            if (Whole) return new Vector2Int(w, h);
+            WorkshopData.Require(width > 0 && height > 0 && x >= 0 && y >= 0 && x <= w - width && y <= h - height,
+                "图集切片超出图片边界");
+            return new Vector2Int(width, height);
+        }
+
+        internal Rect UV(Texture tex)
+        {
+            if (Whole) return new Rect(0, 0, 1, 1);
+            // Sample between pixel centres to keep bilinear filtering inside the cell.
+            return new Rect((x + .5f) / tex.width, (tex.height - y - height + .5f) / tex.height,
+                (width - 1f) / tex.width, (height - 1f) / tex.height);
+        }
+    }
+
+    internal sealed class AtlasGrid
+    {
+        public int columns = 1, rows = 1, first = 1, count, marginX, marginY, gapX, gapY;
+        public bool byColumn, reverse;
+
+        internal FrameRegion[] Slice(int width, int height, int directions)
+        {
+            WorkshopData.Range(columns, 1, 4096, "列数");
+            WorkshopData.Range(rows, 1, 4096, "行数");
+            WorkshopData.Range(marginX, 0, 4096, "左右边距");
+            WorkshopData.Range(marginY, 0, 4096, "上下边距");
+            WorkshopData.Range(gapX, 0, 4096, "列间距");
+            WorkshopData.Range(gapY, 0, 4096, "行间距");
+            int w = width - marginX * 2 - gapX * (columns - 1);
+            int h = height - marginY * 2 - gapY * (rows - 1);
+            WorkshopData.Require(w > 0 && h > 0 && w % columns == 0 && h % rows == 0, "扣除边距和间距后，图片需能按行列整分");
+            w /= columns;
+            h /= rows;
+            int cells = columns * rows;
+            WorkshopData.Require(first >= 1 && first <= cells, "起始格超出图集范围");
+            int n = count == 0 ? cells - first + 1 : count;
+            WorkshopData.Require(n > 0 && n <= 512 && n <= cells - first + 1, "帧数超出图集范围或超过 512 帧");
+            WorkshopData.Require((directions is 1 or 6 or 8) && n % directions == 0, "所选帧数需能被方向数整除");
+            var regions = new FrameRegion[n];
+            int group = n / directions;
+            for (int i = 0; i < n; i++)
+            {
+                int cell = first - 1 + (reverse ? i / group * group + group - 1 - i % group : i);
+                int col = byColumn ? cell / rows : cell % columns;
+                int row = byColumn ? cell % rows : cell / columns;
+                regions[i] = new FrameRegion { x = marginX + col * (w + gapX), y = marginY + row * (h + gapY), width = w, height = h };
+            }
+            return regions;
+        }
+    }
+
     [Serializable]
     internal sealed class UnitDesign
     {
@@ -120,8 +204,38 @@ namespace Sango.Workshop
         internal sealed class Motion
         {
             public string[] frames = Array.Empty<string>();
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+            public FrameRegion[] regions;
             public int fps = 12, directions = 1, animation = -1;
             public bool loop = true;
+            internal float Duration => frames.Length == 0 ? 2f : (float)frames.Length / directions / fps;
+            internal FrameRegion Region(int i) => regions == null ? default : regions[i];
+
+            internal void SetFrames(string[] keys, FrameRegion[] cuts, bool append)
+            {
+                WorkshopData.Require(cuts == null || cuts.Length == keys.Length, "图集切片与帧数不符");
+                if (!append || frames.Length == 0)
+                {
+                    frames = keys;
+                    regions = cuts;
+                    return;
+                }
+                WorkshopData.Require(keys.Length % directions == 0, "追加帧数需能被方向数整除");
+                // Append within each facing, keeping each direction's samples contiguous.
+                var all = new string[frames.Length + keys.Length];
+                var slices = regions == null && cuts == null ? null : new FrameRegion[all.Length];
+                int a = frames.Length / directions, b = keys.Length / directions;
+                for (int i = 0; i < directions; i++)
+                {
+                    int dest = i * (a + b);
+                    Array.Copy(frames, i * a, all, dest, a);
+                    Array.Copy(keys, i * b, all, dest + a, b);
+                    if (regions != null) Array.Copy(regions, i * a, slices, dest, a);
+                    if (cuts != null) Array.Copy(cuts, i * b, slices, dest + a, b);
+                }
+                frames = all;
+                regions = slices;
+            }
 
             internal int Index(float seconds, float degrees)
             {
@@ -138,7 +252,21 @@ namespace Sango.Workshop
         public bool enabled = true, mesh;
         public int count = 9, columns = 3, effect = -1, effectMotion = 2;
         public float height = 4, spacing = 3.2f, yaw, lift, pivot = .5f, effectScale = .05f, effectHeight = 2;
-        public Motion[] motions = { new(), new(), new() { loop = false }, new() { loop = false } };
+        // Keep v1 hit at index 3. Old four-slot designs use the original attack for both modes.
+        public Motion[] motions = { new(), new(), new() { loop = false }, new() { loop = false }, new() { loop = false } };
+
+        [System.Runtime.Serialization.OnDeserialized]
+        void Upgrade(System.Runtime.Serialization.StreamingContext context)
+        {
+            if (version == 1 && motions?.Length == 4)
+            {
+                Array.Resize(ref motions, 5);
+                motions[4] = new Motion { loop = false, animation = motions[2]?.animation ?? -1 };
+            }
+        }
+
+        internal Motion Playback(int action) =>
+            !mesh && action == 4 && motions[4].frames.Length == 0 ? motions[2] : motions[action];
 
         internal void Validate(int expected, bool requireAsset = true)
         {
@@ -153,17 +281,19 @@ namespace Sango.Workshop
             WorkshopData.Range(pivot, 0, 1, "水平锚点");
             WorkshopData.Range(effectScale, .001f, 2, "特效比例");
             WorkshopData.Range(effectHeight, -5, 20, "挂点高度");
-            WorkshopData.Range(effectMotion, 0, 3, "特效动作");
+            WorkshopData.Range(effectMotion, 0, 4, "特效动作");
             WorkshopData.Require(effect == -1 || EffectLibrary.ValidKey(effect), "特效编号不存在");
             int rows = (count + columns - 1) / columns;
             WorkshopData.Require((Mathf.Max(columns, rows) - 1) * spacing <= 18, "阵形中心跨度超过 18，请减少间距或调整列数");
-            WorkshopData.Require(motions?.Length == 4, "需要四个动作槽");
+            WorkshopData.Require(motions?.Length == 5, "需要五个动作槽");
             int total = 0;
             foreach (var m in motions)
             {
                 WorkshopData.Require(m?.frames != null && (m.directions == 1 || m.directions == 6 || m.directions == 8)
                     && m.frames.Length % m.directions == 0, "帧数必须能被方向数整除");
                 WorkshopData.Range(m.fps, 1, 60, "帧率");
+                WorkshopData.Require(m.regions == null || m.regions.Length == m.frames.Length, "图集切片与帧数不符");
+                if (m.regions != null) foreach (var region in m.regions) region.Size(4096, 4096);
                 WorkshopData.Range(m.animation, -1, 63, "模型动作");
                 total += m.frames.Length;
                 foreach (var key in m.frames) WorkshopData.Asset(key);
@@ -219,7 +349,9 @@ namespace Sango.Workshop
         public CueKind kind;
         public float time, length = .5f, advance, rise, scale = .05f, intensity = .35f;
         public int motion = 2, anchor = 1, effect = 36, sound = 82;
+        public bool originalSound;
         public string text = "出击";
+        public string hitText = "命中";
         [JsonIgnore] internal bool Point => kind == CueKind.Hit || kind == CueKind.Sound;
         [JsonIgnore] internal float End => Point ? time : time + length;
         internal BattleCue Copy() => (BattleCue)MemberwiseClone();
@@ -231,15 +363,20 @@ namespace Sango.Workshop
             WorkshopData.Range(time, 0, duration, "开始秒数");
             if (!Point) WorkshopData.Range(length, .05f, duration, "片段时长");
             WorkshopData.Require(End <= duration + .0001f, "片段超出演出时长");
-            WorkshopData.Range(motion, 0, 3, "动作");
+            WorkshopData.Range(motion, 0, 4, "动作");
             WorkshopData.Range(anchor, 0, 2, "挂点");
             WorkshopData.Range(advance, -1, 1, "突进比例");
             WorkshopData.Range(rise, -5, 20, "高度");
             WorkshopData.Range(scale, .001f, 2, "特效比例");
             WorkshopData.Range(intensity, .01f, 3, "震幅");
             if (kind == CueKind.Effect) WorkshopData.Require(EffectLibrary.ValidKey(effect), "特效编号不存在");
-            if (kind == CueKind.Sound) WorkshopData.Range(sound, 1, 999999, "音效编号");
+            if (kind == CueKind.Sound)
+            {
+                if (originalSound) WorkshopData.Require(WorkshopData.IsSound(sound, true), "原生 SE 编号不存在");
+                else WorkshopData.Range(sound, 1, 999999, "音效编号");
+            }
             if (kind == CueKind.Caption) WorkshopData.Require(!string.IsNullOrWhiteSpace(text) && text.Length <= 40, "字幕需为 1 至 40 字");
+            if (kind == CueKind.Hit) WorkshopData.Require(hitText == null || hitText.Length <= 16, "命中提示最多 16 字");
         }
     }
 
@@ -255,14 +392,15 @@ namespace Sango.Workshop
             new() { kind = CueKind.Sound, time = 1.1f },
             new() { kind = CueKind.Target, time = 1.2f, motion = 3, advance = -.15f },
             new() { kind = CueKind.Shake, time = 1.2f, length = .25f },
-            new() { kind = CueKind.Hit, time = 1.2f }
+            new() { kind = CueKind.Hit, time = 1.2f },
+            new() { kind = CueKind.Effect, time = 1.2f, length = .8f, scale = 1 }
         };
 
         internal void Validate()
         {
             WorkshopData.Range(duration, .25f, 30, "演出时长");
             WorkshopData.Require(cues != null && cues.Count <= 128 && cues.All(c => c != null), "最多 128 个片段");
-            WorkshopData.Require(cues.Count(c => c.kind == CueKind.Hit) == 1, "必须有且仅有一个结算点");
+            WorkshopData.Require(cues.Count(c => c.kind == CueKind.Hit) == 1, "演出必须有且仅有一个命中点");
             WorkshopData.Require(cues.Where(c => c.kind == CueKind.Effect).Select(c => c.effect).Distinct().Count() <= 8,
                 "每场演出最多使用 8 种特效");
             foreach (var c in cues) c.Validate(duration);
@@ -282,27 +420,74 @@ namespace Sango.Workshop
     [Serializable]
     internal sealed class BattleSkill
     {
-        public int version = 1, id, troop = 2, atk = 25, siege, energy = 15, chance = 70, level = 1;
+        public int version = 2, id, troop = 2, atk = 25, siege, energy = 15, chance = 70, level = 1;
         public int[] ranges = { 1 };
         public bool enabled = true, created, vsTroops = true, vsBuildings, ranged;
         public string name = "新战法";
         [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
         public BattleScore score = new();
 
+        [System.Runtime.Serialization.OnDeserialized]
+        void Upgrade(System.Runtime.Serialization.StreamingContext context)
+        {
+            if (version != 1) return;
+            version = 2;
+            if (ranged && score?.cues != null)
+                foreach (var cue in score.cues)
+                    if (cue?.kind == CueKind.Caster && cue.motion == 2) cue.motion = 4;
+        }
+
         internal static BattleSkill From(Skill s, int type)
         {
             var d = new BattleSkill { id = s.Id, name = s.Name, troop = type, atk = s.atk, siege = s.atkDurability,
                 energy = s.costEnergy, chance = s.successRate, level = s.needAblilityLevel, ranges = s.spellRanges?.ToArray() ?? new[] { 1 },
                 vsTroops = s.canDamageTroop, vsBuildings = s.canDamageBuilding, ranged = s.isRange };
-            d.score.cues[0].text = s.Name;
-            if (s.actionSound > 0) d.score.cues[2].sound = s.actionSound;
-            if (s.isRange) d.score.cues[1].advance = .1f;
+            // A mod may supply a complete performer without a local workshop file.
+            if (s.timelineData?["workshop"] is JObject existing)
+            {
+                d.score = existing.ToObject<BattleScore>();
+                return d;
+            }
+            var cues = d.score.cues;
+            cues.Single(c => c.kind == CueKind.Caption).text = s.Name;
+            var sound = cues.Single(c => c.kind == CueKind.Sound);
+            if (s.actionSound > 0) sound.sound = s.actionSound;
+            var attack = cues.Single(c => c.kind == CueKind.Caster);
+            if (s.isRange)
+            {
+                attack.motion = 4;
+                attack.advance = .1f;
+            }
+            var library = Loader.ObjectLoader.LoadObject<San11TroopLibrary>(San11TroopLibrary.Path);
+            var move = library ? library.moves?.FirstOrDefault(m => m != null && m.skill == s.Id) : null;
+            if (move == null) return d;
+
+            // Expand the catalog into editable clips. Each sound keeps its original
+            // numbering scheme. Old, explicitly saved scores are never repopulated.
+            attack.motion = move.motion == 3 ? 4 : 2;
+            attack.advance = move.advance;
+            sound.time = TroopCast.StrikeTime(move.action);
+            cues.Add(new BattleCue { kind = CueKind.Effect, effect = 46, anchor = 0, length = .8f, scale = .6f });
+            if (move.strike >= 0)
+                cues.Add(new BattleCue { kind = CueKind.Effect, effect = move.strike, anchor = move.strike is 41 or 51 ? 0 : 1,
+                    time = sound.time, length = .75f, scale = 1 });
+            if (move.projectile >= 0)
+            {
+                var (launch, impact) = TroopCast.ProjectileSounds(move.projectile);
+                if (s.actionSound <= 0) cues.Remove(sound);
+                if (launch >= 0) cues.Add(new BattleCue { kind = CueKind.Sound, time = TroopCast.Launch, originalSound = true, sound = launch });
+                if (impact >= 0) cues.Add(new BattleCue { kind = CueKind.Sound, time = TroopCast.Hit, originalSound = true, sound = impact });
+                bool stone = move.projectile >= 5;
+                cues.Add(new BattleCue { kind = CueKind.Effect, effect = stone ? 72 : 52 + move.projectile, anchor = 2,
+                    time = TroopCast.Launch, length = TroopCast.Hit - TroopCast.Launch, rise = 3, scale = 1 });
+                cues.First(c => c.kind == CueKind.Effect && c.anchor == 1).effect = stone ? 65 : 67;
+            }
             return d;
         }
 
         internal void Validate()
         {
-            WorkshopData.Require(version == 1 && id > 0 && id <= 999999 && troop > 0 && score != null, "战法或兵种编号无效");
+            WorkshopData.Require(version == 2 && id > 0 && id <= 999999 && troop > 0 && score != null, "战法或兵种编号无效");
             WorkshopData.Require(!string.IsNullOrWhiteSpace(name) && name.Length <= 32, "战法名称需为 1 至 32 字");
             WorkshopData.Range(atk, 0, 999, "攻击");
             WorkshopData.Range(siege, 0, 999, "攻城");

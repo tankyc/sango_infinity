@@ -12,7 +12,7 @@ namespace Sango.UI
     /// 分页: 剧本信息、武将、势力、军团、城池
     /// 关联窗口: window_scenario_edit
     /// </summary>
-    public class UIScenarioEdit : UGUIWindow
+    public partial class UIScenarioEdit : UGUIWindow
     {
         public GameObject menuObject;
         public GameObject contentObject;
@@ -293,6 +293,7 @@ namespace Sango.UI
         protected override void Awake()
         {
             base.Awake();
+            BuildStudio();
             BindEvents();
             if (Application.isMobilePlatform)
             {
@@ -309,6 +310,7 @@ namespace Sango.UI
         /// <param name="objects">参数列表</param>
         public override void OnOpen()
         {
+            SetLandscape(true);
             menuObject.SetActive(true);
             contentObject.SetActive(false);
             if (objectList) objectList.hasId = true;
@@ -317,6 +319,8 @@ namespace Sango.UI
         public void OnScenarioLoaded()
         {
             ResetEditorPages();
+            dirty = string.IsNullOrEmpty(GameSystem.GetSystem<ScenarioEdit>()?.Scenario?.FilePath);
+            if (backdrop) backdrop.gameObject.SetActive(false);
             menuObject.SetActive(false);
             contentObject.SetActive(true);
             RefreshScenarioName();
@@ -326,12 +330,17 @@ namespace Sango.UI
         public override void OnClose()
         {
             ResetSaveFeedback();
+            Dismiss();
+            SetLandscape(false);
             base.OnClose();
             ResetEditorPages();
         }
 
         private void ResetEditorPages()
         {
+            if (boundTab > 0 && objectList)
+                foreach (var item in objectList.GetComponentsInChildren<UITextItem>(true))
+                    item.SetObject(null);
             currentTab = boundTab = -1;
             infoScenario = null;
             mapNames.Clear();
@@ -411,7 +420,7 @@ namespace Sango.UI
                 objectList.OnSelectCall = null;
                 objectList.OnMultiSelectCall = OnObjectListMultiSelect;
                 objectList.OnSortRequest = OnSortRequest;
-                objectList.OnDataRefresh = RefreshCurrentPage;
+                objectList.OnDataRefresh = ObjectChanged;
                 // 旧预制件只有 selectSortBtn 引用，选中列表头没有绑定按钮事件。
                 if (!objectList.sortBySelectItem && objectList.selectSortBtn)
                     objectList.sortBySelectItem = objectList.selectSortBtn.GetComponent<UISortButton>();
@@ -605,6 +614,7 @@ namespace Sango.UI
         {
             if (refreshing || index == currentTab || (uint)index >= (uint)pages.Length) return;
             currentTab = index;
+            ShowPage(index);
             if (filterInput) filterInput.SetTextWithoutNotify(index > 0 ? pages[index].query : "");
             if (infoTabPage != null) infoTabPage.SetActive(index == 0);
             if (personTabPage != null) personTabPage.SetActive(index == 1);
@@ -637,6 +647,7 @@ namespace Sango.UI
             bool isList = currentTab > 0;
             bool editable = isList && currentTab != 4;
             int count = CurrentSelection().Count;
+            if (rowStatus && isList) rowStatus.text = $"显示 {displayRows.Count} / {sourceRows.Count}    已选 {count}";
             if (createButton) createButton.interactable = editable;
             if (deleteButton) deleteButton.interactable = editable && count > 0;
             if (importButton) importButton.interactable = currentTab == 4;
@@ -672,6 +683,7 @@ namespace Sango.UI
         private void RefreshPage(SangoObject created)
         {
             if (currentTab < 0) return;
+            if (created != null) Changed();
             if (currentTab == 0)
             {
                 RefreshInfoPage();
@@ -734,7 +746,7 @@ namespace Sango.UI
             }
             ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
             Scenario scenario = edit != null ? edit.Scenario : null;
-            scenarioNameText.text = scenario != null ? scenario.Info.name : "未加载剧本";
+            scenarioNameText.text = scenario != null ? DisplayName(scenario.Info.name) : "未加载剧本";
         }
 
         /// <summary>
@@ -748,7 +760,7 @@ namespace Sango.UI
             try
             {
                 var info = scenario.Info;
-                if (infoNameInput) infoNameInput.SetTextWithoutNotify(info.name ?? "");
+                if (infoNameInput) infoNameInput.SetTextWithoutNotify(DisplayName(info.name));
                 if (descriptionInput) descriptionInput.SetTextWithoutNotify(info.description ?? "");
                 if (yearText) yearText.text = info.year.ToString();
                 if (monthText) monthText.text = info.month.ToString();
@@ -772,7 +784,12 @@ namespace Sango.UI
                         mapOptions.Add(info.mapType);
                         changed = true;
                     }
-                    if (changed) mapTypeDropdownField.Set("地图类型", Mathf.Max(0, index), mapOptions, SetScenarioMap);
+                    if (index < 0)
+                    {
+                        if (changed) mapOptions.Insert(0,"请选择地图");
+                        index = 0;
+                    }
+                    if (changed) mapTypeDropdownField.Set("地图类型", index, mapOptions, SetScenarioMap);
                     else SyncDropdown(mapTypeDropdownField, Mathf.Max(0, index));
                 }
                 if (lifeModeDropdownField)
@@ -782,6 +799,7 @@ namespace Sango.UI
                     else SyncDropdown(lifeModeDropdownField, index);
                 }
                 infoScenario = scenario;
+                UpdateOverview();
             }
             finally { refreshing = false; }
         }
@@ -794,36 +812,60 @@ namespace Sango.UI
 
         private void SetScenarioType(int value)
         {
-            if (!refreshing && infoScenario != null) infoScenario.Info.type = value;
+            if (!refreshing && infoScenario != null && infoScenario.Info.type != value)
+            {
+                infoScenario.Info.type = value;
+                Changed();
+            }
         }
 
         private void SetScenarioMap(int value)
         {
             if (!refreshing && infoScenario != null && (uint)value < (uint)mapOptions.Count)
-                infoScenario.Info.mapType = mapOptions[value];
+            {
+                string key = mapOptions[value];
+                if (!mapNames.Contains(key))
+                {
+                    SyncDropdown(mapTypeDropdownField,Mathf.Max(0,mapOptions.IndexOf(infoScenario.Info.mapType)));
+                    return;
+                }
+                infoScenario.Info.mapType = key;
+                Changed();
+            }
         }
 
         private void SetLifeMode(int value)
         {
-            if (!refreshing && infoScenario != null) infoScenario.Info.lifeMode = value <= 0 ? -1 : value - 1;
+            if (!refreshing && infoScenario != null)
+            {
+                infoScenario.Info.lifeMode = value <= 0 ? -1 : value - 1;
+                Changed();
+            }
         }
 
         private void ReadMapOptions()
         {
             mapOptions.Clear();
             mapNames.Clear();
-            string root = Sango.Path.ModRootPath;
+            // Match Map.Load resolution: a local map may override an enabled mod or built-in map.
+            CollectMapFiles(Sango.Path.CustomEditRootPath);
             try
             {
-                if (System.IO.Directory.Exists(root))
-                    foreach (string folder in System.IO.Directory.EnumerateDirectories(root)) CollectMapFiles(folder);
+                foreach (var file in Sango.Path.GetFiles("Map","*.bin",System.IO.SearchOption.TopDirectoryOnly))
+                    AddMapFile(file);
             }
             catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException)
             {
-                Log.Warning("无法读取模组地图目录 " + e.Message);
+                Log.Warning("无法读取已启用模组的地图目录 " + e.Message);
             }
             CollectMapFiles(Sango.Path.ContentRootPath);
             mapOptions.Sort(StringComparer.Ordinal);
+        }
+
+        void AddMapFile(string file)
+        {
+            string name = System.IO.Path.GetFileNameWithoutExtension(file);
+            if (mapNames.Add(name)) mapOptions.Add(name);
         }
 
         private void CollectMapFiles(string root)
@@ -833,11 +875,7 @@ namespace Sango.UI
             try
             {
                 if (!System.IO.Directory.Exists(folder)) return;
-                foreach (string file in System.IO.Directory.EnumerateFiles(folder, "*.bin"))
-                {
-                    string name = System.IO.Path.GetFileNameWithoutExtension(file);
-                    if (mapNames.Add(name)) mapOptions.Add(name);
-                }
+                foreach (string file in System.IO.Directory.EnumerateFiles(folder,"*.bin")) AddMapFile(file);
             }
             catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException)
             {
@@ -857,9 +895,8 @@ namespace Sango.UI
             if (edit == null) return;
 
             // 修改 / 删除和新游戏共用实时目录。只有修改入口传入管理权限。
-            UIScenarioSelect select = fromTemplate
-                ? Window.Instance.Open<UIScenarioSelect>("window_scenario_select")
-                : Window.Instance.Open<UIScenarioSelect>("window_scenario_select", ShortScenario.all_scenario_info_list, 2, edit);
+            var select = Window.Instance.Open<UIScenarioSelect>("window_scenario_select",
+                ShortScenario.all_scenario_info_list, fromTemplate ? 1 : 2, fromTemplate ? null : edit, true);
             if (select == null)
             {
                 Log.Warning("剧本选择界面打开失败");
@@ -882,6 +919,7 @@ namespace Sango.UI
                 OnScenarioLoaded();
             };
             Window.Instance.SetVisible("window_scenario_edit", false);
+            select.OpenLibrary(fromTemplate);
         }
 
         private void OnLoadSelectReturn()
@@ -892,10 +930,12 @@ namespace Sango.UI
         private Text saveCaption;
         private string saveCaptionText;
 
-        private void OnSaveClick()
+        private void OnSaveClick() => SaveDocument(false);
+
+        bool SaveDocument(bool copyFile)
         {
             ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            if (edit?.Scenario == null) return;
+            if (edit?.Scenario == null) return false;
             // 键盘触发按钮时输入框可能还没收到 onEndEdit。
             if (currentTab == 0)
             {
@@ -904,13 +944,15 @@ namespace Sango.UI
             }
 
             ResetSaveFeedback();
-            if (!edit.TrySaveScenario(out string error))
+            if (!edit.TrySaveScenario(out string error, copyFile))
             {
                 GameDialog.Instance.Open(GameDialog.DialogStyle.ClickSay, error, null);
-                return;
+                return false;
             }
 
+            dirty = false;
             RefreshAll();
+            UpdateState();
             saveCaption = saveButton != null ? saveButton.GetComponentInChildren<Text>(true) : null;
             if (saveCaption != null)
             {
@@ -918,6 +960,7 @@ namespace Sango.UI
                 saveCaption.text = "已保存";
                 Invoke(nameof(ResetSaveFeedback), 1.5f);
             }
+            return true;
         }
 
         private void ResetSaveFeedback()
@@ -942,7 +985,9 @@ namespace Sango.UI
             ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
             if (edit != null && edit.Scenario != null)
             {
+                if (DisplayName(edit.Scenario.Info.name) == text || edit.Scenario.Info.name == text) return;
                 edit.Scenario.Info.name = text;
+                Changed();
                 RefreshScenarioName();
             }
         }
@@ -960,7 +1005,9 @@ namespace Sango.UI
             ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
             if (edit != null && edit.Scenario != null)
             {
+                if ((edit.Scenario.Info.description ?? "") == text) return;
                 edit.Scenario.Info.description = text;
+                Changed();
             }
         }
 
@@ -982,7 +1029,9 @@ namespace Sango.UI
             Window.Instance.Open("window_calculator", current, 1, 9999,
                 (System.Action<int>)((val) =>
                 {
+                    if (edit.Scenario.Info.year == val) return;
                     edit.Scenario.Info.year = val;
+                    Changed();
                     edit.Scenario.Info.startYear = val;
                     RefreshInfoPage();
                 }),
@@ -1007,7 +1056,9 @@ namespace Sango.UI
             Window.Instance.Open("window_calculator", current, 1, 12,
                 (System.Action<int>)((val) =>
                 {
+                    if (edit.Scenario.Info.month == val) return;
                     edit.Scenario.Info.month = val;
+                    Changed();
                     RefreshInfoPage();
                 }),
                 null);
@@ -1031,7 +1082,9 @@ namespace Sango.UI
             Window.Instance.Open("window_calculator", current, 0, 999999,
                 (System.Action<int>)((val) =>
                 {
+                    if (edit.Scenario.Info.id == val) return;
                     edit.Scenario.Info.id = val;
+                    Changed();
                     RefreshInfoPage();
                 }),
                 null);
@@ -1077,96 +1130,6 @@ namespace Sango.UI
             }
         }
 
-        /// <summary>
-        /// 新建势力 - 自动选取首个无势力武将担任君主,首个无势力城池作为都城
-        /// </summary>
-        /// <param name="edit">剧本编辑系统</param>
-        private void CreateForce(ScenarioEdit edit)
-        {
-            List<Person> freePersons = edit.GetFreePersons();
-            List<City> freeCities = edit.GetFreeCities();
-            if (freePersons == null || freePersons.Count == 0)
-            {
-                Log.Warning("没有可用的无势力武将,无法新建势力");
-                return;
-            }
-            if (freeCities == null || freeCities.Count == 0)
-            {
-                Log.Warning("没有可用的无势力城池,无法新建势力");
-                return;
-            }
-
-            Force force = edit.CreateForce(freePersons[0], freeCities[0]);
-            if (force != null)
-            {
-                force.OnScenarioPrepare(edit.Scenario);
-                selectedForces.Clear();
-                selectedForces.Add(force);
-                RefreshPage(force);
-            }
-        }
-
-        /// <summary>
-        /// 新建军团 - 优先使用主选中军团所属势力,自动选取该势力的非君主武将担任军团长
-        /// </summary>
-        /// <param name="edit">剧本编辑系统</param>
-        private void CreateCorps(ScenarioEdit edit)
-        {
-            Scenario scenario = edit.Scenario;
-            if (scenario == null || scenario.forceSet == null)
-            {
-                return;
-            }
-
-            // 确定所属势力: 优先取主选中军团的所属势力,否则取第一个势力
-            Force force = selectedCorps != null ? selectedCorps.BelongForce : null;
-            if (force == null)
-            {
-                scenario.forceSet.ForEach(f =>
-                {
-                    if (force == null && f != null)
-                    {
-                        force = f;
-                    }
-                });
-            }
-            if (force == null)
-            {
-                Log.Warning("当前没有可用的势力,无法新建军团");
-                return;
-            }
-
-            // 自动选取该势力的非君主武将担任军团长(君主须留在第一军团)
-            Person commander = null;
-            if (scenario.personSet != null)
-            {
-                scenario.personSet.ForEach(person =>
-                {
-                    if (commander == null && person != null && person.BelongForce == force && force.mGovernor != person)
-                    {
-                        commander = person;
-                    }
-                });
-            }
-            if (commander == null)
-            {
-                Log.Warning("势力 " + force.Name + " 没有可担任军团长的武将");
-                return;
-            }
-
-            Corps corps = edit.CreateCorps(force, commander);
-            if (corps != null)
-            {
-                selectedCorpsList.Clear();
-                selectedCorpsList.Add(corps);
-                RefreshPage(corps);
-            }
-        }
-
-        /// <summary>
-        /// 删除按钮(公共) - 按当前分页删除选中的对象(支持多选,带确认)
-        /// 武将页:删除武将(跳过君主) 势力页:删除势力 军团页:删除军团(跳过主军团)
-        /// </summary>
         private void OnDeleteObjectClick()
         {
             switch (currentTab)
@@ -1239,7 +1202,7 @@ namespace Sango.UI
                             edit.DeletePerson(targets[i]);
                         }
                         selectedPersons.Clear();
-                        RefreshCurrentPage();
+                        ObjectChanged();
                     }
                 },
                 (System.Action)null);
@@ -1284,7 +1247,7 @@ namespace Sango.UI
                             edit.DeleteForce(targets[i]);
                         }
                         selectedForces.Clear();
-                        RefreshCurrentPage();
+                        ObjectChanged();
                     }
                 },
                 (System.Action)null);
@@ -1344,7 +1307,7 @@ namespace Sango.UI
                             edit.DeleteCorps(targets[i]);
                         }
                         selectedCorpsList.Clear();
-                        RefreshCurrentPage();
+                        ObjectChanged();
                     }
                 },
                 (System.Action)null);
@@ -1384,7 +1347,7 @@ namespace Sango.UI
                 try { count = edit.ImportCities(path); }
                 catch (Exception e) { Notice("城池导入失败，" + e.Message); return; }
                 OnFilterClear();
-                RefreshCurrentPage();
+                ObjectChanged();
                 Notice($"已导入 {count} 座城池，保存剧本后生效。");
             }, Notice);
         }
@@ -1556,17 +1519,15 @@ namespace Sango.UI
         #endregion
 
 
-        public void OnBack()
-        {
-            ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            if (edit != null)
-            {
-                edit.Done();
-            }
-        }
+        public void OnBack() => GuardExit(() => GameSystem.GetSystem<ScenarioEdit>()?.Done());
 
-        public void OnBackToMenu()
+        public void OnBackToMenu() => GuardExit(ShowHome);
+
+        void ShowHome()
         {
+            Dismiss();
+            SetLandscape(true);
+            dirty = false;
             ResetSaveFeedback();
             ResetEditorPages();
             GameSystem.GetSystem<ScenarioEdit>()?.CloseScenario();

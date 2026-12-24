@@ -33,7 +33,7 @@ namespace Sango.Tools
         internal SkyBrush skyBrush { get; private set; }
         internal MapEffectBrush effectBrush { get; private set; }
         internal bool ModelInputBlocked => tool != Tool.Model || !IsMapReady || windows.IsModalOpen ||
-            Confirming || drawer == Drawer.File || drawer == Drawer.View || GUIUtility.keyboardControl != 0 ||
+            Confirming || EditingText || drawer == Drawer.File || drawer == Drawer.View || GUIUtility.keyboardControl != 0 ||
             IsPointerOverUI();
         public BrushBase[] brushes { get; private set; }
         public bool ViewIs311Camera { get; private set; } = true;
@@ -84,6 +84,8 @@ namespace Sango.Tools
             originalCamera.gameObject.SetActive(false);
             runtime = Instantiate(Resources.Load<GameObject>("New(Singleton)RTEditor.RuntimeEditorApplication"));
             sceneCamera = Camera.main;
+            // Draw the map after any base preview cameras. The game UI stays in its overlay stack.
+            sceneCamera.depth = 1;
             sceneCamera.GetUniversalAdditionalCameraData().cameraStack.Add(App.Instance.UICamera);
             sceneCamera.farClipPlane = 30000;
             selection = EditorObjectSelection.Instance;
@@ -161,7 +163,7 @@ namespace Sango.Tools
             map.mapFog.fogEnabled = false;
             RenderSettings.fog = false;
             map.mapCamera.SetCamera(sceneCamera);
-            theme?.ReleaseContours();
+            studio?.DocumentChanged();
             document = null;
             IsMapReady = true;
             operationHistoryWindow.window.visible = PlayerPrefs.GetInt(HistoryKey + "Visible", 0) != 0;
@@ -251,6 +253,13 @@ namespace Sango.Tools
                     EditorWindow.AddWindow<Sango.ScenarioMaker.ScenarioMakerWindow>(
                         1001, new UnityEngine.Rect(0, 0, 800, 600), null, "剧本编辑器");
                 scenarioMakerWindow.Initialize();
+                scenarioMakerWindow.DocumentChanged = document =>
+                {
+                    if (document != scenario) return;
+                    autoSave.MarkDirty();
+                    InvalidateCorrections();
+                    if (drawer == Drawer.Scenario) studio.Panel.Dirty = true;
+                };
             }
             scenarioMakerWindow.visible = true;
         }
@@ -356,6 +365,7 @@ namespace Sango.Tools
             Sango.MapGen.MapGenContext.Current = null;
             if (IsMapReady) map.Clear();
             if (operationHistoryWindow != null) EditorWindow.RemoveWindow(operationHistoryWindow.window);
+            studio?.Dispose();
             theme?.Dispose();
             if (runtime) Destroy(runtime);
             if (originalCamera) originalCamera.gameObject.SetActive(true);

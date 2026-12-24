@@ -5,6 +5,8 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Node = Sango.UI.JsonWindowLayout.Node;
 
+using Studio = Sango.Tools;
+
 namespace Sango.UI
 {
     /// <summary>从项目子界面打开，关闭时销毁整个编辑器。编辑器及预览不进入游戏窗口栈。</summary>
@@ -64,8 +66,7 @@ namespace Sango.UI
             var bar = Tint(Fill(content, "Header"), Header);
             bar.anchorMin = Vector2.up;
             bar.offsetMin = new Vector2(0, -68);
-            Tint(At(bar, "Seal", 20, 20, 5, 28), Gold);
-            Label(bar, "界面工坊", 38, 0, 130, 68, 25, Gold);
+            Studio.StudioButtonSkin.Brand(Label(bar, "界面工坊", 20, 0, 148, 68, 25, Gold), Studio.StudioIcon.Sliders);
             fileTitle = Label(bar, "", 184, 0, 346, 68, 18);
             var buttons = At(bar, "Actions", -800, 14, 800, 40);
             buttons.anchorMin = buttons.anchorMax = Vector2.one;

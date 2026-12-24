@@ -52,7 +52,8 @@ namespace Sango.Tests.EditMode
         public IEnumerator CreatePaintUndoSaveReopenAndExit()
         {
             yield return new EnterPlayMode();
-            yield return SceneManager.LoadSceneAsync("Game");
+            if (!UnityEngine.Object.FindObjectOfType<GameStart>())
+                yield return SceneManager.LoadSceneAsync("Game");
             for (int i = 0; i < 100 && Window.Instance.GetWindow("window_start")?.ugui_instance == null; i++)
                 yield return null;
             Game.Instance.EnterMapEditor();

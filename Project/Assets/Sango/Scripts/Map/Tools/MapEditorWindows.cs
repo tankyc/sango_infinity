@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using Sango.MapGen;
 using UnityEngine;
 using IO = System.IO;
-using Box = UnityEngine.Rect;
 
 namespace Sango.Tools
 {
@@ -20,7 +19,7 @@ namespace Sango.Tools
         string query = "";
         bool backupsOnly;
         Dialog dialog;
-        Vector2 scroll;
+        StudioForm form;
         string width = "1024", height = "1024", key = "", name, warning;
         Action confirmed;
         int page;
@@ -46,8 +45,7 @@ namespace Sango.Tools
             numericText.Clear();
             confirmed = null;
             warning = null;
-            scroll = default;
-            optionsSwipe = default;
+            form?.Reset();
             page = 0;
         }
 
@@ -218,32 +216,31 @@ namespace Sango.Tools
             else Write();
         }
 
-        PanelSwipe optionsSwipe;
-
-        public void Draw()
+        internal string Title => Titles[(int)dialog];
+        internal int ScreenKey => (int)dialog + (confirmed != null ? 100 : 0);
+        internal float Height => confirmed != null ? 242 : dialog switch
         {
-            if (!IsModalOpen) return;
-            var bounds = MapEditor.GuiBounds;
+            Dialog.New => 372,
+            Dialog.Save or Dialog.Export => 336,
+            Dialog.Open or Dialog.FromScenario or Dialog.Link =>
+                Mathf.Min(605, 216 + Mathf.Max(1, files.Count) * (MapEditor.TouchMode ? 52 : 45)),
+            _ => 605
+        };
+
+        internal void Bind(StudioForm fields, float panelHeight)
+        {
+            form = fields;
             bool pick = dialog == Dialog.Open || dialog == Dialog.FromScenario || dialog == Dialog.Link;
             bool save = dialog == Dialog.Save || dialog == Dialog.Export;
-            float target = confirmed != null ? 180 : save ? 265 : dialog == Dialog.New ? 334 : 566;
-            float panelWidth = Mathf.Min(570, bounds.width - 16);
-            float panelHeight = Mathf.Min(target, bounds.height - 16);
-            var panel = new Box(bounds.center.x - panelWidth / 2, bounds.center.y - panelHeight / 2, panelWidth, panelHeight);
-            MapEditor.DrawPanel(panel);
-            if (!pick && !save && confirmed == null && dialog != Dialog.New)
-                optionsSwipe.Handle(new Box(panel.x + 14, panel.y + 94, panel.width - 28, panel.height - 154), ref scroll);
-            GUILayout.BeginArea(new Box(panel.x + 14, panel.y + 9, panel.width - 28, panel.height - 18));
-            MapEditor.DrawSection(Titles[(int)dialog]);
             try
             {
                 if (confirmed != null)
                 {
-                    GUILayout.Label(warning);
-                    GUILayout.FlexibleSpace();
-                    GUILayout.BeginHorizontal();
-                    bool cancel = GUILayout.Button("取消"), proceed = GUILayout.Button("确认继续");
-                    GUILayout.EndHorizontal();
+                    form.Label(warning);
+                    form.Footer();
+                    form.BeginRow();
+                    bool cancel = form.Button("取消"), proceed = form.Button("确认继续", primary:true);
+                    form.EndRow();
                     var action = confirmed;
                     if (cancel || proceed)
                     {
@@ -257,8 +254,7 @@ namespace Sango.Tools
                 else if (dialog == Dialog.New) DrawNew();
                 else DrawOptions();
             }
-            catch (Exception e) when (e is not ExitGUIException) { Report(e); }
-            finally { GUILayout.EndArea(); }
+            catch (Exception e) { Report(e); }
         }
 
         internal static int FilesPerPage(float height, bool touch) =>
@@ -266,11 +262,11 @@ namespace Sango.Tools
 
         void DrawFiles(float panelHeight)
         {
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("搜索", GUILayout.Width(40));
-            string filter = GUILayout.TextField(query, 120, GUILayout.ExpandWidth(true));
-            bool backup = dialog == Dialog.Open && GUILayout.Toggle(backupsOnly, "仅备份", GUI.skin.button, GUILayout.Width(72));
-            GUILayout.EndHorizontal();
+            form.BeginRow();
+            form.Label("搜索", 40);
+            string filter = form.Field(query, 120);
+            bool backup = dialog == Dialog.Open && form.Toggle(backupsOnly, "仅备份", 72);
+            form.EndRow();
             if (query != filter || backup != backupsOnly)
             {
                 query = filter;
@@ -280,23 +276,29 @@ namespace Sango.Tools
             int perPage = FilesPerPage(panelHeight, MapEditor.TouchMode);
             int pages = Mathf.Max(1, (matches.Count + perPage - 1) / perPage);
             page = Mathf.Clamp(page, 0, pages - 1);
-            if (matches.Count == 0) GUILayout.Label(files.Count == 0 ? "没有可打开的文件。" : "没有匹配的文件。");
+            if (matches.Count == 0) form.Label(files.Count == 0 ? "没有可打开的文件。" : "没有匹配的文件。");
             int end = Mathf.Min(matches.Count, (page + 1) * perPage);
             for (int i = page * perPage; i < end; i++)
             {
                 var file = files[matches[i]];
-                if (GUILayout.Button(file.label)) { Open(file.path, file.backup); return; }
+                if (form.Button(file.label)) { Open(file.path, file.backup); return; }
             }
-            GUILayout.FlexibleSpace();
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("上一页")) page = Mathf.Max(0, page - 1);
-            GUILayout.Label($"  {page + 1} / {pages}", GUILayout.Width(85));
-            if (GUILayout.Button("下一页")) page = Mathf.Min(pages - 1, page + 1);
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            bool browse = HasNativeDialog && GUILayout.Button("浏览文件…");
-            bool close = GUILayout.Button("取消");
-            GUILayout.EndHorizontal();
+            form.Footer(pages > 1 ? 2 : 1);
+            if (pages > 1)
+            {
+                form.BeginRow();
+                form.Enabled = page > 0;
+                if (form.Button("上一页")) page--;
+                form.Label($"{page + 1} / {pages}");
+                form.Enabled = page < pages - 1;
+                if (form.Button("下一页")) page++;
+                form.Enabled = true;
+                form.EndRow();
+            }
+            form.BeginRow();
+            bool browse = HasNativeDialog && form.Button("浏览文件…");
+            bool close = form.Button("取消");
+            form.EndRow();
             if (close) CloseAll();
             if (browse)
             {
@@ -313,16 +315,16 @@ namespace Sango.Tools
 
         void DrawSave()
         {
-            name = GUILayout.TextField(name, 120);
-            GUILayout.Label("保存在自建目录 CustomEdit/Map，自动添加 .bin。");
-            GUILayout.Label(editor.scenario == null ? "底图与地表资源按地图标识共享。" :
+            name = form.Field(name, 120);
+            form.Label("保存在自建目录 CustomEdit/Map，自动添加 .bin。");
+            form.Label(editor.scenario == null ? "底图与地表资源按地图标识共享。" :
                 HasNativeDialog ? "关联剧本同步保存。另选外部目录时写入同名 .scenario.json。" : "关联剧本将同步保存到自建目录。");
-            GUILayout.FlexibleSpace();
-            GUILayout.BeginHorizontal();
-            bool browse = HasNativeDialog && GUILayout.Button("选择目录…");
-            bool close = GUILayout.Button("取消");
-            bool save = GUILayout.Button("保存");
-            GUILayout.EndHorizontal();
+            form.Footer();
+            form.BeginRow();
+            bool browse = HasNativeDialog && form.Button("选择目录…");
+            bool close = form.Button("取消");
+            bool save = form.Button("保存", primary:true);
+            form.EndRow();
             if (close) CloseAll();
             if (save) SaveTo(MapEditorStorage.Target(name));
             if (browse)
@@ -335,27 +337,27 @@ namespace Sango.Tools
 
         void DrawNew()
         {
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("地图标识", GUILayout.Width(78));
-            key = GUILayout.TextField(key, 100);
-            GUILayout.EndHorizontal();
-            GUILayout.Label("标识用于查找地图资源。宽高请填 64 的正整数倍。");
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("宽", GUILayout.Width(24));
-            width = GUILayout.TextField(width, 6);
-            GUILayout.Label("高", GUILayout.Width(24));
-            height = GUILayout.TextField(height, 6);
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("256 × 256")) width = height = "256";
-            if (GUILayout.Button("512 × 512")) width = height = "512";
-            if (GUILayout.Button("1024 × 1024")) width = height = "1024";
-            GUILayout.EndHorizontal();
-            GUILayout.FlexibleSpace();
-            GUILayout.BeginHorizontal();
-            bool close = GUILayout.Button("取消");
-            bool create = GUILayout.Button("创建地图");
-            GUILayout.EndHorizontal();
+            form.BeginRow();
+            form.Label("地图标识", 78);
+            key = form.Field(key, 100);
+            form.EndRow();
+            form.Label("标识用于查找地图资源。宽高请填 64 的正整数倍。");
+            form.BeginRow();
+            form.Label("宽", 24);
+            width = form.Field(width, 6);
+            form.Label("高", 24);
+            height = form.Field(height, 6);
+            form.EndRow();
+            form.BeginRow();
+            if (form.Button("256 × 256")) width = height = "256";
+            if (form.Button("512 × 512")) width = height = "512";
+            if (form.Button("1024 × 1024")) width = height = "1024";
+            form.EndRow();
+            form.Footer();
+            form.BeginRow();
+            bool close = form.Button("取消");
+            bool create = form.Button("创建地图", primary:true);
+            form.EndRow();
             if (close) CloseAll();
             if (!create) return;
             int.TryParse(width, out var w);
@@ -371,20 +373,15 @@ namespace Sango.Tools
 
         void DrawOptions()
         {
-            MapEditor.DrawScrollButtons(ref scroll);
-            scroll = GUILayout.BeginScrollView(scroll, false, true);
-            try
-            {
-                if (dialog == Dialog.Settings) DrawSettings();
-                else if (dialog == Dialog.Generate) DrawGeneration();
-                else DrawLighting();
-            }
-            finally { GUILayout.EndScrollView(); }
-            GUILayout.BeginHorizontal();
-            bool generate = dialog == Dialog.Generate && GUILayout.Button("生成地形");
-            bool apply = dialog == Dialog.Settings && GUILayout.Button("应用");
-            bool close = GUILayout.Button("关闭");
-            GUILayout.EndHorizontal();
+            if (dialog == Dialog.Settings) DrawSettings();
+            else if (dialog == Dialog.Generate) DrawGeneration();
+            else DrawLighting();
+            form.Footer();
+            form.BeginRow();
+            bool generate = dialog == Dialog.Generate && form.Button("生成地形", primary:true);
+            bool apply = dialog == Dialog.Settings && form.Button("应用", primary:true);
+            bool close = form.Button("关闭");
+            form.EndRow();
             if (generate)
                 Confirm(mapGenConfig.generateBaseMap
                     ? "将覆盖当前地形和同标识的四季底图文件，并清空编辑历史。确定继续？"
@@ -417,17 +414,17 @@ namespace Sango.Tools
             CloseAll();
         }
 
-        static float Slider(string label, float value, float min, float max, bool whole = false)
+        float Slider(string label, float value, float min, float max, bool whole = false)
         {
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(label, GUILayout.Width(115), GUILayout.Height(36));
-            float result = GUILayout.HorizontalSlider(value, min, max, GUILayout.ExpandWidth(true));
-            GUILayout.Label(whole ? Mathf.RoundToInt(result).ToString() : result.ToString("0.##"), GUILayout.Width(54));
-            GUILayout.EndHorizontal();
+            form.BeginRow();
+            form.Label(label, 115);
+            float result = form.Range(value, min, max);
+            form.Label(whole ? Mathf.RoundToInt(result).ToString() : result.ToString("0.##"), 54);
+            form.EndRow();
             return result;
         }
 
-        static int Number(string label, int value, int min, int max) =>
+        int Number(string label, int value, int min, int max) =>
             Mathf.RoundToInt(Slider(label, value, min, max, true));
 
         // Keep partially typed signs and decimals without applying invalid values to the scene.
@@ -435,10 +432,10 @@ namespace Sango.Tools
         {
             if (!numericText.TryGetValue(label, out string text))
                 numericText[label] = text = value.ToString("R");
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(label, GUILayout.Width(115));
-            string next = GUILayout.TextField(text, 32, GUILayout.ExpandWidth(true));
-            GUILayout.EndHorizontal();
+            form.BeginRow();
+            form.Label(label, 115);
+            string next = form.Field(text, 32);
+            form.EndRow();
             if (next == text) return value;
             numericText[label] = next;
             return float.TryParse(next, System.Globalization.NumberStyles.Float,
@@ -448,32 +445,32 @@ namespace Sango.Tools
 
         void DrawSettings()
         {
-            MapEditor.DrawSection("自动备份");
-            backupEnabled = GUILayout.Toggle(backupEnabled, "启用自动备份", GUI.skin.button);
+            form.Section("自动备份");
+            backupEnabled = form.Toggle(backupEnabled, "启用自动备份");
             backupMinutes = Number("间隔（分钟）", backupMinutes, 1, 60);
             backupLimit = Number("每张地图保留", backupLimit, 1, 20);
             if (editor.IsMapReady)
             {
-                MapEditor.DrawSection("地图资源标识");
-                key = GUILayout.TextField(key, 120);
-                MapEditor.DrawSection("相机");
+                form.Section("地图资源标识");
+                key = form.Field(key, 120);
+                form.Section("相机");
                 moveSpeed = NumericField("移动速度", moveSpeed, 0);
                 viewDistance = NumericField("可视距离上限", viewDistance, 0);
-                GUILayout.Label("填 0 使用自动视距。相机设置仅对当前地图会话生效。");
+                form.Label("填 0 使用自动视距。相机设置仅对当前地图会话生效。");
             }
             if (!MapEditor.TouchMode)
             {
-                MapEditor.DrawSection("键盘快捷键");
-                GUILayout.Label("Ctrl + S 保存    Ctrl + Z 撤销    Ctrl + Y 重做");
-                GUILayout.Label("Ctrl + O / L 打开    V 切换视角");
-                if (GUILayout.Button("恢复默认快捷键")) editor.shortcuts.ResetToDefault();
+                form.Section("键盘快捷键");
+                form.Label("Ctrl + S 保存    Ctrl + Z 撤销    Ctrl + Y 重做");
+                form.Label("Ctrl + O / L 打开    V 切换视角");
+                if (form.Button("恢复默认快捷键")) editor.shortcuts.ResetToDefault();
             }
         }
 
         void DrawLighting()
         {
             var map = editor.map;
-            int i = GUILayout.SelectionGrid(map.curSeason, Seasons, 4);
+            int i = form.Choices(map.curSeason, Seasons, 4);
             if (i != map.curSeason)
             {
                 numericText.Clear();
@@ -483,13 +480,13 @@ namespace Sango.Tools
             bool fog = dialog == Dialog.Fog;
             if (fog)
             {
-                bool preview = GUILayout.Toggle(RenderSettings.fog, "预览雾效", GUI.skin.button);
+                bool preview = form.Toggle(RenderSettings.fog, "预览雾效");
                 if (preview != RenderSettings.fog || preview != map.mapFog.fogEnabled)
                     map.mapFog.fogEnabled = RenderSettings.fog = preview;
             }
             Color[] colors = fog ? map.mapFog.fog_color : map.mapLight.light_color;
             Color color = colors[i];
-            MapEditor.DrawSection(fog ? "雾色" : "光色");
+            form.Section(fog ? "雾色" : "光色");
             color.r = Slider("红", color.r, 0, Mathf.Max(1, color.r));
             color.g = Slider("绿", color.g, 0, Mathf.Max(1, color.g));
             color.b = Slider("蓝", color.b, 0, Mathf.Max(1, color.b));
@@ -544,7 +541,7 @@ namespace Sango.Tools
                     $"\n森林 {t[6]} · 荒地 {t[10]} · 湿地 {t[4]}" +
                     $"\n都市 {t[17]} · 主径 {t[11]} · 栈道 {t[12]} · 渡所 {t[13]}";
             }
-            scroll = Vector2.zero;
+            form.Reset();
         }
 
         void ApplyGeneratedCities()
@@ -577,21 +574,21 @@ namespace Sango.Tools
         void DrawGeneration()
         {
             var c = mapGenConfig;
-            GUILayout.Label(mapGenResultText);
-            if (GUILayout.Button("将生成的城市写入当前剧本"))
+            form.Label(mapGenResultText);
+            if (form.Button("将生成的城市写入当前剧本"))
             {
                 if (editor.scenario == null || MapGenContext.Current?.cities == null || MapGenContext.Current.cities.Count == 0)
                     mapGenResultText = "请先载入剧本并生成城市";
                 else
                     Confirm("将更新剧本中的城市位置和邻接关系，并清空编辑历史。确定继续？", ApplyGeneratedCities);
             }
-            MapEditor.DrawSection("地形与气候");
-            GUILayout.BeginHorizontal();
-            c.seed = EditorUtility.IntField(c.seed);
-            if (GUILayout.Button("随机种子")) c.seed = UnityEngine.Random.Range(0, 100000000);
-            GUILayout.EndHorizontal();
-            c.useSkeleton = GUILayout.Toggle(c.useSkeleton, "使用中国地形骨架", GUI.skin.button);
-            if (c.useSkeleton) GUILayout.Label("骨架文件  " + c.skeletonPath);
+            form.Section("地形与气候");
+            form.BeginRow();
+            c.seed = form.Integer(c.seed);
+            if (form.Button("随机种子")) c.seed = UnityEngine.Random.Range(0, 100000000);
+            form.EndRow();
+            c.useSkeleton = form.Toggle(c.useSkeleton, "使用中国地形骨架");
+            if (c.useSkeleton) form.Label("骨架文件  " + c.skeletonPath);
             c.skeletonWeight = Slider("骨架权重", c.skeletonWeight, 0, 1);
             c.landRatio = Slider("陆地占比", c.landRatio, .05f, .95f);
             c.mountainRatio = Slider("山地占比", c.mountainRatio, 0, .6f);
@@ -601,7 +598,7 @@ namespace Sango.Tools
             c.sandThreshold = Slider("砂地阈值", c.sandThreshold, 0, .4f);
             c.swampThreshold = Slider("湿地阈值", c.swampThreshold, .5f, .95f);
             c.soilThreshold = Slider("草地分界", c.soilThreshold, 0, 1);
-            MapEditor.DrawSection("噪声与细节");
+            form.Section("噪声与细节");
             c.terrainFeatureSize = Slider("地形特征尺寸", c.terrainFeatureSize, 4, 128);
             c.climateFeatureSize = Slider("气候特征尺寸", c.climateFeatureSize, 8, 256);
             c.continentScale = Slider("大陆频率", c.continentScale, .05f, 2);
@@ -611,14 +608,14 @@ namespace Sango.Tools
             c.waterByte = Number("水面", c.waterByte, 1, 60);
             c.maxLandByte = Number("最高高度", c.maxLandByte, 30, 255);
             c.landHeightCurve = Slider("陆地高度曲线", c.landHeightCurve, 1, 8);
-            c.generateBaseMap = GUILayout.Toggle(c.generateBaseMap, "生成底图", GUI.skin.button);
+            c.generateBaseMap = form.Toggle(c.generateBaseMap, "生成底图");
             c.baseMapTint = Slider("底图地形色", c.baseMapTint, 0, 1);
             c.baseMapShade = Slider("底图明暗", c.baseMapShade, 0, 1);
-            c.baseMapSeasonal = GUILayout.Toggle(c.baseMapSeasonal, "底图四季差异", GUI.skin.button);
-            c.cliffLayerSpread = GUILayout.Toggle(c.cliffLayerSpread, "按坡度混合岩石贴图", GUI.skin.button);
+            c.baseMapSeasonal = form.Toggle(c.baseMapSeasonal, "底图四季差异");
+            c.cliffLayerSpread = form.Toggle(c.cliffLayerSpread, "按坡度混合岩石贴图");
             c.cliffSteepSlope = Slider("陡坡阈值", c.cliffSteepSlope, 2, 60);
             c.cliffGentleSlope = Slider("缓坡阈值", c.cliffGentleSlope, 0, 30);
-            if (GUILayout.Button("初始化四季贴图层"))
+            if (form.Button("初始化四季贴图层"))
                 Confirm("将重设四季贴图层并清空编辑历史。确定继续？", () =>
                 {
                     int count = SeasonLayerSetup.Setup(editor.map, SeasonLayerSetup.DefaultTerrainLayerCount, true);
@@ -627,20 +624,20 @@ namespace Sango.Tools
                     editor.autoSave.MarkDirty();
                     editor.autoSave.ShowSaveNotification($"已初始化 {count} 层");
                 });
-            MapEditor.DrawSection("河流与道路");
-            mapGenWithRiver = GUILayout.Toggle(mapGenWithRiver, "生成河流", GUI.skin.button);
+            form.Section("河流与道路");
+            mapGenWithRiver = form.Toggle(mapGenWithRiver, "生成河流");
             var r = mapGenRiverConfig;
             r.flowThreshold = Number("成河汇流量", r.flowThreshold, 4, 60);
             r.widenFlowFactor = Number("大江加宽倍数", r.widenFlowFactor, 0, 10);
             r.majorRiverFactor = Number("大江判定倍数", r.majorRiverFactor, 0, 20);
             c.riverDrop = Number("水面落差", c.riverDrop, 1, 60);
             c.riverBankDrop = Number("岸线下沉", c.riverBankDrop, 0, 30);
-            mapGenWithCity = GUILayout.Toggle(mapGenWithCity, "生成城市", GUI.skin.button);
+            mapGenWithCity = form.Toggle(mapGenWithCity, "生成城市");
             var city = mapGenCityConfig;
             city.cityCount = Number("城市数量", city.cityCount, 2, 120);
             city.minSpacing = Number("最小间距", city.minSpacing, 2, 20);
             city.interiorRadius = Number("内政半径", city.interiorRadius, 0, 8);
-            mapGenWithRoad = GUILayout.Toggle(mapGenWithRoad, "生成道路", GUI.skin.button);
+            mapGenWithRoad = form.Toggle(mapGenWithRoad, "生成道路");
             var road = mapGenRoadConfig;
             road.cliffCost = Number("山地代价", road.cliffCost, 5, 120);
             road.riverCost = Number("渡河代价", road.riverCost, 5, 120);

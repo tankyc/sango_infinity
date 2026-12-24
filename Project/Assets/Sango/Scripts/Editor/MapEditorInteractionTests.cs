@@ -40,38 +40,30 @@ namespace Sango.Tests.EditMode
             }
         }
 
-        [Test]
-        public void SwipingLongPanelsCancelsTapsButKeepsSlidersAndTheScrollbar()
+        [TestCase(240)]
+        [TestCase(339)]
+        public void TerrainThumbnailsFitTheRowWithoutOverlapping(int width)
         {
-            var swipe = new PanelSwipe();
-            var view = new UnityEngine.Rect(100, 70, 340, 230);
-            var scroll = new Vector2(0, 50);
-            var center = view.center;
-            Assert.IsFalse(swipe.Step(EventType.MouseDown, center, view, false, ref scroll));
-            Assert.IsFalse(swipe.Step(EventType.MouseUp, center + Vector2.right, view, false, ref scroll));
-            swipe.Step(EventType.MouseDown, center, view, false, ref scroll);
-            Assert.IsTrue(swipe.Step(EventType.MouseDrag, center - Vector2.up * 80, view, false, ref scroll));
-            Assert.AreEqual(130, scroll.y);
-            Assert.IsTrue(swipe.Step(EventType.MouseUp, center, view, false, ref scroll));
-            swipe.Step(EventType.MouseDown, center, view, false, ref scroll);
-            Assert.IsFalse(swipe.Step(EventType.MouseDrag, center + Vector2.right * 55, view, false, ref scroll));
-            Assert.IsFalse(swipe.Step(EventType.MouseDrag, center + Vector2.up * 99, view, false, ref scroll));
-            swipe.Step(EventType.MouseDown, view.max - Vector2.one * 10, view, false, ref scroll);
-            Assert.IsFalse(swipe.Step(EventType.MouseDrag, center, view, false, ref scroll));
-            Assert.AreEqual(130, scroll.y);
-            swipe.Step(EventType.MouseDown, center, view, false, ref scroll);
-            Assert.IsTrue(swipe.Step(EventType.MouseDrag, center, view, true, ref scroll));
-            Assert.IsTrue(swipe.Step(EventType.MouseUp, center, view, false, ref scroll));
+            float tile = StudioForm.ThumbnailWidth(width);
+            Assert.GreaterOrEqual(tile, 44);
+            Assert.AreEqual(width, tile * 4 + 3 * 6);
+        }
+
+        [Test]
+        public void PhoneLayoutsLeaveRoomForControlsAndFilePaging()
+        {
+            var safe = new UnityEngine.Rect(0, 0, 1920, 1080);
+            var layout = new MapWorkspaceLayout(1920, 1080, safe, 450, true, false);
+            Assert.GreaterOrEqual(layout.Panel.height, 330);
+            Assert.Less(layout.Panel.width, layout.Bounds.width * .5f);
             Assert.AreEqual(2, MapEditorWindows.FilesPerPage(344, true));
             Assert.AreEqual(7, MapEditorWindows.FilesPerPage(566, true));
         }
 
         static void VerifyFiles(MapEditor editor, string path, int region, Vector3 point, int count)
         {
-            editor.OpenDocument(path, false);
+            var config = OpenWithEffects(editor, path, count).Config;
             Assert.AreEqual(region, editor.map.mapSkyBox.SkyTable.RegionAt(point));
-            var config = editor.map.mapModels.effects.Config;
-            Assert.AreEqual(count, config.sites.Length);
             var site = config.sites[count-1];
             Assert.AreEqual(point, site.Position);
             Assert.AreEqual(16, site.id);
@@ -80,11 +72,32 @@ namespace Sango.Tests.EditMode
             Assert.IsTrue(site.enabled);
         }
 
+        static MapEffects OpenWithEffects(MapEditor editor, string path, int count)
+        {
+            MapEffects atLoad = null;
+            int sitesAtLoad = -1;
+            void Loaded()
+            {
+                atLoad = editor.map.mapModels.effects;
+                sitesAtLoad = atLoad?.Config.sites.Length ?? -1;
+            }
+            editor.map.OnMapLoaded += Loaded;
+            try { editor.OpenDocument(path, false); }
+            finally { editor.map.OnMapLoaded -= Loaded; }
+            Assert.NotNull(atLoad, "The points must be available when the map-loaded event fires.");
+            Assert.AreSame(atLoad, editor.map.mapModels.effects);
+            Assert.IsNull(editor.map.mapModels.effectEdits, "Opening a map does not require the effect tool.");
+            Assert.AreEqual(count, sitesAtLoad);
+            return atLoad;
+        }
+
         [UnityTest]
         public IEnumerator EditSkyAndEffectsThenSampleRenderedColor()
         {
             yield return new EnterPlayMode();
-            yield return SceneManager.LoadSceneAsync("Game");
+            // The test runner can change the active scene while the game's App persists.
+            if (!UnityEngine.Object.FindObjectOfType<GameStart>())
+                yield return SceneManager.LoadSceneAsync("Game");
             for (int i = 0; i < 120 && Window.Instance.GetWindow("window_start")?.ugui_instance == null; ++i)
                 yield return null;
             Game.Instance.EnterMapEditor();
@@ -158,14 +171,20 @@ namespace Sango.Tests.EditMode
                 TestContext.WriteLine("Sky and effects survived backup, doubled export and regular save.");
 
                 editor.CreateNewMap(128,128,"Default");
+                Assert.IsNull(editor.map.mapModels.effects, "New maps must not inherit the previous map's effects.");
                 editor.SelectTool(MapEditor.Tool.Effect);
                 yield return null;
                 editor.effectBrush.Place(new Vector3(320, 4, 320), MapEffectBrush.Mode.Place, 23);
                 string created = IO.Path.Combine(dir, "new.bin");
                 Assert.IsTrue(editor.SaveDocument(created, false));
-                editor.OpenDocument(created, false);
-                Assert.AreEqual(23, editor.map.mapModels.effects.Config.sites[0].id);
-                yield return null;
+                var loaded = OpenWithEffects(editor, created, 1);
+                Assert.AreEqual(23, loaded.Config.sites[0].id);
+                editor.map.mapCamera.SetPoseRaw(loaded.Anchor(0), 145, editor.map.mapCamera.lookRotate);
+                for (int i = 0; i < 30 && loaded.Submissions == 0; ++i) yield return null;
+                Assert.Greater(loaded.Drawn, 0);
+                Assert.Greater(loaded.Quads, 0);
+                Assert.Greater(loaded.Submissions, 0);
+                TestContext.WriteLine($"Effect 23 on reopen without tool: {loaded.Quads} quads, {loaded.Submissions} submissions.");
 
                 editor.SelectTool(MapEditor.Tool.Terrain);
                 var terrain = editor.terrain_brush;

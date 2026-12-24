@@ -16,11 +16,14 @@ namespace Sango.Render
         public int maxFigures;
         public float rankSpacing = 1;
         int strengthCount = 68;
-        public int Count => maxFigures>0 ? Mathf.CeilToInt(strengthCount*Mathf.Min(maxFigures,76)/76f) : strengthCount;
+        int LimitFigures(int count) => maxFigures>0 ? Mathf.CeilToInt(count*Mathf.Min(maxFigures,76)/76f) : count;
+        public int Count => LimitFigures(strengthCount);
         public bool Moving { get; set; }
         public bool Terrain { get; set; }
         public float WorldScale { get; set; } = 1;
         internal TroopCast Owner;
+        internal TroopReaction Reaction;
+        internal float SoldierPhase(int index) => phases[index];
         internal int formation, motion = -1;
         internal float blend, progress, yaw;
         internal Vector3 offset;
@@ -63,6 +66,22 @@ namespace Sango.Render
         public bool Ready => library && library.quad && library.formations?.Length == 8 &&
             (sheet ? sheet.material && sheet.material.shader && sheet.material.shader.isSupported && sheet.tracks?.Length == 66 :
                 clips?.Length == 8 && clips[0] && clips[1] && clips[2] && clips[3] && clips[4]);
+
+        // WKMD uses a shared palette for a whole batch. Unity keeps the first N
+        // influences per vertex on lower quality levels, so move each index with its weight.
+        internal static BoneWeight SkinWeight(Vector4 v,Vector4 w)
+        {
+            for(int i=1;i<4;i++)
+                for(int j=i;j>0 && w[j]>w[j-1];--j)
+                {
+                    (w[j-1],w[j])=(w[j],w[j-1]);
+                    (v[j-1],v[j])=(v[j],v[j-1]);
+                }
+            return new BoneWeight{
+                boneIndex0=(int)v.x,boneIndex1=(int)v.y,boneIndex2=(int)v.z,boneIndex3=(int)v.w,
+                weight0=w.x,weight1=w.y,weight2=w.z,weight3=w.w
+            };
+        }
 
         internal bool CanBind()
         {
@@ -112,19 +131,37 @@ namespace Sango.Render
                 return sheet.Frame(1, facing, elapsed + phase * sheet.cycle);
             // Finite actions may start late but must still finish by the
             // event boundary. Do not wrap the last pose back into an attack.
-            float delay = phase * (motion == 4 ? .22f : .17f);
+            float delay = phase * (motion == HitMotion ? .22f : .17f);
             float ageInAction = Mathf.Clamp01((progress - delay) / (1 - delay));
             return sheet.Frame(motion, facing, track.Duration * ageInAction);
         }
 
-        public void SetStrength(float fraction)
+        static int RankCount(float fraction) =>
+            Mathf.Clamp(Mathf.CeilToInt(Mathf.Clamp01(fraction) * 76), 1, 76);
+
+        public void SetStrength(float fraction) => strengthCount=RankCount(fraction);
+
+        internal int CountAt(int strength) => strength<=0 ? 0 :
+            LimitFigures(RankCount(Model.TroopModel.Strength(strength)));
+
+        // AIMG 4 is a fall, 5 recoils and recovers. Skeletons use clip 4 for hits.
+        internal int HitMotion => sheet ? 5 : 4;
+
+        // Workshop action IDs are stable in saved timelines. Only some sheets include a bow track.
+        internal int StageMotion(int action) => action switch
         {
-            strengthCount = Mathf.Clamp(Mathf.CeilToInt(Mathf.Clamp01(fraction) * 76), 1, 76);
-        }
+            0 => -1,
+            1 => 1,
+            2 => 2,
+            3 => HitMotion,
+            4 => !sheet || sheet.tracks[3*6].keys?.Length > 0 ? 3 : 2,
+            _ => -1
+        };
 
         internal void ResetPose()
         {
             Owner = null;
+            Reaction = null;
             if (!sheet && transform.parent) transform.localPosition = Vector3.zero;
             lastOffset = default;
             offset = default;
@@ -254,6 +291,12 @@ namespace Sango.Render
                 return;
             }
 
+            if (Reaction!=null)
+            {
+                Reaction.Draw(camera,elapsed);
+                placed=false;
+                return;
+            }
             batch ??= new TroopBatch(76);
             var fwd = Quaternion.AngleAxis(yaw,Vector3.up) * transform.forward;
             fwd.y = 0;
@@ -294,7 +337,7 @@ namespace Sango.Render
 
         // Raycast indexes the four enclosing terrain samples directly. An outer
         // rank can straddle the map edge even when its logical cell is valid.
-        static bool OnMap(Vector3 p)
+        internal static bool OnMap(Vector3 p)
         {
             var data = MapRender.Instance?.mapData;
             var vertices = data?.vertexDatas;

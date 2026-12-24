@@ -64,23 +64,23 @@ namespace Sango.Tools
         void DrawCheckTabs()
         {
             var grid = map.mapGrid;
-            GUILayout.Label($"{scenario?.Name ?? "未关联剧本"}    {grid.bounds.x} × {grid.bounds.y} 格    保留 {reserve} 圈");
+            form.Label($"{scenario?.Name ?? "未关联剧本"}    {grid.bounds.x} × {grid.bounds.y} 格    保留 {reserve} 圈");
             if (scenario != null && !string.IsNullOrEmpty(map.FileName) && !MapEditorStorage.FileComparer.Equals(
                 System.IO.Path.GetFileNameWithoutExtension(map.FileName), scenario.Info?.mapType))
-                GUILayout.Label("剧本地图名与当前文件不同，请核对所选剧本。");
+                form.Label("剧本地图名与当前文件不同，请核对所选剧本。");
             void Tab(CheckTab tab, string name, int? count)
             {
-                if (GUILayout.Toggle(correctionTab == tab, count.HasValue ? $"{name} {count}" : name, GUI.skin.button))
+                if (form.Toggle(correctionTab == tab, count.HasValue ? $"{name} {count}" : name))
                     correctionTab = tab;
             }
-            GUILayout.BeginHorizontal();
+            form.BeginRow();
             Tab(CheckTab.Areas, "归属", AreaReport?.Cells.Length);
             Tab(CheckTab.Islands, "孤岛", IslandReport.Count);
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
+            form.EndRow();
+            form.BeginRow();
             Tab(CheckTab.Border, "边缘", BorderReport.Dirty.Count);
             Tab(CheckTab.Routes, "城路", routeReport?.Count);
-            GUILayout.EndHorizontal();
+            form.EndRow();
         }
 
         void DrawBorderCheck()
@@ -88,46 +88,46 @@ namespace Sango.Tools
             var report = BorderReport;
             var size = map.mapGrid.bounds;
             int max = MapBorderAudit.Limit(size.x, size.y);
-            DrawSection($"四边保留宽度    相机设置 {CameraReserve} 格");
-            GUILayout.BeginHorizontal();
-            widthText = GUILayout.TextField(widthText, 5, GUILayout.Width(70));
-            if (GUILayout.Button("预览宽度"))
+            form.Section($"四边保留宽度    相机设置 {CameraReserve} 格");
+            form.BeginRow();
+            widthText = form.Field(widthText, 5, 70);
+            if (form.Button("预览宽度"))
             {
                 if (int.TryParse(widthText, out int n) && n >= 0 && n <= max) SetCheckWidth(n);
                 else autoSave.ShowSaveNotification($"保留宽度可填 0 至 {max}");
             }
-            if (GUILayout.Button("跟随相机")) SetCheckWidth(null);
-            GUILayout.EndHorizontal();
+            if (form.Button("跟随相机")) SetCheckWidth(null);
+            form.EndRow();
             if (report != BorderReport) return;
-            if (overrideWidth.HasValue) GUILayout.Label("本次检查使用自定宽度，不改变相机设置。");
-            if (LockedBorder > 0 && GUILayout.Button($"已保护外 {LockedBorder} 圈 · 解除笔刷保护")) LockedBorder = 0;
-            if (reserve == 0) { GUILayout.Label("当前检查不划保留格。"); return; }
-            if (LockedBorder != reserve && GUILayout.Button($"保护外 {reserve} 圈，防止地格笔刷误刷")) LockedBorder = reserve;
-            GUILayout.Label($"保留 {report.Total} 格    需清理 {report.Dirty.Count} 格\n可通行 {report.Walkable}    有归属 {report.WithArea}    有状态 {report.WithFlags}");
+            if (overrideWidth.HasValue) form.Label("本次检查使用自定宽度，不改变相机设置。");
+            if (LockedBorder > 0 && form.Button($"已保护外 {LockedBorder} 圈 · 解除笔刷保护")) LockedBorder = 0;
+            if (reserve == 0) { form.Label("当前检查不划保留格。"); return; }
+            if (LockedBorder != reserve && form.Button($"保护外 {reserve} 圈，防止地格笔刷误刷")) LockedBorder = reserve;
+            form.Label($"保留 {report.Total} 格    需清理 {report.Dirty.Count} 格\n可通行 {report.Walkable}    有归属 {report.WithArea}    有状态 {report.WithFlags}");
             if (report.UnsafeTerrain)
-                GUILayout.Label("当前地类配置不能保证域外地类 32 禁行，已停止清理。");
+                form.Label("当前地类配置不能保证域外地类 32 禁行，已停止清理。");
             if (report.Obstacles.Count > 0)
             {
                 var item = report.Obstacles[obstacleIndex];
-                GUILayout.Label($"有 {report.Obstacles.Count} 处占用或配置冲突，已阻止清理。请调整范围、据点或覆盖配置。");
-                GUILayout.Label($"{item.name}    ({item.x},{item.y})");
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("查看占用")) LocateCorrection(item.x,item.y);
-                if (GUILayout.Button("下一个占用")) obstacleIndex = (obstacleIndex + 1) % report.Obstacles.Count;
-                GUILayout.EndHorizontal();
+                form.Label($"有 {report.Obstacles.Count} 处占用或配置冲突，已阻止清理。请调整范围、据点或覆盖配置。");
+                form.Label($"{item.name}    ({item.x},{item.y})");
+                form.BeginRow();
+                if (form.Button("查看占用")) LocateCorrection(item.x,item.y);
+                if (form.Button("下一个占用")) obstacleIndex = (obstacleIndex + 1) % report.Obstacles.Count;
+                form.EndRow();
             }
-            if (report.Dirty.Count == 0) { GUILayout.Label("保留格均为域外地类，归属与状态已清空。"); return; }
+            if (report.Dirty.Count == 0) { form.Label("保留格均为域外地类，归属与状态已清空。"); return; }
             var c = report.Dirty[borderIndex];
-            GUILayout.Label($"({c.X},{c.Y})    地类 {c.Terrain}    区域 {c.Area}    状态 {c.State}" +
+            form.Label($"({c.X},{c.Y})    地类 {c.Terrain}    区域 {c.Area}    状态 {c.State}" +
                 (c.Walkable ? "    可通行" : ""));
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("上一格")) borderIndex = (borderIndex + report.Dirty.Count - 1) % report.Dirty.Count;
-            if (GUILayout.Button("定位")) LocateCorrection(c.X,c.Y);
-            if (GUILayout.Button("下一格")) borderIndex = (borderIndex + 1) % report.Dirty.Count;
-            GUILayout.EndHorizontal();
-            GUILayout.Label("清理会改为域外地类 32，清零区域编号和全部地格状态。地表高度、水面、贴图和模型保持原样。");
-            if (scenario == null) GUILayout.Label("未关联剧本，无法排查边缘据点和部队，建议先载入剧本。");
-            if (report.CanClear && GUILayout.Button($"清理并保护 {report.Dirty.Count} 格"))
+            form.BeginRow();
+            if (form.Button("上一格")) borderIndex = (borderIndex + report.Dirty.Count - 1) % report.Dirty.Count;
+            if (form.Button("定位")) LocateCorrection(c.X,c.Y);
+            if (form.Button("下一格")) borderIndex = (borderIndex + 1) % report.Dirty.Count;
+            form.EndRow();
+            form.Label("清理会改为域外地类 32，清零区域编号和全部地格状态。地表高度、水面、贴图和模型保持原样。");
+            if (scenario == null) form.Label("未关联剧本，无法排查边缘据点和部队，建议先载入剧本。");
+            if (report.CanClear && form.Button($"清理并保护 {report.Dirty.Count} 格"))
             {
                 string warning = scenario == null ? "未核对剧本占用。" : "";
                 windows.ConfirmCorrection($"{warning}清理外 {reserve} 圈的 {report.Dirty.Count} 格（含 {report.Walkable} 个可通行格），并保护地格笔刷。可撤销。", () =>
@@ -156,24 +156,24 @@ namespace Sango.Tools
 
         void DrawIslandCheck()
         {
-            GUILayout.Label("同一编号中，只列出比最大连通块小的区域。并列最大块保留。点击定位查看，确认误刷后再改。");
-            if (IslandReport.Count == 0) { GUILayout.Label("可用区未发现区域孤岛。"); return; }
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("上一块")) islandIndex = (islandIndex + IslandReport.Count - 1) % IslandReport.Count;
-            if (GUILayout.Button($"定位 {islandIndex+1}/{IslandReport.Count}"))
+            form.Label("同一编号中，只列出比最大连通块小的区域。并列最大块保留。点击定位查看，确认误刷后再改。");
+            if (IslandReport.Count == 0) { form.Label("可用区未发现区域孤岛。"); return; }
+            form.BeginRow();
+            if (form.Button("上一块")) islandIndex = (islandIndex + IslandReport.Count - 1) % IslandReport.Count;
+            if (form.Button($"定位 {islandIndex+1}/{IslandReport.Count}"))
             {
                 var here = IslandReport[islandIndex];
                 LocateCorrection(here.X,here.Y);
                 islandHighlight = here.Indices;
                 TintIsland(MapEditorTheme.Gold);
             }
-            if (GUILayout.Button("下一块")) islandIndex = (islandIndex + 1) % IslandReport.Count;
-            GUILayout.EndHorizontal();
+            if (form.Button("下一块")) islandIndex = (islandIndex + 1) % IslandReport.Count;
+            form.EndRow();
             var item = IslandReport[islandIndex];
             string name = MapAreaAudit.Valid(scenario, item.Area) ? AreaName(item.Area) : $"区域 #{item.Area}";
-            DrawSection($"{name}    ({item.X},{item.Y})");
-            GUILayout.Label($"孤岛 {item.Size} 格，最大块 {item.Largest} 格。{item.Reason}。");
-            if (item.Suggested > 0 && GUILayout.Button($"将此块改为 {AreaName(item.Suggested)}"))
+            form.Section($"{name}    ({item.X},{item.Y})");
+            form.Label($"孤岛 {item.Size} 格，最大块 {item.Largest} 格。{item.Reason}。");
+            if (item.Suggested > 0 && form.Button($"将此块改为 {AreaName(item.Suggested)}"))
             {
                 int index = islandIndex;
                 var report = IslandReport;
@@ -186,8 +186,8 @@ namespace Sango.Tools
                     }
                 });
             }
-            if (scenario == null && GUILayout.Button("关联剧本核对归属")) OpenScenarioDialog(false);
-            if (GUILayout.Button("用区域笔刷手动调整"))
+            if (scenario == null && form.Button("关联剧本核对归属")) OpenScenarioDialog(false);
+            if (form.Button("用区域笔刷手动调整"))
             {
                 FocusCorrection(item.X, item.Y);
                 grid_brush.brushType = GridBrush.BrushType.Area;

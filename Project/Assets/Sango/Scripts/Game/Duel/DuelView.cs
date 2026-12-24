@@ -20,7 +20,7 @@ namespace Sango.Core.Duel
     }
 
     /// <summary>
-    /// 单挑表现层接口。对应 C++ Engine。
+    /// 单挑表现层接口。
     /// 逻辑层通过本接口驱动表现，并通过本接口回收玩家的操作输入。
     /// </summary>
     public interface IDuelView

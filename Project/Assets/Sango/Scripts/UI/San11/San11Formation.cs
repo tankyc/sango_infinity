@@ -23,11 +23,16 @@ namespace Sango.Core.San11
 
         public void Challenge(int side, float seconds)
         {
+            effects?.ClearDust();
             camera?.Challenge(side);
             players[side]?.Play(Cue.Enter, seconds);
         }
 
-        public void Blackout(float seconds) => darkTime = seconds;
+        public void Blackout(float seconds)
+        {
+            if (seconds > 0) effects?.ClearDust();
+            darkTime = seconds;
+        }
         public bool Dark => darkTime > 0;
 
         public void Arrange(int size)

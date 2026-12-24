@@ -3,16 +3,18 @@ using UnityEngine;
 using UnityEngine.UI;
 using UObject = UnityEngine.Object;
 
+using Studio = Sango.Tools;
+
 namespace Sango.UI
 {
     public sealed partial class UiDesigner
     {
-        static readonly Color32 Ink = new Color32(14, 24, 30, 255),
-            Slate = new Color32(22, 36, 44, 255), Header = new Color32(28, 45, 53, 255),
-            Tile = new Color32(37, 55, 64, 255), Edge = new Color32(55, 76, 84, 255),
-            Bright = new Color32(237, 235, 218, 255), Muted = new Color32(167, 190, 194, 255),
-            Jade = new Color32(109, 221, 197, 255), Deep = new Color32(32, 91, 85, 255),
-            Gold = new Color32(242, 204, 139, 255), Danger = new Color32(252, 157, 131, 255);
+        static readonly Color32 Ink = Studio.StudioUI.Ink,
+            Slate = Studio.StudioUI.Panel, Header = Studio.StudioUI.Panel,
+            Tile = Studio.StudioUI.Control, Edge = Studio.StudioUI.Line,
+            Bright = Studio.StudioUI.Paper, Muted = Studio.StudioUI.Muted,
+            Jade = Studio.StudioUI.Jade, Deep = Studio.StudioUI.Selected,
+            Gold = Studio.StudioUI.Gold, Danger = Studio.StudioUI.Danger;
         Font font;
 
         static RectTransform Rect(Transform p, string name)
@@ -96,13 +98,7 @@ namespace Sango.UI
             var b = r.gameObject.AddComponent<Button>();
             b.targetGraphic = r.GetComponent<Image>();
             if (Application.isMobilePlatform) EditorMobileLayout.Expand(b.targetGraphic, 2, 3);
-            b.navigation = new Navigation { mode = Navigation.Mode.None };
-            var colors = b.colors;
-            colors.highlightedColor = new Color(1.28f, 1.28f, 1.24f);
-            colors.pressedColor = new Color(.7f, .83f, .78f);
-            colors.colorMultiplier = 1.1f;
-            colors.fadeDuration = .065f;
-            b.colors = colors;
+            Studio.StudioButtonSkin.Apply(b);
             var title = Write(Fill(r, "Label", 3, 0, 3, 0), text, size, foreground ?? Bright, TextAnchor.MiddleCenter);
             title.resizeTextForBestFit = true;
             title.resizeTextMinSize = Math.Min(12, size);

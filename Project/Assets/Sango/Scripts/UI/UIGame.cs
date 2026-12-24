@@ -286,7 +286,7 @@ namespace Sango.UI
             InvokeRepeating("UpdateFPS", 1f, 1f);
             //loopScrollRect.totalCount = totalCount;
             //loopScrollRect.RefillCells();
-            OnSeasonUpdate(Scenario.Cur);
+            RefreshSeason(Scenario.Cur);
             OnDayUpdate(Scenario.Cur);
             OnForceStart(Scenario.Cur.CurRunForce, Scenario.Cur);
 
@@ -310,7 +310,7 @@ namespace Sango.UI
             autoRunButtonDirty = true;
             OnForceStart(Scenario.Cur.CurRunForce, Scenario.Cur);
             OnDayUpdate(Scenario.Cur);
-            OnSeasonUpdate(Scenario.Cur);
+            RefreshSeason(Scenario.Cur);
             for (int i = 0; i < Scenario.Cur.corpsSet.Count; ++i)
             {
                 var c = Scenario.Cur.corpsSet[i];
@@ -421,23 +421,22 @@ namespace Sango.UI
             12,       //夏
             13       //冬
         };
-        int[] seasonSfxPath = new int[] {
-            14,                             //秋
-            15,       //春
-            16,       //夏
-            17       //冬
-        };
         public void OnDayUpdate(Scenario scenario)
         {
             dateText.text = scenario.GetDateStr();
         }
         public void OnSeasonUpdate(Scenario scenario)
         {
+            RefreshSeason(scenario);
+            GameMedia.Instance.PlaySeasonSfx(scenario.CurSeason);
+        }
+
+        void RefreshSeason(Scenario scenario)
+        {
             int sIndex = (int)scenario.CurSeason;
             seasonImg.sprite = ObjectLoader.LoadObject<UnityEngine.Sprite>(seasonIconPath[sIndex]);
             seasonLabel.text = GameDefine.seasonName[sIndex];
             GameMedia.Instance.PlayBgm(seasonBGMPath[sIndex]);
-            GameMedia.Instance.PlaySfx(seasonSfxPath[sIndex]);
         }
 
         public void OnBtnPause()

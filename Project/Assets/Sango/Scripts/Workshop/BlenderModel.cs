@@ -12,10 +12,11 @@ namespace Sango.Workshop
 {
     // Self-contained Blender GLB 2.0. All offsets are checked against BOTH the view
     // and the binary chunk. No URI from an imported file is opened.
-    internal sealed class BlenderModel : IDisposable
+    internal sealed partial class BlenderModel : IDisposable
     {
         sealed class Node
         {
+            internal string name;
             internal int parent = -1;
             internal Matrix4x4 rest, world;
             internal Vector3 position, scale, basePosition, baseScale;
@@ -146,7 +147,7 @@ namespace Sango.Workshop
             internal Vector4 Vec4(int i) => new(Read(i, 0), Read(i, 1), Read(i, 2), Read(i, 3));
         }
 
-        internal BlenderModel(byte[] bytes, Texture2D external, Func<byte[], Texture2D> decode)
+        internal BlenderModel(byte[] bytes, Texture2D external, Func<byte[], Texture2D> decode, bool forMap = false)
         {
             data = bytes;
             int Int(int p) => BitConverter.ToInt32(data, p);
@@ -179,6 +180,7 @@ namespace Sango.Workshop
                 normalize = Matrix4x4.Scale(new Vector3(-1, 1, 1) / bounds.size.y) *
                     Matrix4x4.Translate(-new Vector3(bounds.center.x, bounds.min.y, bounds.center.z));
                 Animations();
+                if (!forMap) foreach (var part in parts) part.mesh.UploadMeshData(true);
             }
             catch { Dispose(); throw; }
             finally { data = null; json = null; }
@@ -188,7 +190,7 @@ namespace Sango.Workshop
         {
             Require((uint)i < nodes.Length && nodes[i] == null && depth <= 64, "GLB 节点环或层级过深");
             var a = Item("nodes", i);
-            var n = nodes[i] = new Node { parent = parent, position = V(a["translation"], Vector4.zero),
+            var n = nodes[i] = new Node { name = (string)a["name"], parent = parent, position = V(a["translation"], Vector4.zero),
                 scale = V(a["scale"], Vector4.one), rotation = Rotation(V(a["rotation"], new Vector4(0, 0, 0, 1))) };
             n.basePosition = n.position;
             n.baseScale = n.scale;
@@ -296,7 +298,6 @@ namespace Sango.Workshop
                     }
                 }
             }
-            part.mesh.UploadMeshData(true);
         }
 
         void Animations()

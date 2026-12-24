@@ -1,6 +1,6 @@
 /*
  * 文件名：DuelGameSystem.cs
- * 描述：单挑业务桥接层。对应 C++ System。
+ * 描述：单挑业务桥接层。
  *
  * 职责：
  *   · 把单挑逻辑层（Duel / DuelPhase / DuelAI）对"游戏世界"的所有请求，
@@ -28,7 +28,7 @@ namespace Sango.Core.Duel
     #region 单挑事件
 
     /// <summary>
-    /// 单挑系统事件。对应 C++ SystemEvents。
+    /// 单挑系统事件。
     /// 单挑结算到"结果已确定、开始应用结果"时回调一次。
     /// </summary>
     public class DuelGameEvents
@@ -79,7 +79,7 @@ namespace Sango.Core.Duel
     #endregion
 
     /// <summary>
-    /// 单挑业务层。对应 C++ System（与 .NET 的 System 命名空间冲突，故重命名）。
+    /// 单挑业务层。
     /// </summary>
     public class DuelGameSystem
     {
@@ -166,7 +166,7 @@ namespace Sango.Core.Duel
         }
 
         /// <summary>
-        /// 获取武将所在地区（城市）。对应 C++ System::get_district。
+        /// 获取武将所在地区（城市）。
         /// 项目里"地区"由 City 承担，故直接返回 City。
         /// </summary>
         public virtual City GetDistrict(int districtId)
@@ -239,7 +239,7 @@ namespace Sango.Core.Duel
         }
 
         /// <summary>
-        /// 写入战报（历史消息）。对应 C++ System::history_log。
+        /// 写入战报（历史消息）。
         /// 使用项目的玩家消息系统，颜色通过势力归属体现。
         /// </summary>
         public virtual void HistoryLog(Message msg, Troop troop, bool show, int color)
@@ -261,7 +261,7 @@ namespace Sango.Core.Duel
         public static System.Action<string, Troop> OnHistoryLog;
 
         /// <summary>
-        /// 地图闪烁提示。对应 C++ System::ping。
+        /// 地图闪烁提示。
         /// 项目当前没有统一的"地图点名闪烁"接口，先做成钩子。
         /// TODO: 接入地图闪烁表现（例如 MapRender 上的高亮对象）后在此实现。
         /// </summary>
@@ -347,7 +347,7 @@ namespace Sango.Core.Duel
             return troop.troops - before;
         }
 
-        /// <summary>俘虏处理：把被俘武将登记到胜方部队。对应 C++ System::horyo_shoguu</summary>
+        /// <summary>俘虏处理：把被俘武将登记到胜方部队</summary>
         public virtual void TakeCaptives(List<Person> all, List<Person> captured, Troop loserTroop, Troop winnerTroop)
         {
             if (captured == null || winnerTroop == null) return;
@@ -380,7 +380,7 @@ namespace Sango.Core.Duel
         #region 势力
 
         /// <summary>
-        /// 任命地区都督。对应 C++ System::district_appoint_totoku。
+        /// 任命地区都督。
         /// TODO: 项目里"都督"由军团（Corps）承担，此处的语义是"攻下该地后重设都督"，
         ///       待军团任命规则确定后在此接入。
         /// </summary>

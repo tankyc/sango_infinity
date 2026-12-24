@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using Sango.Core;
 using Sango.UI;
@@ -38,8 +39,24 @@ namespace Sango.Tests.EditMode
                 var scenario = new Scenario { Info = new ScenarioInfo
                     { name = "原型", id = 8, type = 1, year = 208, month = 4, day = 11, mapType = "DefaultMap" } };
                 typeof(ScenarioEdit).GetProperty(nameof(ScenarioEdit.Scenario)).SetValue(editor, scenario);
+                string mapDir = IO.Path.Combine(root,"Map");
+                IO.Directory.CreateDirectory(mapDir);
+                IO.File.WriteAllBytes(IO.Path.Combine(mapDir,"WorkshopTestMap.bin"), Array.Empty<byte>());
                 var ui = Window.Instance.Open<UIScenarioEdit>("window_scenario_edit");
                 ui.OnScenarioLoaded();
+                Assert.AreEqual(1,ui.mapTypeDropdownField.dropdown.options.Count(o=>o.text=="WorkshopTestMap"));
+                Assert.AreEqual("DefaultMap",scenario.Info.mapType);
+                ui.infoNameInput.text = "草稿";
+                ui.infoNameInput.onEndEdit.Invoke(ui.infoNameInput.text);
+                ui.OnBackToMenu();
+                Assert.IsTrue(ui.contentObject.activeSelf);
+                ui.GetComponentsInChildren<Button>().First(b=>b.name=="继续编辑").onClick.Invoke();
+                Assert.AreEqual("草稿", scenario.Info.name);
+                ui.GetComponentsInChildren<Button>().First(b=>b.name=="开局日").onClick.Invoke();
+                ui.GetComponentsInChildren<Button>().First(b=>b.name=="21 日").onClick.Invoke();
+                Assert.AreEqual(21, scenario.Info.day);
+                ui.GetComponentsInChildren<Button>().First(b=>b.name=="开局日").onClick.Invoke();
+                ui.GetComponentsInChildren<Button>().First(b=>b.name=="11 日").onClick.Invoke();
                 ui.infoNameInput.text = "赤壁之战";
                 ui.infoNameInput.onEndEdit.Invoke(ui.infoNameInput.text);
                 ui.saveButton.onClick.Invoke();

@@ -69,6 +69,41 @@ namespace Sango.Tests.EditMode
         }
 
         [Test]
+        public void SaveAsCopyKeepsOriginalFileAndFailureKeepsCurrentTarget()
+        {
+            string original = Save().FilePath;
+            byte[] before = IO.File.ReadAllBytes(original);
+            scenario.Info.description = "副本的内容";
+            Assert.IsTrue(editor.TrySaveScenario(out var error, true), error);
+            var copy = scenario.FilePath;
+            Assert.AreNotEqual(original, copy);
+            Assert.AreEqual(2, ShortScenario.all_scenario_info_list.Count);
+            Assert.AreEqual("副本的内容", new Scenario(copy).Info.description);
+            CollectionAssert.AreEqual(before, IO.File.ReadAllBytes(original));
+            scenario.Info.name = "  ";
+            Assert.IsFalse(editor.TrySaveScenario(out _, true));
+            Assert.AreEqual(copy, scenario.FilePath);
+            Assert.AreEqual(2, ShortScenario.all_scenario_info_list.Count);
+        }
+
+        [Test]
+        public void ChecksUseSparseIdsAndLocateBrokenReferencesWithoutEditing()
+        {
+            var officer = new Person { Id = 501, BelongCorpsId = 800, CurrentCityId = 777 };
+            scenario.personSet.Add(officer);
+            scenario.forceSet.Add(new Force { Id=42, Governor=501 });
+            scenario.Info.day = 21;
+            scenario.Info.mapType = "缺失";
+            var results = ScenarioEditChecks.Inspect(scenario,new HashSet<string> { "DefaultMap" });
+            Assert.AreEqual(1, ScenarioEditChecks.Count(scenario.personSet));
+            Assert.IsTrue(results.Exists(x=>x.Page==0 && x.Message.Contains("缺失")));
+            Assert.IsFalse(results.Exists(x=>x.Page==2));
+            Assert.AreEqual(2,results.FindAll(x=>x.Page==1 && x.Row==officer).Count);
+            Assert.AreEqual(800,officer.BelongCorpsId);
+            Assert.AreEqual(777,officer.CurrentCityId);
+        }
+
+        [Test]
         public void SaveAndOverwriteRefreshBothListsAndSelectionsWithoutReusingLoadedPreview()
         {
             var first = Save();

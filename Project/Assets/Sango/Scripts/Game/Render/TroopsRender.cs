@@ -208,6 +208,26 @@ namespace Sango
             }
         }
 
+        internal static Mesh CreateSoldierQuad()
+        {
+            var quad = new Mesh();
+            quad.vertices = offset;
+            quad.uv = uvs;
+            quad.triangles = tangents;
+            quad.RecalculateBounds();
+            return quad;
+        }
+
+        internal static int FacingRow(Vector3 forward, Vector3 toCamera)
+        {
+            toCamera.y = 0;
+            toCamera.Normalize();
+            float dir = Vector3.Dot(forward, toCamera);
+            if (dir > 0.6f) return 3;
+            if (dir < -0.6f) return 0;
+            return Vector3.Cross(forward, toCamera).y >= 0 ? 1 : 2;
+        }
+
         List<Hexagon.Hex> hexList;
         void InitMesh()
         {
@@ -216,11 +236,7 @@ namespace Sango
                 material.enableInstancing = true;
             }
 
-            mesh = new Mesh();
-            mesh.vertices = offset;
-            mesh.uv = uvs;
-            mesh.triangles = tangents;
-            mesh.RecalculateBounds();
+            mesh = CreateSoldierQuad();
 
             Vector3 srcPosition = transform.position;
             //Vector3 srcScale = transform.lossyScale * totalScale;
@@ -387,33 +403,7 @@ namespace Sango
 
             UpdatePosition();
 
-            Vector3 dirForCamera = (Camera.main.transform.position - transform.position);
-            dirForCamera.y = 0;
-            dirForCamera.Normalize();
-            float dir = Vector3.Dot(transform.forward, dirForCamera);
-            //Debug.LogError("dir ="+dir);
-            //Debug.LogError("side ="+ side);
-            if (dir > 0.6f)
-            {
-                material.SetFloat("_VerticalIndex", 3);     // 背面
-            }
-            else if (dir < -0.6f)
-            {
-                material.SetFloat("_VerticalIndex", 0);    // 正前
-
-            }
-            else
-            {
-                float side = Vector3.Cross(transform.forward, dirForCamera).y;
-                if (side >= 0)
-                {
-                    material.SetFloat("_VerticalIndex", 1);  // 左
-                }
-                else
-                {
-                    material.SetFloat("_VerticalIndex", 2); // 右
-                }
-            }
+            material.SetFloat("_VerticalIndex", FacingRow(transform.forward, Camera.main.transform.position - transform.position));
             DrawMesh();
         }
 

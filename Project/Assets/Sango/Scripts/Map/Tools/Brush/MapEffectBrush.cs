@@ -89,7 +89,7 @@ namespace Sango.Tools
             return selected;
         }
 
-        internal void DrawOverlay(Camera camera, MapWorkspaceLayout layout)
+        internal void DrawOverlay(Camera camera, MapWorkspaceLayout layout, StudioOverlay overlay)
         {
             if (doc == null || !camera) return;
             // One inexpensive marker per on-screen site, including disabled and culled
@@ -103,17 +103,17 @@ namespace Sango.Tools
                 if (!layout.Bounds.Contains(local)) continue;
                 var site = doc.Config.sites[i];
                 var tint = site.enabled && doc.CanDisplay(site.id) ? MapEditorTheme.Jade : MapEditorTheme.Muted;
-                MapEditor.Fill(new Box(local.x - 5, local.y - 5, 10, 10), MapEditorTheme.Ink);
-                MapEditor.Fill(new Box(local.x - 3, local.y - 3, 6, 6), tint);
+                overlay.Fill(new Box(local.x - 5, local.y - 5, 10, 10), MapEditorTheme.Ink);
+                overlay.Fill(new Box(local.x - 3, local.y - 3, 6, 6), tint);
             }
             if (doc.Current == null) return;
             Vector3 focus = ScreenPoint(camera, Anchor(doc.Selected));
             if (focus.z <= 0) return;
             float x = focus.x / layout.Scale, y = (Screen.height - focus.y) / layout.Scale;
-            MapEditor.Fill(new Box(x - 15, y - 2, 30, 4), MapEditorTheme.Ink);
-            MapEditor.Fill(new Box(x - 2, y - 15, 4, 30), MapEditorTheme.Ink);
-            MapEditor.Fill(new Box(x - 14, y - 1, 28, 2), MapEditorTheme.Gold);
-            MapEditor.Fill(new Box(x - 1, y - 14, 2, 28), MapEditorTheme.Gold);
+            overlay.Fill(new Box(x - 15, y - 2, 30, 4), MapEditorTheme.Ink);
+            overlay.Fill(new Box(x - 2, y - 15, 4, 30), MapEditorTheme.Ink);
+            overlay.Fill(new Box(x - 14, y - 1, 28, 2), MapEditorTheme.Gold);
+            overlay.Fill(new Box(x - 1, y - 14, 2, 28), MapEditorTheme.Gold);
         }
 
         public override void Update()
@@ -178,7 +178,7 @@ namespace Sango.Tools
         void ShowGroup(int id)
         {
             if (doc.CanDisplay(id)) return;
-            if (GUILayout.Button("启用地图特效及当前类别"))
+            if (form.Button("启用地图特效及当前类别"))
                 doc.EnableGroup(editor.undoRedoManager, id);
         }
 
@@ -190,21 +190,20 @@ namespace Sango.Tools
 
         void DrawPalette()
         {
-            MapEditor.DrawSection("选择后点按地图放置");
+            form.Section("选择后点按地图放置");
             int index = Array.IndexOf(Ids, kind);
-            int next = GUILayout.SelectionGrid(index, Names, 4,
-                GUILayout.Height(MapEditor.TouchMode ? 94 : 80));
+            int next = form.Choices(index, Names, 4);
             if (next >= 0 && next != index) Choose(Ids[next]);
             if (works.Count != 0)
             {
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("上一件")) workIndex = (workIndex + works.Count - 1) % works.Count;
-                if (GUILayout.Toggle(kind == works[workIndex], Label(works[workIndex]), GUI.skin.button))
+                form.BeginRow();
+                if (form.Button("上一件")) workIndex = (workIndex + works.Count - 1) % works.Count;
+                if (form.Toggle(kind == works[workIndex], Label(works[workIndex])))
                     Choose(works[workIndex]);
-                if (GUILayout.Button("下一件")) workIndex = (workIndex + 1) % works.Count;
-                GUILayout.EndHorizontal();
+                if (form.Button("下一件")) workIndex = (workIndex + 1) % works.Count;
+                form.EndRow();
             }
-            else GUILayout.Label("可从「特效编辑器」保存自建作品后使用。");
+            else form.Label("可从「特效编辑器」保存自建作品后使用。");
             ShowGroup(kind);
         }
 
@@ -213,11 +212,11 @@ namespace Sango.Tools
 
         void Adjust(string label, string value, string minus, string plus, int axis)
         {
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(label + "  " + value, GUILayout.ExpandWidth(true));
-            int direction = GUILayout.Button(minus, GUILayout.Width(76)) ? -1 : 0;
-            if (GUILayout.Button(plus, GUILayout.Width(76))) direction = 1;
-            GUILayout.EndHorizontal();
+            form.BeginRow();
+            form.Label(label + "  " + value);
+            int direction = form.Button(minus, 76) ? -1 : 0;
+            if (form.Button(plus, 76)) direction = 1;
+            form.EndRow();
             if (direction == 0) return;
             var old = doc.Current;
             var site = old.Copy();
@@ -228,56 +227,56 @@ namespace Sango.Tools
                 Replace(site, "调整特效" + label);
         }
 
-        public override void OnGUI()
+        internal override void BindPanel()
         {
-            if (doc == null) { GUILayout.Label(error ?? "请先打开地图"); return; }
+            if (doc == null) { form.Label(error ?? "请先打开地图"); return; }
             var sites = doc.Config.sites;
             var selected = doc.Current;
-            GUILayout.BeginHorizontal();
+            form.BeginRow();
             for (int i = 0; i < Modes.Length; i++)
             {
-                bool old = GUI.enabled;
-                GUI.enabled = old && (i == 0 ? sites.Length != 0 : i == 1 || selected != null);
-                if (GUILayout.Toggle((int)mode == i, Modes[i], GUI.skin.button)) mode = (Mode)i;
-                GUI.enabled = old;
+                bool old = form.Enabled;
+                form.Enabled = old && (i == 0 ? sites.Length != 0 : i == 1 || selected != null);
+                if (form.Toggle((int)mode == i, Modes[i])) mode = (Mode)i;
+                form.Enabled = old;
             }
-            GUILayout.EndHorizontal();
+            form.EndRow();
             if (mode == Mode.Place || sites.Length == 0)
             {
                 DrawPalette();
                 if (sites.Length == 0) return;
             }
-            MapEditor.DrawSection(selected == null ? $"地图上有 {sites.Length} 处特效" :
+            form.Section(selected == null ? $"地图上有 {sites.Length} 处特效" :
                 $"{Label(selected.id)}    {doc.Selected + 1} / {sites.Length}");
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("上一处")) Locate(doc.Selected <= 0 ? sites.Length - 1 : doc.Selected - 1);
-            if (GUILayout.Button("定位") && doc.Current != null) Locate(doc.Selected);
-            if (GUILayout.Button("下一处")) Locate((doc.Selected + 1) % sites.Length);
-            GUILayout.EndHorizontal();
-            if (selected == null) { GUILayout.Label(Hint); return; }
+            form.BeginRow();
+            if (form.Button("上一处")) Locate(doc.Selected <= 0 ? sites.Length - 1 : doc.Selected - 1);
+            if (form.Button("定位") && doc.Current != null) Locate(doc.Selected);
+            if (form.Button("下一处")) Locate((doc.Selected + 1) % sites.Length);
+            form.EndRow();
+            if (selected == null) { form.Label(Hint); return; }
             ShowGroup(selected.id);
             if (MapEffectConfig.UserSite(selected.id) && !works.Contains(selected.id))
-                GUILayout.Label("缺少此自建作品，点位保留。请复制对应的特效文件和图片。");
+                form.Label("缺少此自建作品，点位保留。请复制对应的特效文件和图片。");
             else if (editor.SceneCamera && (editor.SceneCamera.transform.position - Anchor(doc.Selected)).sqrMagnitude
                      >= doc.Config.drawDistance * doc.Config.drawDistance)
-                GUILayout.Label("超出特效显示距离，点「定位」拉近查看。");
+                form.Label("超出特效显示距离，点「定位」拉近查看。");
             Adjust("朝向", Mathf.Repeat(selected.yaw * Mathf.Rad2Deg, 360).ToString("0") + "°", "−15°", "+15°", 0);
             Adjust("比例", selected.scale.ToString("0.00"), "−0.1", "+0.1", 1);
             if (selected.id != 8 && selected.id != 9 && selected.id != 18 && selected.id != 23)
                 Adjust("高度", selected.y.ToString("0.0"), "−1", "+1", 2);
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button(selected.enabled ? "停用" : "启用"))
+            form.BeginRow();
+            if (form.Button(selected.enabled ? "停用" : "启用"))
             {
                 var next = selected.Copy();
                 next.enabled = !selected.enabled;
                 Replace(next, next.enabled ? "启用特效" : "停用特效");
             }
-            if (GUILayout.Button("删除"))
+            if (form.Button("删除"))
             {
                 Replace(null, "删除特效");
                 mode = doc.Config.sites.Length == 0 ? Mode.Place : Mode.Select;
             }
-            GUILayout.EndHorizontal();
+            form.EndRow();
         }
     }
 }

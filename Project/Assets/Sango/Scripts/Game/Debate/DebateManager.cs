@@ -8,8 +8,6 @@
  *   3. 创建 DebateGameSystem（业务桥）+ 表现层（IDebateView，可选）并驱动舌战到结束
  *   4. 舌战结束后的收尾（关闭表现层、抛结束事件）
  *
- * 与单挑的区别（都是 C++ 的事实，不是本工程的取舍）：
- *   · 舌战**不要求敌对、也不要求相邻** —— C++ 里它用于外交交涉，双方可以是同势力甚至自己人；
  *   · 结算（经验 / 功绩 / 伤病 / 技术点 / 消息）在逻辑层 ClosingPhase → ParamSetWinner 里就地落地，
  *     所以收尾的 Finish() 不再像单挑那样需要额外调 ResultHandler。
  *
@@ -155,7 +153,7 @@ namespace Sango.Core.Debate
             param.characters[1].hp = Debate.MaxHP;
             param.characters[1].control = withView && challenged.IsPlayerControl;
 
-            // 玩家在应战方时反转 —— 对应 C++ ParamInit 里的 reverse = !aControl && bControl
+            // 玩家在应战方时反转
             param.reverse = !param.characters[0].control && param.characters[1].control;
             param.tutorial = false;
             param.finished = false;

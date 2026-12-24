@@ -6,7 +6,7 @@ using Sample = Sango.Render.San11TroopEffect.Sample;
 namespace Sango.Core.San11
 {
     // The offline KSEF sampler stores local particles, never screenshots.
-    // The live camera, rider transform and the mounted archive's WFTX still
+    // The live camera, stage transforms and the mounted archive's WFTX still
     // determine each quad. A changed or missing entry uses the runtime decoder.
     internal sealed class San11DuelEffects : System.IDisposable
     {

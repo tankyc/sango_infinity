@@ -6,6 +6,8 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
+using Studio = Sango.Tools;
+
 namespace Sango.UI
 {
     /// <summary>
@@ -28,20 +30,20 @@ namespace Sango.UI
         private const string CityWindowAsset = "Assets/UI/Prefab/window_information_city.prefab";
 
         private static readonly Color BgMask = new Color(0.02f, 0.04f, 0.06f, 0.72f);
-        private static readonly Color PanelBg = new Color(0.06f, 0.13f, 0.18f, 0.96f);
-        private static readonly Color CardBg = new Color(0.09f, 0.19f, 0.25f, 0.92f);
-        private static readonly Color CardSelectedBg = new Color(0.18f, 0.36f, 0.44f, 0.98f);
-        private static readonly Color ViewportBg = new Color(0.03f, 0.06f, 0.09f, 1f);
+        private static readonly Color PanelBg = Studio.StudioUI.Panel;
+        private static readonly Color CardBg = Studio.StudioUI.Control;
+        private static readonly Color CardSelectedBg = Studio.StudioUI.Selected;
+        private static readonly Color ViewportBg = Studio.StudioUI.Ink;
         private static readonly Color BorderGold = new Color(0.76f, 0.62f, 0.32f, 0.9f);
         private static readonly Color BorderSubtle = new Color(0.32f, 0.46f, 0.54f, 0.7f);
-        private static readonly Color TextPrimary = new Color(0.95f, 0.94f, 0.90f, 1f);
-        private static readonly Color TextMuted = new Color(0.68f, 0.76f, 0.80f, 1f);
-        private static readonly Color TextGold = new Color(0.94f, 0.80f, 0.46f, 1f);
-        private static readonly Color AccentPrimary = new Color(0.16f, 0.46f, 0.56f, 1f);
+        private static readonly Color TextPrimary = Studio.StudioUI.Paper;
+        private static readonly Color TextMuted = Studio.StudioUI.Muted;
+        private static readonly Color TextGold = Studio.StudioUI.Gold;
+        private static readonly Color AccentPrimary = Studio.StudioUI.Selected;
         private static readonly Color AccentGold = new Color(0.68f, 0.49f, 0.16f, 1f);
         private static readonly Color AccentDanger = new Color(0.56f, 0.20f, 0.20f, 1f);
-        private static readonly Color StatusOk = new Color(0.50f, 0.92f, 0.56f, 1f);
-        private static readonly Color StatusErr = new Color(0.98f, 0.48f, 0.45f, 1f);
+        private static readonly Color StatusOk = Studio.StudioUI.Jade;
+        private static readonly Color StatusErr = Studio.StudioUI.Danger;
 
         private sealed class SlotState
         {
@@ -386,11 +388,12 @@ namespace Sango.UI
             title.rectTransform.anchorMax = new Vector2(0.6f, 1f);
             title.rectTransform.offsetMin = new Vector2(20f, 0f);
             title.rectTransform.offsetMax = Vector2.zero;
+            Studio.StudioButtonSkin.Brand(title, Studio.StudioIcon.Diamond);
 
             Text subTitle = CreateText(header, "SubTitle", "编辑头像 / 半身像 / 暴击图，自动写入 CustomEdit 与 FaceConfig", 12, TextMuted, TextAnchor.MiddleLeft);
             subTitle.rectTransform.anchorMin = new Vector2(0f, 0f);
             subTitle.rectTransform.anchorMax = new Vector2(0.85f, 1f);
-            subTitle.rectTransform.offsetMin = new Vector2(150f, 0f);
+            subTitle.rectTransform.offsetMin = new Vector2(182f, 0f);
             subTitle.rectTransform.offsetMax = Vector2.zero;
 
             Button closeBtn = CreateButton(header, "CloseBtn", "关闭", AccentDanger, out _, 14);
@@ -1545,17 +1548,9 @@ namespace Sango.UI
             RectTransform rt = CreateRect(parent, name);
             bgImage = rt.gameObject.AddComponent<Image>();
             bgImage.color = bgColor;
-            AddOutline(rt.gameObject, BorderSubtle, 1f);
-
             Button btn = rt.gameObject.AddComponent<Button>();
             btn.targetGraphic = bgImage;
-            ColorBlock cb = btn.colors;
-            cb.normalColor = Color.white;
-            cb.highlightedColor = new Color(1.12f, 1.12f, 1.12f, 1f);
-            cb.pressedColor = new Color(0.82f, 0.82f, 0.82f, 1f);
-            cb.disabledColor = new Color(0.5f, 0.5f, 0.5f, 0.6f);
-            btn.colors = cb;
-
+            Studio.StudioButtonSkin.Apply(btn);
             Text txt = CreateText(rt, "Label", label, fontSize, TextPrimary, TextAnchor.MiddleCenter);
             Stretch(txt.rectTransform);
             return btn;

@@ -7,6 +7,8 @@ using Sango.Core.Event;
 using UnityEngine;
 using UnityEngine.UI;
 
+using Studio = Sango.Tools;
+
 namespace Sango.UI
 {
     /// <summary>项目页的全屏编辑器。列表、表单和选择器逐层返回，共享一份未提交草稿。</summary>
@@ -48,7 +50,7 @@ namespace Sango.UI
                 canvas.sortingOrder = 32000;
                 var scaler = root.gameObject.AddComponent<CanvasScaler>();
                 scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-                scaler.referenceResolution = new Vector2(720, 620);
+                scaler.referenceResolution = Design;
                 scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
                 root.gameObject.AddComponent<GraphicRaycaster>();
                 instance = root.gameObject.AddComponent<UIEventEditor>();
@@ -72,14 +74,17 @@ namespace Sango.UI
             }
         }
 
+        static Vector2 Design => Application.isMobilePlatform ? new Vector2(720,620) : new Vector2(1180,950);
+
         void Fit()
         {
             resolution = new Vector2Int(Screen.width, Screen.height);
             safeArea = Screen.safeArea;
             if (resolution.x <= 0 || resolution.y <= 0) return;
             var safe = safeArea.width > 0 ? safeArea : new Rect(0, 0, resolution.x, resolution.y);
-            float scale = Mathf.Min(resolution.x / 720f, resolution.y / 620f);
-            float margin = Mathf.Max(0, (safe.width - 1230 * scale) * .5f);
+            float scale = Mathf.Min(resolution.x / Design.x, resolution.y / Design.y);
+            float span = Application.isMobilePlatform ? 1230 : 1520;
+            float margin = Mathf.Max(0, (safe.width - span * scale) * .5f);
             frame.anchorMin = new Vector2((safe.xMin + margin) / resolution.x, safe.yMin / resolution.y);
             frame.anchorMax = new Vector2((safe.xMax - margin) / resolution.x, safe.yMax / resolution.y);
             frame.sizeDelta = Vector2.zero;
@@ -164,7 +169,7 @@ namespace Sango.UI
             Paint(header, Slate);
             Button(Cell(header, 0, .16f), pages.Count > 0 ? "返回" : form ? "列表" : "退出", Back);
             string title = form ? (dirty ? "＊" : "") + (Str(Data, "Name", "新建事件")) : page.title;
-            Label(Cell(header, .18f, form ? .66f : .72f), title, 30, Gold);
+            Studio.StudioButtonSkin.Brand(Label(Cell(header, .18f, form ? .66f : .72f), title, 30, Gold), Studio.StudioIcon.Book);
             if (form)
             {
                 Button(Cell(header, .67f, .83f), "预览", Preview);

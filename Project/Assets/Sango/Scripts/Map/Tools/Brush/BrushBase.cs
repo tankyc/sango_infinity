@@ -129,7 +129,8 @@ namespace Sango.Tools
         {
 
         }
-        public virtual void OnGUI()
+        internal StudioForm form => editor.form;
+        internal virtual void BindPanel()
         {
 
         }

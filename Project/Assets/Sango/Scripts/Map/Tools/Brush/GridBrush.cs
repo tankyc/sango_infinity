@@ -259,15 +259,15 @@ namespace Sango.Tools
             hoverSize = -1;
         }
 
-        public override void OnGUI()
+        internal override void BindPanel()
         {
-            if (editor.LockedBorder > 0 && GUILayout.Button($"已保护外 {editor.LockedBorder} 圈 · 点此调整"))
+            if (editor.LockedBorder > 0 && form.Button($"已保护外 {editor.LockedBorder} 圈 · 点此调整"))
             {
                 editor.OpenBorderCheck();
                 return;
             }
-            MapEditor.DrawSection("编辑内容");
-            int mode = GUILayout.SelectionGrid((int)brushType, Modes, 3);
+            form.Section("编辑内容");
+            int mode = form.Choices((int)brushType, Modes, 3);
             if (mode != (int)brushType)
             {
                 FinishStroke();
@@ -277,65 +277,65 @@ namespace Sango.Tools
 
             if (brushType != BrushType.Unknown)
             {
-                MapEditor.DrawSection($"半径 {size}    覆盖 {1 + 3 * size * (size + 1)} 格");
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("−", GUILayout.Width(44))) size = Mathf.Max(0, size - 1);
-                size = Mathf.RoundToInt(GUILayout.HorizontalSlider(size, 0, 12));
-                if (GUILayout.Button("＋", GUILayout.Width(44))) size = Mathf.Min(12, size + 1);
-                GUILayout.EndHorizontal();
+                form.Section($"半径 {size}    覆盖 {1 + 3 * size * (size + 1)} 格");
+                form.BeginRow();
+                if (form.Button("−", 44)) size = Mathf.Max(0, size - 1);
+                size = Mathf.RoundToInt(form.Range(size, 0, 12));
+                if (form.Button("＋", 44)) size = Mathf.Min(12, size + 1);
+                form.EndRow();
             }
 
             if (brushType == BrushType.TerrainType)
             {
-                MapEditor.DrawSection("地类编号");
-                GUILayout.BeginHorizontal();
-                opacity = EditorUtility.IntField(opacity, GUILayout.Width(90));
+                form.Section("地类编号");
+                form.BeginRow();
+                opacity = form.Integer(opacity, 90);
                 var type = GameData.Instance.ScenarioCommonData.TerrainTypes.Get(opacity);
-                GUILayout.Label(type?.Name ?? "未定义，无法绘制");
-                GUILayout.EndHorizontal();
-                int pick = GUILayout.SelectionGrid(opacity < terrainNames.Length ? opacity : -1, terrainNames, 4);
+                form.Label(type?.Name ?? "未定义，无法绘制");
+                form.EndRow();
+                int pick = form.Choices(opacity < terrainNames.Length ? opacity : -1, terrainNames, 4);
                 if (pick >= 0) opacity = pick;
             }
             else if (brushType == BrushType.Area)
             {
-                MapEditor.DrawSection("区域编号");
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("−", GUILayout.Width(44))) opacity--;
-                opacity = EditorUtility.IntField(opacity);
-                if (GUILayout.Button("＋", GUILayout.Width(44))) opacity++;
-                GUILayout.EndHorizontal();
+                form.Section("区域编号");
+                form.BeginRow();
+                if (form.Button("−", 44)) opacity--;
+                opacity = form.Integer(opacity);
+                if (form.Button("＋", 44)) opacity++;
+                form.EndRow();
                 if (editor.scenario != null)
-                    GUILayout.Label(MapAreaAudit.Valid(editor.scenario, opacity)
+                    form.Label(MapAreaAudit.Valid(editor.scenario, opacity)
                         ? "所属据点  " + editor.scenario.citySet.Get(opacity).Name : "此编号在当前剧本中无有效归属");
-                if (GUILayout.Button("地图纠错 · 区域与保留格")) { editor.OpenCorrection(); return; }
-                if (opacity >= 1024) GUILayout.Label("信息图仅显示 0 到 1023 号区域。");
+                if (form.Button("地图纠错 · 区域与保留格")) { editor.OpenCorrection(); return; }
+                if (opacity >= 1024) form.Label("信息图仅显示 0 到 1023 号区域。");
             }
             else if (IsFlag(brushType))
             {
-                MapEditor.DrawSection(Modes[(int)brushType] + "标记");
-                opacity = GUILayout.SelectionGrid(opacity, Flags, 2);
-                if (editor.AlternateHeld) GUILayout.Label("反向已开启，当前将" + Flags[1 - opacity] + "标记。");
+                form.Section(Modes[(int)brushType] + "标记");
+                opacity = form.Choices(opacity, Flags, 2);
+                if (editor.AlternateHeld) form.Label("反向已开启，当前将" + Flags[1 - opacity] + "标记。");
             }
-            else GUILayout.Label("查看地格标记，点按和拖动不会改写数据。");
+            else form.Label("查看地格标记，点按和拖动不会改写数据。");
 
-            MapEditor.DrawSection("地格显示");
-            GUILayout.BeginHorizontal();
-            bool grid = GUILayout.Toggle(showGrid, "网格", GUI.skin.button);
+            form.Section("地格显示");
+            form.BeginRow();
+            bool grid = form.Toggle(showGrid, "网格");
             if (grid != showGrid)
             {
                 showGrid = grid;
                 Shader.SetGlobalFloat("_GridFlag", grid ? 1 : 0);
             }
-            bool labels = GUILayout.Toggle(showLabels, "标记", GUI.skin.button);
+            bool labels = form.Toggle(showLabels, "标记");
             if (labels != showLabels)
             {
                 showLabels = labels;
                 ClearLabels();
             }
-            infoWindow.visible = GUILayout.Toggle(infoWindow.visible, "信息图", GUI.skin.button);
-            GUILayout.EndHorizontal();
-            GUILayout.Label("信息图透明度");
-            float next = GUILayout.HorizontalSlider(alpha, 0f, 1f);
+            infoWindow.visible = form.Toggle(infoWindow.visible, "信息图");
+            form.EndRow();
+            form.Label("信息图透明度");
+            float next = form.Range(alpha, 0f, 1f);
             if (next != alpha)
             {
                 alpha = next;
@@ -424,7 +424,7 @@ namespace Sango.Tools
         // 移动端复用自建地图目录。只列出本地地格文件，导出始终创建新副本。
         void DrawLocal311()
         {
-            bool show = GUILayout.Toggle(showLocalFiles, "311 地格文件", GUI.skin.button);
+            bool show = form.Toggle(showLocalFiles, "311 地格文件");
             if (show != showLocalFiles)
             {
                 showLocalFiles = show;
@@ -433,18 +433,18 @@ namespace Sango.Tools
             if (!show) return;
             if (Grid == null || !Grid.Supports311)
             {
-                GUILayout.Label("地图至少需要 228 × 228 格。");
+                form.Label("地图至少需要 228 × 228 格。");
                 return;
             }
-            GUILayout.Label("CustomEdit/Map    ·    .SHEX");
-            if (localFiles.Count == 0) GUILayout.Label("目录内暂无地格文件。");
+            form.Label("CustomEdit/Map    ·    .SHEX");
+            if (localFiles.Count == 0) form.Label("目录内暂无地格文件。");
             else
             {
-                GUILayout.Label(localFiles[selectedFile]);
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("上一份")) selectedFile = (selectedFile + localFiles.Count - 1) % localFiles.Count;
-                if (GUILayout.Button("下一份")) selectedFile = (selectedFile + 1) % localFiles.Count;
-                if (GUILayout.Button("导入"))
+                form.Label(localFiles[selectedFile]);
+                form.BeginRow();
+                if (form.Button("上一份")) selectedFile = (selectedFile + localFiles.Count - 1) % localFiles.Count;
+                if (form.Button("下一份")) selectedFile = (selectedFile + 1) % localFiles.Count;
+                if (form.Button("导入"))
                 {
                     try
                     {
@@ -455,11 +455,11 @@ namespace Sango.Tools
                     }
                     catch (System.Exception e) { editor.autoSave.ShowSaveNotification(e.Message); }
                 }
-                GUILayout.EndHorizontal();
+                form.EndRow();
             }
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("刷新列表")) RefreshLocalFiles();
-            if (GUILayout.Button("导出新副本"))
+            form.BeginRow();
+            if (form.Button("刷新列表")) RefreshLocalFiles();
+            if (form.Button("导出新副本"))
             {
                 try
                 {
@@ -471,7 +471,7 @@ namespace Sango.Tools
                 }
                 catch (System.Exception e) { editor.autoSave.ShowSaveNotification(e.Message); }
             }
-            GUILayout.EndHorizontal();
+            form.EndRow();
         }
     }
 }

@@ -15,7 +15,7 @@ namespace Sango.EditorTools
             internal readonly int id,source,coat,metal,silk;
             internal readonly string label,name;
             internal string Prefix=>"Specials/"+name;
-            internal string Model=>"Assets/San11Troops/"+Prefix+".prefab";
+            internal string Model=>San11TroopLibrary.Root+Prefix+".prefab";
             internal Style(int id,string label,string name,int source,int coat,int metal,int silk)
             {
                 this.id=id;this.label=label;this.name=name;this.source=source;

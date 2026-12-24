@@ -6,10 +6,10 @@ using UnityEngine;
 namespace Sango.Render
 {
     // One visual playback per queued event. It never runs a combat callback, rolls a result or writes a cell.
-    internal sealed class TroopCast
+    internal sealed partial class TroopCast
     {
-        const float Hit = 1.2f;
-        const float Launch = .2f;
+        internal const float Hit = 1.2f;
+        internal const float Launch = .2f;
         float soundTime = -1;
         int attackChannel = -1;
         readonly struct Target
@@ -103,11 +103,15 @@ namespace Sango.Render
                 cast.TargetAt(cell.Position,target?.Render?.MapUnit,target==null && cell.building!=null,target);
             }
             if (cast.targets.Count==0) cast.TargetAt(primary.Position,null,primary.building!=null);
+            live.Add(cast);
             return cast;
         }
 
         internal void Finish()
         {
+            if(finished) return;
+            finished=true;
+            ReleaseHits();
             edits.Dispose();
             San11Sound.Stop(AttackSound(move.action, assist), ref attackChannel);
             if (source && source.Owner==this) source.ResetPose();
@@ -256,9 +260,11 @@ namespace Sango.Render
             source.progress=Mathf.Clamp01((time-.12f)/1.6f);
         }
 
-        internal void Sample(float time, Camera camera)
+        internal void Sample(float time, Camera camera, bool deferReaction = false)
         {
-            if (!source || source.Owner!=this || !camera) return;
+            if (finished || !camera) return;
+            SampleHits(time,camera);
+            if (!source || source.Owner!=this) return;
             drawCamera=camera;
             var end=source.transform.parent ? source.transform.parent.position : source.transform.position;
             if (!source.sheet && !source.transform.parent) end-=source.offset;
@@ -276,8 +282,10 @@ namespace Sango.Render
             foreach(var target in targets)
             {
                 var unit=target.actor;
-                if (!unit || unit==source || unit.Owner!=this) continue;
-                if (elapsed<0)
+                if (!unit || unit==source || unit.Owner!=this || unit.Reaction!=null) continue;
+                // A live tactic will play the actual soldier reaction after settlement.
+                // Machines and ships use the simple hit animation below.
+                if (elapsed<0 || (deferReaction && unit.sheet))
                 {
                     unit.offset=Vector3.zero;
                     unit.motion=-1;
@@ -291,7 +299,7 @@ namespace Sango.Render
                 var outward=target.position-start;
                 outward.y=0;
                 unit.offset=back*remaining+outward.normalized*recoil;
-                unit.motion=elapsed<.53f ? 4 : -1;
+                unit.motion=elapsed<.53f ? unit.HitMotion : -1;
                 unit.progress=Mathf.Clamp01(elapsed/.53f);
             }
 

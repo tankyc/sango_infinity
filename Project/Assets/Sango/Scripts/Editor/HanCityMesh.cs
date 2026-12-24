@@ -332,76 +332,29 @@ namespace Sango.EditorTools
         void Perimeter()
         {
             // 地基向下延伸以贴合有起伏的地形。
-            Block(0,-.8f,0,42.7f,1.1f,37.5f,S.Rock,S.Court);
-            Block(0,.298f,0,6.38f,.026f,38.4f,S.Rock,S.Road);
-            Block(0,.299f,0,39.7f,.019f,3.7f,S.Rock,S.Road);
+            // 门楼和角台贴着地块边界。墙身在台间单独外移，为沿墙巷道让出空间。
+            const float gate=17.49f, corner=19.76f, front=17.79f, flank=20.05f;
+            Block(0,-.8f,0,43.34f,1.1f,38.24f,S.Rock,S.Court);
             for (int i=0; i<4; ++i)
             {
                 turn = i;
                 if (i%2 == 0)
                 {
-                    Curtain(-12.15f,-17.32f,11.42f);
-                    Curtain(12.15f,-17.32f,11.42f);
-                    Gate(-17.32f,i==0);
-                    Tower(-19.53f,-17.32f,true);
-                    Tower(19.53f,-17.32f,true);
+                    Curtain(-12.29f,-front,11.66f);
+                    Curtain(12.29f,-front,11.66f);
+                    Gate(-gate,i==0);
+                    Tower(-corner,-gate,true);
+                    Tower(corner,-gate,true);
                 }
+                else if (size == 1) Curtain(0,-flank,32.12f);
                 else
                 {
-                    if (size == 1) Curtain(0,-19.53f,31.6f);
-                    else
-                    {
-                        Curtain(-9.12f,-19.53f,14.84f);
-                        Curtain(9.12f,-19.53f,14.84f);
-                        Tower(0,-19.53f,false);
-                    }
+                    Curtain(-9.26f,-flank,15.12f);
+                    Curtain(9.26f,-flank,15.12f);
+                    Tower(0,-19.95f,false);
                 }
             }
             turn = 0;
-        }
-
-        void Ward(float x, float z, float w, float d, float h, S roof)
-        {
-            float foundation = River || South ? 1.22f : Highland ? 1.05f : .56f;
-            Block(x,.3f,z,w-.73f,foundation-.28f,d-.67f,South ? S.Pickets : S.Rock,
-                South || River ? S.Planks : S.Walk);
-            if (damage > 0 && (turn == 0 && (x*z < 0 && Abs(z) > 9 || damage == 2 && (Abs(z)>9 || x<0))
-                                || damage == 2 && turn == 1 && z < 0))
-                Wreck(x,foundation,z,w,d);
-            else
-                Pavilion(x,foundation,z,w,h,d,South ? 2.24f : d*.32f,roof,S.House);
-        }
-
-        void Streets()
-        {
-            for (int sign=-1; sign<=1; sign+=2)
-            {
-                S secondary = South ? S.Thatch : Frontier ? S.Timber : S.Ink;
-                Ward(9.9f*sign,12f,12.2f,5.05f,1.93f,secondary);
-                Ward(10.3f*sign,-12.1f,12.1f,4.62f,2.04f,tile);
-                if (River)
-                {
-                    // 沿街长廊与间隔的横向短进院落。
-                    for (int row=-1; row<=1; ++row)
-                        Ward(13.32f*sign,row*5.68f,7.6f,4.73f,2.11f,row==0 ? S.Ink : tile);
-                }
-                else if (Frontier)
-                {
-                    Block(13.43f*sign,.29f,2.95f,6.4f,3.3f,9.5f,S.Ochre,S.Walk,.7f);
-                    Block(13.43f*sign,3.58f,4.4f,5.2f,1.69f,5.1f,S.Slits,S.Loess);
-                    Ward(13.45f*sign,-5.42f,7,5.52f,2.12f,tile);
-                }
-                else
-                {
-                    // 纵向厢房，巴蜀以高台分层，南中以木栅和高脚仓房围合。
-                    turn = 1;
-                    Ward(2.4f,-13.46f*sign,11.85f,6.42f,Highland ? 3.35f : 2.28f,tile);
-                    turn = 0;
-                    Ward(12.62f*sign,-6.52f,8.06f,4.36f,1.96f,secondary);
-                }
-                if (!River && size == 2)
-                    Pavilion(6.37f*sign,.32f,-6.47f,3.56f,1.95f,3.5f,1.12f,secondary,S.Loft);
-            }
         }
 
         void Dais(float height)
@@ -454,8 +407,6 @@ namespace Sango.EditorTools
                 float upper = River ? 14.35f : north ? 10.7f : 12.92f;
                 Pavilion(0,y+4.22f,2,upper,north ? 3.06f : 2.31f,8.2f,
                     River ? 2.11f : 2.83f,tile,north ? S.Loft : S.Hall,true);
-                if (capital && size != 3)
-                    Pavilion(0,y+7.8f,2,9.12f,2.08f,6.08f,2.13f,S.Steel,S.Loft,true);
             }
             if (size == 3)
             {
@@ -469,13 +420,7 @@ namespace Sango.EditorTools
         internal void Build(Mesh mesh)
         {
             Perimeter();
-            if (size == 1) CountyYard();
-            else
-            {
-                Streets();
-                Citadel();
-                if (size == 3) UpperWard();
-            }
+            InnerCity();
             WriteMesh(mesh);
         }
 

@@ -39,14 +39,13 @@ namespace Sango.Tools
         void ResetToolOptions()
         {
             sample = singleSample = alternate = mouseValid = false;
-            scrollPosition = Vector2.zero;
+            studio?.Panel.Reset();
         }
 
         internal void DrawSampleToggle()
         {
             bool enabled = SamplingArmed;
-            if (GUILayout.Toggle(enabled, singleSample ? "取消取色" : "取样", GUI.skin.button) == enabled) return;
-            GUIUtility.keyboardControl = 0;
+            if (form.Toggle(enabled, singleSample ? "取消取色" : "取样") == enabled) return;
             sample = !enabled;
             singleSample = false;
             HideBrushPreview();
@@ -83,9 +82,9 @@ namespace Sango.Tools
             return WorkspaceCovers(point);
         }
 
-        public bool IsPointerOverUI() => TouchMode && Input.touchCount > 0
+        public bool IsPointerOverUI() => EditingText || (TouchMode && Input.touchCount > 0
             ? Blocked(Input.GetTouch(0).position, Input.GetTouch(0).fingerId)
-            : Blocked(Input.mousePosition, -1);
+            : Blocked(Input.mousePosition, -1));
 
         internal bool TryGetTerrainPoint(out Vector3 point)
         {
@@ -125,6 +124,7 @@ namespace Sango.Tools
         {
             if (Active != this) return;
             autoSave.Update();
+            if (EditingText) { FinishStroke(); HideBrushPreview(); return; }
             if (tool == Tool.Terrain && !TouchMode)
                 terrain_brush.SetSpacePreview(!windows.IsModalOpen && !Confirming &&
                     GUIUtility.keyboardControl == 0 && Input.GetKey(KeyCode.Space));

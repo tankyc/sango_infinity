@@ -18,7 +18,7 @@ namespace Sango.EditorTools
     using Object = UnityEngine.Object;
     public static class San11TroopImporter
     {
-        public const string Root = "Assets/Mods/Content/Assets/San11Troops/";
+        public const string Root = "Assets/Mods/Content/" + San11TroopLibrary.Root;
         const string Menu = "Sango/部队表现/";
         const string SourceHash = "36164c43e427fbf1888806e3bd5f26a6911c1b7f8105a644e07052d353873e79";
         const string ShaderPath = "Assets/Sango/Shader/San11Troop.shader";
@@ -214,6 +214,7 @@ namespace Sango.EditorTools
             return data;
         }
 
+
         static void BuildModel(San11MapUnit unit,string prefix,Data geo,Data image,Data bank,int[] ids,Shader shader)
         {
             int n=geo.Int(56);
@@ -240,14 +241,7 @@ namespace Sango.EditorTools
             mesh.SetTriangles(part.Triangles,0);
             var weights=new BoneWeight[part.Weights.Count];
             for (int i=0;i<weights.Length;i++)
-            {
-                var v=part.Indices[i];
-                var w=part.Weights[i];
-                weights[i]=new BoneWeight{
-                    boneIndex0=(int)v.x,boneIndex1=(int)v.y,boneIndex2=(int)v.z,boneIndex3=(int)v.w,
-                    weight0=w.x,weight1=w.y,weight2=w.z,weight3=w.w
-                };
-            }
+                weights[i]=San11MapUnit.SkinWeight(part.Indices[i],part.Weights[i]);
             mesh.bindposes=part.Local.ToArray();
             mesh.boneWeights=weights;
             var renderer=unit.gameObject.AddComponent<SkinnedMeshRenderer>();

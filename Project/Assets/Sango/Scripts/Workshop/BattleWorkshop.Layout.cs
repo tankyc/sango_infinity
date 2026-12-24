@@ -10,13 +10,15 @@ using UnityEngine.UI;
 using IO = System.IO;
 using static Sango.Workshop.WorkshopData;
 
+using Studio = Sango.Tools;
+
 namespace Sango.UI
 {
     public sealed partial class BattleWorkshop
     {
-        static readonly Color32 Ink = new(13, 23, 30, 255), Panel = new(23, 39, 48, 255), Tile = new(37, 58, 69, 255),
-            Jade = new(118, 224, 200, 255), Gold = new(246, 206, 144, 255), Paper = new(233, 237, 229, 255),
-            Muted = new(163, 192, 198, 255), Danger = new(255, 160, 134, 255);
+        static readonly Color32 Ink = Studio.StudioUI.Ink, Panel = Studio.StudioUI.Panel, Tile = Studio.StudioUI.Control,
+            Jade = Studio.StudioUI.Jade, Gold = Studio.StudioUI.Gold, Paper = Studio.StudioUI.Paper,
+            Muted = Studio.StudioUI.Muted, Danger = Studio.StudioUI.Danger;
         Font font;
         RectTransform frame, body, modal, inspector, playhead, ruler;
         Text status, clock, playLabel, caption, note;
@@ -69,7 +71,7 @@ namespace Sango.UI
             var r = Paint(Box(p, title, x, y, w, h), accent ?? Tile, true);
             var button = r.gameObject.AddComponent<Button>();
             button.targetGraphic = r.GetComponent<Image>();
-            button.navigation = new Navigation { mode = Navigation.Mode.None };
+            Studio.StudioButtonSkin.Apply(button);
             button.onClick.AddListener(() => Safe(click));
             return Label(Box(r, "Text", 4, 0, w - 8, h), title, 19, accent.HasValue ? Ink : Paper);
         }
@@ -110,11 +112,13 @@ namespace Sango.UI
             Delete(body);
             body = Fill(frame, "Workspace");
             var bar = Paint(Box(body, "Header", 0, 0, 1280, 70), Panel);
-            Label(Box(bar, "Title", 10, 0, 152, 70), Tactics ? "战法编辑器" : "兵模编辑器", 25, Gold);
+            Studio.StudioButtonSkin.Brand(Label(Box(bar, "Title", 14, 0, 150, 70), Tactics ? "战法编辑器" : "兵模编辑器", 25, Gold),
+                Tactics ? Studio.StudioIcon.Flag : Studio.StudioIcon.Cube);
             Btn(bar, Tactics ? "战法库" : "兵种库", 170, 10, 102, 50, Library);
             string title = Tactics ? $"{Skill.id}   {Skill.name}" : $"{Unit.type}   {Unit.name}";
-            Label(Box(bar, "Name", 286, 0, 298, 70), (saved == Snapshot() ? "" : "＊") + title, 22, Paper, TextAnchor.MiddleLeft);
+            Label(Box(bar, "Name", 286, 0, !Tactics && actor != null ? 236 : 298, 70), (saved == Snapshot() ? "" : "＊") + title, 22, Paper, TextAnchor.MiddleLeft);
             if (Tactics) Btn(bar, "新建", 588, 10, 74, 50, () => Confirm(NewSkill));
+            else if (actor != null) Btn(bar, compare ? "看自定义" : "看游戏兵模", 530, 10, 132, 50, CompareModel);
             Btn(bar, Tactics ? "兵模编辑" : "战法编辑", 670, 10, 106, 50, () => Confirm(() =>
             {
                 if (Tactics) { Open(false, Skill.troop); return; }
@@ -151,8 +155,12 @@ namespace Sango.UI
             Btn(transport, "下帧", 241, 4, 68, 46, () => Seek(age + Step));
             Btn(transport, F(speed) + "×", 315, 4, 72, 46, () => { speed = speed >= 2 ? .25f : speed * 2; Build(); });
             Btn(transport, loop ? "循环" : "单次", 393, 4, 74, 46, () => { loop = !loop; Build(); });
-            clock = Label(Box(transport, "Time", 472, 0, 193, 54), "", 20, Gold);
-            if (Tactics) Btn(transport, "演出时长", 674, 4, 168, 46, () => Number("时长  0.25 – 30 秒", Score.duration, f => Score.duration = f));
+            clock = Label(Box(transport, "Time", 472, 0, Tactics ? 148 : 193, 54), "", 20, Gold);
+            if (Tactics)
+            {
+                Btn(transport, "演出时长", 625, 4, 98, 46, () => Number("时长  0.25 – 30 秒", Score.duration, f => Score.duration = f));
+                Btn(transport, "完整预演", 729, 4, 113, 46, ReplayPerformance, Gold);
+            }
             else Btn(transport, Actions[action] + "  ·  " + TypeName(Unit.type), 674, 4, 168, 46, Library);
             if (Tactics) Timeline();
             else FrameStrip();
@@ -161,7 +169,7 @@ namespace Sango.UI
             UpdateClock();
         }
 
-        void Dismiss() { Delete(modal); modal = null; }
+        void Dismiss() { Delete(modal); modal = null; ReleaseAtlas(); }
 
         RectTransform Modal(string title, int height)
         {
@@ -193,7 +201,7 @@ namespace Sango.UI
         void Number(string title, float value, Action<float> done) =>
             InputBox(title, F(value), s => Change(() => done(float.Parse(s, NumberStyles.Float, Invariant))));
 
-        void Pick(string title, string[] items, Action<int> done, int start = 0)
+        void Pick(string title, string[] items, Action<int> done, int start = 0, Action<int> audition = null)
         {
             const int size = 18;
             int pages = Mathf.Max(1, (items.Length + size - 1) / size);
@@ -201,10 +209,36 @@ namespace Sango.UI
             for (int i = 0; i < size && i + start * size < items.Length; i++)
             {
                 int ix = i + start * size;
-                Btn(box, items[ix], 20 + (i % 2) * 344, 80 + i / 2 * 52, 336, 46, () => { Dismiss(); done(ix); });
+                int x = 20 + (i % 2) * 344, y = 80 + i / 2 * 52;
+                Btn(box, items[ix], x, y, audition == null ? 336 : 256, 46, () => { Dismiss(); done(ix); });
+                if (audition != null) Btn(box, "试听", x + 260, y, 76, 46, () => audition(ix), Jade);
             }
-            if (start > 0) Btn(box, "上一页", 20, 558, 334, 54, () => Pick(title, items, done, start - 1));
-            if (start + 1 < pages) Btn(box, "下一页", 364, 558, 336, 54, () => Pick(title, items, done, start + 1));
+            if (start > 0) Btn(box, "上一页", 20, 558, 334, 54, () => Pick(title, items, done, start - 1, audition));
+            if (start + 1 < pages) Btn(box, "下一页", 364, 558, 336, 54, () => Pick(title, items, done, start + 1, audition));
+        }
+
+        void Audition(int id, bool original)
+        {
+            Require(IsSound(id, original), $"音效 {id} 不可用");
+            playing = false;
+            PlaySound(id, original);
+        }
+
+        void PickSound(BattleCue cue, bool original)
+        {
+            var media = GameMedia.Instance.MediaData;
+            var skills = common.Skills.objects.Values.Where(s => s.kind == 2 && s.actionSound > 0)
+                .OrderBy(s => s.Id).ToLookup(s => s.actionSound, s => s.Name);
+            var ids = original ? Enumerable.Range(0, 200).Where(id => IsSound(id, true)).ToArray()
+                : media.Keys.Where(IsSound).OrderByDescending(skills.Contains).ThenBy(id => id).ToArray();
+            Require(ids.Length > 0, "音效库尚未加载或没有可用音效");
+            var names = ids.Select(id => original ? $"SE {id:D3}"
+                : $"{id}   {skills[id].FirstOrDefault() ?? IO.Path.GetFileName(media[id].res)}").ToArray();
+            Pick(original ? "原生 SE · 点编号选用" : "游戏音效 · 点名称选用", names, i => Change(() =>
+            {
+                cue.originalSound = original;
+                cue.sound = ids[i];
+            }), audition: i => Audition(ids[i], original));
         }
 
         void Inspector()
@@ -214,7 +248,7 @@ namespace Sango.UI
             row = 0;
             if (Tactics)
             {
-                Pair("战法参数", () => { rules = true; Inspector(); }, "演出片段", () => { rules = false; Inspector(); }, rules ? 0 : 1);
+                Pair("战法参数", () => { rules = true; Inspector(); }, "战法表演器", () => { rules = false; Inspector(); }, rules ? 0 : 1);
                 if (rules) SkillFields(); else ClipFields();
             }
             else UnitFields();
@@ -307,12 +341,14 @@ namespace Sango.UI
 #else
                     InputBox("序列帧文件夹路径", "", s => Folder(s));
 #endif
-                }, "清空此动作", () => Change(() => { Motion.frames = Array.Empty<string>(); frameIndex = 0; }, true));
+                }, "清空此动作", () => Change(() => { Motion.SetFrames(Array.Empty<string>(), null, false); frameIndex = 0; }, true));
+                Field("导入图集", "行列切帧与预览", () => Browse(atlas: true));
                 Int("帧率  1–60", Motion.fps, v => Motion.fps = v);
                 Field("方向数", Motion.directions.ToString(), () => Pick("按方向分组，每组帧数相同", new[] { "单向", "六向", "八向" },
                     i => Change(() => Motion.directions = new[] { 1, 6, 8 }[i])));
-                Tip($"{Actions[action]}  ·  {Motion.frames.Length} 帧，缺省动作使用待机帧");
-                Tip("PNG / JPG 同尺寸，按数字升序排列。");
+                Tip(Motion.frames.Length > 0 ? $"{Actions[action]}  ·  每个方向 {Motion.frames.Length / Motion.directions} 帧"
+                    : action == 0 ? "先导入待机序列帧或 PNG / JPG 图集。"
+                    : action == 4 ? "未配置远程帧，沿用近战帧。" : "此动作留空时使用待机帧。");
             }
             Field("动作结束", Motion.loop ? "循环" : "保持末帧", () => Change(() => Motion.loop = !Motion.loop));
         }
@@ -331,12 +367,18 @@ namespace Sango.UI
                 s => Change(() => Skill.ranges = s.Split(',', '，').Select(int.Parse).OrderBy(n => n).ToArray())));
             Pair(Skill.vsTroops ? "部队  ✓" : "部队  ×", () => Change(() => Skill.vsTroops = !Skill.vsTroops),
                 Skill.vsBuildings ? "建筑  ✓" : "建筑  ×", () => Change(() => Skill.vsBuildings = !Skill.vsBuildings));
-            Field("攻击方式", Skill.ranged ? "远程" : "近战", () => Change(() => Skill.ranged = !Skill.ranged));
+            Field("攻击方式", Skill.ranged ? "远程" : "近战", () => Change(() =>
+            {
+                Skill.ranged = !Skill.ranged;
+                var attacks = Score.cues.Where(c => c.kind == CueKind.Caster && c.motion is 2 or 4).ToArray();
+                if (attacks.Length == 1) attacks[0].motion = Skill.ranged ? 4 : 2;
+            }));
             Tip(Skill.created ? "保存后为绑定兵种追加该战法。" : "保留原战法的位移、范围效果与兵种关联。");
         }
 
         void ClipFields()
         {
+            var hit = Score.cues.Single(clip => clip.kind == CueKind.Hit);
             Pair("对手  " + TypeName(opponent), () => ChooseType(k => { opponent = k; ReloadStage(); Inspector(); }),
                 $"片段列表  {Score.cues.Count}", () =>
                 {
@@ -351,13 +393,19 @@ namespace Sango.UI
             var c = Selected;
             if (c == null)
             {
-                Tip("点轨道左侧的 ＋ 在游标位置插入。");
-                Tip("拖片段移动，拖右边缘调整时长。");
-                Tip("结算点统一触发伤害、位移与附加效果。");
-                Tip("点击特效轨道可引用特效编辑器作品。");
+                Tip("点刻度定位，点 ＋ 添加片段。拖动片段可移动，拖动右边缘可调整时长。");
+                Tip("点特效或音效片段，从资源库选用素材。");
+                Pair($"命中  {F(hit.time)} 秒", () =>
+                {
+                    selection = Score.cues.IndexOf(hit);
+                    Seek(hit.time);
+                    Build();
+                }, $"结算  {F(Duration)} 秒", () => Seek(Duration));
+                Tip("用命中点对齐受击、特效和音效。演出结束后，实战统一结算。");
+                Tip("「完整预演」从头播放一次，模拟命中和结算，不影响战局。");
                 return;
             }
-            Tip(Lanes[(int)c.kind] + "    /    " + CueTitle(c));
+            Tip(c.kind == CueKind.Hit ? "命中表现" : Lanes[(int)c.kind] + "    /    " + CueTitle(c));
             Num("开始  秒", c.time, v => c.time = v);
             if (!c.Point) Num("时长  秒", c.length, v => c.length = v);
             switch (c.kind)
@@ -375,15 +423,33 @@ namespace Sango.UI
                     Num("特效比例", c.scale, v => c.scale = v);
                     break;
                 case CueKind.Sound:
-                    Int("音效编号", c.sound, v => c.sound = v);
-                    Field("音效资源", "试听", () => GameMedia.Instance.PlaySfx(c.sound));
+                    Pair("游戏音效库", () => PickSound(c, false), "原生 SE 库", () => PickSound(c, true), c.originalSound ? 1 : 0);
+                    Int(c.originalSound ? "原生 SE 编号" : "游戏音效编号", c.sound, v =>
+                    {
+                        Require(IsSound(v, c.originalSound), $"音效 {v} 不可用");
+                        c.sound = v;
+                    });
+                    Field("当前音效", "试听", () => Audition(c.sound, c.originalSound));
+                    Tip("两套编号各自独立。可在库中逐条试听，点选素材后切换音效。");
                     break;
                 case CueKind.Caption:
                     Field("字幕", c.text, () => InputBox("字幕（最多 40 字）", c.text, s => Change(() => c.text = s)));
                     break;
                 case CueKind.Shake: Num("震幅  0.01–3", c.intensity, v => c.intensity = v); break;
-                case CueKind.Hit: Tip("每场仅一次结算，跳过演出仍会执行。"); return;
+                case CueKind.Hit:
+                    Field("命中提示", string.IsNullOrEmpty(c.hitText) ? "已隐藏" : c.hitText, () =>
+                        InputBox("命中提示（最多 16 字，留空隐藏）", c.hitText ?? "", s => Change(() => c.hitText = s)));
+                    Tip("命中提示最多显示 0.45 秒，可与字幕同时显示。");
+                    Tip("每场演出只有一个命中点。选中其他片段后，点「对齐命中」可将它移到这里。");
+                    Tip($"实战在 {F(Duration)} 秒演出结束后结算伤害、位移与附加效果。预演不改动战局。");
+                    return;
             }
+            Field($"命中  {F(hit.time)} 秒", "对齐命中", () =>
+            {
+                Require(c.Point || hit.time + c.length <= Duration + .0001f, "对齐后片段超出演出，请先调整时长。");
+                Change(() => c.time = hit.time);
+                Seek(hit.time);
+            });
             Pair("复制到游标", () => Insert(c.Copy()), "删除片段", () => Change(() => { Score.cues.Remove(c); selection = -1; }));
         }
     }

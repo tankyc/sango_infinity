@@ -81,6 +81,9 @@ namespace Sango.Core
 
         public int PlaySfx(int id) => PlaySfx(id, 1f);
 
+        // MediaData 14..17 follows SeasonType (autumn, spring, summer, winter).
+        internal void PlaySeasonSfx(SeasonType season) => PlaySfx(14 + (int)season);
+
         public int PlaySfxLoop(int id)
         {
             if (AudioManager.Instance.SfxVolume <= 0 || id <= 0) return -1;

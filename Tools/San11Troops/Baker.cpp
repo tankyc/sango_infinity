@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "externs.h"
+#include <algorithm>
 #include <bit>
 #include <cstdio>
 #include <cstdlib>
@@ -55,10 +56,15 @@ static void collect(Ptr def, int tick, float z, std::vector<Sample>& output) {
 }
 int main(int argc,char** argv) {
     if (argc!=4) return 1;
-    const int id=atoi(argv[2]);
+    char* end=nullptr;
+    const long id=strtol(argv[2],&end,10);
+    if (end==argv[2] || *end) return 1;
     // Duel weapon ribbons (197) depend on live joints and are sampled in Unity.
-    const bool duel=id>=185 && id<=217 && id!=197;
-    if (!duel && (id<36 || id>88)) return 1;
+    // 51AA70 and 51AF60: descent, impact, and platform collapse.
+    const bool debate=id==220 || id==226 || id==232 || id==238 || id==240 || id==241;
+    const bool duel=(id>=185 && id<=217 && id!=197) || debate;
+    const bool season=(id>=0 && id<=3) || id==26;
+    if (!season && !duel && (id<36 || id>88)) return 1;
     auto file=fopen(argv[1],"rb");
     if (!file) return 1;
     word entry[2]{};
@@ -68,7 +74,7 @@ int main(int argc,char** argv) {
     if (fread(data.data(),data.size(),1,file)!=1 || std::memcmp(data.data(),"KSEF0131",8)) return 1;
     fclose(file);
     word sourceTag=2166136261u;
-    if (duel)
+    if (duel || season)
         for (unsigned char byte:data) sourceTag=(sourceTag^byte)*16777619u;
     PlatformRelocateFunctionPointers();
     InitStaticObjects();
@@ -96,8 +102,17 @@ int main(int argc,char** argv) {
     sub_457900(packet);
     sub_457BD0(packet,1,a(m+183));
     alignas(16) float cam[128]{},eye[]{0,64,76,1},aim[]{0,0,0,1};
+    if (season) {
+        eye[1]=eye[2]=0;
+        aim[2]=-100;
+    }
     sub_441F60(a(cam),a(eye),a(aim),std::bit_cast<int>(1.f),std::bit_cast<int>(500.f),std::bit_cast<int>(1.6f));
     word view[8]{0,0,1280,800,0,0x3f800000}; sub_441EC0(a(cam),view);
+    if (season) {
+        sub_413300(m,a(cam),0);
+        sub_457D40(packet);
+        sub_457B80(packet,1);
+    }
     word handle[2]{};
     alignas(16) float mat[16]{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
     if(!sub_413D20(m,handle,slot,a(mat)))return 5;
@@ -106,8 +121,14 @@ int main(int argc,char** argv) {
     int peak=0;
     // 502580 stops the flurry emitter after 900 ms. The feint projectile
     // only lives between release and the opponent's reaction (502ED0).
-    const int ticks=id==194 ? 54 : id==200 ? 12 : flying ? 66 : 180;
+    // 226/240 follow a moving platform for at most 3 x 300 ms (51C2C0).
+    const bool descent=id==226 || id==240;
+    const int ticks=season ? 720 : (id==194 || descent) ? 54 : id==200 ? 12 : flying ? 66 : 180;
     for (int tick=0;tick<ticks;tick++) {
+        // 5882A3 -> 4134F0 -> 457BF0, component slot +34h. The cloud
+        // emitter winds down while the new season is already on screen.
+        if (id==26 && tick==60)
+            for (word i=0;i<packet[27];i++) sub_46D3A0(ptr(ptr(packet[26])[i]));
         // A straight run in local +Z keeps world-space trails. Unity places
         // this moving frame on the live Hermite tangent of each shot.
         float z=0;
@@ -126,11 +147,15 @@ int main(int argc,char** argv) {
             for (word i=0;i<block[4];i++) collect(ptr(list[i]),tick,z,output);
         }
         int size=static_cast<int>(output.size())-before;
+        if (season)
+            std::stable_sort(output.begin()+before,output.end(),[](const Sample& lhs,const Sample& rhs){
+                return lhs.position[2]<rhs.position[2];
+            });
         if (size>peak) peak=size;
     }
-    if (output.empty()) return 7;
+    if (output.empty() || (season && output.back().tick==ticks-1)) return 7;
     word header[19]{0x32465853u,word(id),entry[1],word(output.size()),word(peak),60u};
-    if (duel) {
+    if (duel || season) {
         // Compare the original LINK entry before using cached frames from the base pack.
         header[6]=sourceTag;
     }
@@ -138,6 +163,6 @@ int main(int argc,char** argv) {
     if (!target || fwrite(header,sizeof header,1,target)!=1 ||
         fwrite(output.data(),sizeof(Sample),output.size(),target)!=output.size() ||
         fclose(target)!=0) return 8;
-    printf("Fx%02d  first=%3d last=%3d peak=%3d quads=%zu\n",id,output.front().tick,output.back().tick,peak,output.size());
+    printf("Fx%02ld  first=%3d last=%3d peak=%3d quads=%zu\n",id,output.front().tick,output.back().tick,peak,output.size());
     return 0;
 }

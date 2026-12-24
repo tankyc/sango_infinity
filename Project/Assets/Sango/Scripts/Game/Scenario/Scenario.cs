@@ -1359,18 +1359,52 @@ namespace Sango.Core
 
         // The map editor already owns the terrain and live grid. ItemStore and
         // other JSON converters need this scenario only during deserialization.
-        internal void LoadForMapEditor()
+        internal void LoadForMapEditor(bool blank = false)
         {
             var previous = Cur;
             try
             {
                 Cur = this;
                 IsAlive = false;
-                LoadCommonDataStage();
-                LoadScenarioDataStage();
+                if (blank) LoadEmptyRoster();
+                else
+                {
+                    LoadCommonDataStage();
+                    LoadScenarioDataStage();
+                }
                 InitLoadLists();
             }
             finally { Cur = previous; }
+        }
+
+        void LoadEmptyRoster()
+        {
+            LoadCommonDataStage();
+            personSet.ForEach((Person person) => person.state = (int)PersonStateType.Invalid);
+        }
+
+        // 表格编辑依赖 Cur。候选剧本准备完整后才交给编辑器，失败时恢复旧会话。
+        internal void PrepareForEditor(bool blank)
+        {
+            var previous = Cur;
+            try
+            {
+                IsAlive = false;
+                Cur = this;
+                if (blank)
+                {
+                    LoadEmptyRoster();
+                    LoadMapDataStage();
+                    InitLoadLists();
+                }
+                else LoadContent();
+                Prepare();
+            }
+            catch
+            {
+                Cur = previous;
+                throw;
+            }
         }
 
         public void LoadContent(string path)
@@ -2277,8 +2311,8 @@ namespace Sango.Core
             GameEvent.OnGamePause += OnGamePause;
             GameEvent.OnGameResume += OnGameResume;
 
-            SeasonType cur_season = GameDefine.SeasonInMonth[Info.month - 1];
-            MapRender.Instance.ChangeSeason((int)cur_season);
+            var initialSeason = SeasonTransition.CanPlay(this) ? SeasonType.Spring : CurSeason;
+            MapRender.Instance.ChangeSeason((int)initialSeason);
 
             // 初始化路径缓存
             cityPathMap = new Dictionary<long, List<City>>();
@@ -2443,7 +2477,8 @@ namespace Sango.Core
 
             GameController.Instance.Enabled = true;
 
-            Run();
+            SeasonTransition.EnterMap(this);
+            if (!SeasonTransition.Blocking) Run();
 
             IsAlive = true;
             if (useThreadRun)
@@ -2786,6 +2821,7 @@ namespace Sango.Core
 
         public void Run()
         {
+            if (SeasonTransition.Blocking) return;
             // 本帧是否完整推进完一个回合；摘要输出要等帧采样登记之后再执行。
             bool turnCompleted = false;
 
@@ -2822,30 +2858,39 @@ namespace Sango.Core
                 if (!TurnEnd() || PresentationPending())
                     return;
 
-                Info.turnCount++;
-                if (!IncreaseDate())
+                if (SeasonTransition.CrossesSeason(Info.month,Info.day) &&
+                    SeasonTransition.Begin(this,GameDefine.SeasonInMonth[Info.month%12],CompleteCoveredTurn))
                     return;
 
-                Sango.Log.Warning($"{GetDateStr()}  第{Info.turnCount}回");
-                MakeForceQuene();
-
-                // 剧本测试模式：单步回合暂停 / 达到目标回合自动结束
-                if (ScenarioTestMode.Enabled)
-                    ScenarioTestMode.NotifyTurnCompleted(this);
-
-                HasTurnEnded = false;
-                HasTurnStarted = false;
-
-                waitTime = 1;
-
-                // 整回合完成：等本帧的计时作用域结束后，再汇总本回合 AI 各层耗时并输出摘要。
-                turnCompleted = true;
+                turnCompleted = CompleteTurn();
             }
 
             // 帧采样在 Scenario.Run 的计时作用域结束时才登记（含 mid-turn 让出帧），
             // 因此把摘要输出放在这里，保证完成回合的这一帧也被计入。
             if (turnCompleted)
                 AIDiagnostics.EndTurn(this);
+        }
+
+        void CompleteCoveredTurn()
+        {
+            using (AIDiagnostics.Measure(AIDiagPhase.ScenarioRun))
+                if (!CompleteTurn()) return;
+            AIDiagnostics.EndTurn(this);
+        }
+
+        // Keep the date, quarterly callbacks and next turn queue atomic.
+        bool CompleteTurn()
+        {
+            Info.turnCount++;
+            if (!IncreaseDate()) return false;
+            Sango.Log.Warning($"{GetDateStr()}  第{Info.turnCount}回");
+            MakeForceQuene();
+            if (ScenarioTestMode.Enabled)
+                ScenarioTestMode.NotifyTurnCompleted(this);
+            HasTurnEnded = false;
+            HasTurnStarted = false;
+            waitTime = 1;
+            return true;
         }
 
 

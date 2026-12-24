@@ -5,7 +5,7 @@ if not defined REF set "REF=J:\311"
 set "ROOT=%~dp0..\.."
 set "ARCHIVE=%ROOT%\Build\Content\Assets\san11pkres.bin"
 set "TARGET=%ROOT%\Project\Assets\Sango\Resources\San11Duel"
-set "IDS=186 193 194 195 196 200 202 203 204"
+set "IDS=186 192 193 194 195 196 200 202 203 204 217 220 226 232 238 240 241"
 call "%~dp0build.cmd" "%REF%"
 if errorlevel 1 exit /b 1
 pushd "%ROOT%\Project\Temp\S11Bake" || exit /b 1

@@ -99,7 +99,13 @@ namespace Sango.Core
         {
             if (eventType == CommandEventType.Cancel || eventType == CommandEventType.RClick)
             {
-                Back();
+                if (Window.Instance.GetWindow(windowName)?.ugui_instance is UI.UIScenarioEdit ui && ui.IsOpen)
+                {
+                    if (!ui.isActiveAndEnabled && Window.Instance.GetWindow("window_scenario_select")?.ugui_instance is UI.UIScenarioSelect picker && picker.IsOpen)
+                        picker.OnReturn();
+                    else ui.RequestBack();
+                }
+                else Back();
             }
         }
 
@@ -125,8 +131,8 @@ namespace Sango.Core
         public void NewScenario()
         {
             EnsureContentInit();
-            Scenario = new Scenario();
-            Scenario.Info = new ScenarioInfo
+            var next = new Scenario();
+            next.Info = new ScenarioInfo
             {
                 id = 1,
                 name = "新剧本",
@@ -136,18 +142,17 @@ namespace Sango.Core
                 month = 1,
                 day = 1,
                 curForceId = 0,
-                mapType = "Default",
+                mapType = "DefaultMap",
                 turnCount = 0,
                 priority = 0,
                 isSave = false,
                 playerForceList = new int[0],
                 dateTime = DateTime.Now.ToFileTime()
             };
-            Scenario.CommonData = GameData.Instance.ScenarioCommonData;
-            Scenario.Variables = new ScenarioVariables();
-            Scenario.View = new ScenarioView();
-            Scenario.Map = null;
-            LoadBasePersons();
+            next.Variables = new ScenarioVariables();
+            next.View = new ScenarioView();
+            next.PrepareForEditor(true);
+            Scenario = next;
             Log.Info("新建空白剧本完成");
         }
 
@@ -155,7 +160,7 @@ namespace Sango.Core
         /// 从文件加载剧本
         /// </summary>
         /// <param name="path">剧本文件路径</param>
-        /// <returns>加载成功返回 true；文件缺失 / JSON 损坏 / 解析异常返回 false（Scenario 置空）</returns>
+        /// <returns>加载成功返回 true；文件缺失 / JSON 损坏 / 解析异常返回 false（保留原剧本）</returns>
         public bool LoadScenario(string path, bool isNew = false)
         {
             if (string.IsNullOrEmpty(path))
@@ -171,18 +176,17 @@ namespace Sango.Core
             try
             {
                 EnsureContentInit();
-                Scenario = new Scenario(path);
-                if (Scenario.Info == null || Scenario.Info.isSave)
+                var next = new Scenario(path);
+                if (next.Info == null || next.Info.isSave)
                     throw new InvalidDataException("请选择有效的剧本文件");
-                Scenario.CommonData = GameData.Instance.ScenarioCommonData;
-                Scenario.LoadContent();
-                Scenario.Prepare();
+                next.PrepareForEditor(false);
                 if (isNew)
                 {
-                    Scenario.FilePath = null;
-                    Scenario.Info.overrides = null;
+                    next.FilePath = null;
+                    next.Info.overrides = null;
                 }
-                Log.Info("剧本加载完成:" + Scenario.Info.name);
+                Scenario = next;
+                Log.Info("剧本加载完成:" + next.Info.name);
                 return true;
             }
             catch (System.Exception e)
@@ -191,7 +195,6 @@ namespace Sango.Core
                 // 记录过 [读档失败] 日志并抛出；这里再兜一层，保证选择界面不会因为异常
                 // 直接卡死，同时把不完整的 Scenario 丢掉，避免后续用半成品数据初始化世界。
                 Log.Error($"剧本加载失败（文件可能已损坏）: {path}\n{e.GetType().Name}: {e.Message}");
-                CloseScenario();
                 return false;
             }
         }
@@ -211,11 +214,11 @@ namespace Sango.Core
             if (!TrySaveScenario(out string error)) Log.Warning(error);
         }
 
-        public bool TrySaveScenario(out string error)
+        public bool TrySaveScenario(out string error, bool copy = false)
         {
             try
             {
-                CustomScenarioFiles.Save(Scenario);
+                CustomScenarioFiles.Save(Scenario, saveAsCopy: copy);
                 error = null;
                 return true;
             }
@@ -326,56 +329,6 @@ namespace Sango.Core
             }
             throw new InvalidDataException("城池文件不完整");
         }
-
-        /// <summary>
-        /// 基础武将数据包装类 - 用于反序列化基础武将JSON
-        /// </summary>
-        private class PersonSetWrapper
-        {
-            [JsonProperty]
-            public SangoObjectSet<Person> personSet = new SangoObjectSet<Person>();
-        }
-
-        /// <summary>
-        /// 从基础武将数据表加载武将并清空所属关系
-        /// </summary>
-        private void LoadBasePersons()
-        {
-            string personsPath = Sango.Path.FindFile("Data/Common/Persons.json");
-            if (string.IsNullOrEmpty(personsPath))
-            {
-                personsPath = Sango.Path.ContentRootPath + "/Data/Common/Persons.json";
-            }
-            if (!File.Exists(personsPath))
-            {
-                Log.Error("未找到基础武将数据: " + personsPath);
-                return;
-            }
-
-            PersonSetWrapper wrapper = JsonConvert.DeserializeObject<PersonSetWrapper>(File.ReadAllText(personsPath));
-            if (wrapper == null || wrapper.personSet == null)
-            {
-                Log.Warning("基础武将数据解析为空");
-                return;
-            }
-
-            Scenario.personSet = wrapper.personSet;
-            Scenario.personSet.ForEach(person =>
-            {
-                if (person == null)
-                {
-                    return;
-                }
-                person.BelongCorps = null;
-                person.BelongCity = null;
-                person.CurrentCity = null;
-                person.mBelongTroop = null;
-                // 默认状态为未登场
-                person.state = (int)PersonStateType.Invalid;
-            });
-
-            Log.Info("已加载基础武将数量: " + Scenario.personSet.Count);
-        }
         #endregion
 
         #region 势力编辑
@@ -451,6 +404,13 @@ namespace Sango.Core
             governor.BelongForceId = force.Id;
             governor.BelongCorpsId = mainCorps.Id;
             governor.BelongCorps = mainCorps;
+            if (targetScenario == null)
+            {
+                governor.BelongCity?.RemoveWildPerson(governor);
+                governor.BelongCity?.RemoveInvisiblePerson(governor);
+                governor.BelongCityId = governor.CurrentCityId = capitalCity.Id;
+                governor.CurrentCity = capitalCity;
+            }
             governor.state = (int)PersonStateType.Governor;
 
             // 都城归属势力与主军团
@@ -458,6 +418,7 @@ namespace Sango.Core
             capitalCity.BelongForce = force;
             capitalCity.BelongCorpsId = mainCorps.Id;
             capitalCity.BelongCorps = mainCorps;
+            if (targetScenario == null) capitalCity.AddPerson(governor);
 
             Log.Info("新建势力完成: " + force.Name + " ,并自动创建主军团");
             return force;
@@ -1018,7 +979,7 @@ namespace Sango.Core
             }
             Scenario.citySet.ForEach(city =>
             {
-                if (city != null && city.BelongForce == null)
+                if (city != null && city.BelongForce == null && city.IsCity())
                 {
                     cities.Add(city);
                 }

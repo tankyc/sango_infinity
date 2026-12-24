@@ -67,7 +67,7 @@ namespace Sango.Core
             catch (Exception) { return false; }
         }
 
-        internal static void Save(Scenario scenario, string requestedPath = null)
+        internal static void Save(Scenario scenario, string requestedPath = null, bool saveAsCopy = false)
         {
             if (scenario?.Info == null) throw new InvalidOperationException("当前没有可保存的剧本");
             if (scenario.Info.isSave) throw new InvalidOperationException("不能将游戏存档作为自建剧本保存");
@@ -77,7 +77,7 @@ namespace Sango.Core
             string path;
             if (!string.IsNullOrEmpty(requestedPath))
                 path = FullPath(requestedPath);
-            else if (IsCustomPath(scenario.FilePath))
+            else if (!saveAsCopy && IsCustomPath(scenario.FilePath))
                 path = FullPath(scenario.FilePath);
             else
             {

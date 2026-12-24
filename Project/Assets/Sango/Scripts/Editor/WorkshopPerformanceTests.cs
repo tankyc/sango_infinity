@@ -26,6 +26,7 @@ namespace Sango.Tests.EditMode
         const int Warmup = 12, Samples = 90;
         static readonly PropertyInfo Custom = typeof(Sango.Path).GetProperty(nameof(Sango.Path.CustomEditRootPath));
         string root, previous;
+        string addedContent;
         Camera camera;
         RenderTexture target;
         Texture2D pixel;
@@ -57,7 +58,8 @@ namespace Sango.Tests.EditMode
         [TearDown]
         public void Cleanup()
         {
-            if (editor) Obj.DestroyImmediate(editor.gameObject);
+            if (addedContent != null) Sango.Path.RemoveSearchPath(addedContent);
+            if (editor) editor.Close();
             if (camera)
             {
                 camera.targetTexture = null;
@@ -224,17 +226,67 @@ namespace Sango.Tests.EditMode
         }
 
         [UnityTest]
+        public IEnumerator AtlasFormations()
+        {
+            const int frames = 512;
+            var sheet = new Texture2D(1024, 512, TextureFormat.RGBA32, false);
+            string key = Guid.NewGuid().ToString("N");
+            var data = new Dictionary<string, byte[]>();
+            try
+            {
+                sheet.SetPixels32(Enumerable.Repeat(new Color32(255, 255, 255, 255), sheet.width * sheet.height).ToArray());
+                sheet.Apply();
+                data.Add(key, sheet.EncodeToPNG());
+            }
+            finally { Obj.DestroyImmediate(sheet); }
+            var design = new UnitDesign { type = 5, count = 36, columns = 6 };
+            var grid = new AtlasGrid { columns = 32, rows = 16 };
+            design.motions[0].SetFrames(Enumerable.Repeat(key, frames).ToArray(), grid.Slice(1024, 512, 1), false);
+            using var unit = new UnitVisual(design, data);
+            yield return Measure("atlas512_64x36", tick =>
+            {
+                for (int i = 0; i < 64; i++)
+                    unit.Draw(camera, 30, new Vector3((i % 8 - 3.5f) * 22, 0, (i / 8 - 3.5f) * 22),
+                        Quaternion.identity, 0, (tick * 5 + i) / 12f);
+            }, camera.Render);
+        }
+
+        [UnityTest]
+        public IEnumerator MapModelPreview()
+        {
+            var data = new ScenarioCommonData();
+            data.Load(IO.Path.GetFullPath(IO.Path.Combine(Application.dataPath, "../../Build/Content/Data/Common/TroopTypes.json")));
+            camera.orthographicSize = 26;
+            using var cavalry = new MapTroopPreview(data.TroopTypes.Get(18), true);
+            using var ship = new MapTroopPreview(data.TroopTypes.Get(9), true);
+            using var soldiers = new MapTroopPreview(data.TroopTypes.Get(2), false);
+            using var wagon = new MapTroopPreview(data.TroopTypes.Get(6), false);
+            var previews = new[] { cavalry, ship, soldiers, wagon };
+            yield return Measure("map_models", tick =>
+            {
+                float time = tick / 30f;
+                for (int i = 0; i < previews.Length; i++)
+                    previews[i].Draw(camera, 30, Vector3.right * (i - 1.5f) * 22,
+                        Quaternion.Euler(0, tick, 0), 2, time, time / 4, Color.white);
+            }, camera.Render);
+        }
+
+        [UnityTest]
         public IEnumerator TimelinePreview()
         {
             var data = new ScenarioCommonData();
             var dir = IO.Path.GetFullPath(IO.Path.Combine(Application.dataPath, "../../Build/Content/Data/Common"));
+            var content = IO.Path.GetFullPath(IO.Path.Combine(dir, "../.."));
+            addedContent = Sango.Path.AddSearchPath(content) ? content : null;
             data.Load(IO.Path.Combine(dir,"TroopTypes.json"));
             data.Load(IO.Path.Combine(dir,"Skills.json"));
             Asset(false);
             Asset(true);
             var design = new EffectDesign { key = 2034 };
-            design.layers.Add(new EffectDesign.Layer { particles = 32, life = 3, spread = 360, launchSpeed = 10, width = 10, height = 10 });
+            // Use the built-in solid image so the benchmark also exercises particles without effect.wft.
+            design.layers.Add(new EffectDesign.Layer { image = -1, fullImage = true, particles = 32, life = 3, spread = 360, launchSpeed = 10, width = 10, height = 10 });
             new EffectLibrary().Save(design, 0, new Dictionary<string, byte[]>());
+            using (var fx = new StageEffects()) Assert.NotNull(fx.Get(design.key), fx.Error);
             var draft = BattleSkill.From(data.Skills.Get(3), 2);
             for (int i=0; i<4; i++) draft.score.cues.Add(new BattleCue { kind=CueKind.Effect, effect=2034, length=2.5f, anchor=i%3 });
             for (int i=draft.score.cues.Count; i<128; ++i) draft.score.cues.Add(new BattleCue { kind=CueKind.Sound, time=i/60f });

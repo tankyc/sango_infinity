@@ -12,13 +12,14 @@ namespace Sango.Render
         public BuildingBase targetBuilding;
         public Cell spellCell;
         private bool isAction = false;
-        TroopCast playback;
+        readonly SkillTimelineInstance performer = new();
         private SkillInstance replaceSkill;
         private bool blocked;
         private float time = 0;
 
         public void Init(Troop troop, SkillInstance skill, Cell spellCell)
         {
+            performer.Reset();
             this.troop = troop;
             this.skill = skill;
             this.spellCell = spellCell;
@@ -47,19 +48,17 @@ namespace Sango.Render
             }
 
             if (!skill.IsNormal())
-                troop.Render.ShowSkill(skill, true, false);
+                troop.Render?.ShowSkill(skill, true, false);
         }
 
         public override void Exit(Scenario scenario)
         {
-            replaceSkill?.EndPerformance();
-            playback?.Finish();
-            playback = null;
+            performer.Reset();
             if (IsVisible())
             {
                 troop.Render.SetSmokeShow(false);
             }
-            if (replaceSkill == null)
+            if (isAction && replaceSkill == null)
                 GameEvent.OnSkillActionEnd?.Invoke(skill, spellCell, targetTroop, targetBuilding);
 
             // 战法落空的替代普攻和反击都可能击溃部队。快进与正常播放只在这里汇合一次。
@@ -69,7 +68,7 @@ namespace Sango.Render
 
         public override bool IsVisible()
         {
-            return troop.Render.IsVisible();
+            return troop?.Render?.IsVisible() == true;
         }
 
         /// <summary>
@@ -87,9 +86,10 @@ namespace Sango.Render
 
         public override bool Update(Scenario scenario, float deltaTime)
         {
-            if (!IsVisible() || Input.GetMouseButtonDown(0))
+            if (IsDone) return true;
+            if (Input.GetMouseButtonDown(0) || (!IsVisible() && !(isAction && !troop.IsAlive && performer.Playback?.HasTail == true)))
             {
-                Action();
+                performer.Skip(Action);
                 troop?.Render?.SetAniShow(0);
                 // 修复: 跳过动画(部队不在屏幕内/玩家点击快进)时此前不扣气力,
                 // 导致技能失败可以"免费"白嫖一次出手, 这里补上统一扣气力
@@ -112,7 +112,7 @@ namespace Sango.Render
                 return IsDone;
             }
 
-            IsDone = replaceSkill.UpdateRender(spellCell, scenario, time, Action, ref playback, false);
+            IsDone = performer.Play(replaceSkill, spellCell, time, Action, false);
             time += deltaTime;
             if (IsDone)
             {
@@ -127,6 +127,7 @@ namespace Sango.Render
         public void Action()
         {
             if (isAction) return;
+            isAction = true;
 
             if (replaceSkill != null)
             {
@@ -139,7 +140,7 @@ namespace Sango.Render
                 replaceSkill.BeginNewCast();
                 try
                 {
-                    replaceSkill.Action(spellCell, 100);
+                    replaceSkill.ResolveAction(spellCell, 100, performer.Playback);
                 }
                 finally
                 {
@@ -152,8 +153,6 @@ namespace Sango.Render
                 // hit=0 ⇒ miss 行（功绩 10~20、智力 +1、技巧点 0）。
                 troop.GainEP(skill.GetCombatExpEvent(false, false));
             }
-
-            isAction = true;
         }
 
     }
