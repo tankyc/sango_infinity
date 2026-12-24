@@ -68,6 +68,16 @@ namespace Sango.Core
 
                 LoadOutpostData(city, scenario);
                 UpdateOutpostData(city, scenario);
+                if (PersonnelPlanner.HasTeamMove(city) && OutpostRuntime.Get(city.Id).state != OutpostState.Battle)
+                {
+                    var queue = OutpostRuntime.orderQueue;
+                    int index = queue.IndexOf(AIOrderId.Move);
+                    if (index > 0 && OutpostRuntime.actionPoint >= 2 * JobType.GetJobCostAP((int)CityJobType.TransformPerson))
+                    {
+                        queue.RemoveAt(index);
+                        queue.Insert(0,AIOrderId.Move);
+                    }
+                }
 
                 if (AIConfig.Instance.logOutpostAI)
                 {

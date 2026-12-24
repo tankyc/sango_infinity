@@ -21,7 +21,18 @@ namespace Sango.Render
         internal void March(bool active)
         {
             marching = active;
+            if (TroopModel) TroopModel.Marching = active;
             if (MapUnit) MapUnit.Moving = active;
+        }
+
+        internal void StagePose(int motion, float age, float progress, Vector3 offset)
+        {
+            if (TroopModel) TroopModel.Pose(motion, age, progress, offset);
+        }
+
+        internal void ClearStagePose()
+        {
+            if (TroopModel) TroopModel.ClearPose();
         }
 
         /// <summary>战争迷雾裁切开关的 Shader 属性 Id。</summary>
@@ -108,7 +119,7 @@ namespace Sango.Render
             SetFogClipDisabled(obj, TroopModel, true);
             if (TroopModel != null)
             {
-                TroopModel.BindUnit(Troop, modelTemplate);
+                TroopModel.BindUnit(Troop, modelTemplate, (displayedType ?? Troop.TroopType).Id);
                 TroopModel.Init(Troop);
                 TroopModel.UpdateFlag(Troop);
                 March(marching);
@@ -331,11 +342,12 @@ namespace Sango.Render
             var type = destCell.TerrainType.isWater ? Troop.WaterTroopType : Troop.LandTroopType;
             if (type == displayedType && type?.model == configuredModel) return;
             var previous = modelTemplate;
+            var previousType = displayedType;
             string asset = SelectModel(type);
             if (asset != MapObject.modelAsset) MapObject.ChangeModel(asset);
-            else if (TroopModel && previous != modelTemplate)
+            else if (TroopModel && (previous != modelTemplate || previousType != type))
             {
-                TroopModel.BindUnit(Troop, modelTemplate);
+                TroopModel.BindUnit(Troop, modelTemplate, type.Id);
                 TroopModel.UpdateTroop(Troop);
                 TroopModel.UpdateFlag(Troop);
                 March(marching);

@@ -107,7 +107,7 @@ namespace Sango.Core.San11
             return m;
         }
 
-        public Color32[] Pixels(out int width, out int height, int layer)
+        public void Picture(int layer,out int width,out int height,out int start,out int depth)
         {
             int count = Int(12), cursor = 16;
             Check(Int(8) == Length && count > 0 && count <= 33 &&
@@ -123,9 +123,31 @@ namespace Sango.Core.San11
             Check(cursor == Length, "WFTX payload");
             width = U16(image);
             height = U16(image + 2);
-            int depth = Int(image + 4);
+            depth = Int(image + 4);
+            start = image + 8;
+        }
+
+        public Color32[] Pixels(out int width, out int height, int layer, bool thumbnail=false)
+        {
+            Picture(layer,out width,out height,out int start,out int depth);
+            if (thumbnail && (width>196 || height>80))
+            {
+                int w=width,h=height;
+                float scale=Mathf.Min(196f/w,80f/h);
+                width=Mathf.Max(1,Mathf.RoundToInt(w*scale));
+                height=Mathf.Max(1,Mathf.RoundToInt(h*scale));
+                var sample=new Color32[width*height];
+                for (int y=0;y<height;y++)
+                for (int x=0;x<width;x++)
+                {
+                    int row=(2*y+1)*h/(2*height),col=(2*x+1)*w/(2*width);
+                    int p=start+(row*w+col)*(depth/8);
+                    sample[y*width+x]=new Color32(bytes[p+2],bytes[p+1],bytes[p],depth==32 ? bytes[p+3] : (byte)255);
+                }
+                return sample;
+            }
             var colors = new Color32[width * height];
-            for (int i = 0, p = image + 8; i < colors.Length; i++, p += depth / 8)
+            for (int i = 0, p = start; i < colors.Length; i++, p += depth / 8)
                 colors[i] = new Color32(bytes[p + 2], bytes[p + 1], bytes[p], depth == 32 ? bytes[p + 3] : (byte)255);
             return colors;
         }

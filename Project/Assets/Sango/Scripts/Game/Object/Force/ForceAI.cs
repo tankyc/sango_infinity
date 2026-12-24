@@ -918,6 +918,8 @@ namespace Sango.Core
                 // 项目对应 Person.IsFree（mBelongTroop == null && missionType == None
                 // && !IsPrisoner && !IsDead），与出征抽人同一把尺子。
                 if (!guard.IsFree) return;
+                if (TeamDeployment.Enabled(force) && scenario.aiPlanning?.Cooling(guard.Id,scenario.TurnCount,
+                    AIConfig.Instance.personnelMoveCooldownTurns) == true) return;
 
                 // 原城周围有敌 → 不敢把人调走（原版 exist_enemy3）
                 City from = guard.BelongCity;

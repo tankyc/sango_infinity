@@ -491,8 +491,7 @@ namespace Sango.Tools
                 {
                     Vector3 mousePosition = Input.mousePosition;
                     mousePosition.y = Screen.height - mousePosition.y;
-                    bool b = windowRect.Contains(mousePosition);
-                    if (!b)
+                    if (!ContainsGuiPoint(mousePosition))
                     {
                         EditorWindow.RemoveWindow(this);
                         return;
@@ -502,6 +501,7 @@ namespace Sango.Tools
                 filter = GUILayout.TextField(filter);
                 GUILayout.Space(20);
 
+                if (MapEditor.Active) MapEditor.DrawScrollButtons(ref scrollPosition);
                 scrollPosition = GUILayout.BeginScrollView(scrollPosition);
                 for (int i = 0; i < displayedOptions.Length; i++)
                 {

@@ -1,173 +1,121 @@
-using Sango.Render;
+using System;
 using System.Collections.Generic;
+using Sango.Render;
 
 namespace Sango.Tools.UndoRedo
 {
-    /// <summary>
-    /// 地格编辑命令
-    /// </summary>
-    public class GridEditCommand : IUndoableCommand
+    // 坐标由地格遮罩纹理尺寸限定，地格区域是 ushort，其余属性是 byte 或布尔值。
+    internal readonly struct GridDataChange
     {
-        /// <summary>
-        /// 编辑类型
-        /// </summary>
-        public enum EditType
-        {
-            TerrainType,  // 地形类型
-            Area,         // 区域
-            Interior,     // 内政
-            Defence,      // 防守
-            Thief,        // 贼
-        }
-        
-        private MapEditor editor;
-        private EditType editType;
-        private List<GridDataChange> changes = new List<GridDataChange>();
-        private GridBrush gridBrush;
+        internal readonly ushort col, row, oldValue, newValue;
 
-        /// <summary>
-        /// 地格数据变化记录
-        /// </summary>
-        public struct GridDataChange
+        internal GridDataChange(int col, int row, int oldValue, int newValue)
         {
-            public int col;
-            public int row;
-            public int oldValue;
-            public int newValue;
+            this.col = checked((ushort)col);
+            this.row = checked((ushort)row);
+            this.oldValue = checked((ushort)oldValue);
+            this.newValue = checked((ushort)newValue);
         }
-        
-        /// <summary>
-        /// 命令描述
-        /// </summary>
-        public string Description { get; private set; }
-        
-        /// <summary>
-        /// 构造函数
-        /// </summary>
-        /// <param name="editor">地图编辑器</param>
-        /// <param name="editType">编辑类型</param>
-        /// <param name="changes">变化记录</param>
-        /// <param name="description">命令描述</param>
-        public GridEditCommand(MapEditor editor, EditType editType, List<GridDataChange> changes, string description, GridBrush gridBrush)
+    }
+
+    /// <summary>同一笔画中的重叠格只保留最初值和最终值。改回原值时不产生历史。</summary>
+    internal sealed class GridStroke
+    {
+        Dictionary<int, GridDataChange> changes = new Dictionary<int, GridDataChange>();
+        bool expanded;
+
+        internal void Record(int x, int y, int before, int after)
         {
-            this.editor = editor;
-            this.editType = editType;
-            this.changes = changes;
-            this.Description = description;
-            this.gridBrush = gridBrush;
+            if (before == after) return;
+            int key = (y << 16) | x;
+            if (changes.TryGetValue(key, out var previous)) before = previous.oldValue;
+            if (before == after) changes.Remove(key);
+            else changes[key] = new GridDataChange(x, y, before, after);
+            if (changes.Count > 4096) expanded = true;
         }
-        
-        /// <summary>
-        /// 执行命令
-        /// </summary>
-        public void Execute()
+
+        internal GridDataChange[] Finish()
         {
-            ApplyChanges(true);
+            var snapshot = changes.Count == 0 ? Array.Empty<GridDataChange>() : new GridDataChange[changes.Count];
+            if (changes.Count > 0) changes.Values.CopyTo(snapshot, 0);
+            // 超大笔画结束后不让工作缓冲一直占用峰值内存。
+            if (expanded) changes = new Dictionary<int, GridDataChange>();
+            else changes.Clear();
+            expanded = false;
+            return snapshot;
         }
-        
-        /// <summary>
-        /// 撤销命令
-        /// </summary>
-        public void Undo()
+    }
+
+    // 导入作为一步操作保留完整的 311 扩展字段，撤销时恢复原有区域与地格标记。
+    internal sealed class GridImportCommand : IUndoableCommand, IHistoryCost
+    {
+        readonly MapGrid grid;
+        readonly GridBrush brush;
+        MapGrid.Before311[] before;
+        MapGrid.San11GridData[] original, imported;
+        public string Description => "导入 311 地格";
+        public long HistoryBytes => 4L * (before?.Length ?? 0) +
+            MapGrid.RecordBytes311 * ((original?.Length ?? 0) + (imported?.Length ?? 0));
+
+        internal GridImportCommand(MapGrid grid, GridBrush brush, string path)
         {
-            ApplyChanges(false);
+            this.grid = grid;
+            this.brush = brush;
+            imported = MapGrid.Read311(path);
+            before = grid.Capture311();
+            original = grid.Imported311;
         }
-        
-        /// <summary>
-        /// 重做命令
-        /// </summary>
+
+        public void Execute() => Redo();
         public void Redo()
         {
-            ApplyChanges(true);
+            grid.Apply311(imported);
+            brush?.RefreshGeneratedGrid();
         }
-        
-        /// <summary>
-        /// 应用变化
-        /// </summary>
-        /// <param name="applyNewValue">是否应用新值</param>
-        private void ApplyChanges(bool applyNewValue)
+        public void Undo()
         {
-            foreach (var change in changes)
-            {
-                MapGrid.GridData gridData = editor.map.mapGrid.GetGridData(change.col, change.row);
-                int value = applyNewValue ? change.newValue : change.oldValue;
-                
-                switch (editType)
-                {
-                    case EditType.TerrainType:
-                        gridData.terrainType = (byte)value;
-                        editor.map.mapGrid.BeginUpdateMovable(change.col, change.row);
-                        break;
-                    
-                    case EditType.Area:
-                        gridData.areaId = (ushort)value;
-                        break;
-                    
-                    case EditType.Interior:
-                        gridData.SetGridState(MapGrid.GridState.Interior, value > 0);
-                        break;
-                    
-                    case EditType.Defence:
-                        gridData.SetGridState(MapGrid.GridState.Defence, value > 0);
-                        break;
-                    
-                    case EditType.Thief:
-                        gridData.SetGridState(MapGrid.GridState.Thief, value > 0);
-                        break;
-                }
-
-                // 更新地格数据
-                gridBrush.SetTerrainMaskShowColor(change.col, change.row, value, gridBrush.terrainTypeMaskCol, gridBrush.terrainTypeMaskRow);
-
-                //editor.map.mapGrid.SetGridData(change.col, change.row, gridData);
-            }
-
-            // 更新地格渲染
-            UpdateGridRender();
+            grid.Apply311(original, before);
+            brush?.RefreshGeneratedGrid();
         }
-        
-        /// <summary>
-        /// 更新地格渲染
-        /// </summary>
-        private void UpdateGridRender()
-        {
-            //// 如果是地形类型变化，需要更新可移动性
-            //if (editType == EditType.TerrainType)
-            //{
-            //    // 重新计算可移动性
-            //    editor.map.mapGrid.EndUpdateMovable();
-            //}
-            
-            //// 更新地格显示
-            //editor.map.mapGrid.ApplyRangMask();
-
-            //// 更新地形掩码显示
-            //for (int i = 0; i < tempHexList.Count; i++)
-            //{
-            //    Sango.Hexagon.Hex h = tempHexList[i];
-            //    Sango.Hexagon.Coord coord = Sango.Hexagon.Coord.OffsetFromCube(h);
-            //    MapGrid.GridData data = editor.map.mapGrid.GetGridData(coord.col, coord.row);
-            //}
-
-            gridBrush.terrainTypeMaskTex.Apply(false);
-            editor.map.mapGrid.EndUpdateMovable();
-
-
-        }
-
-        /// <summary>
-        /// 销毁命令，在命令被舍弃时调用
-        /// </summary>
         public void Destroy()
         {
-            // 释放资源
-            if (changes != null)
-            {
-                changes.Clear();
-                changes = null;
-            }
-            editor = null;
-            gridBrush = null;
+            before = null;
+            original = imported = null;
+        }
+    }
+
+    /// <summary>重放走和绘制相同的写入路径，当前显示的图层可能已与命令不同。</summary>
+    public sealed class GridEditCommand : IUndoableCommand, IHistoryCost
+    {
+        GridBrush brush;
+        readonly GridBrush.BrushType type;
+        GridDataChange[] changes;
+
+        internal GridEditCommand(GridBrush brush, GridBrush.BrushType type, GridDataChange[] changes, string description)
+        {
+            this.brush = brush;
+            this.type = type;
+            this.changes = changes;
+            Description = description;
+        }
+
+        public string Description { get; }
+        public long HistoryBytes => changes == null ? 0 : 8L * changes.Length;
+        public void Execute() => Redo();
+        public void Undo() => Apply(false);
+        public void Redo() => Apply(true);
+
+        void Apply(bool forward)
+        {
+            foreach (var cell in changes)
+                brush.ApplyCell(type, cell.col, cell.row, forward ? cell.newValue : cell.oldValue, null);
+            brush.FlushChanges();
+        }
+
+        public void Destroy()
+        {
+            changes = null;
+            brush = null;
         }
     }
 }

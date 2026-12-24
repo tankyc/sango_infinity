@@ -76,7 +76,13 @@ namespace Sango.Core
         PriorityScore = 23,
         /// <summary>PriorityAction 协同 / 战术 / 计策偏置。</summary>
         PriorityBias = 24,
-        Count = 25
+        Observation = 25,
+        FoldLearning = 26,
+        FormationRank = 27,
+        Deployment = 28,
+        Intent = 29,
+        ScenarioActiveFrame = 30,
+        Count = 31
     }
 
     /// <summary>
@@ -122,6 +128,21 @@ namespace Sango.Core
         static readonly long[] lifeTotalTicks = new long[PhaseCount];
         static readonly long[] lifeMaxTicks = new long[PhaseCount];
         static readonly long[] lifeCallCounts = new long[PhaseCount];
+        const int HistogramEnd = 2048;
+        static readonly int[,] histogram = new int[PhaseCount, HistogramEnd + 1];
+
+        // 10 microseconds per bin. For overflow return a conservative upper bound and report its count.
+        public static double Percentile(AIDiagPhase phase, int percentile)
+        {
+            int p = (int)phase;
+            long wanted = (lifeCallCounts[p] * percentile + 99) / 100;
+            if (wanted <= 0) return 0;
+            for (int i = 0; i < HistogramEnd; i++)
+                if ((wanted -= histogram[p, i]) <= 0) return i / 100.0;
+            return GetLifetimeMaxMs(phase);
+        }
+
+        public static int Overflow(AIDiagPhase phase) => histogram[(int)phase, HistogramEnd];
 
         // 帧级采样：每次 Scenario.Run 返回（含 mid-turn 让出帧）记录一帧 AI 推进耗时。
         const int FrameSampleCapacity = 256;
@@ -162,13 +183,29 @@ namespace Sango.Core
 
             lifeTotalTicks[i] += ticks;
             lifeCallCounts[i]++;
+            long bin = (ticks * 100000L + Stopwatch.Frequency - 1) / Stopwatch.Frequency;
+            histogram[i, (int)Math.Min(HistogramEnd, bin)]++;
             if (ticks > lifeMaxTicks[i])
                 lifeMaxTicks[i] = ticks;
         }
 
         /// <summary>记录一帧耗时（由 Scenario.Run 的计时作用域调用）。</summary>
+        static int activeFrameId = -1;
+        static long activeFrameTicks;
+
+        public static void FlushActiveFrame()
+        {
+            if (activeFrameId >= 0) Record(AIDiagPhase.ScenarioActiveFrame,activeFrameTicks);
+            activeFrameId = -1;
+            activeFrameTicks = 0;
+        }
+
         internal static void RecordFrame(long ticks)
         {
+            int frame = UnityEngine.Time.frameCount;
+            if (activeFrameId != frame) FlushActiveFrame();
+            activeFrameId = frame;
+            activeFrameTicks += ticks;
             // 只统计回合进行中的帧：事件演出 / 暂停 / 尚未 TurnStart 的提前返回不是 AI 帧。
             if (!turnActive)
                 return;
@@ -291,6 +328,9 @@ namespace Sango.Core
         /// <summary>清空整轮累计（不关闭开关）。</summary>
         public static void ResetLifetime()
         {
+            activeFrameId = -1;
+            activeFrameTicks = 0;
+            Array.Clear(histogram, 0, histogram.Length);
             for (int i = 0; i < PhaseCount; i++)
             {
                 lifeTotalTicks[i] = 0;

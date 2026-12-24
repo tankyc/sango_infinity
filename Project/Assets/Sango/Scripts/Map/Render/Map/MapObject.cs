@@ -18,6 +18,8 @@ namespace Sango.Render
         public ModelVisibleChange onModelVisibleChange;
         public ModelAssetCheck onModelAssetCheck;
         public ModelPointCall onClick;
+        internal BuildingBase effectBuilding;
+        internal bool hasFacilityMotion;
 
         static int buildingLayer = -1;
         // 战略视角下父物体未激活，AddComponent 后 Awake 可能要等返回 3D 才执行。
@@ -36,7 +38,16 @@ namespace Sango.Render
         /// 是否可保存至地图
         /// </summary>
         public virtual bool canSave { get; set; } = true;
-        public Tools.Rect bounds { get; set; }
+        Tools.Rect localBounds;
+        public Tools.Rect bounds
+        {
+            get => localBounds;
+            set
+            {
+                localBounds = value;
+                if (MapEditor.IsEditOn && isAdded) manager?.mapModels?.InvalidateEditorView();
+            }
+        }
         /// <summary>
         /// 用于绑定物件的ID
         /// </summary>
@@ -133,7 +144,11 @@ namespace Sango.Render
         public Vector3 position
         {
             get { return transCache.position; }
-            set { transCache.position = value; }
+            set
+            {
+                transCache.position = value;
+                if (MapEditor.IsEditOn && isAdded) manager?.mapModels?.InvalidateEditorView();
+            }
         }
         public Vector3 rotation
         {
@@ -299,7 +314,8 @@ namespace Sango.Render
                 }
                 else
                 {
-                    if (!Tools.MapEditor.IsEditOn)
+                    // Keep the placement handle, but reuse off-screen scenery on phones.
+                    if (!Tools.MapEditor.IsEditOn || (Tools.MapEditor.TouchMode && canSave && !isLoading))
                         ClearModels();
                 }
             }
@@ -675,6 +691,8 @@ namespace Sango.Render
         }
         public void Clear()
         {
+            effectBuilding = null;
+            hasFacilityMotion = false;
             if (manager != null)
             {
                 if (isStatic)

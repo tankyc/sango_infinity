@@ -144,11 +144,7 @@ namespace Sango.Core
         {
             get
             {
-                if (HasFixedMembers)
-                    return Math.Min(MaxMembers, memberPersonIds.Length);
-                if (HasFixedFeatures)
-                    return Math.Min(MaxMembers, featureIds.Length);
-                return 0;
+                return (memberPersonIds?.Length ?? 0) + (featureIds?.Length ?? 0);
             }
         }
 
@@ -163,7 +159,7 @@ namespace Sango.Core
                 int planned = 0;
                 if (HasFixedMembers)
                     planned += memberPersonIds.Length;
-                else if (HasFixedFeatures)
+                if (HasFixedFeatures)
                     planned += featureIds.Length;
 
                 if (HasFill)
@@ -347,12 +343,11 @@ namespace Sango.Core
         /// <summary>
         /// 按队伍定义挑人，**索引 0 恒为主将**（挑不出来时返回空）。
         ///
-        /// · 固定武将：按 id 顺序取（最多 3 人），已阵亡 / 被调走 / 不在候选里则跳过，**不回补**（阵容是明确的）；
+        /// · 固定武将：按 id 顺序取（最多 3 人），缺任一人便跳过整支模板，禁止用补位替代；
         /// · 固定特技：每个特技配一名**持有该特技**的人（按排序分取最高，同一人不重复占位），
-        ///   某个特技无人持有 → 该槽空着（队伍可能只有 1~2 人）；
+        ///   某个必需槽无法由互异武将满足时，整队不可用。
         /// · 属性补位：按 <c>fill</c> 的属性下限补人（排序分最高者优先），**没人满足就不补**；
-        ///   且**只在队伍身份已落地时执行** —— 写了固定武将/固定特技却一个都没命中 → 整队返回空
-        ///   （避免"神算百出"在没人有神算时退化成一堆路人；只写补位条件的模板不受此限）。
+        ///   先满足全部固定成员和特技槽。仅有补位条件的队伍至少需要一人。
         /// · 多种方式并存：先固定武将、再固定特技、最后属性补位，最多填满 3 个槽。
         /// </summary>
         /// <param name="team">队伍定义</param>
@@ -360,95 +355,77 @@ namespace Sango.Core
         /// <param name="troopType">目标兵种，用于排序（可空）</param>
         public static List<Person> Match(TroopTeam team, List<Person> candidates, TroopType troopType)
         {
-            List<Person> picked = new List<Person>();
-            if (team == null || candidates == null || candidates.Count == 0)
-                return picked;
+            var picked = new List<Person>(TroopTeam.MaxMembers);
+            MatchInto(team, candidates, troopType, TroopTeam.MaxMembers, picked);
+            return picked;
+        }
 
-            List<Person> usable = new List<Person>();
-            for (int i = 0; i < candidates.Count; i++)
+        static bool Eligible(Person p) => p != null && p.Id > 0 && !p.IsDead && !p.IsPrisoner;
+
+        // A required slot may only be filled by its own predicate. At most three interchangeable
+        // candidates need trying: at most two could be required by the remaining slots.
+        static bool Features(int[] features, int slot, List<Person> pool, TroopType type, List<Person> picked)
+        {
+            if (features == null || slot >= features.Length) return true;
+            if (features[slot] <= 0) return false;
+            float previous = float.PositiveInfinity;
+            int previousId = 0;
+            for (int pass = 0; pass < features.Length - slot; pass++)
             {
-                Person p = candidates[i];
-                if (p == null || p.Id == 0) continue;
-                if (p.IsDead || p.IsPrisoner) continue;
-                usable.Add(p);
+                Person best = null;
+                float value = float.MinValue;
+                for (int i = 0; i < pool.Count; i++)
+                {
+                    Person p = pool[i];
+                    if (!Eligible(p) || ContainsPerson(picked, p.Id) || !p.HasFeature(features[slot])) continue;
+                    float score = ScorePerson(p, type, out _);
+                    if (score > previous || (score == previous && p.Id <= previousId)) continue;
+                    if (score > value || (score == value && best != null && p.Id < best.Id))
+                    { best = p; value = score; }
+                }
+                if (best == null) break;
+                picked.Add(best);
+                if (Features(features, slot + 1, pool, type, picked)) return true;
+                picked.RemoveAt(picked.Count - 1);
+                previous = value;
+                previousId = best.Id;
             }
-            if (usable.Count == 0)
-                return picked;
+            return false;
+        }
 
-            // ① 固定武将
+        public static bool MatchInto(TroopTeam team, List<Person> pool, TroopType type, int limit, List<Person> picked)
+        {
+            picked.Clear();
+            limit = Math.Min(limit, TroopTeam.MaxMembers);
+            if (team == null || pool == null || limit <= 0 || team.RequiredMemberCount > limit) return false;
             if (team.HasFixedMembers)
-            {
-                int[] ids = team.FixedMemberIds;
-                for (int i = 0; i < ids.Length; i++)
+                foreach (int id in team.memberPersonIds)
                 {
-                    Person found = FindUsable(usable, ids[i], picked);
-                    if (found != null)
-                        picked.Add(found);
+                    Person p = FindUsable(pool, id, picked);
+                    if (!Eligible(p)) { picked.Clear(); return false; }
+                    picked.Add(p);
                 }
-            }
-
-            // ② 固定特技（每特技一人；补满剩余槽位）
-            if (team.HasFixedFeatures)
-            {
-                int[] feats = team.FixedFeatureIds;
-                for (int i = 0; i < feats.Length && picked.Count < TroopTeam.MaxMembers; i++)
-                {
-                    Person best = null;
-                    float bestScore = float.MinValue;
-                    for (int j = 0; j < usable.Count; j++)
-                    {
-                        Person p = usable[j];
-                        if (ContainsPerson(picked, p.Id)) continue;
-                        if (!p.HasFeature(feats[i])) continue;       // 该槽要求"持有此特技"
-                        int hits;
-                        float score = ScorePerson(p, troopType, out hits);
-                        if (score > bestScore)
-                        {
-                            bestScore = score;
-                            best = p;
-                        }
-                    }
-                    if (best != null)
-                        picked.Add(best);
-                }
-            }
-
-            // ③ 属性补位（可选）：挑满足属性下限的人补入，**一个都没有就不补**（队伍照常成立）
-            //
-            // 【门禁】补位只在"队伍身份已经落地"时执行：
-            //   · 队伍写了固定武将 / 固定特技 → 必须至少命中一名（picked.Count > 0），
-            //     否则整队返回空（例：没人有"神算"时，"神算百出"不该退化成一堆路人）
-            //   · 队伍只写了补位条件（没有固定武将也没有固定特技）→ 直接执行，条件本身就是身份
-            bool identityMet = picked.Count > 0 || (!team.HasFixedMembers && !team.HasFixedFeatures);
-            if (team.HasFill && identityMet)
+            if (!Features(team.featureIds, 0, pool, type, picked)) { picked.Clear(); return false; }
+            if (team.HasFill)
             {
                 int want = team.fill.count > 0 ? team.fill.count : TroopTeam.MaxMembers;
-                int added = 0;
-                while (picked.Count < TroopTeam.MaxMembers && added < want)
+                while (picked.Count < limit && want-- > 0)
                 {
-                    Person candidate = null;
-                    float candidateScore = float.MinValue;
-                    for (int j = 0; j < usable.Count; j++)
+                    Person best = null;
+                    float value = float.MinValue;
+                    for (int i = 0; i < pool.Count; i++)
                     {
-                        Person p = usable[j];
-                        if (ContainsPerson(picked, p.Id)) continue;
-                        if (!MeetsFill(p, team.fill)) continue;
-                        int hits;
-                        float score = ScorePerson(p, troopType, out hits);
-                        if (score > candidateScore)
-                        {
-                            candidateScore = score;
-                            candidate = p;
-                        }
+                        Person p = pool[i];
+                        if (!Eligible(p) || ContainsPerson(picked, p.Id) || !MeetsFill(p, team.fill)) continue;
+                        float score = ScorePerson(p, type, out _);
+                        if (score > value || (score == value && best != null && p.Id < best.Id))
+                        { best = p; value = score; }
                     }
-                    if (candidate == null)
-                        break;                                        // 没人满足 → 不补位
-                    picked.Add(candidate);
-                    added++;
+                    if (best == null) break;
+                    picked.Add(best);
                 }
             }
-
-            return picked;
+            return picked.Count > 0;
         }
 
         /// <summary>
@@ -596,7 +573,7 @@ namespace Sango.Core
                 return null;
             for (int i = 0; i < usable.Count; i++)
             {
-                if (usable[i].Id == personId)
+                if (usable[i] != null && usable[i].Id == personId)
                     return usable[i];
             }
             return null;

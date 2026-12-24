@@ -28,6 +28,7 @@ public final class SangoFilePicker {
     private static final long PROGRESS_INTERVAL_MS = 80L;
     private static final float PROGRESS_MIN_DELTA = 0.01f;
     private static final String FRAGMENT_TAG = "SangoFilePickerFragment";
+    private enum FileKind { ZIP, JSON, LOG }
 
     public interface Callback {
         void onFilePicked(String path);
@@ -46,11 +47,23 @@ public final class SangoFilePicker {
     private SangoFilePicker() { }
 
     public static void pickZipFile(final Activity activity, final String outputPath, final Callback callback) {
+        pickFile(activity, outputPath, callback, FileKind.ZIP);
+    }
+
+    public static void pickJsonFile(final Activity activity, final String outputPath, final Callback callback) {
+        pickFile(activity, outputPath, callback, FileKind.JSON);
+    }
+
+    public static void pickLogFile(final Activity activity, final String outputPath, final Callback callback) {
+        pickFile(activity, outputPath, callback, FileKind.LOG);
+    }
+
+    private static void pickFile(Activity activity, String outputPath, Callback callback, FileKind kind) {
         if (activity == null || outputPath == null || callback == null) {
             if (callback != null) callback.onError("参数无效");
             return;
         }
-        launchFragment(activity, outputPath, callback, null);
+        launchFragment(activity, outputPath, callback, null, kind);
     }
 
     public static void pickAndExtractZip(final Activity activity, final String extractTargetDir, final ExtractCallback callback) {
@@ -58,11 +71,11 @@ public final class SangoFilePicker {
             if (callback != null) callback.onError("参数无效");
             return;
         }
-        launchFragment(activity, extractTargetDir, null, callback);
+        launchFragment(activity, extractTargetDir, null, callback, FileKind.ZIP);
     }
 
     private static void launchFragment(final Activity activity, final String targetPath,
-                                       final Callback copyCallback, final ExtractCallback extractCallback) {
+                                       final Callback copyCallback, final ExtractCallback extractCallback, final FileKind kind) {
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -74,6 +87,7 @@ public final class SangoFilePicker {
                     }
                     PickerFragment fragment = new PickerFragment();
                     fragment.targetPath = targetPath;
+                    fragment.kind = kind;
                     fragment.copyCallback = copyCallback;
                     fragment.extractCallback = extractCallback;
                     FragmentTransaction ft = fm.beginTransaction();
@@ -89,9 +103,10 @@ public final class SangoFilePicker {
     }
 
     public static final class PickerFragment extends Fragment {
-        private static final int REQUEST_PICK_ZIP = 0x5A22;
+        private static final int REQUEST_PICK_DOCUMENT = 0x5A22;
 
         String targetPath;
+        FileKind kind;
         Callback copyCallback;
         ExtractCallback extractCallback;
         private boolean handled;
@@ -115,7 +130,11 @@ public final class SangoFilePicker {
             try {
                 // 兼容 Android 5.0~15+ 及国产 ROM 下载/QQ/微信目录：
                 // 使用 */* + EXTRA_MIME_TYPES，避免将 .zip 标记为 application/octet-stream 时灰显不可选
-                String[] mimeTypes = new String[] {
+                String[] mimeTypes = kind == FileKind.LOG ? new String[] {
+                    "text/plain", "application/octet-stream"
+                } : kind == FileKind.JSON ? new String[] {
+                    "application/json", "text/json", "text/plain", "application/octet-stream"
+                } : new String[] {
                     "application/zip",
                     "application/x-zip-compressed",
                     "application/octet-stream"
@@ -135,10 +154,11 @@ public final class SangoFilePicker {
                     if (Build.VERSION.SDK_INT >= 19) {
                         intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
                     }
-                    intent = Intent.createChooser(intent, "选择模组压缩包 (.zip)");
+                    intent = Intent.createChooser(intent, kind == FileKind.LOG ? "选择异常日志 (.txt)" :
+                        kind == FileKind.JSON ? "选择城池或剧本 (.json)" : "选择模组压缩包 (.zip)");
                 }
 
-                startActivityForResult(intent, REQUEST_PICK_ZIP);
+                startActivityForResult(intent, REQUEST_PICK_DOCUMENT);
             } catch (Exception e) {
                 notifyError(e.getMessage() != null ? e.getMessage() : "无法打开系统文件管理器");
             }
@@ -147,7 +167,7 @@ public final class SangoFilePicker {
         @Override
         public void onActivityResult(int requestCode, int resultCode, Intent data) {
             super.onActivityResult(requestCode, resultCode, data);
-            if (requestCode != REQUEST_PICK_ZIP || handled) return;
+            if (requestCode != REQUEST_PICK_DOCUMENT || handled) return;
             handled = true;
 
             if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
@@ -163,6 +183,7 @@ public final class SangoFilePicker {
             }
             final ContentResolver resolver = activity.getApplicationContext().getContentResolver();
             final String dstPath = targetPath;
+            final FileKind fileKind = kind;
             final Callback copyCb = copyCallback;
             final ExtractCallback extractCb = extractCallback;
             copyCallback = null;
@@ -189,23 +210,35 @@ public final class SangoFilePicker {
                     @Override
                     public void run() {
                         try {
-                            copyUriToFile(resolver, uri, dstPath);
+                            copyUriToFile(resolver, uri, dstPath, fileKind);
                             copyCb.onFilePicked(dstPath);
                         } catch (Exception e) {
                             deleteQuietly(dstPath);
                             copyCb.onError(e.getMessage() != null ? e.getMessage() : "读取所选文件失败");
                         }
                     }
-                }, "SangoZipCopy").start();
+                }, fileKind == FileKind.LOG ? "SangoLogCopy" :
+                    fileKind == FileKind.JSON ? "SangoJsonCopy" : "SangoZipCopy").start();
             }
         }
 
         private void notifyCancelled() {
+            removeSelf();
+            releasePendingRequest();
+        }
+
+        @Override
+        public void onDestroy() {
+            // Activity 被重建时旧的回调无法传给新 Fragment，避免后续请求一直处于忙碌状态。
+            releasePendingRequest();
+            super.onDestroy();
+        }
+
+        private void releasePendingRequest() {
             Callback copyCb = copyCallback;
             ExtractCallback extractCb = extractCallback;
             copyCallback = null;
             extractCallback = null;
-            removeSelf();
             if (extractCb != null) extractCb.onCancelled();
             else if (copyCb != null) copyCb.onCancelled();
         }
@@ -466,7 +499,7 @@ public final class SangoFilePicker {
         }
     }
 
-    private static void copyUriToFile(ContentResolver resolver, Uri uri, String dstPath) throws Exception {
+    private static void copyUriToFile(ContentResolver resolver, Uri uri, String dstPath, FileKind kind) throws Exception {
         InputStream is = resolver.openInputStream(uri);
         if (is == null) throw new Exception("无法打开所选文件");
 
@@ -483,8 +516,10 @@ public final class SangoFilePicker {
             int read;
             while ((read = is.read(buffer)) != -1) {
                 if (read > 0) {
-                    fos.write(buffer, 0, read);
                     total += read;
+                    if (kind == FileKind.LOG && total > 16L * 1024 * 1024) throw new Exception("日志文件不能超过 16 MiB");
+                    if (kind == FileKind.JSON && total > 32L * 1024 * 1024) throw new Exception("手机导入文件不能超过 32 MiB");
+                    fos.write(buffer, 0, read);
                 }
             }
             fos.flush();

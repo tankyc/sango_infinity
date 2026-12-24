@@ -311,6 +311,7 @@ namespace Sango.Core.Player
             if (TargetTroop.BelongCorps != null)
                 TargetTroop.BelongCorps.ReduceActionPoint(TargetCity.GetJobCostAP(CityJobType.MakeTroop));
             TargetCity.EnsureTroop(TargetTroop, Scenario.Cur);
+            AIPlanningState.PlayerSortie(TargetTroop);
             // 标记已派发：此后从 TroopSystem（含"部队返回"的 BackTo）退回本系统时，
             // OnBack 才需要把这次出征回滚掉。放在真正扣完钱粮、部队已进城之后置位，
             // 保证"标记为真"与"确实发生过扣减/派发"严格对齐。
@@ -346,7 +347,9 @@ namespace Sango.Core.Player
                 if (TargetTroop.BelongCorps != null)
                     TargetTroop.BelongCorps.ReduceActionPoint(-TargetCity.GetJobCostAP(CityJobType.MakeTroop));
                 // 取消组建的回滚：部队尚未出发，直接收回
-                TargetTroop.EnterCity(TargetCity);
+                TargetTroop.formationUpload = null;
+            TargetTroop.formationManual = false;
+            TargetTroop.EnterCity(TargetCity);
                 TargetTroop.ForEachPerson(person =>
                 {
                     TargetCity.freePersons.Add(person);

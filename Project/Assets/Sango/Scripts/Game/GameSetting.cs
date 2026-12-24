@@ -983,6 +983,7 @@ namespace Sango.Core
             });
 
             // 控制设置
+            FormationSync.Settings(setting);
             setting.AddBigTitle("控制设置");
 #if UNITY_ANDROID || UNITY_IPHONE
             setting.AddToggleItem("取消按钮", MobileCancel, (value) =>

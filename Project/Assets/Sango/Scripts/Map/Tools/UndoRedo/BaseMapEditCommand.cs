@@ -1,120 +1,178 @@
 using Sango.Render;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Sango.Tools.UndoRedo
 {
     /// <summary>
-    /// BaseMap编辑命令
+    /// 每笔仅保存触及的底图块，各块只保留一个版本。撤销时交换画布与快照，重做反向交换。
+    /// 所有读写都在 GPU 上进行，只有显式导出/保存才需要回读。
     /// </summary>
-    public class BaseMapEditCommand : IUndoableCommand
+    public sealed class BaseMapEditCommand : IUndoableCommand, IHistoryCost
     {
-        /// <summary>
-        /// 编辑类型
-        /// </summary>
-        public enum EditType
+        internal const int TileSize = 128;
+        readonly Dictionary<Vector2Int, RenderTexture> tiles = new Dictionary<Vector2Int, RenderTexture>();
+        readonly MapBaseColor owner;
+        readonly int season;
+        readonly RenderTexture canvas;
+        readonly Material brush;
+        bool applied = true;
+        public string Description { get; }
+        public long HistoryBytes { get; private set; }
+        internal bool HasChanges => tiles.Count > 0;
+
+        internal BaseMapEditCommand(MapBaseColor owner, int season, Material brush, string description)
         {
-            Brush,      // 画笔
-            Eraser,     // 橡皮擦
+            this.owner = owner;
+            this.season = season;
+            canvas = (RenderTexture)owner.texture[season];
+            this.brush = brush;
+            Description = description;
         }
 
-        private MapEditor editor;
-        private EditType editType;
-        private int season;
-        private Texture2D oldTexture; // 操作前的纹理
-        private Texture2D newTexture; // 操作后的纹理
-        private Rect editArea; // 编辑区域
-        
-        /// <summary>
-        /// 命令描述
-        /// </summary>
-        public string Description { get; private set; }
-        
-        /// <summary>
-        /// 构造函数
-        /// </summary>
-        /// <param name="editor">地图编辑器</param>
-        /// <param name="editType">编辑类型</param>
-        /// <param name="season">季节</param>
-        /// <param name="oldTexture">操作前的纹理</param>
-        /// <param name="newTexture">操作后的纹理</param>
-        /// <param name="editArea">编辑区域</param>
-        /// <param name="description">命令描述</param>
-        public BaseMapEditCommand(MapEditor editor, EditType editType, int season, Texture2D oldTexture, Texture2D newTexture, Rect editArea, string description)
+        internal static RectInt PixelBounds(int width, int height, Vector2 uv, float uvSize)
         {
-            this.editor = editor;
-            this.editType = editType;
-            this.season = season;
-            this.oldTexture = oldTexture;
-            this.newTexture = newTexture;
-            this.editArea = editArea;
-            this.Description = description;
+            float half = uvSize * .5f;
+            int left = Mathf.Clamp(Mathf.FloorToInt((uv.x - half) * width), 0, width);
+            int bottom = Mathf.Clamp(Mathf.FloorToInt((uv.y - half) * height), 0, height);
+            int right = Mathf.Clamp(Mathf.CeilToInt((uv.x + half) * width), 0, width);
+            int top = Mathf.Clamp(Mathf.CeilToInt((uv.y + half) * height), 0, height);
+            return new RectInt(left, bottom, right - left, top - bottom);
         }
-        
-        /// <summary>
-        /// 执行命令
-        /// </summary>
-        public void Execute()
+
+        internal void Stamp(Vector2 uv, float uvSize)
         {
-            ApplyTexture(newTexture);
+            var region = PixelBounds(canvas.width, canvas.height, uv, uvSize);
+            if (region.width <= 0 || region.height <= 0) return;
+            brush.SetVector("_BrushUV", uv);
+            brush.SetFloat("_BrushSize", 1f / uvSize);
+            for (int y = region.yMin / TileSize * TileSize; y < region.yMax; y += TileSize)
+                for (int x = region.xMin / TileSize * TileSize; x < region.xMax; x += TileSize)
+                {
+                    var tile = Capture(x, y);
+                    var output = RenderTexture.GetTemporary(tile.descriptor);
+                    try
+                    {
+                        brush.SetTexture("_BeforeTile", tile);
+                        brush.SetVector("_TileUV", new Vector4((float)tile.width / canvas.width,
+                            (float)tile.height / canvas.height, (float)x / canvas.width, (float)y / canvas.height));
+                        Blit(canvas, output, brush);
+                        Copy(output, 0, 0, canvas, x, y, tile.width, tile.height);
+                    }
+                    finally
+                    {
+                        brush.SetTexture("_BeforeTile", null);
+                        RenderTexture.ReleaseTemporary(output);
+                    }
+                }
+            owner.MarkEdited(season);
         }
-        
-        /// <summary>
-        /// 撤销命令
-        /// </summary>
-        public void Undo()
+
+        // Blit 会切换全局渲染目标。还原后才能安全归还临时贴图或在换图时释放画布。
+        internal static void Blit(Texture source, RenderTexture destination, Material material = null)
         {
-            ApplyTexture(oldTexture);
-        }
-        
-        /// <summary>
-        /// 重做命令
-        /// </summary>
-        public void Redo()
-        {
-            ApplyTexture(newTexture);
-        }
-        
-        /// <summary>
-        /// 应用纹理
-        /// </summary>
-        /// <param name="texture">要应用的纹理</param>
-        private void ApplyTexture(Texture2D texture)
-        {
-            if (texture == null) return;
-            
-            // 将Texture2D转换为RenderTexture
-            RenderTexture renderTexture = RenderTexture.GetTemporary(texture.width, texture.height, 32, RenderTextureFormat.ARGB32, 0);
-            Graphics.Blit(texture, renderTexture);
-            
-            // 更新BaseMap
-            // 直接访问MapEditor中的terrain_brush实例
-            if (editor != null && editor.terrain_brush != null && editor.terrain_brush.baseMap != null && season >= 0 && season < editor.terrain_brush.baseMap.Length)
+            var previous = RenderTexture.active;
+            try
             {
-                editor.terrain_brush.baseMap[season] = renderTexture;
-                Shader.SetGlobalTexture("_BaseTex", renderTexture);
+                if (material) Graphics.Blit(source, destination, material, 0);
+                else Graphics.Blit(source, destination);
+            }
+            finally { RenderTexture.active = previous; }
+        }
+
+        internal void Replace(Texture source)
+        {
+            for (int y = 0; y < canvas.height; y += TileSize)
+                for (int x = 0; x < canvas.width; x += TileSize)
+                    Capture(x, y);
+            Blit(source, canvas);
+            owner.MarkEdited(season);
+        }
+
+        RenderTexture Capture(int x, int y)
+        {
+            var key = new Vector2Int(x, y);
+            if (tiles.TryGetValue(key, out var tile)) return tile;
+            var desc = canvas.descriptor;
+            desc.width = Mathf.Min(TileSize, canvas.width - x);
+            desc.height = Mathf.Min(TileSize, canvas.height - y);
+            tile = new RenderTexture(desc) { filterMode = FilterMode.Point };
+            if (!tile.Create())
+            {
+                Release(tile);
+                throw new System.InvalidOperationException("无法分配底图历史贴图");
+            }
+            tiles.Add(key, tile);
+            HistoryBytes += (long)desc.width * desc.height * 4 + 256;
+            Copy(canvas, x, y, tile, 0, 0, desc.width, desc.height);
+            return tile;
+        }
+
+        void Copy(RenderTexture source, int sx, int sy, RenderTexture dest, int dx, int dy, int w, int h)
+        {
+            if ((SystemInfo.copyTextureSupport & CopyTextureSupport.Basic) != 0)
+            {
+                Graphics.CopyTexture(source, 0, 0, sx, sy, w, h, dest, 0, 0, dx, dy);
+                return;
+            }
+
+            // GLES 3.0 等设备可能不支持子区域复制。用同一材质的无混合复制 pass，保留目标其他区域。
+            var previous = RenderTexture.active;
+            GL.PushMatrix();
+            try
+            {
+                RenderTexture.active = dest;
+                GL.LoadPixelMatrix(0, dest.width, dest.height, 0);
+                var from = new UnityEngine.Rect((float)sx / source.width, (float)sy / source.height,
+                    (float)w / source.width, (float)h / source.height);
+                var to = new UnityEngine.Rect(dx, dest.height - dy - h, w, h);
+                Graphics.DrawTexture(to, source, from, 0, 0, 0, 0, brush, 1);
+            }
+            finally
+            {
+                GL.PopMatrix();
+                RenderTexture.active = previous;
             }
         }
-        
-        /// <summary>
-        /// 销毁命令，在命令被舍弃时调用
-        /// </summary>
+
+        public void Execute() => Swap(true);
+        public void Undo() => Swap(false);
+        public void Redo() => Swap(true);
+
+        void Swap(bool forward)
+        {
+            if (applied == forward || !canvas || canvas != owner.texture[season]) return;
+            foreach (var entry in tiles)
+            {
+                var tile = entry.Value;
+                int x = entry.Key.x, y = entry.Key.y, w = tile.width, h = tile.height;
+                var scratch = RenderTexture.GetTemporary(tile.descriptor);
+                try
+                {
+                    Copy(canvas, x, y, scratch, 0, 0, w, h);
+                    Copy(tile, 0, 0, canvas, x, y, w, h);
+                    Copy(scratch, 0, 0, tile, 0, 0, w, h);
+                }
+                finally { RenderTexture.ReleaseTemporary(scratch); }
+            }
+            applied = forward;
+            owner.MarkEdited(season);
+        }
+
+        internal static void Release(RenderTexture texture)
+        {
+            if (!texture) return;
+            texture.Release();
+            if (Application.isPlaying) UnityEngine.Object.Destroy(texture);
+            else UnityEngine.Object.DestroyImmediate(texture);
+        }
+
         public void Destroy()
         {
-            // 释放Texture2D资源
-            if (oldTexture != null)
-            {
-                UnityEngine.Object.Destroy(oldTexture);
-                oldTexture = null;
-            }
-            if (newTexture != null)
-            {
-                UnityEngine.Object.Destroy(newTexture);
-                newTexture = null;
-            }
-            
-            // 释放其他资源
-            editor = null;
+            foreach (var tile in tiles.Values) Release(tile);
+            tiles.Clear();
+            HistoryBytes = 0;
         }
     }
 }

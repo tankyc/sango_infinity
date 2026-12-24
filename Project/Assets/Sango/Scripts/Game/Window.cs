@@ -88,7 +88,7 @@ namespace Sango
             var next = new JsonWindowCatalog();
             next.AddRoot(Path.ContentRootPath);
             if (enabled != null)
-                foreach (var mod in enabled) next.AddRoot(mod.ModDir);
+                foreach (var mod in enabled) next.AddRoot(mod.ModDir, mod.Id);
             // 只有确实由 create 新建且已停用的窗口才跳过资源包查找。
             layouts.CollectStandalone(retiredLayouts);
             retiredLayouts.RemoveWhere(next.Contains);
@@ -100,6 +100,12 @@ namespace Sango
         }
 
         public void PrefetchLayout(string name) => layouts.Prefetch(name);
+
+        internal bool OpenModWindow(string name)
+        {
+            if (!layouts.Contains(name)) return false;
+            return IsOpen(name) || Open(name) != null;
+        }
 
         public delegate Window CreateFunc(string pkgName, string resName);
         Dictionary<string, CreateFunc> CreateMap = new Dictionary<string, CreateFunc>();
@@ -235,6 +241,10 @@ namespace Sango
                 UIControlSound.BindWindow(obj);
             }
             if (!obj.TryGetComponent<UGUIWindow>(out var window)) window = obj.AddComponent<UGUIWindow>();
+            if (Application.isMobilePlatform && (window is UIScenarioEdit || window is UIScenarioSelect ||
+                window is UIStartProject || window is UIDataEdit) && obj.transform is RectTransform rect &&
+                rect.anchorMin == Vector2.zero && rect.anchorMax == Vector2.one)
+                EditorMobileLayout.Install(rect, new Vector2(1920, 1080));
             return new WindowInterface { ugui_instance = window };
         }
 

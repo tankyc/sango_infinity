@@ -164,6 +164,9 @@ namespace Sango.Core
             IsAlive = true;
         }
 
+        // 地图导出仅改副本的定位字段，保留实际子类与私有存档字段。共享的引用须按只读处理。
+        internal SangoObject CopyForMapExport() => (SangoObject)MemberwiseClone();
+
         /// <summary>
         /// 转换为字符串
         /// </summary>

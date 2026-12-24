@@ -24,6 +24,7 @@ namespace Sango.Core
         /// 已处理的事件索引
         /// </summary>
         private int _lastProcessedEventIndex = -1;
+        Workshop.BattlePerformance performance;
 
         /// <summary>
         /// 时间轴总长度
@@ -37,9 +38,9 @@ namespace Sango.Core
         /// <param name="skillInstance">技能实例</param>
         public void Init(SkillTimeline timeline, SkillInstance skillInstance)
         {
+            Reset();
             _timeline = timeline;
             _skillInstance = skillInstance;
-            _lastProcessedEventIndex = -1;
         }
 
         /// <summary>
@@ -53,6 +54,13 @@ namespace Sango.Core
         {
             if (_timeline == null || _timeline.events == null)
                 return false;
+
+            if (_timeline.workshop != null)
+            {
+                performance ??= new Workshop.BattlePerformance(_timeline.workshop);
+                performance.Play(troop, spellCell, time, action);
+                return time >= _timeline.duration;
+            }
 
             // 处理事件
             ProcessTimelineEvents(troop, spellCell, time, action);
@@ -95,13 +103,9 @@ namespace Sango.Core
         /// <param name="timelineEvent">时间轴事件</param>
         private void ProcessTimelineEvent(Troop troop, Cell spellCell, SkillTimelineEvent timelineEvent, System.Action action)
         {
-            timelineEvent.Execute(_skillInstance, troop, spellCell);
-
-            // 如果是执行伤害事件，执行回调
-            if (timelineEvent.GetEventType() == SkillTimelineEventType.ExecuteDamage)
-            {
-                action?.Invoke();
-            }
+            // The queued event already owns the critical roll, miss handling and once-only guard.
+            if (timelineEvent is SkillTimelineEvent_ExecuteDamage && action != null) action();
+            else timelineEvent.Execute(_skillInstance, troop, spellCell);
         }
 
         /// <summary>
@@ -109,6 +113,8 @@ namespace Sango.Core
         /// </summary>
         public void Reset()
         {
+            performance?.Dispose();
+            performance = null;
             _lastProcessedEventIndex = -1;
         }
     }

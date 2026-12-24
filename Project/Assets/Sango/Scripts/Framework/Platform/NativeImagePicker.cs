@@ -43,16 +43,19 @@ namespace Sango
                 }
             }
 
+            [UnityEngine.Scripting.Preserve]
             public void OnImagePicked(string path)
             {
                 Enqueue(() => DeliverSuccess(path));
             }
 
+            [UnityEngine.Scripting.Preserve]
             public void OnImagePickCancelled(string _)
             {
                 Enqueue(DeliverCancel);
             }
 
+            [UnityEngine.Scripting.Preserve]
             public void OnImagePickError(string message)
             {
                 Enqueue(() => DeliverError(string.IsNullOrEmpty(message) ? "选择图片失败" : message));
@@ -136,21 +139,26 @@ namespace Sango
 #if UNITY_ANDROID && !UNITY_EDITOR
         private sealed class AndroidPickerCallback : AndroidJavaProxy
         {
+            // Created on Unity's main thread. Java may report the result on a worker.
+            readonly Dispatcher queue = EnsureDispatcher();
             public AndroidPickerCallback() : base("com.sango.picker.SangoImagePicker$Callback") { }
 
+            [UnityEngine.Scripting.Preserve]
             public void onImagePicked(string path)
             {
-                EnsureDispatcher().Enqueue(() => DeliverSuccess(path));
+                queue.Enqueue(() => DeliverSuccess(path));
             }
 
+            [UnityEngine.Scripting.Preserve]
             public void onCancelled()
             {
-                EnsureDispatcher().Enqueue(DeliverCancel);
+                queue.Enqueue(DeliverCancel);
             }
 
+            [UnityEngine.Scripting.Preserve]
             public void onError(string message)
             {
-                EnsureDispatcher().Enqueue(() => DeliverError(string.IsNullOrEmpty(message) ? "从相册读取图片失败" : message));
+                queue.Enqueue(() => DeliverError(string.IsNullOrEmpty(message) ? "从相册读取图片失败" : message));
             }
         }
 #endif
@@ -165,6 +173,11 @@ namespace Sango
         /// </summary>
         public static void PickImage(Action<string> onSuccess, Action onCancel = null, Action<string> onError = null)
         {
+            if (pendingSuccess != null)
+            {
+                onError?.Invoke("请先完成上一次相册选择");
+                return;
+            }
 #if UNITY_EDITOR
             try
             {

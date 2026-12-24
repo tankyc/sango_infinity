@@ -1,199 +1,171 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
 namespace Sango.Tools.UndoRedo
 {
+    /// <summary>命令独占的数据大小估计，不计编辑器、地图和其他共享资源。</summary>
+    public interface IHistoryCost
+    {
+        long HistoryBytes { get; }
+    }
+
     /// <summary>
-    /// 撤销/重做管理器
+    /// 按时间顺序只存一份历史。游标左侧已应用，右侧可重做。
+    /// 裁剪和分支必须调用 Destroy，让地图外的模型、贴图等也能被回收。
     /// </summary>
     public class UndoRedoManager
     {
-        /// <summary>
-        /// 撤销历史记录
-        /// </summary>
-        private Stack<IUndoableCommand> undoStack = new Stack<IUndoableCommand>();
-        
-        /// <summary>
-        /// 重做历史记录
-        /// </summary>
-        private Stack<IUndoableCommand> redoStack = new Stack<IUndoableCommand>();
-        
-        /// <summary>
-        /// 获取撤销栈（用于操作历史窗口）
-        /// </summary>
-        public Stack<IUndoableCommand> UndoStack { get { return undoStack; } }
-        
-        /// <summary>
-        /// 获取重做栈（用于操作历史窗口）
-        /// </summary>
-        public Stack<IUndoableCommand> RedoStack { get { return redoStack; } }
-        
-        /// <summary>
-        /// 命令添加事件
-        /// </summary>
-        public event System.Action<IUndoableCommand> CommandAdded;
-        
-        /// <summary>
-        /// 历史记录变化事件
-        /// </summary>
-        public event System.Action HistoryChanged;
-        
-        /// <summary>
-        /// 最大历史记录数量
-        /// </summary>
-        public int MaxHistoryCount { get; set; } = 100;
-        
-        /// <summary>
-        /// 是否可以撤销
-        /// </summary>
-        public bool CanUndo => undoStack.Count > 0;
-        
-        /// <summary>
-        /// 是否可以重做
-        /// </summary>
-        public bool CanRedo => redoStack.Count > 0;
-        
-        /// <summary>
-        /// 添加命令到历史记录
-        /// </summary>
-        /// <param name="command">要添加的命令</param>
+        readonly List<IUndoableCommand> commands = new List<IUndoableCommand>();
+        int maxCount = Application.isMobilePlatform ? 40 : 100;
+        long maxBytes = (Application.isMobilePlatform ? 32L : 128L) * 1024 * 1024;
+
+        public event Action<IUndoableCommand> CommandAdded;
+        public event Action HistoryChanged;
+        public int Count => commands.Count;
+        public int AppliedCount { get; private set; }
+        public long HistoryBytes { get; private set; }
+        public bool CanUndo => AppliedCount > 0;
+        public bool CanRedo => AppliedCount < Count;
+        public IUndoableCommand this[int index] => commands[index];
+
+        public int MaxHistoryCount
+        {
+            get => maxCount;
+            set
+            {
+                maxCount = Math.Max(0, value);
+                if (Trim()) HistoryChanged?.Invoke();
+            }
+        }
+
+        public long MaxHistoryBytes
+        {
+            get => maxBytes;
+            set
+            {
+                maxBytes = Math.Max(0, value);
+                if (Trim()) HistoryChanged?.Invoke();
+            }
+        }
+
+        // 兼容旧查询接口。历史窗口直接用索引访问，不再为每一次操作分配临时栈。
+        public Stack<IUndoableCommand> UndoStack
+        {
+            get
+            {
+                var result = new Stack<IUndoableCommand>(AppliedCount);
+                for (int i = 0; i < AppliedCount; i++) result.Push(commands[i]);
+                return result;
+            }
+        }
+
+        public Stack<IUndoableCommand> RedoStack
+        {
+            get
+            {
+                var result = new Stack<IUndoableCommand>(Count - AppliedCount);
+                for (int i = Count - 1; i >= AppliedCount; i--) result.Push(commands[i]);
+                return result;
+            }
+        }
+
+        static long Cost(IUndoableCommand command) =>
+            command is IHistoryCost cost ? Math.Max(0L, cost.HistoryBytes) : 0L;
+
+        void Release(int index)
+        {
+            var command = commands[index];
+            HistoryBytes -= Cost(command);
+            command.Destroy();
+        }
+
+        void DiscardRedo()
+        {
+            if (!CanRedo) return;
+            for (int i = AppliedCount; i < Count; i++) Release(i);
+            commands.RemoveRange(AppliedCount, Count - AppliedCount);
+        }
+
+        // 保留可连续回放的一段。预算为正时允许最近的单笔超限，避免大笔画无法撤销。
+        bool Trim()
+        {
+            int left = 0, right = Count;
+            int minimum = maxCount > 0 && maxBytes > 0 ? 1 : 0;
+            while (right - left > minimum &&
+                   (right - left > maxCount || HistoryBytes > maxBytes || maxBytes == 0))
+            {
+                if (AppliedCount - left > right - AppliedCount)
+                    Release(left++);
+                else
+                    Release(--right);
+            }
+            if (left == 0 && right == Count) return false;
+            if (right < Count) commands.RemoveRange(right, Count - right);
+            if (left > 0) commands.RemoveRange(0, left);
+            AppliedCount -= left;
+            return true;
+        }
+
         public void AddCommand(IUndoableCommand command, bool execute = false)
         {
-            // 执行命令
-            if(execute)
-                command.Execute();
-            
-            // 添加到撤销栈
-            undoStack.Push(command);
-            
-            // 清空重做栈（新操作后无法重做之前的操作）
-            // 必须先让命令自己释放资源：创建类命令被撤销后物件已移出地图，
-            // 此时只清空引用会让它的 GameObject 变成无人回收的孤儿
-            while (redoStack.Count > 0)
-            {
-                redoStack.Pop().Destroy();
-            }
-            
-            // 限制历史记录数量
-            if (undoStack.Count > MaxHistoryCount)
-            {
-                // 创建新栈并保留最近的记录
-                Stack<IUndoableCommand> tempStack = new Stack<IUndoableCommand>();
-                int count = 0;
-                
-                while (undoStack.Count > 0)
-                {
-                    tempStack.Push(undoStack.Pop());
-                    count++;
-                    
-                    if (count >= MaxHistoryCount)
-                    {
-                        break;
-                    }
-                }
-                
-                // 销毁被舍弃的命令
-                while (undoStack.Count > 0)
-                {
-                    IUndoableCommand cmd = undoStack.Pop();
-                    cmd.Destroy();
-                }
-                
-                // 重新填充栈
-                while (tempStack.Count > 0)
-                {
-                    undoStack.Push(tempStack.Pop());
-                }
-            }
-            
-            // 触发命令添加事件
-            CommandAdded?.Invoke(command);
-            
-            // 触发历史记录变化事件
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (execute) command.Execute();
+            DiscardRedo();
+            commands.Add(command);
+            HistoryBytes += Cost(command);
+            AppliedCount++;
+            Trim();
+            if (CanUndo) CommandAdded?.Invoke(command);
             HistoryChanged?.Invoke();
         }
-        
-        /// <summary>
-        /// 撤销操作
-        /// </summary>
+
         public bool Undo()
         {
-            if (CanUndo)
-            {
-                IUndoableCommand command = undoStack.Pop();
-                command.Undo();
-                redoStack.Push(command);
-                
-                // 触发历史记录变化事件
-                HistoryChanged?.Invoke();
-                
-                return true;
-            }
-            return false;
+            return MoveTo(AppliedCount - 1);
         }
-        
-        /// <summary>
-        /// 重做操作
-        /// </summary>
+
         public bool Redo()
         {
-            if (CanRedo)
+            return MoveTo(AppliedCount + 1);
+        }
+
+        internal bool MoveTo(int position)
+        {
+            int start = AppliedCount;
+            if (position < 0 || position > Count || position == start) return false;
+            try
             {
-                IUndoableCommand command = redoStack.Pop();
-                command.Redo();
-                undoStack.Push(command);
-                
-                // 触发历史记录变化事件
-                HistoryChanged?.Invoke();
-                
+                while (AppliedCount > position)
+                {
+                    commands[AppliedCount - 1].Undo();
+                    AppliedCount--;
+                }
+                while (AppliedCount < position)
+                {
+                    commands[AppliedCount].Redo();
+                    AppliedCount++;
+                }
                 return true;
             }
-            return false;
+            finally
+            {
+                // 跳转多个步骤只通知一次，某步失败时保留已经完成的进度。
+                if (start != AppliedCount) HistoryChanged?.Invoke();
+            }
         }
-        
-        /// <summary>
-        /// 清空历史记录
-        /// </summary>
+
         public void ClearHistory()
         {
-            // 销毁所有命令
-            while (undoStack.Count > 0)
-            {
-                IUndoableCommand cmd = undoStack.Pop();
-                cmd.Destroy();
-            }
-            while (redoStack.Count > 0)
-            {
-                IUndoableCommand cmd = redoStack.Pop();
-                cmd.Destroy();
-            }
-            
-            // 触发历史记录变化事件
+            for (int i = AppliedCount - 1; i >= 0; i--) Release(i);
+            for (int i = AppliedCount; i < Count; i++) Release(i);
+            commands.Clear();
+            AppliedCount = 0;
+            HistoryBytes = 0;
             HistoryChanged?.Invoke();
         }
-        
-        /// <summary>
-        /// 获取下一个可撤销命令的描述
-        /// </summary>
-        public string GetNextUndoDescription()
-        {
-            if (CanUndo)
-            {
-                return undoStack.Peek().Description;
-            }
-            return "无法撤销";
-        }
-        
-        /// <summary>
-        /// 获取下一个可重做命令的描述
-        /// </summary>
-        public string GetNextRedoDescription()
-        {
-            if (CanRedo)
-            {
-                return redoStack.Peek().Description;
-            }
-            return "无法重做";
-        }
+
+        public string GetNextUndoDescription() => CanUndo ? commands[AppliedCount - 1].Description : "无法撤销";
+        public string GetNextRedoDescription() => CanRedo ? commands[AppliedCount].Description : "无法重做";
     }
 }

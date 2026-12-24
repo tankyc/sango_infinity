@@ -1,10 +1,11 @@
-﻿using Sango.Core;
+using Sango.Core;
 using Sango.Tools;
 using System;
 using System.Collections.Generic;
 using System.Threading;
 using UnityEngine;
 using UnityEngine.Rendering;
+using EditType = Sango.Tools.UndoRedo.TerrainEditCommand.EditType;
 
 namespace Sango.Render
 {
@@ -93,17 +94,66 @@ namespace Sango.Render
 
         // ───────────── 后台构建状态 ─────────────
 
+        // 规则格网只随分辨率变化。64×64 的每块可省去 24576 个重复索引及 4225 份相同顶点色。
+        sealed class GridLayout
+        {
+            static readonly GridLayout[] common = new GridLayout[66];
+            public readonly int[] indices;
+            public readonly Color32[] white;
+
+            public static GridLayout Get(int cols, int rows)
+            {
+                int size = cols - 1;
+                if (cols != rows || cols >= common.Length || (size & (size - 1)) != 0)
+                    return new GridLayout(cols, rows);
+                lock (common) return common[cols] ??= new GridLayout(cols, rows);
+            }
+
+            GridLayout(int cols, int rows)
+            {
+                white = new Color32[cols * rows];
+                for (int i = 0; i < white.Length; i++) white[i] = new Color32(255, 255, 255, 255);
+                indices = new int[(cols - 1) * (rows - 1) * 6];
+                int cursor = 0;
+                for (int j = 0; j < rows - 1; j++)
+                    for (int i = 0; i < cols - 1; i++)
+                    {
+                        int start = j * cols + i;
+                        indices[cursor++] = start;
+                        indices[cursor++] = start + cols + 1;
+                        indices[cursor++] = start + cols;
+                        indices[cursor++] = start + 1;
+                        indices[cursor++] = start + cols + 1;
+                        indices[cursor++] = start;
+                    }
+            }
+        }
+
         /// <summary>一次后台构建的产物（地形 + 水两套网格数据），线程内填充、主线程应用。</summary>
         class MeshBuildData
         {
-            public readonly List<Vector3> vertices = new List<Vector3>(4225);
-            public readonly List<Vector3> normals = new List<Vector3>(4225);
-            public readonly List<Vector2> uvs = new List<Vector2>(4225);
-            public readonly List<Color> colors = new List<Color>(4225);
-            public readonly List<int> triangles = new List<int>(24576);
+            public readonly List<Vector3> vertices = new List<Vector3>();
+            public readonly List<Vector3> normals = new List<Vector3>();
+            public readonly List<Vector2> uvs = new List<Vector2>();
+            public readonly List<Color32> colors = new List<Color32>();
+            public GridLayout grid;
+            public int[] waterRows;
+            public readonly List<int> triangles = new List<int>();
+
+            // 根据当前 LOD 精确预留地表缓冲。无水块不再为两份水网格预留满块容量。
+            public void ReserveGrid(int cols, int rows, bool collision)
+            {
+                grid = GridLayout.Get(cols, rows);
+                int count = cols * rows;
+                if (vertices.Capacity < count) vertices.Capacity = count;
+                if (collision) return;
+                if (normals.Capacity < count) normals.Capacity = count;
+                if (uvs.Capacity < count) uvs.Capacity = count;
+            }
 
             public void Clear()
             {
+                grid = null;
                 vertices.Clear();
                 normals.Clear();
                 uvs.Clear();
@@ -124,6 +174,8 @@ namespace Sango.Render
         volatile bool threadBuildDone;
         volatile bool threadCancelRequest;
         bool threadLoadStart;
+        readonly object buildGate = new object();
+        MapData workerData;
 
         /// <summary>
         /// Mesh 对象池。块离开视野后归还、再次进入视野直接复用，
@@ -226,6 +278,9 @@ namespace Sango.Render
             // 此刻网格还是空的会刷 "This Mesh Collider ... doesn't have Read/Write enabled" 错误日志。
             // 先挂 Collider（没有 MeshFilter 可提取）再把 MeshFilter 接上，彻底避开这条噪音。
             terrainCollider = terrainNode.AddComponent<MeshCollider>();
+            // 规则格网的顶点唯一、三角形投影面积恒定。编辑时省去重复焊接与清理。
+            if (Tools.MapEditor.IsEditOn)
+                terrainCollider.cookingOptions = MeshColliderCookingOptions.UseFastMidphase;
             terrainCollider.sharedMesh = null;
             terrainColliderMesh = CreateMesh();
 
@@ -357,6 +412,13 @@ namespace Sango.Render
             if (waterRenderer != null)
                 waterRenderer.enabled = false;
 
+            if (Tools.MapEditor.IsEditOn)
+            {
+                if (terrainRenderer) terrainRenderer.GetComponent<MeshFilter>().sharedMesh = null;
+                if (waterRenderer) waterRenderer.GetComponent<MeshFilter>().sharedMesh = null;
+                if (terrainCollider) terrainCollider.sharedMesh = null;
+                if (waterCollider) waterCollider.sharedMesh = null;
+            }
             if (terrainMesh != null) { RecycleMesh(terrainMesh); terrainMesh = null; }
             if (waterMesh != null) { RecycleMesh(waterMesh); waterMesh = null; }
             if (terrainColliderMesh != null) { RecycleMesh(terrainColliderMesh); terrainColliderMesh = null; }
@@ -377,13 +439,33 @@ namespace Sango.Render
             inFrameUpdateList = false;
         }
 
+        static void DestroyCellObject(UnityEngine.Object target)
+        {
+            if (!target) return;
+            if (Application.isPlaying) GameObject.Destroy(target);
+            else GameObject.DestroyImmediate(target);
+        }
+
         public override void Clear()
         {
             // 请求后台构建协作式退出：清空后不应再把构建结果回写到已销毁的块上
             threadCancelRequest = true;
+            // 只等待正在写本块缓存的任务。尚在队列中的任务会看见取消标志并直接退出。
+            lock (buildGate)
+            {
+                workerData = null;
+                threadLoadStart = threadBuildDone = editorRefreshPending = false;
+            }
 
+            if (Tools.MapEditor.IsEditOn)
+            {
+                DestroyCellObject(terrainMesh);
+                DestroyCellObject(waterMesh);
+                DestroyCellObject(terrainColliderMesh);
+                DestroyCellObject(waterColliderMesh);
+            }
             if (terrainNode != null)
-                GameObject.Destroy(terrainNode);
+                DestroyCellObject(terrainNode);
             terrainNode = null;
             waterNode = null;
             terrainMesh = null;
@@ -409,10 +491,136 @@ namespace Sango.Render
 
         // ───────────── 构建入口 ─────────────
 
-        /// <summary>
-        /// 同步构建（编辑器刷新 / 强制构建路径）。needInit = false 时不重建节点、只刷新网格。
-        /// </summary>
-        public void PrepareDatas(bool needInit = true)
+        // 后台构建与笔刷更新共用缓存，异步完成后再合并本轮变化。
+        bool editorRefreshPending;
+        int buildLod;
+        bool rebuildColliders;
+        bool lastRenderState;
+
+        internal void RefreshEditedMesh()
+        {
+            editorRefreshPending = IsInThreadLoad();
+            if (editorRefreshPending || !HasMesh()) return;
+            // 编辑命令已单独更新变化通道，避免每个块再次 Apply 整幅控制贴图。
+            PrepareDatas(false, false);
+        }
+
+        internal void RefreshEditedMesh(EditType type, RectInt bounds, bool deferHeight = false)
+        {
+            if (IsInThreadLoad())
+            {
+                editorRefreshPending = true;
+                if (!deferHeight && type == EditType.Height) RefreshHeightCollider(bounds);
+                return;
+            }
+            if (!HasMesh()) return;
+            if (editorRefreshPending || !colliderBaked || terrainBuild == null || lodPending)
+            {
+                RefreshEditedMesh();
+                return;
+            }
+            if (type == EditType.Height)
+            {
+                // 地表格网拓扑固定，水位由独立的 water 通道决定。只更新受影响的顶点和法线。
+                int step = 1 << Mathf.Clamp(lod, 0, MaxLod);
+                int columns = quadBounds.x / step + 1;
+                if (terrainBuild.vertices.Count != columns * (quadBounds.y / step + 1))
+                {
+                    RefreshEditedMesh();
+                    return;
+                }
+                PatchHeight(map.mapData, startCoords, bounds, step, columns, position.y,
+                    terrainBuild.vertices, terrainBuild.normals, out bool moved, out bool shaded);
+                if (moved) terrainMesh.SetVertices(terrainBuild.vertices);
+                if (shaded) terrainMesh.SetNormals(terrainBuild.normals);
+
+                if (!deferHeight) RefreshHeightCollider(bounds);
+                return;
+            }
+            if (type == EditType.Water)
+            {
+                // 岸线增删会改变水面拓扑，仅重建水面和水面碰撞体。
+                _visibleChanged = true;
+                waterBuild.Clear();
+                BuildWaterMesh(waterBuild, Math.Min(lod, 2));
+                if (waterBuild.triangles.Count > 0) FillMesh(waterMesh, waterBuild);
+                else waterMesh.Clear(false);
+                waterCollideBuild ??= new MeshBuildData();
+                waterCollideBuild.Clear();
+                BuildWaterMesh(waterCollideBuild, Math.Min(CollideLod + 2, MaxLod), true);
+                waterCollider.sharedMesh = null;
+                if (waterCollideBuild.triangles.Count > 0)
+                {
+                    FillMesh(waterColliderMesh, waterCollideBuild);
+                    waterCollider.sharedMesh = waterColliderMesh;
+                }
+            }
+        }
+
+        // 碰撞网格只用于拾取。拖动时由地形数据直接求交，抬手按合并后的范围重烘。
+        static readonly List<Vector3> collisionVertices = new List<Vector3>();
+        internal void RefreshHeightCollider(RectInt bounds)
+        {
+            if (!colliderBaked || !terrainColliderMesh || !terrainCollider) return;
+            terrainColliderMesh.GetVertices(collisionVertices);
+            PatchHeight(map.mapData, startCoords, bounds, 1 << CollideLod,
+                (quadBounds.x >> CollideLod) + 1, position.y, collisionVertices, null, out bool moved, out _);
+            if (!moved) return;
+            terrainCollider.sharedMesh = null;
+            terrainColliderMesh.SetVertices(collisionVertices);
+            terrainCollider.sharedMesh = terrainColliderMesh;
+        }
+
+        // bounds 使用全图顶点坐标，已经包含一圈法线邻点。对齐本块 LOD 后复用旧网格的行序。
+        internal static void PatchHeight(MapData data, Vector2Int origin, RectInt bounds, int step, int columns,
+            float baseHeight, List<Vector3> vertices, List<Vector3> normals, out bool moved, out bool shaded)
+        {
+            int firstX = (bounds.x - origin.x + step - 1) / step;
+            int firstY = (bounds.y - origin.y + step - 1) / step;
+            moved = shaded = false;
+            for (int j = firstY, y = origin.y + j * step; y < bounds.yMax; j++, y += step)
+            {
+                for (int i = firstX, x = origin.x + i * step; x < bounds.xMax; i++, x += step)
+                {
+                    int index = j * columns + i;
+                    var v = data.vertexDatas[x][y];
+                    var point = vertices[index];
+                    float height = v.height * .5f - baseHeight;
+                    if (point.y != height)
+                    {
+                        point.y = height;
+                        vertices[index] = point;
+                        moved = true;
+                    }
+                    if (normals == null) continue;
+                    var normal = SurfaceNormal(data, x, y);
+                    if (normal.Equals(normals[index])) continue;
+                    normals[index] = normal;
+                    shaded = true;
+                }
+            }
+        }
+
+        // 展开 MapData.VertexNormal 的六个三角形叉积。内部顶点的水平间距相同，
+        // 中心高度相消，只需六次高度读取；地图外边缘缺少邻点，沿用原算法。
+        internal static Vector3 SurfaceNormal(MapData data, int x, int y)
+        {
+            var v = data.vertexDatas;
+            if (x <= 0 || y <= 0 || x >= v.Length - 1 || y >= v[x].Length - 1)
+                return data.VertexNormal(v[x][y], x, y);
+            int eastWest = v[x + 1][y].height - v[x - 1][y].height;
+            int diagonal = v[x + 1][y + 1].height - v[x - 1][y - 1].height;
+            int northSouth = v[x][y + 1].height - v[x][y - 1].height;
+            float q = data.quadSize;
+            var normal = new Vector3((eastWest - diagonal - 2 * northSouth) * (.5f * q),
+                6 * q * q, (northSouth - diagonal - 2 * eastWest) * (.5f * q));
+            normal.Normalize();
+            return normal;
+        }
+
+        public void PrepareDatas(bool needInit = true) => PrepareDatas(needInit, true);
+
+        void PrepareDatas(bool needInit, bool refreshControl)
         {
             if (needInit)
                 Init();
@@ -423,7 +631,7 @@ namespace Sango.Render
 
             // 编辑器：笔刷可能改过 textureIndex（旧管线的层归属在网格里，改完重建即可见；
             // 改造后层归属在控制贴图里，必须在这里同步刷新本块区域）
-            if (Tools.MapEditor.IsEditOn && map.mapData != null)
+            if (refreshControl && Tools.MapEditor.IsEditOn && map.mapData != null)
             {
                 MapCellTerrainAsset asset = MapCellTerrainAsset.Current;
                 if (asset != null)
@@ -432,6 +640,8 @@ namespace Sango.Render
             }
 
             threadCancelRequest = false;
+            buildLod = lod;
+            rebuildColliders = !colliderBaked || Tools.MapEditor.IsEditOn;
             BuildAll();
             ApplyBuildResult();
         }
@@ -446,21 +656,22 @@ namespace Sango.Render
             threadCancelRequest = false;    // 新一轮构建：复位上一次可能残留的取消请求
             threadLoadStart = true;
             threadBuildDone = false;
+            // 镜头推拉只改变显示精度，顶点与用于拾取的固定精度网格保持不变。
+            buildLod = lod;
+            rebuildColliders = !colliderBaked;
+            workerData = map.mapData.MeshSnapshot();
             ThreadPool.QueueUserWorkItem(new WaitCallback(_PrepareDatas));
         }
 
         void _PrepareDatas(object stateInfo)
         {
-            // 协作式取消：Clear 会置位，构建线程在此自行退出，主线程不再读取其结果。
-            if (threadCancelRequest)
-                return;
-
-            BuildAll();
-
-            if (threadCancelRequest)
-                return;
-
-            threadBuildDone = true;
+            lock (buildGate)
+            {
+                if (threadCancelRequest) return;
+                try { BuildAll(); }
+                finally { workerData = null; }
+                if (!threadCancelRequest) threadBuildDone = true;
+            }
         }
 
         /// <summary>构建地形 + 水面 + 首次碰撞体数据（线程安全：只读 MapData）。</summary>
@@ -471,19 +682,17 @@ namespace Sango.Render
             terrainBuild.Clear();
             waterBuild.Clear();
 
-            BuildTerrainMesh(terrainBuild, lod);
-            BuildWaterMesh(waterBuild, Math.Min(lod, 2));
+            BuildTerrainMesh(terrainBuild, buildLod);
+            BuildWaterMesh(waterBuild, Math.Min(buildLod, 2));
 
-            // 碰撞体只烘一次（CollideLod 精度），后续 LOD 往返不再重烘；
-            // 编辑器态顶点随时可改，每次都重烘保证笔刷结果立即可点。
-            if (!colliderBaked || Tools.MapEditor.IsEditOn)
+            if (rebuildColliders)
             {
                 if (terrainCollideBuild == null) terrainCollideBuild = new MeshBuildData();
                 if (waterCollideBuild == null) waterCollideBuild = new MeshBuildData();
                 terrainCollideBuild.Clear();
                 waterCollideBuild.Clear();
-                BuildTerrainMesh(terrainCollideBuild, CollideLod);
-                BuildWaterMesh(waterCollideBuild, Math.Min(CollideLod + 2, MaxLod));
+                BuildTerrainMesh(terrainCollideBuild, CollideLod, true);
+                BuildWaterMesh(waterCollideBuild, Math.Min(CollideLod + 2, MaxLod), true);
             }
         }
 
@@ -493,9 +702,9 @@ namespace Sango.Render
         /// 构建地表网格：步长抽稀的全格网格，高度 / 法线 / UV 全部按旧管线口径取自 MapData。
         /// 图层混合不再依赖网格（控制贴图在着色器里完成），因此无逐层判断。
         /// </summary>
-        void BuildTerrainMesh(MeshBuildData data, int lodLevel)
+        void BuildTerrainMesh(MeshBuildData data, int lodLevel, bool collision = false)
         {
-            MapData mapData = map.mapData;
+            MapData mapData = workerData ?? map.mapData;
             if (mapData == null || mapData.vertexDatas == null)
                 return;
 
@@ -506,6 +715,7 @@ namespace Sango.Render
             int yEnd = startCoords.y + quadBounds.y;
             int cols = (xEnd - xStart) / step + 1;
             int rows = (yEnd - yStart) / step + 1;
+            data.ReserveGrid(cols, rows, collision);
 
             MapData.VertexData[][] vm = mapData.vertexDatas;
             int vxMax = vm.Length;
@@ -520,22 +730,44 @@ namespace Sango.Render
                     int vx = Math.Min(xStart + i * step, vxMax - 1);
                     MapData.VertexData v = vm[vx][vy];
                     data.vertices.Add(mapData.VertexPosition(v.height, vx, vy) - position);
-                    data.normals.Add(mapData.VertexNormal(v, vx, vy));
+                    if (collision) continue;
+                    data.normals.Add(SurfaceNormal(mapData, vx, vy));
                     data.uvs.Add(mapData.VertexUV(vx, vy));
-                    data.colors.Add(Color.white);
                 }
             }
+        }
 
-            // 三角形顺序照抄旧 CreateLayers：(i0,i2,i3) + (i1,i2,i0)
-            for (int j = 0; j < rows - 1; j++)
+        // 相邻水面格共用位置、UV、法线和岸线透明度。两列滚动缓存只记录当前条带的顶点索引。
+        void BuildWaterMesh(MeshBuildData data, int lodLevel, bool collision = false)
+        {
+            var source = workerData ?? map.mapData;
+            var vertices = source?.vertexDatas;
+            if (vertices == null) return;
+            int step = 1 << Math.Max(0, Math.Min(lodLevel, MaxLod));
+            int xEnd = startCoords.x + quadBounds.x, yEnd = startCoords.y + quadBounds.y;
+            int stride = (quadBounds.y + step - 1) / step + 1;
+            int previous = 0, next = stride;
+            var rows = data.waterRows;
+            if (rows != null)
             {
-                for (int i = 0; i < cols - 1; i++)
-                {
-                    int i0 = j * cols + i;
-                    int i1 = j * cols + i + 1;
-                    int i2 = (j + 1) * cols + i + 1;
-                    int i3 = (j + 1) * cols + i;
+                if (rows.Length < stride * 2) rows = data.waterRows = null;
+                else Array.Clear(rows, 0, stride);
+            }
 
+            for (int x = startCoords.x; x < xEnd; x += step)
+            {
+                int right = Math.Min(x + step, xEnd);
+                if (rows != null) Array.Clear(rows, next, stride);
+                for (int y = startCoords.y, j = 0; y < yEnd; y += step, j++)
+                {
+                    int top = Math.Min(y + step, yEnd);
+                    if ((vertices[x][y].water | vertices[right][y].water |
+                        vertices[right][top].water | vertices[x][top].water) == 0) continue;
+                    if (rows == null) rows = data.waterRows = new int[stride * 2];
+                    int i0 = Vertex(previous + j, x, y);
+                    int i1 = Vertex(next + j, right, y);
+                    int i2 = Vertex(next + j + 1, right, top);
+                    int i3 = Vertex(previous + j + 1, x, top);
                     data.triangles.Add(i0);
                     data.triangles.Add(i2);
                     data.triangles.Add(i3);
@@ -543,74 +775,25 @@ namespace Sango.Render
                     data.triangles.Add(i2);
                     data.triangles.Add(i0);
                 }
+                previous = next;
+                next = stride - previous;
             }
-        }
 
-        /// <summary>
-        /// 构建水面网格（独立 mesh）：旧口径"四角任一 water &gt; 0 就建面"，
-        /// 顶点色 alpha 提供岸线渐变（water &gt; 0 白 / 否则黑，water.shader 用它做透明淡出）。
-        /// 每个 quad 独立 4 顶点（不去重）：水面对顶点焊接无需求，构建路径最简。
-        /// </summary>
-        void BuildWaterMesh(MeshBuildData data, int lodLevel)
-        {
-            MapData mapData = map.mapData;
-            if (mapData == null || mapData.vertexDatas == null)
-                return;
-
-            int step = 1 << Math.Max(0, Math.Min(lodLevel, MaxLod));
-            int xEnd = startCoords.x + quadBounds.x;
-            int yEnd = startCoords.y + quadBounds.y;
-
-            MapData.VertexData[][] vm = mapData.vertexDatas;
-            int vxMax = vm.Length;
-            int vyMax = vm[0].Length;
-
-            for (int x = startCoords.x; x < xEnd; x += step)
+            int Vertex(int slot, int x, int y)
             {
-                int xL = Math.Min(x + step, vxMax - 1);
-                for (int y = startCoords.y; y < yEnd; y += step)
+                if (rows[slot] != 0) return rows[slot] - 1;
+                var value = vertices[x][y];
+                int index = data.vertices.Count;
+                rows[slot] = index + 1;
+                data.vertices.Add(source.VertexWaterPosition(value, x, y) - position);
+                if (!collision)
                 {
-                    int yL = Math.Min(y + step, vyMax - 1);
-
-                    MapData.VertexData v0 = vm[x][y];
-                    MapData.VertexData v1 = vm[xL][y];
-                    MapData.VertexData v2 = vm[xL][yL];
-                    MapData.VertexData v3 = vm[x][yL];
-
-                    // 旧口径：四角全无水才跳过
-                    if (v0.water == 0 && v1.water == 0 && v2.water == 0 && v3.water == 0)
-                        continue;
-
-                    int baseIndex = data.vertices.Count;
-                    AddWaterVertex(data, mapData, vm, v0, x, y);
-                    AddWaterVertex(data, mapData, vm, v1, xL, y);
-                    AddWaterVertex(data, mapData, vm, v2, xL, yL);
-                    AddWaterVertex(data, mapData, vm, v3, x, yL);
-
-                    // 与旧 CreateLayers 相同的三角形顺序
-                    data.triangles.Add(baseIndex);
-                    data.triangles.Add(baseIndex + 2);
-                    data.triangles.Add(baseIndex + 3);
-                    data.triangles.Add(baseIndex + 1);
-                    data.triangles.Add(baseIndex + 2);
-                    data.triangles.Add(baseIndex);
+                    data.normals.Add(Vector3.up);
+                    data.uvs.Add(source.VertexUV(x, y));
+                    data.colors.Add(value.water > 0 ? new Color32(255, 255, 255, 255) : default);
                 }
+                return index;
             }
-        }
-
-        /// <summary>水面顶点：水位（含邻域回退）+ 法线朝上 + 岸线 alpha（water&gt;0 白 / 否则黑）。</summary>
-        void AddWaterVertex(MeshBuildData data, MapData mapData, MapData.VertexData[][] vm,
-            MapData.VertexData v, int x, int y)
-        {
-            int vxMax = vm.Length;
-            int vyMax = vm[0].Length;
-            int cx = Math.Min(Math.Max(x, 0), vxMax - 1);
-            int cy = Math.Min(Math.Max(y, 0), vyMax - 1);
-
-            data.vertices.Add(mapData.VertexWaterPosition(vm[cx][cy], cx, cy) - position);
-            data.normals.Add(Vector3.up);
-            data.uvs.Add(mapData.VertexUV(cx, cy));
-            data.colors.Add(vm[cx][cy].water > 0 ? Color.white : new Color(0f, 0f, 0f, 0f));
         }
 
         // ───────────── 构建结果应用（主线程）─────────────
@@ -618,15 +801,12 @@ namespace Sango.Render
         /// <summary>把构建产物写入 Mesh / Collider / Renderer。</summary>
         void ApplyBuildResult()
         {
-            // 渲染开关不在这里处理：统一由 Update 每帧对齐（见 Update 里的"渲染开关每帧对齐"段）
-            bool isEditor = Tools.MapEditor.IsEditOn;
-
             // ---- 地表 ----
             if (terrainMesh != null && terrainBuild != null)
                 FillMesh(terrainMesh, terrainBuild);
 
             // ---- 碰撞体（首次构建时烘焙一次，之后 LOD 往返不再重烘）----
-            if (!colliderBaked || isEditor)
+            if (rebuildColliders)
             {
                 if (terrainCollideBuild != null && terrainColliderMesh != null && terrainCollider != null)
                 {
@@ -657,12 +837,12 @@ namespace Sango.Render
                     waterMesh.Clear(false);
             }
 
-            // 碰撞体数据应用完即可丢弃
             terrainCollideBuild = null;
             waterCollideBuild = null;
+            _visibleChanged = true;
             threadBuildDone = false;
             threadLoadStart = false;
-            lodPending = false;
+            lodPending = lod != buildLod;
         }
 
         /// <summary>把一套网格数据写入 Mesh（顶点 &lt; 65535 用 16 位索引省内存）。</summary>
@@ -675,10 +855,18 @@ namespace Sango.Render
                 mesh.indexFormat = IndexFormat.UInt32;
 
             mesh.SetVertices(data.vertices);
-            mesh.SetNormals(data.normals);
-            mesh.SetUVs(0, data.uvs);
-            mesh.SetColors(data.colors);
-            mesh.SetTriangles(data.triangles, 0, true);     // calculateBounds = true
+            if (data.normals.Count != 0) mesh.SetNormals(data.normals);
+            if (data.uvs.Count != 0) mesh.SetUVs(0, data.uvs);
+            if (data.grid != null)
+            {
+                if (data.normals.Count != 0) mesh.SetColors(data.grid.white);
+                mesh.SetTriangles(data.grid.indices, 0, true);
+            }
+            else
+            {
+                if (data.colors.Count != 0) mesh.SetColors(data.colors);
+                mesh.SetTriangles(data.triangles, 0, true);
+            }
         }
 
         // ───────────── 可见性 / LOD ─────────────
@@ -836,47 +1024,22 @@ namespace Sango.Render
 
         public override void Update()
         {
-            if (Tools.MapEditor.IsEditOn)
-            {
-                _visible = true;
-                _visibleChanged = true;
-            }
-
-            if (_visibleChanged)
-                _visibleChanged = false;
-
-            // 渲染开关【每帧对齐】，不依赖"可见性翻转 / 构建完成"等任何时序：
-            //   · 可见 且 地形渲染启用（远景 Instanced 接管时 TerrainRenderEnabled=false），
-            //     且网格里确实有顶点数据 → 打开；否则关闭。
-            //   · 旧实现只在 _visibleChanged 与 ApplyBuildResult 两个时刻打开 renderer，
-            //     任一条路径卡住（构建线程异常、材质空壳等）都会表现为"整块地形凭空消失"，
-            //     且没有任何日志线索。逐帧对齐把这类问题压缩到"最多一帧"。
-            //   注：远景接管时只关 MeshRenderer，collider 保留供点击拾取
-            //   （GameController.CheckMouseIsOnMapCell 靠 Map 层 Physics.Raycast 命中）。
-            bool shouldRender = _visible && TerrainRenderEnabled;
-            if (terrainRenderer != null)
-            {
-                bool want = shouldRender && terrainMesh != null && terrainMesh.vertexCount > 0;
-                if (terrainRenderer.enabled != want)
-                    terrainRenderer.enabled = want;
-            }
-            if (waterRenderer != null)
-            {
-                bool want = shouldRender && waterMesh != null && waterMesh.vertexCount > 0;
-                if (waterRenderer.enabled != want)
-                    waterRenderer.enabled = want;
-            }
-
-            // 后台构建完成 → 主线程应用
             if (threadLoadStart && threadBuildDone)
             {
-                if (!threadCancelRequest)
-                    ApplyBuildResult();
-                else
-                {
-                    threadBuildDone = false;
-                    threadLoadStart = false;
-                }
+                // 后台计算期间发生过编辑时，直接用最新地图重建，避免先上传旧快照再覆盖。
+                if (threadCancelRequest || editorRefreshPending) threadBuildDone = threadLoadStart = false;
+                else ApplyBuildResult();
+            }
+            if (editorRefreshPending && !threadLoadStart) RefreshEditedMesh();
+
+            // 首次构建、出入视野、批渲染交接和水面增删均会触发同步。静止帧跳过原生网格查询。
+            bool shouldRender = _visible && TerrainRenderEnabled;
+            if (_visibleChanged || lastRenderState != shouldRender)
+            {
+                _visibleChanged = false;
+                lastRenderState = shouldRender;
+                if (terrainRenderer) terrainRenderer.enabled = shouldRender && terrainMesh && terrainMesh.vertexCount > 0;
+                if (waterRenderer) waterRenderer.enabled = shouldRender && waterMesh && waterMesh.vertexCount > 0;
             }
 
             // LOD 待重建补建（旧缺陷①修复点：不可见时记 pending，重新可见后在这里补建）

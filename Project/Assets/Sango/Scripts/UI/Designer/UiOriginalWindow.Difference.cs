@@ -27,7 +27,7 @@ namespace Sango.UI
             n.min != null || n.max != null || n.pivot != null || n.text != null || n.fontSize.HasValue ||
             n.alignment.HasValue || n.color != null || n.rgba != null || n.raycast.HasValue || n.sliced.HasValue ||
             n.sprite != null || n.texture != null || n.HasStates || n.interactable.HasValue ||
-            n.HasOutline || n.layout != null || n.order.HasValue || n.layer.HasValue;
+            n.HasOutline || n.layout != null || n.order.HasValue || n.layer.HasValue || n.screenFit != null;
 
         Node Difference(int slot, Node value)
         {
@@ -40,6 +40,16 @@ namespace Sango.UI
             if (slot == 0 || n.active == t.gameObject.activeSelf) n.active = null;
             if (t is RectTransform r)
             {
+                if (n.screenFit != null)
+                {
+                    bool hasFit = r.TryGetComponent<UIFullScreenFit>(out var fit) && fit.enabled;
+                    if (n.screenFit == (hasFit ? fit.Key : "none") &&
+                        (n.screenFit == "none" || Equal(n.referenceSize, fit.ReferenceSize)))
+                    {
+                        n.screenFit = null;
+                        n.referenceSize = null;
+                    }
+                }
                 if (Same3(n.pos, r.anchoredPosition3D)) n.pos = null;
                 if (Equal(n.min, r.anchorMin)) n.min = null;
                 if (Equal(n.max, r.anchorMax)) n.max = null;

@@ -1,0 +1,5 @@
+id=lua_budget
+name=军需筹划 · Lua 示例
+version=1.0
+author=Sango
+description=在标题页打开军需筹划，拖动滑条或点增减按钮估算运粮。仅作试算，不改变游戏资源。

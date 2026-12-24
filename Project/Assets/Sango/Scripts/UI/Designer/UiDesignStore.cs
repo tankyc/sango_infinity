@@ -149,6 +149,44 @@ namespace Sango.UI
         public string SaveWindow(string name, JsonWindowLayout layout, bool titleButton = true, string label = null)
             => Save(name, layout, false, titleButton, label);
 
+        string ScriptPath(string name)
+        {
+            CheckLink(modsRoot);
+            if (!ValidName(name, false) || windowPath == null ||
+                !ReadInfo(ModDirectory, out _, out _, out var mine) || !mine ||
+                Child(UiFolder(ModDirectory, false), name + ".json") != windowPath)
+                throw new IO.IOException("请先将自建窗口保存到「我的界面设计」，再编辑 Lua 脚本");
+            if (Read(windowPath) != windowSource) throw new IO.IOException("窗口已变化，请重新打开");
+            return Child(Child(Child(ModDirectory, "Lua"), "Windows"), name + ".lua");
+        }
+
+        public string ReadScript(string name) => Read(ScriptPath(name));
+
+        public void SaveScript(string name, string source, string previous)
+        {
+            if (string.IsNullOrWhiteSpace(source) || Utf8.GetByteCount(source) > Core.ModLuaHost.MaxBytes)
+                throw new IO.InvalidDataException("Lua 脚本不能为空或超过 1 MiB");
+            string path = ScriptPath(name);
+            using var handle = WriteLock();
+            if (Read(path) != previous) throw new IO.IOException("脚本已在外部修改，请重新打开");
+            IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(path));
+            string main = Child(Child(ModDirectory, "Lua"), "Main.lua");
+            // 仅首次创建入口，窗口独立保存，不解析或改写作者已有代码。
+            ReplaceThen(path, source, previous, () =>
+            {
+                if (!IO.File.Exists(main)) Replace(main, "-- 模组入口，窗口脚本按窗口标识自动加载。\nreturn {}\n", null);
+            });
+        }
+
+        internal bool ReloadScript()
+        {
+            var mod = ModManager.Instance.mEnabledModList?.Find(IsLocal);
+            var lua = Core.Game.Instance.Lua;
+            if (mod == null || lua.Env == null) return false;
+            lua.ReloadMod(mod);
+            return true;
+        }
+
         string OriginalPath(string name)
         {
             if (!ModAssetPath.IsValidPrivateKey(name) || !name.StartsWith("window_", StringComparison.Ordinal) ||

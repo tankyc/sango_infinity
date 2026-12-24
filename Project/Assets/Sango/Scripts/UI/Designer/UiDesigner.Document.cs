@@ -139,7 +139,9 @@ namespace Sango.UI
             return Container(i) ? i : doc.Nodes[i].parent.Value;
         }
 
-        bool Driven(int i) => i > 0 && (original?.Source(i) is Transform source && !(source is RectTransform) ||
+        bool Driven(int i) => i > 0 && (views[i].TryGetComponent<UIFullScreenFit>(out var fit) &&
+            fit.enabled && fit.FitMode != UIFullScreenFit.Mode.None ||
+            original?.Source(i) is Transform source && !(source is RectTransform) ||
             views[i].parent.TryGetComponent<LayoutGroup>(out var group) && group.enabled &&
             (!views[i].TryGetComponent<LayoutElement>(out var child) || !child.ignoreLayout));
 

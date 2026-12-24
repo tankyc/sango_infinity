@@ -197,7 +197,7 @@ namespace Sango.Core
             try
             {
                 AIWorldSnapshot snapshot = AIWorldSnapshot.EnsureCurrent(scenario);
-                Plan(sample, scenario, snapshot);
+                Plan(sample, scenario, snapshot, true);
                 IsPreferredTarget(sample, sample.CityList[0]);
                 GetOrder(sample);
             }
@@ -212,7 +212,7 @@ namespace Sango.Core
         }
 
         /// <summary>为势力生成本回合战役订单。</summary>
-        public static FrontOrder Plan(Force force, Scenario scenario, AIWorldSnapshot snapshot)
+        public static FrontOrder Plan(Force force, Scenario scenario, AIWorldSnapshot snapshot, bool warmup = false)
         {
             if (force == null || scenario == null)
                 return null;
@@ -239,6 +239,11 @@ namespace Sango.Core
 
                 order.Doctrine = ResolveDoctrine(force, scenario);
                 order.DoctrineParams = ResolveDoctrineParams(force, scenario, order.Doctrine);
+                if (!warmup && CampaignPlanner.Active(force))
+                {
+                    CampaignPlanner.Plan(force, scenario, ownCities, order);
+                    return order;
+                }
 
                 // 1) 为每座敌方 / 白城打分：战略价值 ÷ 防御成本 × 距离修正
                 City best = null, second = null;

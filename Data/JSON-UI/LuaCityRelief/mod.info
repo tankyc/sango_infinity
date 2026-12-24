@@ -1,0 +1,5 @@
+id=lua_city_relief
+name=开仓安民 · Lua 事件示例
+version=1.0
+author=Sango
+description=在当前玩家的城市菜单中增加开仓安民。每次确认消耗 200 粮，治安提高 5 点，最高为 100。会改变剧本数据。

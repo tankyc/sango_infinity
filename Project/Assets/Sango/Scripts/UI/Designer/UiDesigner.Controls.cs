@@ -95,6 +95,7 @@ namespace Sango.UI
             var r = Tint(At(p, text, x, y, w, h), background ?? Tile, true);
             var b = r.gameObject.AddComponent<Button>();
             b.targetGraphic = r.GetComponent<Image>();
+            if (Application.isMobilePlatform) EditorMobileLayout.Expand(b.targetGraphic, 2, 3);
             b.navigation = new Navigation { mode = Navigation.Mode.None };
             var colors = b.colors;
             colors.highlightedColor = new Color(1.28f, 1.28f, 1.24f);
@@ -116,6 +117,7 @@ namespace Sango.UI
             var r = Tint(At(p, key, x, y, w, h), Ink, true);
             var input = r.gameObject.AddComponent<InputField>();
             input.targetGraphic = r.GetComponent<Image>();
+            if (Application.isMobilePlatform) EditorMobileLayout.Expand(input.targetGraphic, 2, 3);
             input.navigation = new Navigation { mode = Navigation.Mode.None };
             var text = Write(Fill(r, "Value", 8, 2, 8, 2), "", 16, Bright);
             if (multiline)

@@ -452,8 +452,7 @@ namespace Sango.ScenarioMaker
         {
             if (visible)
             {
-                windowRect = GUILayout.Window(windowId, windowRect, OnDrawWindow, windowName);
-                ConstrainWindowToScreen();
+                DrawAuxiliary(OnDrawWindow);
             }
         }
     }

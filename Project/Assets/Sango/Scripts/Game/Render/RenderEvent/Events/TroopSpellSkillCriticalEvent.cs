@@ -66,6 +66,7 @@ namespace Sango.Render
 
         public override void Exit(Scenario scenario)
         {
+            skill?.EndPerformance();
             playback?.Finish();
             playback = null;
             Sango.Window.Instance.Close("window_skill_crit");

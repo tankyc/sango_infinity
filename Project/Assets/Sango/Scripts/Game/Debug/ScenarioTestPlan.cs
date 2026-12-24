@@ -16,6 +16,8 @@ namespace Sango.Core
     {
         /// <summary>是否启用。运行结束后驱动会把它改回 false，避免下次启动重复跑。</summary>
         public bool enabled = true;
+        // Explicitly opt into local, isolated AI vs AI training export. Never uploaded automatically.
+        public bool exportFormationSelfPlay;
         /// <summary>测试数据：存档 JSON 的绝对路径（或相对 SaveRootPath 的路径）。</summary>
         public string dataPath;
         /// <summary>要推进的回合数。</summary>

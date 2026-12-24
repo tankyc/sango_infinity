@@ -44,6 +44,7 @@ namespace Sango.Render
         public void Reset()
         {
             generation++;
+            Workshop.BattlePerformance.CancelAll();
             eventQueue.Clear();
             listenerStack.Clear();
             CurEvent = null;

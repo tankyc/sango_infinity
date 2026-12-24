@@ -10,19 +10,26 @@ namespace Sango.Render.Model
         public Animation animation;
         public ParticleSystem smoke;
         San11MapUnit pooledUnit, sourceTemplate;
-        internal San11MapUnit Unit => bound ? pooledUnit : null;
+        Workshop.UnitVisual custom;
+        internal San11MapUnit Unit => bound && custom == null ? pooledUnit : null;
+        internal bool Marching;
+        float strength = 1, started, sampleTime;
+        int motion;
+        bool staged;
+        Vector3 displacement;
         bool restoreRenderer;
         bool bound;
         readonly System.Collections.Generic.List<Renderer> hidden = new System.Collections.Generic.List<Renderer>();
 
         // The shell stays pooled with its flag, smoke, headbar and buff attachments.
-        internal void BindUnit(Troop troop, San11MapUnit template)
+        internal void BindUnit(Troop troop, San11MapUnit template, int type = 0)
         {
             ReleaseUnit();
-            if (!template) return;
+            if (type > 0) custom = Workshop.UnitVisual.Acquire(type);
+            if (custom == null && !template) return;
             // Two variants may share the same troopType and shell but use
             // different sheets. Compare the actual prefab when reusing a shell.
-            if (!pooledUnit || sourceTemplate != template)
+            if (custom == null && (!pooledUnit || sourceTemplate != template))
             {
                 if (pooledUnit) Destroy(pooledUnit.gameObject);
                 pooledUnit = Instantiate(template, transform, false);
@@ -38,12 +45,13 @@ namespace Sango.Render.Model
             {
                 foreach (var r in GetComponentsInChildren<Renderer>(true))
                 {
-                    if (!r.enabled || r is ParticleSystemRenderer || r.transform.IsChildOf(Unit.transform) ||
+                    if (!r.enabled || r is ParticleSystemRenderer || (pooledUnit && r.transform.IsChildOf(pooledUnit.transform)) ||
                         (flag && r.transform.IsChildOf(flag.transform))) continue;
                     r.enabled = false;
                     hidden.Add(r);
                 }
             }
+            if (custom != null) return;
             Unit.transform.localPosition = Vector3.zero;
             Unit.transform.localRotation = Quaternion.identity;
             Unit.Terrain = true;
@@ -58,13 +66,55 @@ namespace Sango.Render.Model
 
         void ReleaseUnit()
         {
+            ClearPose();
+            Marching = false;
             if (!bound) return;
             if (Unit) Unit.gameObject.SetActive(false);
+            custom?.Dispose();
+            custom = null;
             bound = false;
             if (troopsRender && restoreRenderer) troopsRender.enabled = true;
             restoreRenderer = false;
             foreach (var r in hidden) if (r) r.enabled = true;
             hidden.Clear();
+        }
+
+        internal void Pose(int action, float elapsed, float progress, Vector3 offset)
+        {
+            if (!bound && (!staged || motion != action)) SetAniShow(action == 2 ? 1 : action == 3 ? 3 : 0);
+            staged = true;
+            motion = action;
+            sampleTime = elapsed;
+            displacement = offset;
+            if (!bound && troopsRender) troopsRender.StageOffset = offset;
+            if (Unit)
+            {
+                Unit.motion = action;
+                Unit.progress = progress;
+                Unit.offset = offset;
+            }
+        }
+
+        internal void ClearPose()
+        {
+            if (!staged) return;
+            staged = false;
+            displacement = Vector3.zero;
+            if (troopsRender) troopsRender.StageOffset = Vector3.zero;
+            if (Unit) Unit.ResetPose();
+            SetAniShow(0);
+        }
+
+        void LateUpdate()
+        {
+            if (custom == null) return;
+            var camera = Camera.main;
+            if (!camera) return;
+            float grid = Scenario.Cur?.Map?.GridSize ?? 20;
+            int action = !staged && motion == 0 && Marching ? 1 : motion;
+            custom.Draw(camera, gameObject.layer, transform.position + displacement, transform.rotation, action,
+                staged ? sampleTime : Time.time - started, grid > 0 ? grid / 20 : 1, strength,
+                flashFalg ? Mathf.Lerp(flashFactor.x, flashFactor.y, curFactor / flashTime) : 1);
         }
 
         public Renderer[] flashRenderers;
@@ -168,6 +218,7 @@ namespace Sango.Render.Model
 
         public void UpdateTroop(Troop troop)
         {
+            if (custom != null) strength = 1 - Mathf.Pow(1 - Mathf.Clamp01(troop.troops / 20000f), 2);
             if (troopsRender != null)
             {
                 float p = Mathf.Clamp01((float)troop.troops / 20000f);
@@ -193,6 +244,12 @@ namespace Sango.Render.Model
 
         public void SetAniShow(int name, bool onlyRenderAni = false)
         {
+            if (custom != null)
+            {
+                motion = name == 0 ? 0 : name == 3 ? 3 : 2;
+                started = Time.time;
+                return;
+            }
             // Existing skill visualizers, construction and timelines still drive the original shell.
             if (bound && Unit && Unit.Owner == null)
             {

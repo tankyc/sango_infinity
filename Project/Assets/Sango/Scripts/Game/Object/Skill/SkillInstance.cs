@@ -178,6 +178,8 @@ namespace Sango.Core
         /// </summary>
         private SkillTimelineInstance timelineInstance;
 
+        internal void EndPerformance() => timelineInstance?.Reset();
+
         protected List<SkillEffect> effects;
         protected SkillVisualizer skillVisualizer;
         public int tempCriticalFactor;
@@ -345,6 +347,9 @@ namespace Sango.Core
 
         protected void InitTimeline()
         {
+            EndPerformance();
+            timelineInstance = null;
+            timeline = null;
             if (skill.timelineData != null)
             {
                 timeline = new SkillTimeline();
@@ -1154,7 +1159,7 @@ namespace Sango.Core
                     timelineInstance.Reset();
                 }
 
-                if (timelineInstance != null && master.Render.IsVisible())
+                if (timelineInstance != null && timeline.workshop == null && master.Render.IsVisible())
                 {
                     GameMedia.Instance.PlaySfx(skill.actionSound);
                 }
@@ -1166,6 +1171,7 @@ namespace Sango.Core
                 bool isComplete = timelineInstance.ProcessEvents(master, spellCell, time, action);
                 if (isComplete)
                 {
+                    EndPerformance();
                     master.Render.SetAniShow(0);
                     return true;
                 }
@@ -1385,8 +1391,12 @@ namespace Sango.Core
                         damage = damage * Troop.AssistAttackDamagePercent / 100;
 
                     Sango.Log.Info($"{troop.BelongForce?.Name}的[{troop.Name} - {troop.TroopType?.Name}] 使用<{this.Name}> 攻击 {beAtkTroop.BelongForce?.Name}的[{beAtkTroop.Name} - {beAtkTroop.TroopType?.Name}], 造成伤害:{damage}, 目标剩余兵力: {beAtkTroop.GetTroopsNum()}");
+                    BattleLearning.Before(troop,beAtkTroop,out var studyAttacker,out var studyDefender);
+                    var encounter = AIPlanningState.Contact(troop, beAtkTroop, out bool playerAttacks);
                     int targetTroopsBefore = beAtkTroop.troops;
                     beAtkTroop.ChangeTroops(-damage, this, 0);
+                    AIPlanningState.Damage(encounter, playerAttacks, targetTroopsBefore, beAtkTroop.troops);
+                    BattleLearning.Damage(studyAttacker,studyDefender,targetTroopsBefore,beAtkTroop.troops);
                     damagedTargetCount++;
 
                     // 统一战斗上下文：伤害已结算（无订阅者时不分配）

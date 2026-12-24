@@ -1,0 +1,37 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;color:#183239;background:#f2f5f3;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+header{display:flex;align-items:center;gap:16px;background:#132e33;color:#fff;padding:16px max(calc((100% - 1152px)/2),5%);font-size:18px}
+header small{color:#b5cbc7;font-size:13px}
+.seal{display:grid;place-items:center;background:#c06b3a;color:#fff7e4;border:1px solid #f8c8a4;font:700 23px/1.5 serif;width:36px;height:36px;border-radius:7px}
+#logout{margin-left:auto;background:transparent;color:white;border-color:#60817d}
+main{width:min(1152px,90%);margin:28px auto 60px}
+#login,section,article{border:1px solid #d9e3df;background:white;border-radius:14px;padding:23px;margin-top:20px}
+#login{max-width:480px;margin:12vh auto 0;padding:34px}
+#login input{display:block;width:100%;margin:8px 0 20px}
+input,select,button{font:inherit;font-size:14px;border:1px solid #c7d5d0;padding:8px 12px;border-radius:7px;background:#fff;color:inherit;max-width:100%}
+button{cursor:pointer;font-weight:600}
+button:hover{background:#ecf6f1}
+button:disabled{opacity:.5;cursor:default}
+.primary{background:#126859;color:white;border-color:#126859}
+.primary:hover{background:#0b5044}
+#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+article{display:grid;gap:6px;color:#52716d}
+article b{font-size:30px;line-height:1.3;font-variant-numeric:tabular-nums;color:#173f3d}
+article:first-child{background:#123f40;color:#d7efe5}
+article:first-child b{color:#fff}
+h1,h2{margin:0;font-size:26px;line-height:1.5}
+h2{font-size:19px}
+p,small,label{color:#59716e;font-size:14px}
+p{margin:6px 0 16px}
+#notice{color:#9c4822;font-weight:600}
+#notice:not(:empty){position:sticky;top:8px;background:#fff4db;border-radius:8px;padding:10px 14px;z-index:3}
+.bar,.actions{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.actions{justify-content:flex-start;margin-bottom:16px}
+.scroll{max-height:390px;overflow:auto;margin:12px 0}
+table{width:100%;text-align:left;border-collapse:collapse;white-space:nowrap;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:11px 14px;border-bottom:1px solid #e8eeed}
+th{position:sticky;top:0;background:#edf4f2;color:#536f6b}
+tr:hover{background:#f6faf8}
+#releaseState{font-size:13px;border-radius:20px;background:#e6f5ec;padding:5px 12px;color:#126859}
+@media(max-width:790px){#cards{grid-template-columns:repeat(2,1fr)}article,section{padding:14px}header{gap:8px}article b{font-size:23px}small{font-size:12px}}

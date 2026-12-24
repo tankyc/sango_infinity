@@ -19,7 +19,9 @@ namespace Sango.UI
             public int? parent, sibling, layer;
             public bool? active, raycast, interactable;
             public float[] min, max, pivot, pos, size, scale, rotation, rgba;
-            public string text, color, sprite, texture, click;
+            public string screenFit;
+            public float[] referenceSize;
+            public string text, color, sprite, texture, click, change;
             public string highlighted, pressed, disabled;
             public bool? sliced;
             public int? fontSize, alignment, order;
@@ -40,12 +42,29 @@ namespace Sango.UI
             public void CaptureTransform(RectTransform r)
             {
                 var p = r.anchoredPosition3D;
-                pos = new[] { p.x, p.y, p.z };
-                size = new[] { r.sizeDelta.x, r.sizeDelta.y };
-                min = new[] { r.anchorMin.x, r.anchorMin.y };
-                max = new[] { r.anchorMax.x, r.anchorMax.y };
-                pivot = new[] { r.pivot.x, r.pivot.y };
                 var s = r.localScale;
+                var lo = r.anchorMin;
+                var hi = r.anchorMax;
+                var dimensions = r.sizeDelta;
+                if (r.TryGetComponent<UIFullScreenFit>(out var fit) && fit.enabled && fit.FitMode != UIFullScreenFit.Mode.None)
+                {
+                    screenFit = fit.Key;
+                    referenceSize = new[] { fit.ReferenceSize.x, fit.ReferenceSize.y };
+                    if (fit.TryGetOriginalLayout(out var originalMin, out var originalMax,
+                        out var originalPosition, out var originalSize, out var originalScale))
+                    {
+                        lo = originalMin;
+                        hi = originalMax;
+                        p = new Vector3(originalPosition.x, originalPosition.y, p.z);
+                        dimensions = originalSize;
+                        s = originalScale;
+                    }
+                }
+                pos = new[] { p.x, p.y, p.z };
+                size = new[] { dimensions.x, dimensions.y };
+                min = new[] { lo.x, lo.y };
+                max = new[] { hi.x, hi.y };
+                pivot = new[] { r.pivot.x, r.pivot.y };
                 var q = r.localRotation;
                 scale = new[] { s.x, s.y, s.z };
                 rotation = new[] { q.x, q.y, q.z, q.w };
@@ -159,6 +178,16 @@ namespace Sango.UI
         // 解析和编辑共用属性规则。编辑时只校验本次修改的节点，无需将整个窗口序列化再读取。
         internal static void ValidateNodeProperties(Node n, int i, bool create, bool patch)
         {
+            if (n.screenFit != null && n.screenFit != "none" && n.screenFit != "height" &&
+                n.screenFit != "width" && n.screenFit != "cover")
+                throw Invalid($"节点 {i} 的 screenFit 只支持 none、height、width、cover");
+            if (n.referenceSize != null)
+            {
+                var v = n.referenceSize;
+                if (n.screenFit == null || n.screenFit == "none" || v.Length != 2 ||
+                    !(v[0] >= 1 && v[1] >= 1 && v[0] <= 1000000 && v[1] <= 1000000))
+                    throw Invalid($"节点 {i} 请开启全屏适配并设置有效的设计宽高（1 到 1000000）");
+            }
             if (n.HasOutline) ValidateOutline(n);
             if (n.name != null && (n.name.Length == 0 || n.name.Length > 256 || n.name.Contains("/")))
                 throw Invalid("节点名称不合法");
@@ -180,9 +209,13 @@ namespace Sango.UI
             if (n.layer < 0 || n.layer > 31 || n.sibling < 0 || n.fontSize < 0 || n.fontSize > 512 ||
                 n.alignment < 0 || n.alignment > 8 || n.order < short.MinValue || n.order > short.MaxValue)
                 throw Invalid($"节点 {i} 属性越界");
+            if (n.change != null && (!create || !IsLuaAction(n.change) ||
+                !JsonWidgetLibrary.TryGet(n.kind, out var item) || !CanChange(item.Fields)))
+                throw Invalid("变化动作仅支持自建窗口的输入框、开关、滑动条、滚动条和下拉框，请填写 lua:方法名");
             if (n.click != null && n.click != "close" &&
+                !(create && IsLuaAction(n.click) && (n.kind == "button" || !IsPrimitive(n.kind))) &&
                 !(n.click.StartsWith("open:", StringComparison.Ordinal) &&
-                  IsCustomWindow(n.click.Substring(5)))) throw Invalid("非法点击动作");
+                  IsCustomWindow(n.click.Substring(5)))) throw Invalid("非法点击动作，请填写 close、open:window_mod_名称 或自建窗口的 lua:方法名");
             CheckAsset(n.sprite);
             CheckAsset(n.texture);
             if (n.HasStates)
@@ -191,6 +224,23 @@ namespace Sango.UI
                 CheckAsset(n.pressed);
                 CheckAsset(n.disabled);
             }
+        }
+
+        internal static bool CanChange(WidgetFields fields) =>
+            (fields & WidgetFields.Interactable) != 0 &&
+            (fields & (WidgetFields.Input | WidgetFields.Toggle | WidgetFields.Value | WidgetFields.Choices)) != 0;
+
+        public static bool IsLuaAction(string value)
+        {
+            if (value == null || value.Length <= 4 || value.Length > 68 ||
+                !value.StartsWith("lua:", StringComparison.Ordinal)) return false;
+            for (int i = 4; i < value.Length; ++i)
+            {
+                char c = value[i];
+                if (c != '_' && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&
+                    !(i > 4 && c >= '0' && c <= '9')) return false;
+            }
+            return true;
         }
 
         internal static bool IsCustomWindow(string name) =>
@@ -250,6 +300,9 @@ namespace Sango.UI
                     case "pressed": bit = 1L << 38; n.pressed = ReadString(r); break;
                     case "disabled": bit = 1L << 39; n.disabled = ReadString(r); break;
                     case "sliced": bit = 1L << 40; n.sliced = ReadBool(r); break;
+                    case "change": bit = 1L << 41; n.change = ReadString(r); break;
+                    case "screenFit": bit = 1L << 42; n.screenFit = ReadString(r); break;
+                    case "referenceSize": bit = 1L << 43; n.referenceSize = Vector(r, 2); break;
                     default: throw Invalid($"第 {r.LineNumber} 行未知属性 {key}");
                 }
                 if ((seen & bit) != 0) throw Invalid("重复属性 " + key);
@@ -431,7 +484,7 @@ namespace Sango.UI
                         {
                             root.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
                             root.AddComponent<GraphicRaycaster>();
-                            root.AddComponent<UGUIWindow>();
+                            root.AddComponent<ModLuaWindow>();
                         }
                         AddControl(t.gameObject, n.kind);
                     }
@@ -443,6 +496,8 @@ namespace Sango.UI
                     SetProperties(transforms[i].gameObject, nodes[i], preview != null);
                 }
                 root.name = windowName;
+                if (mode == "create" && preview == null)
+                    root.GetComponent<ModLuaWindow>().Configure(windowName, nodes, transforms);
                 return root;
             }
             catch
@@ -618,6 +673,29 @@ namespace Sango.UI
             }
             if (n.interactable.HasValue) Require<Selectable>(go).interactable = n.interactable.Value;
             if (n.layout != null) n.layout.Apply(go, widget);
+            if (n.screenFit != null)
+            {
+                if (!(go.transform is RectTransform)) throw Invalid("全屏适配需要 RectTransform");
+                go.TryGetComponent<UIFullScreenFit>(out var fit);
+                if (n.screenFit == "none")
+                {
+                    if (fit) fit.Configure(UIFullScreenFit.Mode.None, fit.ReferenceSize);
+                }
+                else
+                {
+                    if ((go.TryGetComponent<AspectRatioFitter>(out var aspect) && aspect.enabled && aspect.aspectMode != AspectRatioFitter.AspectMode.None) ||
+                        (go.TryGetComponent<ContentSizeFitter>(out var content) && content.enabled &&
+                        (content.horizontalFit != ContentSizeFitter.FitMode.Unconstrained || content.verticalFit != ContentSizeFitter.FitMode.Unconstrained)))
+                        throw Invalid("该节点已有尺寸适配器，请在外层容器设置全屏适配");
+                    if (go.transform.parent && go.transform.parent.TryGetComponent<LayoutGroup>(out var group) && group.enabled &&
+                        go.TryGetComponent<LayoutElement>(out var element) && !element.ignoreLayout)
+                        throw Invalid("请先开启忽略父布局，再设置全屏适配");
+                    if (!fit) fit = go.AddComponent<UIFullScreenFit>();
+                    fit.Configure(n.screenFit == "height" ? UIFullScreenFit.Mode.Height :
+                        n.screenFit == "width" ? UIFullScreenFit.Mode.Width : UIFullScreenFit.Mode.Cover,
+                        n.referenceSize == null ? new Vector2(1920, 1080) : XY(n.referenceSize));
+                }
+            }
             if (n.HasOutline)
             {
                 if (widget && widget.control is Dropdown choices)
@@ -637,7 +715,8 @@ namespace Sango.UI
             {
                 Require<Button>(go);
                 if (!go.TryGetComponent<JsonWindowButton>(out var action)) action = go.AddComponent<JsonWindowButton>();
-                action.target = n.click == "close" ? null : n.click.Substring(5);
+                action.luaAction = IsLuaAction(n.click) ? n.click.Substring(4) : null;
+                action.target = n.click.StartsWith("open:", StringComparison.Ordinal) ? n.click.Substring(5) : null;
             }
         }
     }

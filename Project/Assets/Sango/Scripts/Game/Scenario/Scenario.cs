@@ -420,6 +420,7 @@ namespace Sango.Core
         /// <returns>移除的部队</returns>
         public Troop Remove(Troop troop)
         {
+            aiPlanning?.battles?.Removed(troop,false);
             if (troop != null && ScheduledEvents != null && ScheduledEvents.Count > 0 && troopsSet.Get(troop.Id) == troop)
             {
                 for (int i = 0; i < ScheduledEvents.Count; i++)
@@ -533,6 +534,8 @@ namespace Sango.Core
         }
 
         [JsonProperty] TurnProgress turnProgress;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public AIPlanningState aiPlanning;
 
         void CaptureTurnProgress()
         {
@@ -1356,6 +1359,22 @@ namespace Sango.Core
             Map.Load(this);
 
             GameEvent.OnScenarioPrepare?.Invoke(this);
+        }
+
+        // The map editor already owns the terrain and live grid. ItemStore and
+        // other JSON converters need this scenario only during deserialization.
+        internal void LoadForMapEditor()
+        {
+            var previous = Cur;
+            try
+            {
+                Cur = this;
+                IsAlive = false;
+                LoadCommonDataStage();
+                LoadScenarioDataStage();
+                InitLoadLists();
+            }
+            finally { Cur = previous; }
         }
 
         public void LoadContent(string path)
@@ -2424,6 +2443,7 @@ namespace Sango.Core
 
             RestoreTurnProgress();
 
+            FormationSync.Preload(this);
             GameEvent.OnScenarioStart?.Invoke(this);
 
             // 界面切换前后各打一条：若只有前一条没有后一条，说明 Open("window_game") 卡住或抛异常
@@ -2716,6 +2736,7 @@ namespace Sango.Core
             }
 
             HasTurnEnded = true;
+            aiPlanning?.EndTurn(this);
             GameEvent.OnTurnEnd?.Invoke(this);
             return true;
         }

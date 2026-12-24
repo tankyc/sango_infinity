@@ -1,4 +1,4 @@
-﻿using Sango.Core;
+using Sango.Core;
 using Sango.Tools;
 using System;
 using System.Threading;
@@ -63,7 +63,10 @@ namespace Sango.Render
         LayerMeshData lmdCache;
 
         internal int threadBeginLayer = 0;
-        bool threadLoadDone = false;
+        volatile bool threadLoadDone;
+        readonly object buildGate = new object();
+        MapData workerData;
+        bool[] usedLayers;
 
         static Color color_white = Color.white;
         static Color color_black = new Color(0, 0, 0, 0);
@@ -152,7 +155,10 @@ namespace Sango.Render
                     ApplyLayer(CurrentLayer);
                     return;
                 }
-                GameObject.Destroy(gameObject);
+                bool wasRegistered = inFrameUpdateList;
+                ReleaseMesh();
+                inFrameUpdateList = wasRegistered;
+                DestroyNode();
                 gameObject = null;
             }
 
@@ -176,68 +182,8 @@ namespace Sango.Render
             yIndexCache = new int[_vertex_y_max];
             diffyIndexCache = new bool[_vertex_y_max];
 
-            // 只为本块真正出现的图层建 Mesh/GameObject。
-            // CreateLayers 遇到本块没有该图层的顶点时会整块跳过，预先建好纯属浪费：
-            // 全图 6944 块 x 49 层 = 34 万个 Mesh/GameObject，实测每块平均只有 ~16 层非空。
-            // 注意：编辑器态下不能裁剪，见 ComputeUsedLayers 的说明。
-            bool[] usedLayer = ComputeUsedLayers(maxLayer);
-
-            for (int i = 0; i < maxLayer; ++i)
-            {
-                if (!usedLayer[i]) continue;
-
-                MapLayer.LayerData layerData = map.mapLayer.layerDatas[i];
-
-                mesh[i] = CreateMesh();
-
-                GameObject go = new GameObject("Layer - " + i);
-                go.transform.SetParent(gameObject.transform, false);
-                go.layer = noOutLineLayer ? MapLayers.MapNoOutLine : MapLayers.Map;
-
-                MeshFilter mf = go.AddComponent<MeshFilter>();
-                mf.sharedMesh = mesh[i];
-                MeshRenderer renderer = go.AddComponent<MeshRenderer>();
-                if (i < maxLayer - 1 && map.outLineShow)
-                {
-                    Material[] mats = new Material[1]
-                      {
-                        layerData.material
-                      };
-                    renderer.sharedMaterials = mats;
-                }
-                else
-                {
-                    renderer.sharedMaterial = layerData.material;
-                }
-                meshRenderer[i] = renderer;
-                renderer.enabled = false;
-            }
+            EnsureMeshes(maxLayer);
             threadBeginLayer = 0;
-        }
-
-        /// <summary>
-        /// 计算本块需要建网格的图层集合，按编辑器状态分开处理：
-        ///
-        /// · 编辑器态（<see cref="Tools.MapEditor.IsEditOn"/>）：返回**全部图层**。
-        ///   贴图/水面笔刷可以把顶点改成任意图层，而编辑后的刷新走的是
-        ///   <see cref="PrepareDatas"/>（needInit = false），它不会补建缺失的 Mesh/GameObject；
-        ///   一旦在这里裁剪，往"本块没用过的图层"上画就完全看不到效果。
-        ///   编辑器性能不敏感，保持全建即可。
-        ///
-        /// · 运行时：顶点数据不再变化，按本块实际用到的图层裁剪即可，省下大量空 Mesh/GameObject。
-        /// </summary>
-        /// <param name="maxLayer">地图当前图层数量</param>
-        /// <returns>下标为 true 的图层需要建 Mesh/GameObject</returns>
-        bool[] ComputeUsedLayers(int maxLayer)
-        {
-            bool[] used = new bool[maxLayer];
-            if (Tools.MapEditor.IsEditOn)
-            {
-                for (int i = 0; i < maxLayer; ++i)
-                    used[i] = true;
-                return used;
-            }
-            return ResolveUsedLayers(maxLayer);
         }
 
         /// <summary>
@@ -247,7 +193,9 @@ namespace Sango.Render
         /// </summary>
         bool[] ResolveUsedLayers(int maxLayer)
         {
-            bool[] used = new bool[maxLayer];
+            if (usedLayers == null || usedLayers.Length != maxLayer) usedLayers = new bool[maxLayer];
+            else Array.Clear(usedLayers, 0, maxLayer);
+            var used = usedLayers;
             MapData.VertexData[][] vm = map.mapData.vertexDatas;
             if (vm == null || vm.Length == 0) { used[0] = true; return used; }
 
@@ -289,22 +237,25 @@ namespace Sango.Render
         /// </summary>
         void EnsureMeshes(int maxLayer)
         {
-            // 与 Init 保持一致：编辑器态下补齐所有图层，运行时只补本块用到的图层
-            bool[] used = ComputeUsedLayers(maxLayer);
+            // 旧芯片回退路径按需建层，编辑新增图层和撤销也从同一入口补齐。
+            bool[] used = ResolveUsedLayers(maxLayer);
             for (int i = 0; i < maxLayer; ++i)
             {
-                if (!used[i] || mesh[i] != null)
-                    continue;
-
+                if (!used[i] || mesh[i] != null) continue;
                 mesh[i] = CreateMesh();
-
-                MeshRenderer r = meshRenderer != null ? meshRenderer[i] : null;
-                if (r != null)
+                MeshRenderer renderer = meshRenderer[i];
+                if (renderer == null)
                 {
-                    MeshFilter mf = r.GetComponent<MeshFilter>();
-                    if (mf != null)
-                        mf.sharedMesh = mesh[i];
+                    var go = new GameObject("Layer - " + i);
+                    go.transform.SetParent(gameObject.transform, false);
+                    go.layer = CurrentLayer;
+                    go.AddComponent<MeshFilter>().sharedMesh = mesh[i];
+                    renderer = go.AddComponent<MeshRenderer>();
+                    renderer.sharedMaterial = map.mapLayer.layerDatas[i].material;
+                    renderer.enabled = false;
+                    meshRenderer[i] = renderer;
                 }
+                else renderer.GetComponent<MeshFilter>().sharedMesh = mesh[i];
             }
         }
 
@@ -360,13 +311,25 @@ namespace Sango.Render
             inFrameUpdateList = false;
         }
 
+        void DestroyNode()
+        {
+            if (!gameObject) return;
+            if (Application.isPlaying) GameObject.Destroy(gameObject);
+            else GameObject.DestroyImmediate(gameObject);
+        }
+
         public override void Clear()
         {
-            // 请求后台分层构建协作式退出：清空后不应再把构建结果回写到已销毁的块上
+            // 先让当前分层计算退出，再把缓存和网格归还给其他块。
             threadCancelRequest = true;
-
-            if (gameObject != null)
-                GameObject.Destroy(gameObject);
+            lock (buildGate)
+            {
+                workerData = null;
+                threadLoadStart = threadLoadDone = editorRefreshPending = false;
+                lmdCache?.Clear();
+                lmdCache = null;
+            }
+            DestroyNode();
             if (mesh != null)
             {
                 for (int i = 0; i < mesh.Length; ++i)
@@ -383,6 +346,17 @@ namespace Sango.Render
             // LOD 重建标记不能跨生命周期残留：否则下一次 Init 的首轮构建会把"本来就没用到的层"
             // 也当成"降档临时清空的层"保留下来，白留一堆空 Renderer
             lodRebuild = false;
+        }
+
+        bool editorRefreshPending;
+
+        internal void RefreshEditedMesh()
+        {
+            editorRefreshPending = IsInThreadLoad();
+            if (editorRefreshPending || !IsValid()) return;
+            int count = map.mapLayer.layerDatas.Length;
+            if (mesh.Length == count) EnsureMeshes(count);
+            PrepareDatas(mesh.Length != count);
         }
 
         public void PrepareDatas(bool needInit = true)
@@ -417,18 +391,14 @@ namespace Sango.Render
         }
         void _PrepareDatas(object stateInfo)
         {
-            threadLoadDone = false;
-
-            // 协作式取消：Clear 会置位，构建线程在此自行退出，主线程不再读取其结果。
-            if (threadCancelRequest)
-                return;
-
-            CreateLayers(threadBeginLayer, lod);
-
-            if (threadCancelRequest)
-                return;
-
-            threadLoadDone = true;
+            lock (buildGate)
+            {
+                threadLoadDone = false;
+                if (threadCancelRequest) return;
+                try { CreateLayers(threadBeginLayer, lod); }
+                finally { workerData = null; }
+                if (!threadCancelRequest) threadLoadDone = true;
+            }
         }
 
         /// <summary>
@@ -536,7 +506,7 @@ namespace Sango.Render
             int lastIndex = meshRenderer.Length - 1;
             for (int i = 0; i < lastIndex; ++i)
             {
-                // ComputeUsedLayers 会裁掉"本块没有顶点"的图层，对应槽位是 null，跳过
+                // ResolveUsedLayers 会裁掉本块没有顶点的图层，对应槽位是 null，跳过
                 MeshRenderer r = meshRenderer[i];
                 if (r == null)
                     continue;
@@ -575,7 +545,17 @@ namespace Sango.Render
                 lmdCache.triangleCount = maxCount * 6;
             }
 
-            threadCancelRequest = false;    // 新一轮构建：复位上一次可能残留的取消请求
+            // 空层直接越过，最后一层应用后同帧结束。否则最后一层没有后续回调，块会永久处于加载中。
+            while (threadBeginLayer < mesh.Length && mesh[threadBeginLayer] == null) threadBeginLayer++;
+            threadLoadDone = false;
+            if (threadBeginLayer == mesh.Length)
+            {
+                threadLoadStart = false;
+                OnLoadDone();
+                return;
+            }
+            workerData = map.mapData.MeshSnapshot();
+            threadCancelRequest = false;
             threadLoadStart = true;
             ThreadPool.QueueUserWorkItem(new WaitCallback(_PrepareDatas));
         }
@@ -603,6 +583,7 @@ namespace Sango.Render
                 return;
 
             lodRebuild = true;
+            if (MapEditor.IsEditOn) EnsureMeshes(mesh.Length);
             threadBeginLayer = 0;
             AsyncPrepareDatas();
         }
@@ -682,15 +663,15 @@ namespace Sango.Render
             for (int i = 0; i < mesh.Length; ++i)
             {
                 MeshRenderer r = meshRenderer[i];
-                if (r != null && r.enabled != shouldRender)
+                if (r != null && r.enabled != (shouldRender && mesh[i] != null))
                 {
-                    r.enabled = shouldRender;
+                    r.enabled = shouldRender && mesh[i] != null;
                 }
             }
 
+            // Clear 将对象放回全局池，当前块必须同时放弃引用，防止并发写同一缓存。
             lmdCache.Clear();
-            if (!MapEditor.IsEditOn)
-                lmdCache = null;
+            lmdCache = null;
 
             // 本轮重建（可能是 LOD 切换引起的）结束，后续再出现空层就按首次构建处理
             lodRebuild = false;
@@ -726,7 +707,19 @@ namespace Sango.Render
             }
             else
             {
-                if (!MapEditor.IsEditOn)
+                if (MapEditor.IsEditOn)
+                {
+                    if (meshCollider[layer] != null)
+                    {
+                        meshCollider[layer].sharedMesh = null;
+                        meshCollider[layer].enabled = false;
+                    }
+                    r.enabled = false;
+                    r.GetComponent<MeshFilter>().sharedMesh = null;
+                    RecycleMesh(mesh[layer]);
+                    mesh[layer] = null;
+                }
+                else
                 {
                     if (lodRebuild)
                     {
@@ -772,24 +765,23 @@ namespace Sango.Render
             {
                 lmdCache.colorCache.Add(color_black);
             }
-            lmdCache.uvCache.Add(map.mapData.VertexUV(x, y));
-
+            var data = workerData ?? map.mapData;
+            lmdCache.uvCache.Add(data.VertexUV(x, y));
             if (layerIsWater)
             {
-                lmdCache.vertexCache.Add(map.mapData.VertexWaterPosition(vtex, x, y) - position);
+                lmdCache.vertexCache.Add(data.VertexWaterPosition(vtex, x, y) - position);
                 lmdCache.normalCache.Add(Vector3.up);
-
             }
             else
             {
-                lmdCache.vertexCache.Add(map.mapData.VertexPosition(vtex.height, x, y) - position);
-                lmdCache.normalCache.Add(map.mapData.VertexNormal(vtex, x, y));
+                lmdCache.vertexCache.Add(data.VertexPosition(vtex.height, x, y) - position);
+                lmdCache.normalCache.Add(data.VertexNormal(vtex, x, y));
             }
         }
 
         public void CreateLayers(int layer, int lod)
         {
-            if (mesh[layer] == null) return;
+            if (ReferenceEquals(mesh[layer], null)) return;
 
             byte bLayer = (byte)layer;
             int x_end = startCoords.x + quadBounds.x;
@@ -803,7 +795,7 @@ namespace Sango.Render
             Array.Clear(yIndexCache, 0, yIndexCache.Length);
             int lodL = 1 << lod;
             lmdCache.Reset();
-            MapData.VertexData[][] vertexMap = map.mapData.vertexDatas;
+            MapData.VertexData[][] vertexMap = (workerData ?? map.mapData).vertexDatas;
             int maxIndex = 0;
 
             for (int x = startCoords.x; x < x_end; x += lodL)
@@ -918,11 +910,9 @@ namespace Sango.Render
 
         public override void Update()
         {
-            if (Tools.MapEditor.IsEditOn)
-            {
-                _visible = true;
-                _visibleChanged = true;
-            }
+            // MapModels.Update 已根据当前相机范围设置 visible。离开视野的块交由 MapTerrain 回收。
+            if (editorRefreshPending && !IsInThreadLoad())
+                RefreshEditedMesh();
 
             if (_visibleChanged)
             {
@@ -937,9 +927,9 @@ namespace Sango.Render
                     for (int i = 0; i < meshRenderer.Length; ++i)
                     {
                         MeshRenderer r = meshRenderer[i];
-                        if (r != null && r.enabled != shouldRender)
+                        if (r != null && r.enabled != (shouldRender && mesh[i] != null))
                         {
-                            r.enabled = shouldRender;
+                            r.enabled = shouldRender && mesh[i] != null;
                         }
                     }
                 }
@@ -955,23 +945,11 @@ namespace Sango.Render
             }
 
             if (!threadLoadStart) return;
-            if (true == threadLoadDone)
+            if (threadLoadDone)
             {
-                if (threadBeginLayer < mesh.Length)
-                {
-
-                    OnAsyncPrepareDatasDone(threadBeginLayer, lmdCache);
-                    threadBeginLayer++;
-                    threadLoadDone = false;
-                    if (threadBeginLayer < mesh.Length)
-                        AsyncPrepareDatas();
-                }
-                else
-                {
-                    threadLoadDone = false;
-                    threadLoadStart = false;
-                    OnLoadDone();
-                }
+                OnAsyncPrepareDatasDone(threadBeginLayer, lmdCache);
+                threadBeginLayer++;
+                AsyncPrepareDatas();
             }
         }
 

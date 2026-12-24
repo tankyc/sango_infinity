@@ -18,6 +18,9 @@ namespace Sango.Render
         //public Dictionary<int, IMapManageObject> staticObjectMap = new Dictionary<int, IMapManageObject>();
         public Sango.Tools.QuadTree2D<IMapManageObject> staticObjectsQuadTree;
         private Tools.Rect curViewRect = new Tools.Rect();
+        bool editorViewValid;
+        internal int EditorCullPasses { get; private set; }
+        internal void InvalidateEditorView() => editorViewValid = false;
 
         /// <summary>
         /// 内政地的 objType。与 ModelBrush.objectTypeTitle 的下标一致：
@@ -26,6 +29,8 @@ namespace Sango.Render
         public const int ObjTypeInterior = 4;
 
         internal readonly PoisonSpringBubbles poisonSprings = new PoisonSpringBubbles();
+        internal MapEffects effects;
+        internal MapEffectDocument effectEdits;
 
         /// <summary>
         /// 植被的 objType。与 ModelBrush.objectTypeTitle 的下标一致：
@@ -714,6 +719,8 @@ namespace Sango.Render
                 if (isPlant && TryGetDefaultPlantWind(instanceData.modelId, out PlantWindConfig windCfg))
                     ApplyPlantWindToPropertyBlock(instanceData._mpb, windCfg);
                 modelInstanceDatas[i] = instanceData;
+                // 编辑器的可选物件由 MapObject 按可见性加载，不预载整套实例网格和四季材质。
+                if (MapEditor.IsEditOn) continue;
                 if (config == null || string.IsNullOrEmpty(config.model)) continue;
 
                 GameObject obj = ObjectLoader.LoadObject<GameObject>(config.model);
@@ -742,11 +749,6 @@ namespace Sango.Render
         {
             base.Clear();
             ClearAllModels();
-            foreach (IMapManageObject o in dynamicObjects)
-            {
-                o.visible = false;
-            }
-            dynamicObjects.Clear();
         }
 
         /// <summary>
@@ -782,6 +784,7 @@ namespace Sango.Render
             obj.isStatic = false;
             obj.isAdded = true;
             dynamicObjects.Add(obj);
+            InvalidateEditorView();
             // 相机已拉远时新入册的建筑要直接沿用当前层档位（MapRenderLod 只在翻转时切一次）
             ApplyNoOutLineLayer(obj);
             obj.visible = renderEnabled && obj.Overlaps(curViewRect);
@@ -964,6 +967,10 @@ namespace Sango.Render
 
         public void ClearAllModels()
         {
+            effectEdits = null;
+            InvalidateEditorView();
+            effects?.Dispose();
+            effects = null;
             poisonSprings.Clear();
             foreach (IMapManageObject o in staticObjects)
             {
@@ -974,6 +981,22 @@ namespace Sango.Render
             // 换图/关图时会长时间卡死。
             staticObjectsQuadTree.Clear();
             staticObjects.Clear();
+            if (MapEditor.IsEditOn)
+            {
+                // Destroy is deferred until end of frame. Otherwise OnDisable on every
+                // old placement calls Remove on the newly loaded document's list.
+                foreach (var obj in dynamicObjects)
+                {
+                    if (obj is UnityEngine.Object component && !component) continue;
+                    if (obj != null) obj.isAdded = false;
+                    // MapRender.Clear destroys mapRoot next. Do not put the editor's
+                    // collider/layer overrides into the shared gameplay model pool.
+                    if (obj is MapObject item && item.canSave && !item.instanceFlag && item.manager == map &&
+                        item.loadedModel && MapRender.modelRoot && item.transform.parent == MapRender.modelRoot &&
+                        item.loadedModel.transform.parent == item.transform)
+                        PoolManager.ReleaseOnDestroy(item.loadedModel);
+                }
+            }
             dynamicObjects.Clear();
 
             assetInstanceDatas.Clear();
@@ -982,53 +1005,40 @@ namespace Sango.Render
             ClearPlants();
         }
 
-        internal override void OnSave(BinaryWriter writer)
-        {
-            List<IMapManageObject> validList = dynamicObjects.FindAll(x => x.canSave && (x.objId > 0 || x.objType > 0 || x.modelId > 0));
-            writer.Write(validList.Count);
-            for (int i = 0; i < validList.Count; ++i)
-            {
-                IMapManageObject obj = validList[i];
-                writer.Write(obj.objId);
-                writer.Write(obj.objType);
-                writer.Write(obj.bindId);
-                writer.Write(obj.modelId);
-                writer.Write(obj.position.x);
-                writer.Write(obj.position.y);
-                writer.Write(obj.position.z);
-                writer.Write(obj.rotation.x);
-                writer.Write(obj.rotation.y);
-                writer.Write(obj.rotation.z);
-                writer.Write(obj.scale.x);
-                writer.Write(obj.scale.y);
-                writer.Write(obj.scale.z);
-            }
-        }
+        static bool ShouldSave(IMapManageObject item) =>
+            item.canSave && (item.objId > 0 || item.objType > 0 || item.modelId > 0);
+
+        internal override void OnSave(BinaryWriter writer) => OnSaveScale(writer, 1);
 
         internal override void OnSaveScale(BinaryWriter writer, int scale)
         {
-            List<IMapManageObject> validList = dynamicObjects.FindAll(x => x.canSave && (x.objId > 0 || x.objType > 0 || x.modelId > 0));
-            writer.Write(validList.Count);
-            for (int i = 0; i < validList.Count; ++i)
+            // Two passes avoid allocating a second list of every placed object. Read
+            // each transform property once, and only scale horizontal coordinates.
+            int count = 0;
+            foreach (var item in dynamicObjects)
+                if (ShouldSave(item)) count++;
+            writer.Write(count);
+            foreach (var item in dynamicObjects)
             {
-                IMapManageObject obj = validList[i];
-                writer.Write(obj.objId);
-                writer.Write(obj.objType);
-                writer.Write(obj.bindId);
-                writer.Write(obj.modelId);
-                writer.Write(obj.position.x * scale);
-                writer.Write(obj.position.y);
-                writer.Write(obj.position.z * scale);
-                writer.Write(obj.rotation.x * scale);
-                writer.Write(obj.rotation.y);
-                writer.Write(obj.rotation.z * scale);
-                writer.Write(obj.scale.x);
-                writer.Write(obj.scale.y);
-                writer.Write(obj.scale.z);
+                if (!ShouldSave(item)) continue;
+                writer.Write(item.objId);
+                writer.Write(item.objType);
+                writer.Write(item.bindId);
+                writer.Write(item.modelId);
+                var position = item.position;
+                var rotation = item.rotation;
+                var size = item.scale;
+                writer.Write(position.x * scale);
+                writer.Write(position.y);
+                writer.Write(position.z * scale);
+                writer.Write(rotation.x);
+                writer.Write(rotation.y);
+                writer.Write(rotation.z);
+                writer.Write(size.x);
+                writer.Write(size.y);
+                writer.Write(size.z);
             }
         }
-
-
 
         internal override void OnLoad(int versionCode, BinaryReader reader)
         {
@@ -1056,6 +1066,9 @@ namespace Sango.Render
             // 全部记录读完后收尾：收缩植被数组，并在首次绘制前一次性构建分桶索引
             TrimPlants();
             BuildPlantBuckets();
+            effects?.Dispose();
+            effectEdits = null;
+            effects = MapEffects.Load(map);
         }
 
         public override void UpdateRender()
@@ -1099,6 +1112,12 @@ namespace Sango.Render
             if (!renderEnabled)
                 return;
 
+            // Editor placements are dynamic so that gizmos can select them. While
+            // painting a stationary view, avoid fetching every Transform every frame.
+            var editor = MapEditor.Active;
+            bool cache = editor && editor.map == map && editor.CanReuseModelView;
+            bool reuse = cache && editorViewValid && curViewRect.Equals(rect);
+            editorViewValid = cache;
             curViewRect = rect;
 
             int lastCount = mapManageObjectsCount[manageLastIndex];
@@ -1130,18 +1149,24 @@ namespace Sango.Render
                 }
             }
 
+            var view = map?.mapCamera;
+            bool showEffects = effects != null && view != null &&
+                effects.Begin(view.camera, map.IsTopView, MapRenderLod.IsFar, Application.isMobilePlatform, Time.time);
             for (int i = 0; i < newCount; i++)
             {
                 newList[i].visible = true;
+                if (showEffects && newList[i] is MapObject obj && obj.effectBuilding != null && obj.visible)
+                    effects.Building(obj.effectBuilding, obj.position, obj.hasFacilityMotion);
             }
             manageLastIndex = newIndex;
 
-            for (int i = 0; i < dynamicObjects.Count; i++)
+            if (!reuse)
             {
-                IMapManageObject dynamicObj = dynamicObjects[i];
-                if (dynamicObj != null)
+                if (cache) EditorCullPasses++;
+                for (int i = 0; i < dynamicObjects.Count; i++)
                 {
-                    dynamicObj.visible = dynamicObj.Overlaps(rect);
+                    IMapManageObject dynamicObj = dynamicObjects[i];
+                    if (dynamicObj != null) dynamicObj.visible = dynamicObj.Overlaps(rect);
                 }
             }
 
@@ -1159,6 +1184,7 @@ namespace Sango.Render
             }
 
             DrawPlants(rect);
+            if (showEffects) effects.Draw(view.look_position);
             if (!MapRenderLod.IsFar)
                 poisonSprings.Draw(rect, map?.mapCamera?.camera);
 
@@ -1348,6 +1374,7 @@ namespace Sango.Render
 
         public override void UpdateImmediate()
         {
+            InvalidateEditorView();
             foreach (IMapManageObject obj in staticObjects)
             {
                 obj.EditorShow(true);

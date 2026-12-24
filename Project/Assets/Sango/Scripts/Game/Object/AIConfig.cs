@@ -34,6 +34,11 @@ namespace Sango.Core
     {
         static AIConfig instance;
 
+        public string aiPlanningMode = "Adaptive";
+        public bool useTeamDeployment = true;
+        public bool useTeamLookahead = true;
+        public List<TroopTeam> aiFormationTemplates = new List<TroopTeam>();
+
         /// <summary>
         /// 全局配置实例（首次访问时自动加载）。
         /// </summary>

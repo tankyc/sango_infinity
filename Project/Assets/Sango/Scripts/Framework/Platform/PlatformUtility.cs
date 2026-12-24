@@ -46,7 +46,7 @@ namespace Sango
             return "win";
 #elif UNITY_ANDROID
             return "android";
-#elif UNITY_IPHONE
+#elif UNITY_IOS || UNITY_IPHONE
             return "ios";
 #elif UNITY_WEBGL
             return "webgl";

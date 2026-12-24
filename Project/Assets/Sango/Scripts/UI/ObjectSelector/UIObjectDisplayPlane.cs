@@ -43,6 +43,81 @@ namespace Sango.UI
         bool isMouseOver = false;
         public UISortButton sortBySelectItem;
 
+        float touchRowHeight, initialHorizontal;
+        int initialRow, touchId, scrollAxis;
+        Vector2 touchOrigin;
+        internal bool TouchScrolling => touchRowHeight > 0;
+
+        // 只在剧本编辑器首次 Init 前调整池大小，保持原表格的高度和复用方式。
+        internal void EnableTouchScrolling()
+        {
+            if (TouchScrolling || uIObjectListItems.Length < 4) return;
+            int count = uIObjectListItems.Length / 2;
+            touchRowHeight = ((RectTransform)uIObjectListItems[0].transform).rect.height * 2;
+            for (int i = count; i < uIObjectListItems.Length; ++i)
+                uIObjectListItems[i].gameObject.SetActive(false);
+            Array.Resize(ref uIObjectListItems, count);
+            foreach (var row in uIObjectListItems)
+            {
+                SetHeight(row.transform, touchRowHeight);
+                SetHeight(row.selectItem.transform, touchRowHeight - 1);
+                SetHeight(row.idItem.transform, touchRowHeight - 1);
+                SetHeight(row.textItem.transform, touchRowHeight - 1);
+                SetHeight(row.contentRect.parent, touchRowHeight - 1);
+                SetHeight(row.contentRect, touchRowHeight - 1);
+                for (int i = 0; i < row.contentRect.childCount; ++i)
+                    SetHeight(row.contentRect.GetChild(i), touchRowHeight - 1);
+                row.contentRect.anchoredPosition = new Vector2(row.contentRect.anchoredPosition.x, -(touchRowHeight - 1) * .5f);
+                var events = row.GetComponent<EventTrigger>().triggers;
+                var press = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
+                press.callback.AddListener(BeginScroll);
+                events.Add(press);
+                var drag = new EventTrigger.Entry { eventID = EventTriggerType.Drag };
+                drag.callback.AddListener(ScrollRow);
+                events.Add(drag);
+            }
+            if (itemCount > 0)
+            {
+                itemCount = count - (scrollbar_h.gameObject.activeSelf ? 1 : 0);
+                uIObjectListItems[count - 1].gameObject.SetActive(itemCount == count);
+                RefreshRows();
+            }
+        }
+
+        static void SetHeight(Transform target, float height) =>
+            ((RectTransform)target).SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+
+        void BeginScroll(BaseEventData data)
+        {
+            if (!(data is PointerEventData e)) return;
+            touchId = e.pointerId;
+            scrollAxis = 0;
+            initialRow = startIndex;
+            initialHorizontal = scrollbar_h.value;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(maskRect, e.position, e.pressEventCamera, out touchOrigin);
+        }
+
+        void ScrollRow(BaseEventData data)
+        {
+            if (!(data is PointerEventData e)) return;
+            e.eligibleForClick = false;
+            if (e.pointerId != touchId || Objects == null ||
+                !RectTransformUtility.ScreenPointToLocalPointInRectangle(maskRect, e.position, e.pressEventCamera, out var local)) return;
+            var delta = local - touchOrigin;
+            float overflow = itemWidth - maskRect.rect.width;
+            if (scrollAxis == 0)
+                scrollAxis = overflow > 0 && Mathf.Abs(delta.x) > Mathf.Abs(delta.y) ? 1 : 2;
+            if (scrollAxis == 1)
+            {
+                if (overflow > 0) scrollbar_h.value = Mathf.Clamp01(initialHorizontal - delta.x / overflow);
+                return;
+            }
+            int index = Mathf.Clamp(initialRow + Mathf.RoundToInt(delta.y / touchRowHeight), 0, Mathf.Max(0, Objects.Count - itemCount));
+            if (index == startIndex) return;
+            startIndex = index;
+            RefreshKeepScrollPosition();
+        }
+
         protected void Awake()
         {
             uIObjectListItemsRect = new RectTransform[uIObjectListItems.Length];
@@ -680,6 +755,7 @@ namespace Sango.UI
             if (OnMultiSelectCall == null)
                 return;
             item.SetPressd(false);
+            if (TouchScrolling) return;
             Call();
             if (Input.GetMouseButtonUp(1))
                 return;
@@ -698,6 +774,7 @@ namespace Sango.UI
 
         public void OnDragPersonListSelected(UIObjectListItem item)
         {
+            if (TouchScrolling) return;
             if (OnMultiSelectCall == null)
                 return;
 

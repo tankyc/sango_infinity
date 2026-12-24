@@ -1,391 +1,172 @@
 using Sango.Render;
 using Sango.Tools.UndoRedo;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace Sango.Tools
 {
-    /// <summary>
-    /// 地图标记笔刷
-    /// 支持创建、选中、移动和删除地图标记
-    /// </summary>
-    public class MapLabelBrush : BrushBase
+    public sealed class MapLabelBrush : BrushBase
     {
-        /// <summary>
-        /// 标记类型枚举
-        /// </summary>
-        public enum LabelType
+        static readonly string[] Names = { "蓝", "红", "绿", "黄" };
+        static readonly Color32[] Colors =
         {
-            /// <summary>
-            /// 蓝色标记
-            /// </summary>
-            Blue,
-            /// <summary>
-            /// 红色标记
-            /// </summary>
-            Red,
-            /// <summary>
-            /// 绿色标记
-            /// </summary>
-            Green,
-            /// <summary>
-            /// 黄色标记
-            /// </summary>
-            Yellow
-        }
-
-        /// <summary>
-        /// 地图标记编辑命令
-        /// </summary>
-        public class MapLabelEditCommand : IUndoableCommand
-        {
-            private MapEditor editor;
-            private MapLabel label;
-            private ActionType actionType;
-            private string actionName;
-
-            public enum ActionType
-            {
-                Create,
-                Delete
-            }
-
-            public MapLabelEditCommand(MapEditor editor, MapLabel label, ActionType actionType, string actionName)
-            {
-                this.editor = editor;
-                this.label = label;
-                this.actionType = actionType;
-                this.actionName = actionName;
-            }
-
-            public string Description
-            {
-                get { return actionName; }
-            }
-
-            public void Execute()
-            {
-                if (actionType == ActionType.Create)
-                {
-                    editor.map.mapLabelSet.AddLabel(label.labelText, label.position, label.textColor, label.fontSize);
-                }
-                else if (actionType == ActionType.Delete)
-                {
-                    editor.map.mapLabelSet.RemoveLabel(label);
-                }
-            }
-
-            public void Undo()
-            {
-                if (actionType == ActionType.Create)
-                {
-                    editor.map.mapLabelSet.RemoveLabel(label);
-                }
-                else if (actionType == ActionType.Delete)
-                {
-                    editor.map.mapLabelSet.AddLabel(label.labelText, label.position, label.textColor, label.fontSize);
-                }
-            }
-
-            public void Redo()
-            {
-                Execute();
-            }
-
-            public void Destroy()
-            {
-                // 清理资源
-            }
-        }
-
-        /// <summary>
-        /// 当前标记类型
-        /// </summary>
-        private LabelType currentLabelType = LabelType.Blue;
-        
-        /// <summary>
-        /// 标记文本内容
-        /// </summary>
-        private string labelText = "标记";
-        
-        /// <summary>
-        /// 字号大小
-        /// </summary>
-        private int fontSize = 24;
-        
-        /// <summary>
-        /// 预览标记对象
-        /// </summary>
-        private MapLabel previewLabel = null;
-        
-        /// <summary>
-        /// 当前选中的标记
-        /// </summary>
-        private MapLabel selectedLabel = null;
-        
-        /// <summary>
-        /// 是否贴合格子中心
-        /// </summary>
-        private bool anchorByGrid = true;
-
-        /// <summary>
-        /// 标记类型名称数组
-        /// </summary>
-        private string[] labelTypeNames = { "蓝色", "红色", "绿色", "黄色" };
-        
-        /// <summary>
-        /// 标记颜色数组
-        /// </summary>
-        private Color32[] labelColors = 
-        {
-            new Color32(0, 122, 255, 255), // 蓝色
-            new Color32(255, 0, 0, 255),     // 红色
-            new Color32(0, 255, 0, 255),     // 绿色
-            new Color32(255, 255, 0, 255)    // 黄色
+            new Color32(0, 122, 255, 255), new Color32(255, 0, 0, 255),
+            new Color32(0, 255, 0, 255), new Color32(255, 255, 0, 255)
         };
+        int color, size = 24;
+        bool snap = true, placing;
+        string text = "标记";
+        MapLabel selected, preview;
 
-        public MapLabelBrush(MapEditor e) : base(e)
+        public MapLabelBrush(MapEditor editor) : base(editor) { }
+
+        public override void OnGUI()
         {
+            MapEditor.DrawSection("标记内容");
+            string lastText = text;
+            int lastColor = color, lastSize = size;
+            text = GUILayout.TextField(text, 80);
+            color = GUILayout.SelectionGrid(color, Names, 4);
+            GUILayout.Label($"字号   {size}");
+            size = Mathf.RoundToInt(GUILayout.HorizontalSlider(size, 12, 48));
+            snap = GUILayout.Toggle(snap, "贴合格子中心");
+            if (preview && (text != lastText || color != lastColor || size != lastSize))
+                preview.UpdateLabel(text, Colors[color], size);
+            if (selected && selected.isAdded)
+            {
+                GUILayout.Label("已选中  " + selected.labelText + "    点按目的地移动");
+                if (GUILayout.Button("删除选中标记")) DeleteSelection();
+            }
+            else if (GUILayout.Button(placing ? "停止放置" : "放置新标记"))
+            {
+                if (placing) Clear();
+                else BeginPlacement();
+            }
+            GUILayout.Label(placing ? "点按地图放置，开启连续放置可重复使用。" : "点按已有标记选择，点按其他位置移动。");
         }
 
-        public override void OnBrushTypeChange()
+        void BeginPlacement()
         {
-        }
-
-        public override void OnSeasonChanged(int curSeason)
-        {
+            if (string.IsNullOrWhiteSpace(text)) { editor.autoSave.ShowSaveNotification("请输入标记文字"); return; }
+            Clear();
+            placing = true;
+            if (!MapEditor.TouchMode)
+            {
+                preview = new GameObject("Label preview").AddComponent<MapLabel>();
+                preview.Initialize(editor.map, text, Vector3.zero, Colors[color], size);
+                preview.visible = true;
+            }
         }
 
         public override void Clear()
         {
-            ClearPreviewLabel();
-            selectedLabel = null;
+            placing = false;
+            selected = null;
+            if (preview) preview.Destroy();
+            preview = null;
         }
 
-        public override void Modify(Vector3 center, MapEditor editor)
+        internal void CancelSelection() => selected = null;
+
+        Vector3 Target(Vector3 point)
         {
-            Color32 color = labelColors[(int)currentLabelType];
-
-            MapLabel label = editor.map.mapLabelSet.AddLabel(labelText, previewLabel.position, color, fontSize);
-
-            // 创建添加标注命令并执行
-            MapLabelEditCommand command = new MapLabelEditCommand(editor, label, MapLabelEditCommand.ActionType.Create, "添加地图标记");
-            editor.undoRedoManager.AddCommand(command);
-
-            if (!Input.GetKey(KeyCode.LeftShift))
+            if (snap)
             {
-                ClearPreviewLabel();
+                var coord = editor.map.PositionToCoords(point);
+                point = editor.map.CoordsToPosition(coord.x, coord.y);
             }
-        }
-
-        public override void OnGUI()
-        {
-            GUILayout.Label("地图标记设置");
-            GUILayout.Label("操作提示：按空格键创建标注，选中后按Delete删除");
-            GUILayout.Space(10);
-
-            // 标记类型选择
-            GUILayout.Label("标记类型:");
-            int typeIndex = GUILayout.SelectionGrid((int)currentLabelType, labelTypeNames, 2);
-            if (typeIndex != (int)currentLabelType)
-            {
-                currentLabelType = (LabelType)typeIndex;
-                UpdatePreviewLabel();
-            }
-            GUILayout.Space(10);
-
-            // 标记文本输入
-            GUILayout.Label("标记文本:");
-            string newText = GUILayout.TextField(labelText, GUILayout.Width(200));
-            if (newText != labelText)
-            {
-                labelText = newText;
-                UpdatePreviewLabel();
-            }
-            GUILayout.Space(10);
-
-            // 字号大小设置
-            GUILayout.Label("字号大小:");
-            int newFontSize = (int)GUILayout.HorizontalSlider(fontSize, 12, 48, GUILayout.Width(200));
-            if (newFontSize != fontSize)
-            {
-                fontSize = newFontSize;
-                UpdatePreviewLabel();
-            }
-            GUILayout.Label(fontSize.ToString(), GUILayout.Width(40));
-            GUILayout.Space(10);
-
-            // 贴合格子中心选项
-            anchorByGrid = GUILayout.Toggle(anchorByGrid, "贴合格子中心");
-        }
-
-        public override void OnEnter()
-        {
-        }
-
-        public override void DrawGizmos(Vector3 center)
-        {
-            if (previewLabel == null)
-            {
-                CreatePreviewLabel();
-            }
-
-            Vector3 pos = center;
-            if (anchorByGrid)
-            {
-                Sango.Hexagon.Hex hex = editor.map.mapGrid.hexWorld.PositionToHex(center);
-                Sango.Hexagon.Coord offset = Sango.Hexagon.Coord.OffsetFromCube(hex);
-                pos = editor.map.mapGrid.hexWorld.CoordsToPosition(offset.col, offset.row);
-                pos.y = editor.map.mapGrid.GetGridHeight(offset.col, offset.row) + 5f; // 稍微抬高一点，确保在地形上方
-            }
-
-            if (previewLabel != null)
-            {
-                previewLabel.position = pos;
-            }
-        }
-
-        private void CreatePreviewLabel()
-        {
-            if (previewLabel == null)
-            {
-                GameObject labelObj = new GameObject("PreviewMapLabel");
-                labelObj.transform.SetParent(null);
-                labelObj.SetActive(true);
-
-                MapLabel label = labelObj.AddComponent<MapLabel>();
-                Color32 color = labelColors[(int)currentLabelType];
-                label.Initialize(editor.map, labelText, Vector3.zero, color, fontSize);
-                label.visible = true;
-
-                previewLabel = label;
-            }
-        }
-
-        private void UpdatePreviewLabel()
-        {
-            if (previewLabel != null)
-            {
-                Color32 color = labelColors[(int)currentLabelType];
-                previewLabel.UpdateLabel(labelText, color, fontSize);
-            }
-        }
-
-        private void ClearPreviewLabel()
-        {
-            if (previewLabel != null)
-            {
-                previewLabel.Destroy();
-                previewLabel = null;
-            }
+            point.y += 5;
+            return point;
         }
 
         public override void Update()
         {
-            if (previewLabel == null && selectedLabel == null && Input.GetKeyDown(KeyCode.Space))
-            {
-                CreatePreviewLabel();
-            }
-
-            if (selectedLabel != null)
-            {
-                if (Input.GetKeyDown(KeyCode.Delete))
-                {
-                    editor.map.mapLabelSet.RemoveLabel(selectedLabel);
-                    Sango.Log.Info($"删除标记: {selectedLabel.labelText}");
-                    selectedLabel = null;
-                    return;
-                }
-
-                Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
-                RaycastHit hit;
-                if (Physics.Raycast(ray, out hit, editor.map.showLimitLength + 2000, editor.rayCastLayer))
-                {
-                    Vector3 pos = hit.point;
-                    if (anchorByGrid)
-                    {
-                        Sango.Hexagon.Hex hex = editor.map.mapGrid.hexWorld.PositionToHex(hit.point);
-                        Sango.Hexagon.Coord offset = Sango.Hexagon.Coord.OffsetFromCube(hex);
-                        pos = editor.map.mapGrid.hexWorld.CoordsToPosition(offset.col, offset.row);
-                        pos.y = editor.map.mapGrid.GetGridHeight(offset.col, offset.row) + 5f;
-                    }
-                    selectedLabel.position = pos;
-                    if (Input.GetMouseButtonDown(0) && !IsPointerOverUI())
-                    {
-                        selectedLabel = null;
-                        return;
-                    }
-                }
-            }
-
-            if (previewLabel == null && selectedLabel == null)
-            {
-                if (Input.GetMouseButtonDown(0) && !IsPointerOverUI())
-                {
-                    Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
-                    RaycastHit hit;
-                    if (Physics.Raycast(ray, out hit, editor.map.showLimitLength + 2000, editor.rayCastLayer))
-                    {
-                        MapLabel hitLabel = editor.map.mapLabelSet.FindLabelAtPosition(hit.point, 10f);
-                        if (hitLabel != null)
-                        {
-                            selectedLabel = hitLabel;
-                            Sango.Log.Info($"选中标记: {hitLabel.labelText}");
-                        }
-                    }
-                }
-            }
-
-            if (previewLabel != null)
-            {
-                if (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Escape))
-                {
-                    ClearPreviewLabel();
-                    return;
-                }
-
-                Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
-                RaycastHit hit;
-                if (Physics.Raycast(ray, out hit, editor.map.showLimitLength + 2000, editor.rayCastLayer))
-                {
-                    if (hit.point != lastCenter)
-                    {
-                        if (!IsPointerOverUI() && Input.GetMouseButtonDown(0))
-                        {
-                            Modify(hit.point, editor);
-                            lastCenter = hit.point;
-                        }
-                        DrawGizmos(hit.point);
-                    }
-                }
-            }
+            if (Input.GetMouseButtonDown(1)) { Clear(); return; }
+            if (Input.GetKeyDown(KeyCode.Space) && GUIUtility.keyboardControl == 0) BeginPlacement();
+            if (selected && !selected.isAdded) selected = null;
+            if (selected && GUIUtility.keyboardControl == 0 && Input.GetKeyDown(KeyCode.Delete)) { DeleteSelection(); return; }
+            if (!editor.TryGetTerrainPoint(out var point)) return;
+            if (preview) preview.position = Target(point);
+            if (editor.PointerPressed) Modify(point, editor);
         }
 
-        /// <summary>
-        /// 拖拽开始（地图标记放置不支持拖拽）
-        /// </summary>
-        /// <param name="center">中心点</param>
-        public override void OnDragStart(Vector3 center)
+        public override void Modify(Vector3 point, MapEditor editor)
         {
-            // 地图标记放置只支持点击操作，不支持拖拽
+            if (placing)
+            {
+                if (string.IsNullOrWhiteSpace(text)) return;
+                var label = editor.map.mapLabelSet.AddLabel(text, Target(point), Colors[color], size);
+                editor.undoRedoManager.AddCommand(new LabelEdit(editor.map, label, LabelEdit.Kind.Create));
+                if (!editor.AlternateHeld) Clear();
+                return;
+            }
+            if (selected)
+            {
+                var destination = Target(point);
+                if (destination != selected.position)
+                    editor.undoRedoManager.AddCommand(new LabelEdit(editor.map, selected, LabelEdit.Kind.Move, destination), true);
+                selected = null;
+                return;
+            }
+            selected = editor.map.mapLabelSet.FindLabelAtPosition(point, MapEditor.TouchMode ? 18f : 10f);
+            if (selected) editor.autoSave.ShowSaveNotification("已选中 " + selected.labelText + "，点按目标移动");
         }
 
-        /// <summary>
-        /// 拖拽过程（地图标记放置不支持拖拽）
-        /// </summary>
-        /// <param name="center">中心点</param>
-        public override void OnDrag(Vector3 center)
+        void DeleteSelection()
         {
-            // 地图标记放置只支持点击操作，不支持拖拽
+            editor.undoRedoManager.AddCommand(new LabelEdit(editor.map, selected, LabelEdit.Kind.Delete), true);
+            selected = null;
         }
 
-        /// <summary>
-        /// 拖拽结束（地图标记放置不支持拖拽）
-        /// </summary>
-        /// <param name="center">中心点</param>
-        public override void OnDragEnd(Vector3 center)
+        // Keep one identity across create/move/delete. Only the command that detached it
+        // owns the hidden object, so trimming older commands cannot destroy a live label.
+        internal sealed class LabelEdit : IUndoableCommand
         {
-            // 地图标记放置只支持点击操作，不支持拖拽
+            internal enum Kind { Create, Move, Delete }
+            readonly MapRender map;
+            readonly MapLabel label;
+            readonly Kind kind;
+            readonly Vector3 before, after;
+            int index;
+            bool detached;
+
+            internal LabelEdit(MapRender map, MapLabel label, Kind kind, Vector3 after = default)
+            {
+                this.map = map;
+                this.label = label;
+                this.kind = kind;
+                before = label.position;
+                this.after = after;
+            }
+
+            public string Description => kind == Kind.Create ? "创建标记" : kind == Kind.Move ? "移动标记" : "删除标记";
+            public void Execute() => Apply(true);
+            public void Undo() => Apply(false);
+            public void Redo() => Apply(true);
+
+            void Apply(bool forward)
+            {
+                if (kind == Kind.Move) { label.position = forward ? after : before; return; }
+                var labels = map.mapLabelSet.labels;
+                if ((kind == Kind.Create) == forward)
+                {
+                    labels.Insert(Mathf.Min(index, labels.Count), label);
+                    map.AddStatic(label);
+                    detached = false;
+                }
+                else
+                {
+                    index = labels.IndexOf(label);
+                    labels.RemoveAt(index);
+                    map.Remove(label);
+                    label.visible = false;
+                    detached = true;
+                }
+            }
+
+            public void Destroy()
+            {
+                if (detached && label) label.Destroy();
+            }
         }
     }
 }

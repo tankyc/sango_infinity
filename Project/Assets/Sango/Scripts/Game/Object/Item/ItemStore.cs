@@ -8,7 +8,9 @@ namespace Sango.Core
         public Dictionary<int, int> Items = new Dictionary<int, int>();
         public int TotalNumber { get; private set; }
 
-        public IAarryDataObject FromArray(int[] values)
+        public IAarryDataObject FromArray(int[] values) => FromArray(values, Scenario.Cur?.CommonData);
+
+        internal IAarryDataObject FromArray(int[] values, ScenarioCommonData common)
         {
             TotalNumber = 0;
             Items.Clear();
@@ -18,7 +20,7 @@ namespace Sango.Core
                 int storeKindId = values[i];
                 int number = values[i + 1];
                 TotalNumber += number;
-                ItemType itemType = Scenario.Cur.CommonData.ItemTypes.Get(storeKindId);
+                ItemType itemType = common.ItemTypes.Get(storeKindId);
                 if (itemType == null) continue;
                 Items.Add(storeKindId, number);
             }

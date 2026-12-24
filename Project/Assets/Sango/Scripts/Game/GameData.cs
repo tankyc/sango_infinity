@@ -77,6 +77,8 @@ namespace Sango.Core
                 scenarioCommonData.Load(file);
             });
 
+            Workshop.WorkshopData.Apply(scenarioCommonData);
+
             // ③ 启用模组（按 modList.txt 顺序覆盖前两层）
             ModManager.Instance.EnumFiles("Data/Common", "*.json", System.IO.SearchOption.AllDirectories, file =>
             {

@@ -5,6 +5,7 @@ using NUnit.Framework;
 using Sango.Core;
 using Sango.UI;
 using UnityEditor;
+using UnityEngine.EventSystems;
 using UnityEngine;
 using UObject = UnityEngine.Object;
 
@@ -67,6 +68,59 @@ namespace Sango.Tests.EditMode
             CollectionAssert.AreEqual(ids, Field<List<Person>>("selectedPersons").ConvertAll(x => x.Id));
             Assert.AreEqual(ids.Length == 0 ? null : (int?)ids[ids.Length - 1], Field<Person>("selectedPerson")?.Id);
             Assert.AreEqual(ids.Length > 0, screen.deleteButton.interactable);
+        }
+
+        [Test]
+        public void TouchRowsScrollWithoutChangingSelectionOrFiringClicks()
+        {
+            list.EnableTouchScrolling();
+            list.EnableTouchScrolling();
+            for (int i = 0; i < 30; ++i) source.Add(new Person { Id = 300 + i });
+            Call("ApplyFilter", true);
+            list.SetMultiSelect(new List<int> { 1 });
+            var row = list.uIObjectListItems[0];
+            Assert.AreEqual(10, list.uIObjectListItems.Length);
+            Assert.AreEqual(50, ((RectTransform)row.transform).rect.height);
+            var trigger = row.GetComponent<EventTrigger>();
+            var e = new PointerEventData(null) { pointerId = 11, eligibleForClick = true };
+            trigger.OnPointerDown(e);
+            e.position = list.maskRect.TransformVector(new Vector3(0, 150, 0));
+            trigger.OnDrag(e);
+            trigger.OnPointerUp(e);
+            Assert.IsFalse(e.eligibleForClick);
+            Assert.AreEqual(3, row.index);
+            CheckSelection(7);
+        }
+
+        [Test]
+        public void TouchScrollLocksHorizontalAxisAndEditRequiresSameObjectAndField()
+        {
+            list.EnableTouchScrolling();
+            list.sortItems[2].width = 150;
+            list.UpdateSortContent();
+            list.RefreshRows();
+            var row = list.uIObjectListItems[0];
+            var trigger = row.GetComponent<EventTrigger>();
+            var e = new PointerEventData(null) { pointerId = 4, eligibleForClick = true };
+            trigger.OnPointerDown(e);
+            e.position = list.maskRect.TransformVector(new Vector3(-140, 10, 0));
+            trigger.OnDrag(e);
+            float value = list.scrollbar_h.value;
+            Assert.Greater(value, 0);
+            e.position = list.maskRect.TransformVector(new Vector3(-200, 300, 0));
+            trigger.OnDrag(e);
+            trigger.OnPointerUp(e);
+            Assert.Greater(list.scrollbar_h.value, value);
+            Assert.IsFalse(e.eligibleForClick);
+            var field = screen.GetComponentInChildren<UIObjectFieldEdit>(true);
+            Assert.IsFalse(field.IsEditClick(row.idItem, 1));
+            Assert.IsFalse(field.IsEditClick(row.textItem, 1.1f));
+            row.textItem.SetObject(source[1]);
+            Assert.IsFalse(field.IsEditClick(row.textItem, 1.2f));
+            row.textItem.SetObjectSortTitle(id);
+            Assert.IsFalse(field.IsEditClick(row.textItem, 1.3f));
+            Assert.IsTrue(field.IsEditClick(row.textItem, 1.65f));
+            Assert.IsFalse(field.IsEditClick(row.textItem, 1.7f));
         }
 
         [Test]

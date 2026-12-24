@@ -48,7 +48,7 @@ namespace Sango.Tools
                 lastColor = GUI.color;
                 GUI.color = Color.red;
                 beginX -= 20;
-                CloseRect.x = beginX;
+                CloseRect = MapEditor.TouchMode ? new UnityEngine.Rect(windowRect.width - 46, 2, 44, 36) : new UnityEngine.Rect(beginX, 4, 18, 14);
                 if (GUI.Button(CloseRect, "x", CloseStyle))
                 {
                     visible = false;
@@ -56,7 +56,7 @@ namespace Sango.Tools
                 GUI.color = lastColor;
             }
 
-            if (minmaxable)
+            if (minmaxable && !MapEditor.TouchMode)
             {
                 if (isMax)
                 {
@@ -118,43 +118,45 @@ namespace Sango.Tools
         }
         public void OnGUI()
         {
-            InitGUIStyle();
-
-            if (visible)
-            {
-                if(skin != null)
-                {
-                    GUISkin lastSkin = GUI.skin;
-                    GUI.skin = skin;
-                    windowRect = GUILayout.Window(windowId, windowRect, OnDraw, windowName);
-                    // 限制窗口在屏幕范围内
-                    ConstrainWindowToScreen();
-                    GUI.skin = lastSkin;
-                }
-                else
-                {
-                    windowRect = GUILayout.Window(windowId, windowRect, OnDraw, windowName);
-                    // 限制窗口在屏幕范围内
-                    ConstrainWindowToScreen();
-                }
-            }
+            if (visible) DrawAuxiliary(OnDraw);
         }
 
-        public static bool IsPointOverUI()
+        // Shared safe-area transform for history, city and scenario inspectors.
+        protected void DrawAuxiliary(GUI.WindowFunction content)
         {
-            Vector3 mousePosition = Input.mousePosition;
-            mousePosition.y = Screen.height - mousePosition.y;
-            foreach (EditorWindow win in window_list)
+            if (!visible || (MapEditor.Active && MapEditor.Active.windows.IsModalOpen)) return;
+            var oldSkin = GUI.skin;
+            var matrix = GUI.matrix;
+            int depth = GUI.depth;
+            try
             {
-                if (win.visible)
-                {
-                    if (win.windowRect.Contains(mousePosition))
-                        return true;
-                }
+                GUI.depth = -10;
+                if (skin || MapEditor.WorkspaceSkin) GUI.skin = skin ? skin : MapEditor.WorkspaceSkin;
+                InitGUIStyle();
+                var safe = MapEditor.GuiBounds;
+                float scale = Mathf.Min(1, Mathf.Min(safe.width / windowRect.width, safe.height / windowRect.height));
+                float factor = scale * MapEditor.GuiScale;
+                GUI.matrix = Matrix4x4.Scale(new Vector3(factor, factor, 1));
+                float x = Mathf.Clamp(windowRect.x, safe.x / scale, safe.xMax / scale - windowRect.width);
+                float y = Mathf.Clamp(windowRect.y, safe.y / scale, safe.yMax / scale - windowRect.height);
+                windowRect.position = new Vector2(x, y);
+                windowRect = GUILayout.Window(windowId, windowRect, content, windowName);
+                hitRect = new UnityEngine.Rect(windowRect.position * factor, windowRect.size * factor);
             }
+            finally { GUI.skin = oldSkin; GUI.matrix = matrix; GUI.depth = depth; }
+        }
 
+        UnityEngine.Rect hitRect;
+        protected bool ContainsGuiPoint(Vector2 point) => hitRect.width == 0 || hitRect.Contains(point);
+        public static bool IsPointOverUI() => IsPointOverUI(Input.mousePosition);
+        internal static bool IsPointOverUI(Vector2 point)
+        {
+            point.y = Screen.height - point.y;
+            foreach (var win in window_list)
+                if (win && win.visible && win.ContainsGuiPoint(point)) return true;
             return false;
         }
+
         public static EditorWindow AddWindow(int id, UnityEngine.Rect rect, WindowFunction func, string windowName)
         {
             return AddWindow(id, rect, func, null, windowName);
@@ -169,7 +171,6 @@ namespace Sango.Tools
             win.windowName = windowName;
             win.windowId = id;
             win.isMax = true;
-            window_list.Add(win);
             return win;
         }
 
@@ -196,7 +197,6 @@ namespace Sango.Tools
             win.windowId = id;
             win.isMax = true;
             win.skin = skin;
-            window_list.Add(win);
             return win;
         }
 

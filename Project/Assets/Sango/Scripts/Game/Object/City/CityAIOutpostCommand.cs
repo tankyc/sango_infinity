@@ -93,7 +93,8 @@ namespace Sango.Core
                     Person person = actors[i];
                     if (person == null || !person.IsAlive || !person.IsFree)
                         continue;
-                    if (person.Id == guardId)
+                    if (person.Id == guardId || TeamDeployment.Enabled(city.BelongForce) &&
+                        (!TeamDeployment.CanMove(person,city,target) || !OutpostRuntime.idlePersonList.Contains(person)))
                         continue;
                     // 人选必须仍属于本城（与快照索引口径一致：BelongCity ?? CurrentCity）
                     if ((person.BelongCity ?? person.CurrentCity) != city)
@@ -134,7 +135,13 @@ namespace Sango.Core
                 // 下达调动命令：武将成为"在途"，逐回合推进 missionCounter，
                 // 归零后由 Person.UpdateMission 的 PersonTransform 分支落位
                 // （对应原版 person_set_order_timer + on_move_timer_finished）。
+                if (TeamDeployment.Enabled(city.BelongForce) && !planned &&
+                    (PersonnelPlanner.Reserved(city,person) || scenario.aiPlanning?.Cooling(person.Id,
+                        scenario.TurnCount,AIConfig.Instance.personnelMoveCooldownTurns) == true)) continue;
                 person.SetMission(MissionType.PersonTransform, target, days);
+                if (person.missionType != (int)MissionType.PersonTransform ||
+                    person.missionTarget != target.Id || person.missionCounter != days) continue;
+                city.freePersons.Remove(person);
                 // 【建议型调动】真正下达后才登记冷却并消费计划：
                 // 上面的执行阶段复核可能把建议整条否决，提前登记会让武将白吃冷却。
                 if (planned)
@@ -627,6 +634,9 @@ namespace Sango.Core
                 {
                     Person person = src.freePersons[p];
                     if (person == null || !person.IsAlive || !person.IsFree)
+                        continue;
+                    if (TeamDeployment.Enabled(src.BelongForce) && (PersonnelPlanner.Reserved(src,person) ||
+                        scenario.aiPlanning?.Cooling(person.Id,scenario.TurnCount,AIConfig.Instance.personnelMoveCooldownTurns) == true))
                         continue;
                     candidates.Add(person);
                 }
@@ -1767,7 +1777,9 @@ namespace Sango.Core
                     break;
 
                 // 【容量预检】单支编成兵力不超过目标剩余容量（0 表示不限制）
-                Troop troop = AIMakeTroop(city, 20, false, scenario, 0, capacityGuard ? targetRoom : 0);
+                Troop troop = AIMakeTroop(city, 20, false, scenario, FormationSync.Enabled ? keepTroops : 0,
+                    capacityGuard ? targetRoom : 0, asGarrisonTarget ? FormationTask.Garrison : FormationTask.Merge,
+                    destination: target.Id);
                 if (troop == null)
                     break;
                 troop = CityTroopFactory.EmitTroop(city, troop, scenario);
@@ -1845,6 +1857,7 @@ namespace Sango.Core
 
                 // 每支单独扣据点行动力（自扣型命令，告诉调度器不要再补扣一次）
                 OutpostRuntime.actionPoint -= cost;
+                if (troop.formationReceipt != null) troop.formationReceipt.ap = cost;
                 OutpostRuntime.MarkExecuted();
                 createdCount++;
 

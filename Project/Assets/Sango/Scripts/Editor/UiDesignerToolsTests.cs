@@ -47,6 +47,32 @@ namespace Sango.Tests.EditMode
         }
 
         [Test]
+        public void ScreenFitButtonsEditUndoRedoAndRestoreTheOriginalRectangle()
+        {
+            typeof(UiDesigner).GetMethod("Select", Private).Invoke(editor, new object[] { 1, false });
+            var before = Views[1].sizeDelta;
+            Click(Props + "等高裁剪");
+            Assert.AreEqual("height", Doc.Nodes[1].screenFit);
+            Input("设计宽高0", "1920");
+            Input("设计宽高1", "1080");
+            Click(Props + "等宽裁剪");
+            Assert.AreEqual("width", Doc.Nodes[1].screenFit);
+            CollectionAssert.AreEqual(new[] {1920f,1080f}, Doc.Nodes[1].referenceSize);
+            Assert.AreEqual(1600f/1920, Views[1].localScale.x, .001f);
+            Click("Header/Actions/撤销");
+            Assert.AreEqual("height", Doc.Nodes[1].screenFit);
+            Click("Header/Actions/重做");
+            Assert.AreEqual("width", Doc.Nodes[1].screenFit);
+            Click(Props + "自动铺满");
+            Assert.AreEqual("cover", Doc.Nodes[1].screenFit);
+            Click(Props + "原始布局");
+            Assert.IsNull(Doc.Nodes[1].screenFit);
+            Assert.IsNull(Doc.Nodes[1].referenceSize);
+            Assert.AreEqual(before, Views[1].sizeDelta);
+            Assert.IsFalse(Views[1].GetComponent<UIFullScreenFit>());
+        }
+
+        [Test]
         public void AllToolsAreEditableAndAllElevenPartsCanBeSavedAndReused()
         {
             var filter = Part<InputField>("Library/Filter");

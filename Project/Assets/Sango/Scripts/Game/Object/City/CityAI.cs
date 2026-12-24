@@ -128,6 +128,12 @@ namespace Sango.Core
             }
 
             // ---------- 二、已有军事任务:持续派遣部队 ----------
+            if (city.TroopMissionType == MissionType.TroopOccupyCity &&
+                !CampaignPlanner.Allows(city, city.TroopMissionTargetId, scenario))
+            {
+                city.TroopMissionType = MissionType.None;
+                city.TroopMissionTargetId = 0;
+            }
             if (city.TroopMissionType != MissionType.None)
                 return ContinueMilitaryMission(city, scenario);
 
@@ -195,7 +201,10 @@ namespace Sango.Core
 
             // 3.2 优先夺回被敌方占领的本城下属港关(不受"仅边境城市进攻"的限制)
             // 禁止攻击 / 全局和平期时跳过：它同样是"派兵去攻打一座被敌方占据的据点"，属向外用兵。
+            if (CampaignPlanner.Hold(city,scenario)) return true;
             City prioritySubCity = attackForbidden ? null : FindPrioritySubCity(city);
+            if (prioritySubCity != null && !CampaignPlanner.Allows(city,prioritySubCity.Id,scenario))
+                prioritySubCity = null;
             if (prioritySubCity != null)
             {
                 city.TroopMissionType = MissionType.TroopOccupyCity;
@@ -300,6 +309,7 @@ namespace Sango.Core
         /// <param name="scenario">场景对象</param>
         static void DispatchOccupyTroop(City city, Scenario scenario)
         {
+            if (!CampaignPlanner.Allows(city,city.TroopMissionTargetId,scenario)) return;
             // 【兜底】军团委任 · 禁止攻击 / 全局和平期：本方法是"持续派遣"分支唯一的出城攻击出口，
             // 任务若被别的路径重新设回来，这里再挡一道，保证"禁止攻击"与"和平期"都不会被绕过。
             if (IsAttackForbidden(city) || scenario.IsPeacePeriod)
@@ -593,7 +603,7 @@ namespace Sango.Core
                 if (city.freePersons.Count < 2)
                     break;
 
-                Troop troop = AIMakeTroop(city, turnCount, true, scenario, minKeepTroops);
+                Troop troop = AIMakeTroop(city, turnCount, true, scenario, minKeepTroops, task: FormationTask.Siege, destination: targetCity.Id);
                 if (troop == null)
                     break;
 
@@ -613,6 +623,7 @@ namespace Sango.Core
                 if (hasActionPoint && actionPointCost > 0)
                 {
                     OutpostRuntime.actionPoint -= actionPointCost;
+                    if (troop.formationReceipt != null) troop.formationReceipt.ap = actionPointCost;
                     // 自扣型命令：告诉 OutpostCommand 不要再补扣一次（否则成本翻倍）
                     OutpostRuntime.MarkExecuted();
                 }
@@ -757,7 +768,7 @@ namespace Sango.Core
                     break;
                 }
 
-                Troop troop = AIMakeTroop(city, 20, false, scenario, keepGarrison);
+                Troop troop = AIMakeTroop(city, 20, false, scenario, keepGarrison, task: FormationTask.Defend, destination: city.Id);
                 if (troop == null)
                     break;
 
@@ -871,7 +882,8 @@ namespace Sango.Core
                     break;
                 }
 
-                Troop troop = AIMakeTroop(city, 20, false, scenario);
+                Troop troop = AIMakeTroop(city, 20, false, scenario, task: FormationTask.DriveOut,
+                    enemyKind: threatTroop.LandTroopType?.kind ?? 0, destination: threatTroop.Id);
                 if (troop == null)
                     break;
 
@@ -1055,7 +1067,7 @@ namespace Sango.Core
                 }
             }
 
-            if (lastTargetCity != null)
+            if (lastTargetCity != null && CampaignPlanner.Allows(city,lastTargetCity.Id,scenario))
             {
                 city.TroopMissionType = MissionType.TroopOccupyCity;
                 city.TroopMissionTargetId = lastTargetCity.Id;
@@ -1075,7 +1087,8 @@ namespace Sango.Core
 
             city.ForeachNeighborCities(x =>
             {
-                if (!x.IsEnemy(city) || !city.BelongCorps.CheckTargetIsAppointTarget(x))
+                if (!CampaignPlanner.Allows(city,x.Id,scenario) ||
+                    !x.IsEnemy(city) || !city.BelongCorps.CheckTargetIsAppointTarget(x))
                     return;
 
                 if (x.BelongForce == null)
@@ -1095,6 +1108,11 @@ namespace Sango.Core
                 if (city.troops < targetMinTroops)
                     return;
 
+                if (CampaignPlanner.Active(city.BelongForce))
+                {
+                    priorityQueue.Push(x, x.IsCity() ? 2500 : 1800);
+                    return;
+                }
                 int weight = (int)(2500 * (float)city.virtualFightPower / x.virtualFightPower);
                 weight = weight * x.DurabilityLimit / x.durability;
                 int relation = scenario.GetRelation(city.BelongForce, x.BelongForce);
@@ -1147,7 +1165,8 @@ namespace Sango.Core
 
             // 【闸门一：本回合出不出兵】候选越多，抽到非 0 的概率越大（n/(n+1)）。
             // GameRandom.Range(min, max) 是 [min, max)，所以这里有 Count+1 才能取到 Count。
-            int count = GameRandom.Range(0, UnityEngine.Mathf.Max(0, priorityQueue.Count) + 1);
+            int count = CampaignPlanner.Target(city,scenario) > 0 ? priorityQueue.Count :
+                GameRandom.Range(0, UnityEngine.Mathf.Max(0, priorityQueue.Count) + 1);
 
             // 【满编富余 · 增大出兵概率】只要存在候选，就不再被这道随机闸门跳过。
             // 满兵、兵装粮食都富余的城继续蹲着只是浪费，应当把兵力打出去；
@@ -1939,7 +1958,7 @@ namespace Sango.Core
                 if (city.troops < aiConfig.reinforceMinTroops || city.food < aiConfig.reinforceMinFood)
                     break;
 
-                Troop troop = AIMakeTroop(city, turnCount, false, scenario);
+                Troop troop = AIMakeTroop(city, turnCount, false, scenario, task: FormationTask.Aid, destination: target.Id);
                 if (troop == null)
                     break;
 
@@ -4296,7 +4315,8 @@ namespace Sango.Core
         /// </param>
         /// <returns>创建的部队</returns>
         public static Troop AIMakeTroop(City city, int minTurn, bool isAttack, Scenario scenario,
-            int minKeepTroops = 0, int maxEmitTroops = 0)
+            int minKeepTroops = 0, int maxEmitTroops = 0, FormationTask task = FormationTask.Defend,
+            int enemyKind = 0, int destination = 0)
         {
             if (city.troops <= 0) return null;
 
@@ -4388,99 +4408,115 @@ namespace Sango.Core
                 Sango.Log.Info($"{city.BelongForce.Name}势力在{city.Name}兵装不足，改用剑兵组建队伍出城防守!");
             }
 
-            int maxPersonCount = city.freePersons.Count > 13 ? 3 : (city.freePersons.Count < 6 ? 1 : 2);
-
-            // 【城市解锁特殊兵优先】只认 validItemId>0 会漏掉"由城市 / 武将特技解锁、
-            // 本身没有兵符道具"的特殊兵种。这里额外收集一次城市当前开放的兵种权限：
-            // 候选列表已由 CheckActivTroopTypeList 过滤，这里只做"谁是特殊兵"的判断。
-            // 未配置 CityAllowTroopType 的剧本直接在 HasAnyTroopTypePermission 处短路，零额外开销。
-            TroopTypePermissionSet featurePermissions = null;
-            if (FeaturePermission.HasAnyTroopTypePermission)
+            int maxPersonCount = FormationRules.Limit(city.freePersons.Count);
+            if (costEnoughTroopTypes.Count == 0 || maxPersonCount == 0) return null;
+            bool enhanced = FormationSync.Enabled && city.BelongForce?.IsPlayer == false;
+            bool shadow = FormationSync.Mode == "Shadow" && city.BelongForce?.IsPlayer == false;
+            TeamPlanner.Pick ranked = default;
+            if (enhanced || shadow)
+                ranked = TeamPlanner.Rank(city,scenario,costEnoughTroopTypes,task,minKeepTroops,maxEmitTroops,
+                    enemyKind,destination,shadow,minTurn);
+            TroopType spType;
+            Person[] people;
+            if (enhanced)
             {
-                featurePermissions = aiFeatureTroopPermissions;
-                featurePermissions.Clear();
-                FeaturePermission.CollectTroopTypePermissions(city.freePersons, featurePermissions);
+                if (ranked.a == null) return null;
+                people = ranked.Members();
+                spType = ranked.type;
             }
-
-            // 优先组建特殊（兵符道具 或 城市特色解锁）
-            TroopType spType = FindSpecialTroopType(costEnoughTroopTypes, featurePermissions);
-
-            // 尝试移除不够组建的特殊兵种
-            while (spType != null && !spType.CheckCost(city, 5000))
+            else
             {
-                costEnoughTroopTypes.Remove(spType);
-                spType = FindSpecialTroopType(costEnoughTroopTypes, featurePermissions);
-            }
 
-            // 【特技优先】主将拥有"适配某兵种"的特技（如枪神 / 骑神）时优先按特技组建；
-            // 没有适配特技才在全部可造兵种里按适性挑；同一适性并列时随机一个。
-            bool skillMatched = false;
-            if (spType == null)
-            {
-                // 【修复】原先直接取 freePersons[0]，列表为空时会抛异常。
-                city.freePersons.Sort((a, b) => b.MilitaryAbility.CompareTo(a.MilitaryAbility));
-                Person person = city.freePersons.Count > 0 ? city.freePersons[0] : null;
-                if (person != null)
-                    spType = PickTroopTypeForPerson(person, costEnoughTroopTypes, out skillMatched);
-                if (spType == null)
-                    spType = costEnoughTroopTypes[0];
-            }
-
-            // 【编队克制】普通兵种在出征时按目标城守军构成择优（枪/戟/骑/弩克制）。
-            // 特殊兵（兵符 / 城市特色）与特技适配兵种优先，不会被顶掉；
-            // 关闭开关后完全回到原有适性排序。
-            if (isAttack && spType != null && !skillMatched && AIConfig.Instance.useTroopComposer
-                && !IsSpecialTroopType(spType, featurePermissions))
-            {
-                TroopType counterType = TroopComposer.ChooseCounterType(city, costEnoughTroopTypes);
-                if (counterType != null)
-                    spType = counterType;
-            }
-
-            // 【推荐队伍优先】本城能凑齐某支推荐队伍（且队伍兵种在当前允许组建的范围内）
-            // → 直接用队伍的兵种与成员，跳过下面的常规挑选。队伍不限兵种时沿用上面选出的 spType。
-            Person[] people = null;
-            TroopTeamCandidate teamPick;
-            if (TroopTeamService.TryPickForAI(city, costEnoughTroopTypes,
-                    city.ResolveRing(), out teamPick))
-            {
-                if (teamPick.troopType != null)
+                // 【城市解锁特殊兵优先】只认 validItemId>0 会漏掉"由城市 / 武将特技解锁、
+                // 本身没有兵符道具"的特殊兵种。这里额外收集一次城市当前开放的兵种权限：
+                // 候选列表已由 CheckActivTroopTypeList 过滤，这里只做"谁是特殊兵"的判断。
+                // 未配置 CityAllowTroopType 的剧本直接在 HasAnyTroopTypePermission 处短路，零额外开销。
+                TroopTypePermissionSet featurePermissions = null;
+                if (FeaturePermission.HasAnyTroopTypePermission)
                 {
-                    // 推荐队伍不能把已经选中的特殊兵 / 特技适配兵种顶掉：普通推荐队伍只有在
-                    // "当前没有特殊兵"或"推荐队伍本身也是特殊兵"时才覆盖。
-                    bool currentSpecial = IsSpecialTroopType(spType, featurePermissions);
-                    bool teamSpecial = IsSpecialTroopType(teamPick.troopType, featurePermissions);
-                    if (!skillMatched && (!currentSpecial || teamSpecial))
-                        spType = teamPick.troopType;
+                    featurePermissions = aiFeatureTroopPermissions;
+                    featurePermissions.Clear();
+                    FeaturePermission.CollectTroopTypePermissions(city.freePersons, featurePermissions);
                 }
-                people = teamPick.members.ToArray();
-            }
 
-            // 【修复】推荐结果为空时直接返回，避免后续 people[0] 抛 NullReferenceException
-            if (people == null || people.Length == 0 || people[0] == null)
-                people = ForceAI.CounsellorRecommendMakeTroop(city.freePersons, spType, maxPersonCount, city);
-            if (people == null || people.Length == 0 || people[0] == null)
-            {
-                LogAttack(city, $"组建{(isAttack ? "进攻" : "防御")}部队失败：无可编入部队的武将");
-                return null;
-            }
+                // 优先组建特殊（兵符道具 或 城市特色解锁）
+                spType = FindSpecialTroopType(costEnoughTroopTypes, featurePermissions);
 
-            // 【特殊兵校验】validItemId != 0 的兵种要求**这批上阵武将**里有人持有对应道具；
-            // 但"城市特色解锁"的兵种本身就是为了绕过兵符限制，这类不应再被道具校验打回去。
-            bool featureAllowsSpType = spType != null && featurePermissions != null
-                && featurePermissions.Allows(spType);
-            if (spType != null && spType.validItemId != 0
-                && !featureAllowsSpType
-                && !HasItemInPeople(people, spType.validItemId))
-            {
-                TroopType fallbackType = costEnoughTroopTypes.Find(x => x.validItemId == 0);
-                if (fallbackType == null)
+                // 尝试移除不够组建的特殊兵种
+                while (spType != null && !spType.CheckCost(city, 5000))
                 {
-                    LogAttack(city, $"组建部队失败：特殊兵种 {spType.Name} 需要上阵武将持有道具，且无普通兵种可回退");
+                    costEnoughTroopTypes.Remove(spType);
+                    spType = FindSpecialTroopType(costEnoughTroopTypes, featurePermissions);
+                }
+
+                // 【特技优先】主将拥有"适配某兵种"的特技（如枪神 / 骑神）时优先按特技组建；
+                // 没有适配特技才在全部可造兵种里按适性挑；同一适性并列时随机一个。
+                bool skillMatched = false;
+                if (spType == null)
+                {
+                    // 【修复】原先直接取 freePersons[0]，列表为空时会抛异常。
+                    city.freePersons.Sort((a, b) => b.MilitaryAbility.CompareTo(a.MilitaryAbility));
+                    Person person = city.freePersons.Count > 0 ? city.freePersons[0] : null;
+                    if (person != null)
+                        spType = PickTroopTypeForPerson(person, costEnoughTroopTypes, out skillMatched);
+                    if (spType == null)
+                        spType = costEnoughTroopTypes[0];
+                }
+
+                // 【编队克制】普通兵种在出征时按目标城守军构成择优（枪/戟/骑/弩克制）。
+                // 特殊兵（兵符 / 城市特色）与特技适配兵种优先，不会被顶掉；
+                // 关闭开关后完全回到原有适性排序。
+                if (isAttack && spType != null && !skillMatched && AIConfig.Instance.useTroopComposer
+                    && !IsSpecialTroopType(spType, featurePermissions))
+                {
+                    TroopType counterType = TroopComposer.ChooseCounterType(city, costEnoughTroopTypes);
+                    if (counterType != null)
+                        spType = counterType;
+                }
+
+                // 【推荐队伍优先】本城能凑齐某支推荐队伍（且队伍兵种在当前允许组建的范围内）
+                // → 直接用队伍的兵种与成员，跳过下面的常规挑选。队伍不限兵种时沿用上面选出的 spType。
+                people = null;
+                TroopTeamCandidate teamPick;
+                if (TroopTeamService.TryPickForAI(city, costEnoughTroopTypes, city.ResolveRing(), out teamPick)
+                    && teamPick.team.RequiredMemberCount <= maxPersonCount)
+                {
+                    bool canSwitch = !skillMatched && (!IsSpecialTroopType(spType,featurePermissions)
+                        || IsSpecialTroopType(teamPick.troopType,featurePermissions));
+                    if (teamPick.troopType == null || teamPick.troopType == spType || canSwitch)
+                    {
+                        if (teamPick.troopType != null) spType = teamPick.troopType;
+                        people = teamPick.members.GetRange(0,Math.Min(teamPick.members.Count,maxPersonCount)).ToArray();
+                    }
+                }
+
+                // 【修复】推荐结果为空时直接返回，避免后续 people[0] 抛 NullReferenceException
+                if (people == null || people.Length == 0 || people[0] == null)
+                    people = ForceAI.CounsellorRecommendMakeTroop(city.freePersons, spType, maxPersonCount, city);
+                if (people == null || people.Length == 0 || people[0] == null)
+                {
+                    LogAttack(city, $"组建{(isAttack ? "进攻" : "防御")}部队失败：无可编入部队的武将");
                     return null;
                 }
-                Sango.Log.Info($"{city.BelongForce.Name}势力在{city.Name}：上阵武将未持有{spType.Name}所需道具，改派{fallbackType.Name}");
-                spType = fallbackType;
+
+                // 【特殊兵校验】validItemId != 0 的兵种要求**这批上阵武将**里有人持有对应道具；
+                // 但"城市特色解锁"的兵种本身就是为了绕过兵符限制，这类不应再被道具校验打回去。
+                bool featureAllowsSpType = spType != null && featurePermissions != null
+                    && featurePermissions.Allows(spType);
+                if (spType != null && spType.validItemId != 0
+                    && !featureAllowsSpType
+                    && !HasItemInPeople(people, spType.validItemId))
+                {
+                    TroopType fallbackType = costEnoughTroopTypes.Find(x => x.validItemId == 0);
+                    if (fallbackType == null)
+                    {
+                        LogAttack(city, $"组建部队失败：特殊兵种 {spType.Name} 需要上阵武将持有道具，且无普通兵种可回退");
+                        return null;
+                    }
+                    Sango.Log.Info($"{city.BelongForce.Name}势力在{city.Name}：上阵武将未持有{spType.Name}所需道具，改派{fallbackType.Name}");
+                    spType = fallbackType;
+                }
+                if (shadow && (ranked.a != people[0] || ranked.type != spType)) TeamPlanner.shadowDifferences++;
             }
 
             Troop troop = scenario.CreateTroop();
@@ -4516,15 +4552,8 @@ namespace Sango.Core
 
             maxTroopNum = city.itemStore.CheckCostMin(spType.costItems, maxTroopNum);
 
-            // 【水军】挑一个可用的水上兵种（大船优先，兵力不足则回落走舸），
-            // 并按舰船再约束一次兵力 —— 下面 WaterTroopType.Cost 会真的扣船，
-            // 而它不做任何检查，不在这里先卡住会把舰船库存扣成负数。
-            TroopType waterTroopType = PickWaterTroopType(scenario, city, maxTroopNum);
-            if (waterTroopType == null)
-                return null;    // 兵种数据缺失，放弃本次出征（避免后续 Cost 空引用）
-            maxTroopNum = city.itemStore.CheckCostMin(waterTroopType.costItems, maxTroopNum);
-
             // 留守底线 / 兵装不足可能把可编成兵力压到 0：不创建 0 人部队
+            if (enhanced && maxTroopNum < ranked.minimum) return null;
             if (maxTroopNum <= 0)
             {
                 LogAttack(city, "可编成兵力为 0（留守兵力 / 兵装不足），放弃组建部队");
@@ -4539,26 +4568,21 @@ namespace Sango.Core
                 return null;
             }
 
-            // 粮食
-            int turnCostFood = (int)(maxTroopNum * scenario.Variables.baseFoodCostInTroop);
-            int food = turnCostFood * minTurn;
-            while (city.food < food)
-            {
-                if (isAttack)
-                {
-                    LogAttack(city, $"组建进攻部队失败：出征粮草不足 {city.food}<{food}");
-                    return null;
-                }
-
-                minTurn = minTurn - 4;
-                if (minTurn < 5)
-                    return null;
-
-                food = turnCostFood * minTurn;
-            }
+            // 计算主将实带上限后，再用与评分相同的规则复核一次，成功前不扣库存。
+            if (!TryLoadout(scenario, city, spType, maxTroopNum, minTurn, isAttack, enhanced,
+                    out TroopType waterTroopType, out int food))
+                return null;
             troop.WaterTroopType = waterTroopType;
+            int oldFood = city.food, oldGold = city.gold, oldTechnique = city.BelongForce.TechniquePoint;
             troop.LandTroopType.Cost(city, maxTroopNum);
             troop.WaterTroopType.Cost(city, maxTroopNum);
+            if (enhanced)
+                troop.formationReceipt = new FormationReceipt
+                {
+                    city = city.Id, owner = city.BelongForce.Id, turn = scenario.TurnCount,
+                    food = oldFood - city.food, gold = oldGold - city.gold,
+                    technique = oldTechnique - city.BelongForce.TechniquePoint
+                };
             city.troops -= maxTroopNum;
             city.food -= food;
             for (int p = 0; p < people.Length; p++)
@@ -4581,7 +4605,8 @@ namespace Sango.Core
             // 参数 troopCarryGoldPerTroops 注释写的是"占总兵力的比例(%)"，
             // 但除数用了 10000 而不是 100 —— 8000 兵只剩 4 金，
             // 连最便宜的建筑都修不起，"随军增筑 / 前线建陷阱"整条链路被彻底堵死。
-            City carryTarget = scenario.citySet.Get(city.TroopMissionTargetId);
+            City carryTarget = enhanced && task == FormationTask.DriveOut ? null :
+                scenario.citySet.Get(enhanced && destination > 0 ? destination : city.TroopMissionTargetId);
             int carryGold = 0;
             string carryReason = "无携款条件";
             if (carryTarget != null)
@@ -4673,6 +4698,30 @@ namespace Sango.Core
         /// </summary>
         const int MinTroopsForBigShip = 3000;
 
+        internal static bool TryLoadout(Scenario s, City city, TroopType land, int amount, int turns,
+            bool attack, bool combined, out TroopType boat, out int food)
+        {
+            boat = null;
+            food = 0;
+            if (amount <= 0 || turns < 0) return false;
+            int perTurn = (int)(amount * s.Variables.baseFoodCostInTroop);
+            // 防守缺粮时仍沿用原来的每次减 4 轮、最低 5 轮规则。
+            int least = attack || turns < 5 ? turns : 5 + (turns - 5) % 4;
+            if (perTurn < 0 || (long)perTurn * least > city.food) return false;
+            boat = PickWaterTroopType(s,city,amount,combined ? land : null,perTurn * least);
+            if (boat == null) return false;
+            long budget = city.food;
+            if (combined) budget -= ((long)land.costFood + boat.costFood) * amount;
+            if (budget < (long)perTurn * least) return false;
+            if (perTurn > 0 && (long)perTurn * turns > budget)
+            {
+                int affordable = (int)(budget / perTurn);
+                turns = least + (affordable - least) / 4 * 4;
+            }
+            food = perTurn * turns;
+            return true;
+        }
+
         /// <summary>
         /// 为出征部队挑一个可用的**水上兵种**：优先大船（斗舰 / 楼船），兵力不足则回落走舸。
         ///
@@ -4695,7 +4744,8 @@ namespace Sango.Core
         /// <param name="city">出发城市</param>
         /// <param name="maxTroopNum">本次出征的最大兵力</param>
         /// <returns>选中的水上兵种（读不到数据时返回 null）</returns>
-        static TroopType PickWaterTroopType(Scenario scenario, City city, int maxTroopNum)
+        static TroopType PickWaterTroopType(Scenario scenario, City city, int maxTroopNum,
+            TroopType land, int minimumFood)
         {
             if (scenario == null || scenario.CommonData == null)
                 return null;
@@ -4709,9 +4759,9 @@ namespace Sango.Core
             bool allowBigShip = city != null && maxTroopNum >= MinTroopsForBigShip;
 
             var types = scenario.CommonData.TroopTypes;
-            for (int i = 0; i < types.Count; i++)
+            foreach (var entry in types.objects)
             {
-                TroopType t = types[i];
+                TroopType t = entry.Value;
                 if (t == null || t.isLand || !t.isFight)
                     continue;                                   // 只看可战斗的水上兵种
 
@@ -4719,9 +4769,11 @@ namespace Sango.Core
                     continue;                                   // 科技不满足
 
                 // 不消耗舰船的（走舸）只作保底，不参与大船竞争
+                if (land != null && !TeamPlanner.Resources(city,land,maxTroopNum,t,maxTroopNum,minimumFood))
+                    continue;
                 if (t.costItems == null || t.costItems.Length == 0)
                 {
-                    if (fallback == null)
+                    if (fallback == null || t.Id < fallback.Id)
                         fallback = t;
                     continue;
                 }
@@ -4734,20 +4786,15 @@ namespace Sango.Core
                 if (canEquip < maxTroopNum)
                     continue;
 
-                if (t.atk > bestAtk)
+                if (t.atk > bestAtk || t.atk == bestAtk && best != null && t.Id < best.Id)
                 {
                     bestAtk = t.atk;
                     best = t;
                 }
             }
 
-            if (best != null)
-                return best;
-            if (fallback != null)
-                return fallback;
-
-            // 兜底：数据异常时仍给走舸，保持旧行为不退化
-            return scenario.GetObject<TroopType>(8);
+            // 模组可使用稀疏 ID，不能将未经校验的 8 号兵种当作走舸。
+            return best ?? fallback;
         }
 
         /// <summary>

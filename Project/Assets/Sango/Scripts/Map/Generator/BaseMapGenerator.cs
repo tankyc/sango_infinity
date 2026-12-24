@@ -134,10 +134,18 @@ namespace Sango.MapGen
 
             int written = WriteFiles(ctx, textures);
 
-            // 立即生效：四季底图交给 MapBaseColor，由季节切换自动选用
-            for (int s = 0; s < SeasonCount; s++)
-                ctx.map.mapBaseColor.texture[s] = textures[s];
-            ctx.map.mapBaseColor.UpdateRender();
+            var editor = Tools.MapEditor.Active;
+            if (editor && editor.map == ctx.map)
+            {
+                editor.FinishStroke();
+                editor.undoRedoManager.ClearHistory();
+                editor.terrain_brush.ReleaseCanvases();
+                editor.autoSave.MarkDirty();
+            }
+            // Encode before uploading. Non-seasonal mode shares one texture.
+            for (int s = 0; s < (seasonal ? SeasonCount : 1); s++)
+                textures[s].Apply(false, editor && written == SeasonCount);
+            ctx.map.mapBaseColor.SetGenerated(textures);
 
             Sango.Log.Info(string.Format("底图生成完成：{0}x{1}，{2}，写出 {3} 个季节文件",
                 width, height, seasonal ? "四季差异" : "四季相同", written));
@@ -149,9 +157,10 @@ namespace Sango.MapGen
         /// 像素排布与原版一致：像素 X = 顶点 X，像素 Y = (height-1) - 顶点 Y
         /// （对应着色器 v = 1 - worldX / _MapHeight）。
         /// </summary>
-        private static Texture2D BuildTexture(MapGenContext ctx, int width, int height, int season)
+        internal static Texture2D BuildTexture(MapGenContext ctx, int width, int height, int season)
         {
-            Color32[] pixels = new Color32[width * height];
+            var texture = new Texture2D(width, height, TextureFormat.RGB24, false);
+            var pixels = texture.GetPixelData<byte>(0);
             int vxMax = ctx.vertexXMax;
             int vyMax = ctx.vertexYMax;
 
@@ -209,16 +218,17 @@ namespace Sango.MapGen
                         color = Color.Lerp(color, Color.white, t);
                     }
 
-                    pixels[py * width + px] = color;
+                    int offset = (py * width + px) * 3;
+                    Color32 rgb = color;
+                    pixels[offset] = rgb.r;
+                    pixels[offset + 1] = rgb.g;
+                    pixels[offset + 2] = rgb.b;
                 }
             }
 
-            Texture2D texture = new Texture2D(width, height, TextureFormat.RGB24, false);
             texture.name = "GeneratedBaseMap_" + SeasonLayerSetup.SeasonNames[Mathf.Clamp(season, 0, SeasonCount - 1)];
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.filterMode = FilterMode.Bilinear;
-            texture.SetPixels32(pixels);
-            texture.Apply(false);
             return texture;
         }
 
@@ -229,13 +239,14 @@ namespace Sango.MapGen
         private static int WriteFiles(MapGenContext ctx, Texture2D[] textures)
         {
             string workContent = string.IsNullOrEmpty(ctx.map.WorkContent) ? "Default" : ctx.map.WorkContent;
-            string root = Sango.Path.ContentRootPath;
+            string root = Tools.MapEditor.IsEditOn ? Sango.Path.CustomEditRootPath : Sango.Path.ContentRootPath;
             if (string.IsNullOrEmpty(root))
                 return 0;
 
             string dir = root + "/Assets/Map/" + workContent + "/BaseTex";
             try
             {
+                if (Tools.MapEditor.IsEditOn) Tools.MapEditorStorage.Name(workContent);
                 if (!System.IO.Directory.Exists(dir))
                     System.IO.Directory.CreateDirectory(dir);
 
@@ -247,7 +258,9 @@ namespace Sango.MapGen
                     byte[] bytes = textures[i].EncodeToPNG();
                     if (bytes == null)
                         continue;
-                    System.IO.File.WriteAllBytes(dir + "/BaseMap" + i + ".png", bytes);
+                    string file = dir + "/BaseMap" + i + ".png";
+                    Core.Scenario.WriteFileSafely(file, temp => System.IO.File.WriteAllBytes(temp, bytes));
+                    Loader.AssetStore.Instance.RemoveAsset(file);
                     written++;
                 }
                 return written;

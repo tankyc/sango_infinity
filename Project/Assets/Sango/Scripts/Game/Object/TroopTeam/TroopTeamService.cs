@@ -226,7 +226,8 @@ namespace Sango.Core
             c.readyCount = free != null ? free.Count : 0;
 
             bool membersEnough = c.requiredCount > 0 ? c.readyCount >= c.requiredCount : c.readyCount > 0;
-            bool troopsEnough = TroopEnough(city, c.troopType, c.requiredTroops);
+            bool troopsEnough = (!team.HasRecommendedTroopType || c.troopType != null)
+                && TroopEnough(city, c.troopType, c.requiredTroops);
 
             if (membersEnough && troopsEnough)
             {
@@ -396,7 +397,8 @@ namespace Sango.Core
             out TroopType troopType)
         {
             troopType = TroopTeamMatcher.ResolveTroopType(team, available);
-            if (team == null || pool == null || pool.Count == 0)
+            if (team == null || pool == null || pool.Count == 0 ||
+                (team.HasRecommendedTroopType && troopType == null))
                 return new List<Person>();
 
             List<Person> picked = TroopTeamMatcher.Match(team, pool, troopType);
@@ -463,6 +465,7 @@ namespace Sango.Core
                 TroopTeam team = all[i].team;
                 if (team == null)
                     continue;
+                if (city != null && !RingMatches(team, city.ResolveRing())) continue;
                 if (maxMembers > 0 && team.RequiredMemberCount > maxMembers)
                     continue;
                 if (troopType != null && team.HasRecommendedTroopType && team.troopTypeId != troopType.Id)

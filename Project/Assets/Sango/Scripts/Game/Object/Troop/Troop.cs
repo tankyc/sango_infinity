@@ -595,6 +595,12 @@ namespace Sango.Core
         /// 当前任务类型
         /// </summary>
         [JsonProperty] public int missionType;
+        [JsonIgnore] internal bool learningRecorded;
+        [JsonIgnore] internal int learningEpoch = -1;
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)] public int formationSerial;
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)] public bool formationManual;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string formationUpload;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public FormationReceipt formationReceipt;
 
         /// <summary>
         /// 固定行军路线计划（AI 部队“出门即定路线”）。
@@ -3269,6 +3275,7 @@ namespace Sango.Core
                 }
             }
 
+            Scenario.Cur?.aiPlanning?.battles?.Removed(this,true);
             GameEvent.OnTroopDestroyed?.Invoke(this, atk, atkBack, Scenario.Cur);
 
             // 统一战斗上下文：击破（无订阅者时不分配）
@@ -3721,6 +3728,7 @@ namespace Sango.Core
             if (lastCell != null)
                 GameEvent.OnTroopLeaveCell?.Invoke(this, lastCell, destCell);
 
+            if (lastCell != null && destCell.building == null) formationReceipt = null;
             GameEvent.OnTroopEnterCell?.Invoke(this, destCell, lastCell);
 
 

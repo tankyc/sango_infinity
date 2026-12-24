@@ -294,6 +294,13 @@ namespace Sango.UI
         {
             base.Awake();
             BindEvents();
+            if (Application.isMobilePlatform)
+            {
+                if (objectList) objectList.EnableTouchScrolling();
+                foreach (var button in new[] { newButton, loadButton, saveButton, createButton, deleteButton,
+                    importButton, filterButton, filterClearButton, selectAllButton, unSelectAllButton, yearButton, monthButton, idButton })
+                    if (button) EditorMobileLayout.Expand(button.targetGraphic, 2, 5);
+            }
         }
 
         /// <summary>
@@ -1361,17 +1368,25 @@ namespace Sango.UI
         /// </summary>
         private void ImportCityData()
         {
-            string[] paths = WindowDialog.OpenFileDialog("导入城池数据", "城池数据文件(*.json)|*.json", false);
-            if (paths == null || paths.Length == 0)
+            var edit = GameSystem.GetSystem<ScenarioEdit>();
+            var target = edit?.Scenario;
+            if (target == null) return;
+            var session = new OpenSession(this);
+            bool Active() => session.IsOpen && edit.Scenario == target && currentTab == 4 && isActiveAndEnabled;
+            void Notice(string text)
             {
-                return;
+                if (Active()) GameDialog.Instance.Open(GameDialog.DialogStyle.ClickSay, text, null);
             }
-            ScenarioEdit edit = GameSystem.GetSystem<ScenarioEdit>();
-            if (edit != null)
+            NativeFilePicker.ReadJsonFile(path =>
             {
-                edit.ImportCityData(paths[0]);
+                if (!Active()) return;
+                int count;
+                try { count = edit.ImportCities(path); }
+                catch (Exception e) { Notice("城池导入失败，" + e.Message); return; }
+                OnFilterClear();
                 RefreshCurrentPage();
-            }
+                Notice($"已导入 {count} 座城池，保存剧本后生效。");
+            }, Notice);
         }
         #endregion
 

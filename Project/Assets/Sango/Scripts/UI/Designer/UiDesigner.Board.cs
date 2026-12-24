@@ -51,12 +51,15 @@ namespace Sango.UI
             grid.raycastTarget = false;
             grid.color = Edge;
             board = Tint(Mid(viewport, "Paper", 1600, 900), new Color32(44, 68, 77, 255));
+            board.gameObject.AddComponent<RectMask2D>();
             overlay = Fill(viewport, "Selection");
             var pointer = viewport.gameObject.AddComponent<UiDesignPointer>();
             pointer.down = PointerDown;
             pointer.begin = BeginDrag;
             pointer.move = Drag;
             pointer.end = EndDrag;
+            pointer.cancel = CancelMove;
+            pointer.pinch = Pinch;
             pointer.wheel = e => Zoom(Mathf.Pow(1.14f, e.scrollDelta.y), Local(viewport, e));
 
             var bottom = Tint(Fill(center, "Zoom"), Slate);
@@ -75,7 +78,7 @@ namespace Sango.UI
             Btn(bottom, "＋", 328, 8, 42, 36, () => Zoom(1.25f, Vector2.zero));
             Btn(bottom, "适配", 378, 8, 82, 36, Fit);
             Btn(bottom, "实际大小", 468, 8, 108, 36, () => Zoom(1f / zoom, Vector2.zero));
-            Label(bottom, "滚轮缩放    ·    中键平移", 610, 8, 286, 36, 15, Muted);
+            Label(bottom, Application.isMobilePlatform ? "双指缩放和平移" : "滚轮缩放    ·    中键平移", 610, 8, 286, 36, 15, Muted);
         }
 
         void LateUpdate()
@@ -91,11 +94,19 @@ namespace Sango.UI
             Zoom(scale / zoom, Vector2.zero);
         }
 
-        void Zoom(float factor, Vector2 focus)
+        void Pinch(Vector2 from, Vector2 to, float factor)
+        {
+            if (modal || ghost || dragging) return;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(viewport, from, null, out var before);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(viewport, to, null, out var after);
+            Zoom(factor, before, after - before);
+        }
+
+        void Zoom(float factor, Vector2 focus, Vector2 pan = default)
         {
             if (dragging) return;
             float next = Mathf.Clamp(zoom * factor, .1f, 4);
-            board.anchoredPosition = focus + (board.anchoredPosition - focus) * (next / zoom);
+            board.anchoredPosition = focus + pan + (board.anchoredPosition - focus) * (next / zoom);
             zoom = next;
             board.localScale = new Vector3(zoom, zoom, 1);
             scaleText.text = Mathf.RoundToInt(zoom * 100) + "%";
@@ -134,7 +145,8 @@ namespace Sango.UI
             }
             for (int i = 0; i < 4; i++)
             {
-                var handle = Tint(Mid(r, "Corner", 10, 10), Gold);
+                int side = Application.isMobilePlatform ? 16 : 10;
+                var handle = Tint(Mid(r, "Corner", side, side), Gold);
                 handle.anchorMin = handle.anchorMax = new Vector2(i % 2, i / 2);
             }
             boxes.Add(r);
@@ -194,8 +206,9 @@ namespace Sango.UI
             {
                 var b = boxes[0];
                 var d = start - b.anchoredPosition;
-                if (Mathf.Abs(Mathf.Abs(d.x) - b.sizeDelta.x * .5f) < 10 &&
-                    Mathf.Abs(Mathf.Abs(d.y) - b.sizeDelta.y * .5f) < 10)
+                float reach = e.pointerId >= 0 ? 22 : 10;
+                if (Mathf.Abs(Mathf.Abs(d.x) - b.sizeDelta.x * .5f) < reach &&
+                    Mathf.Abs(Mathf.Abs(d.y) - b.sizeDelta.y * .5f) < reach)
                 {
                     pressed = current;
                     corner = new Vector2(Mathf.Sign(d.x), Mathf.Sign(d.y));
@@ -264,6 +277,20 @@ namespace Sango.UI
             Outline();
         }
 
+        void CancelMove()
+        {
+            if (!dragging) return;
+            dragging = false;
+            if (!panning)
+            {
+                for (int j = 0; j < moving.Length; ++j)
+                    if (views[moving[j]]) views[moving[j]].anchoredPosition = positions[j];
+                if (views[pressed]) views[pressed].sizeDelta = deltaSize;
+                Outline();
+            }
+            panning = false;
+        }
+
         void EndDrag(PointerEventData e)
         {
             if (!dragging) return;
@@ -275,7 +302,7 @@ namespace Sango.UI
         void Preview()
         {
             if (original != null) { CompareOriginal(); return; }
-            var p = Dialog("交互预览    /    " + Dimensions + "    /    Esc 返回", 1540, 856);
+            var p = Dialog("交互预览    /    " + Dimensions + (Application.isMobilePlatform ? "" : "    /    Esc 返回"), 1540, 856);
             var area = Tint(At(p, "Screen", 24, 78, 1492, 708), Ink, true);
             area.gameObject.AddComponent<RectMask2D>();
             var paper = Tint(Mid(area, "Preview", board.sizeDelta.x, board.sizeDelta.y), Tile, true);

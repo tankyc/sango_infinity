@@ -1,305 +1,128 @@
-using System.Collections.Generic;
+using System;
+using IO = System.IO;
 using UnityEngine;
+using Box = UnityEngine.Rect;
 
 namespace Sango.Tools
 {
-    public class MapEditorAutoSave
+    public sealed class MapEditorAutoSave
     {
-        private MapEditor editor;
-        
-        private float autoSaveInterval = 5 * 60f;
-        private float autoSaveTimer = 0f;
-        private bool autoSaveEnabled = true;
-        private int autoSaveLimit = 20;
-        private List<string> autoSavePaths = new List<string>();
-        
-        private float saveNotificationTimer = 0f;
-        private string saveNotificationMessage = "";
-        private bool showSaveNotification = false;
-
-        public bool AutoSaveEnabled { get => autoSaveEnabled; set => autoSaveEnabled = value; }
-        public float AutoSaveInterval { get => autoSaveInterval; set => autoSaveInterval = value; }
-        public int AutoSaveLimit { get => autoSaveLimit; set => autoSaveLimit = value; }
+        readonly MapEditor editor;
+        float elapsed, notifyUntil;
+        string message;
+        bool backupPending;
+        public bool AutoSaveEnabled { get; private set; }
+        public float AutoSaveInterval { get; private set; }
+        public int AutoSaveLimit { get; private set; }
+        public bool IsDirty { get; private set; }
 
         public MapEditorAutoSave(MapEditor editor)
         {
             this.editor = editor;
+            AutoSaveEnabled = PlayerPrefs.GetInt("MapStudio.BackupEnabled", 1) != 0;
+            AutoSaveInterval = 60 * Mathf.Clamp(PlayerPrefs.GetInt("MapStudio.BackupMinutes", 5), 1, 60);
+            AutoSaveLimit = Mathf.Clamp(PlayerPrefs.GetInt("MapStudio.BackupLimit", MapEditor.TouchMode ? 5 : 20), 1, 20);
+            editor.undoRedoManager.HistoryChanged += HistoryChanged;
+        }
+
+        internal void Configure(bool enabled, int minutes, int keep)
+        {
+            AutoSaveEnabled = enabled;
+            AutoSaveInterval = Mathf.Clamp(minutes, 1, 60) * 60;
+            AutoSaveLimit = Mathf.Clamp(keep, 1, 20);
+            PlayerPrefs.SetInt("MapStudio.BackupEnabled", enabled ? 1 : 0);
+            PlayerPrefs.SetInt("MapStudio.BackupMinutes", (int)(AutoSaveInterval / 60));
+            PlayerPrefs.SetInt("MapStudio.BackupLimit", AutoSaveLimit);
+        }
+
+        void HistoryChanged()
+        {
+            // Clearing a saved document's history does not change its data.
+            var manager = editor.undoRedoManager;
+            if (manager.Count != 0 || manager.MaxHistoryCount == 0 || manager.MaxHistoryBytes == 0)
+                MarkDirty();
+        }
+
+        public void MarkDirty()
+        {
+            IsDirty = backupPending = true;
+        }
+
+        public void ResetTimer()
+        {
+            IsDirty = backupPending = false;
+            elapsed = 0;
         }
 
         public void Update()
         {
-            if (autoSaveEnabled)
-            {
-                autoSaveTimer += Time.deltaTime;
-                if (autoSaveTimer >= autoSaveInterval)
-                {
-                    AutoSave();
-                    autoSaveTimer = 0f;
-                }
-            }
-
-            if (showSaveNotification)
-            {
-                saveNotificationTimer += Time.deltaTime;
-                if (saveNotificationTimer >= 3f)
-                {
-                    showSaveNotification = false;
-                    saveNotificationMessage = "";
-                    saveNotificationTimer = 0f;
-                }
-            }
+            if (!AutoSaveEnabled || !backupPending || !editor.IsMapReady) return;
+            elapsed += Time.unscaledDeltaTime;
+            if (elapsed >= AutoSaveInterval && !editor.IsPainting && !editor.windows.IsModalOpen)
+                AutoSave();
         }
 
         public void QuickSave()
         {
-            if (!string.IsNullOrEmpty(editor.lastSavedPath))
-            {
-                editor.map.SaveMap(editor.lastSavedPath);
-                SaveBaseMap(editor.lastSavedPath);
-                
-                if (editor.scenario != null && !string.IsNullOrEmpty(editor.scenario.FilePath))
-                {
-                    editor.CorrectCityPositions();
-                    editor.scenario.Export(editor.scenario.FilePath);
-                    Sango.Log.Info("剧本数据已同步保存");
-                }
-                
-                string message = $"地图已快捷保存到: {System.IO.Path.GetFileName(editor.lastSavedPath)}";
-                Sango.Log.Info(message);
-                ShowSaveNotification(message);
-            }
+            if (!editor.IsMapReady) return;
+            string path = editor.lastSavedPath;
+            if (!MapEditorStorage.CanQuickSave(path) || editor.WouldReplaceScenario(path))
+                editor.SaveMapAsDialog();
             else
-            {
-                string path = WindowDialog.SaveFileDialog("map.bin", "地图文件(*.bin)\0*.bin;\0\0");
-                if (path != null)
-                {
-                    editor.lastSavedPath = path;
-                    editor.map.SaveMap(path);
-                    SaveBaseMap(path);
-                    
-                    if (editor.scenario != null && !string.IsNullOrEmpty(editor.scenario.FilePath))
-                    {
-                        editor.CorrectCityPositions();
-                        editor.scenario.Export(editor.scenario.FilePath);
-                        Sango.Log.Info("剧本数据已同步保存");
-                    }
-                    
-                    string message = $"地图已保存到: {System.IO.Path.GetFileName(path)}";
-                    Sango.Log.Info(message);
-                    ShowSaveNotification(message);
-                }
-            }
+                editor.SaveDocument(path, false);
         }
 
         public void AutoSave()
         {
-            if (!string.IsNullOrEmpty(editor.lastSavedPath))
+            elapsed = 0;
+            if (!editor.IsMapReady) return;
+            try
             {
-                string fileName = System.IO.Path.GetFileNameWithoutExtension(editor.lastSavedPath);
-                string extension = System.IO.Path.GetExtension(editor.lastSavedPath);
-                string timestamp = System.DateTime.Now.ToString("yyyyMMdd_HHmmss");
-
-                string mapDirectory = System.IO.Path.GetDirectoryName(editor.lastSavedPath);
-                string contentDirectory = System.IO.Path.GetDirectoryName(mapDirectory);
-                string autoSaveDirectory = System.IO.Path.Combine(contentDirectory, "AutoSaveMap");
-
-                if (!System.IO.Directory.Exists(autoSaveDirectory))
+                string stem = string.IsNullOrEmpty(editor.lastSavedPath) ? editor.map.WorkContent :
+                    IO.Path.GetFileNameWithoutExtension(editor.lastSavedPath);
+                string dir = MapEditorStorage.Folder("AutoSaveMap");
+                string name = MapEditorStorage.Name(stem) + MapEditorStorage.Marker +
+                    DateTime.UtcNow.ToString("yyyyMMdd_HHmmss_fff", System.Globalization.CultureInfo.InvariantCulture);
+                string path = IO.Path.Combine(dir, name + ".bin");
+                MapEditorStorage.WriteBackup(editor.map, path, scenarioPath =>
                 {
-                    System.IO.Directory.CreateDirectory(autoSaveDirectory);
-                }
-
-                string autoSavePath = System.IO.Path.Combine(autoSaveDirectory, $"{fileName}_auto_save_{timestamp}{extension}");
-
-                editor.map.SaveMap(autoSavePath);
-                SaveBaseMap(autoSavePath);
-                
-                if (editor.scenario != null)
-                {
+                    if (editor.scenario == null) return;
                     editor.CorrectCityPositions();
-                    string scenarioAutoSavePath = System.IO.Path.Combine(autoSaveDirectory, $"{fileName}_auto_save_{timestamp}.json");
-                    editor.scenario.Export(scenarioAutoSavePath);
-                    Sango.Log.Info("剧本数据已同步自动保存");
-                }
-                
-                string message = $"地图已自动保存到: {System.IO.Path.GetFileName(autoSavePath)}";
-                Sango.Log.Info(message);
-                ShowSaveNotification(message);
-
-                autoSavePaths.Add(autoSavePath);
-
-                while (autoSavePaths.Count > autoSaveLimit)
+                    editor.scenario.Export(scenarioPath, true);
+                });
+                backupPending = false;
+                try { MapEditorStorage.TrimBackups(dir, stem, AutoSaveLimit); }
+                catch (Exception e)
                 {
-                    string oldestPath = autoSavePaths[0];
-                    autoSavePaths.RemoveAt(0);
-
-                    if (System.IO.File.Exists(oldestPath))
-                    {
-                        try
-                        {
-                            System.IO.File.Delete(oldestPath);
-                            Sango.Log.Info($"已删除旧的自动保存文件: {oldestPath}");
-                        }
-                        catch (System.Exception e)
-                        {
-                            Sango.Log.Error($"删除旧自动保存文件失败: {e.Message}");
-                        }
-                    }
-
-                    try
-                    {
-                        string oldDir = System.IO.Path.GetDirectoryName(oldestPath);
-                        string oldFileName = System.IO.Path.GetFileNameWithoutExtension(oldestPath);
-                        int autoSaveIndex = oldFileName.LastIndexOf("_auto_save_");
-                        if (autoSaveIndex > 0)
-                        {
-                            string baseMapName = oldFileName.Substring(0, autoSaveIndex);
-                            string baseTexPath = System.IO.Path.Combine(oldDir, "..", "Assets", "Map", baseMapName, "BaseTex");
-                            if (System.IO.Directory.Exists(baseTexPath))
-                            {
-                                System.IO.Directory.Delete(baseTexPath, true);
-                                Sango.Log.Info($"已删除旧的自动保存底图文件夹: {baseTexPath}");
-                            }
-                        }
-                    }
-                    catch (System.Exception e)
-                    {
-                        Sango.Log.Error($"删除旧自动保存底图失败: {e.Message}");
-                    }
+                    Log.Warning("清理过期备份失败 " + e.Message);
+                    ShowSaveNotification("地图已备份，旧备份清理失败");
+                    return;
                 }
+                ShowSaveNotification("已自动备份，可在「打开地图」中恢复");
             }
-        }
-
-        public void InitializeAutoSavePaths()
-        {
-            autoSavePaths.Clear();
-
-            if (!string.IsNullOrEmpty(editor.lastSavedPath))
+            catch (Exception e)
             {
-                string mapDirectory = System.IO.Path.GetDirectoryName(editor.lastSavedPath);
-                string contentDirectory = System.IO.Path.GetDirectoryName(mapDirectory);
-                string autoSaveDirectory = System.IO.Path.Combine(contentDirectory, "AutoSaveMap");
-
-                if (System.IO.Directory.Exists(autoSaveDirectory))
-                {
-                    string[] autoSaveFiles = System.IO.Directory.GetFiles(autoSaveDirectory, "*_auto_save_*.bin");
-
-                    if (autoSaveFiles.Length > 0)
-                    {
-                        System.Array.Sort(autoSaveFiles, (a, b) =>
-                            System.IO.File.GetLastWriteTime(a).CompareTo(System.IO.File.GetLastWriteTime(b)));
-
-                        autoSavePaths.AddRange(autoSaveFiles);
-
-                        while (autoSavePaths.Count > autoSaveLimit)
-                        {
-                            string oldestPath = autoSavePaths[0];
-                            autoSavePaths.RemoveAt(0);
-
-                            if (System.IO.File.Exists(oldestPath))
-                            {
-                                try
-                                {
-                                    System.IO.File.Delete(oldestPath);
-                                    Sango.Log.Info($"已删除旧的自动保存文件: {oldestPath}");
-                                }
-                                catch (System.Exception e)
-                                {
-                                    Sango.Log.Error($"删除旧自动保存文件失败: {e.Message}");
-                                }
-                            }
-
-                            try
-                            {
-                                string oldDir = System.IO.Path.GetDirectoryName(oldestPath);
-                                string oldFileName = System.IO.Path.GetFileNameWithoutExtension(oldestPath);
-                                int autoSaveIndex = oldFileName.LastIndexOf("_auto_save_");
-                                if (autoSaveIndex > 0)
-                                {
-                                    string baseMapName = oldFileName.Substring(0, autoSaveIndex);
-                                    string baseTexPath = System.IO.Path.Combine(oldDir, "..", "Assets", "Map", baseMapName, "BaseTex");
-                                    if (System.IO.Directory.Exists(baseTexPath))
-                                    {
-                                        System.IO.Directory.Delete(baseTexPath, true);
-                                        Sango.Log.Info($"已删除旧的自动保存底图文件夹: {baseTexPath}");
-                                    }
-                                }
-                            }
-                            catch (System.Exception e)
-                            {
-                                Sango.Log.Error($"删除旧自动保存底图失败: {e.Message}");
-                            }
-                        }
-
-                        Sango.Log.Info($"已加载 {autoSavePaths.Count} 个自动保存文件");
-                    }
-                }
+                ShowSaveNotification("备份失败  " + e.Message);
+                Log.Error(e.ToString());
             }
         }
 
-        private void SaveBaseMap(string mapPath)
+        public void ShowSaveNotification(string text)
         {
-            int maxRetries = 3;
-            int retryCount = 0;
-            bool saveSuccess = false;
-
-            while (!saveSuccess && retryCount < maxRetries)
-            {
-                try
-                {
-                    string mapDirectory = System.IO.Path.GetDirectoryName(mapPath);
-                    string mapName = System.IO.Path.GetFileNameWithoutExtension(mapPath);
-                    if (mapName.Contains("_auto_save"))
-                    {
-                        mapName = mapName.Substring(0, mapName.IndexOf("_auto_save"));
-                    }
-                    string baseMapPath = System.IO.Path.Combine(mapDirectory, "..", "Assets", "Map", mapName, "BaseTex");
-
-                    System.IO.Directory.CreateDirectory(baseMapPath);
-
-                    for (int season = 0; season < 4; season++)
-                    {
-                        if (editor.terrain_brush != null && editor.terrain_brush.baseMap != null && editor.terrain_brush.baseMap[season] != null)
-                        {
-                            string baseMapFileName = System.IO.Path.Combine(baseMapPath, $"BaseMap{season}.png");
-                            editor.terrain_brush.SaveBaseTexture(baseMapFileName, season);
-                        }
-                    }
-
-                    Sango.Log.Info($"底图已保存到: {baseMapPath}");
-                    saveSuccess = true;
-                }
-                catch (System.Exception e)
-                {
-                    retryCount++;
-                    Sango.Log.Error($"保存底图失败 (尝试 {retryCount}/{maxRetries}): {e.Message}");
-
-                    if (retryCount >= maxRetries)
-                    {
-                        Sango.Log.Error("保存底图失败，已达到最大重试次数");
-                    }
-                    else
-                    {
-                        System.Threading.Thread.Sleep(500);
-                    }
-                }
-            }
-        }
-
-        public void ShowSaveNotification(string message)
-        {
-            saveNotificationMessage = message;
-            showSaveNotification = true;
-            saveNotificationTimer = 0f;
+            message = text;
+            notifyUntil = Time.realtimeSinceStartup + 3.5f;
         }
 
         public void DrawSaveNotification()
         {
-            if (showSaveNotification)
-            {
-                GUILayout.BeginArea(new UnityEngine.Rect(10, 10, 400, 60), GUI.skin.box);
-                GUILayout.Label(saveNotificationMessage, GUILayout.ExpandWidth(true));
-                GUILayout.EndArea();
-            }
+            if (string.IsNullOrEmpty(message) || Time.realtimeSinceStartup >= notifyUntil) return;
+            var layout = new MapWorkspaceLayout(Screen.width, Screen.height, Screen.safeArea, Screen.dpi, MapEditor.TouchMode, false);
+            var bounds = layout.Bounds;
+            float width = Mathf.Min(520, bounds.width - 20);
+            float bottom = layout.BottomTools ? layout.Tools.y : bounds.yMax;
+            var area = new Box(bounds.center.x - width * .5f, bottom - 60, width, 52);
+            MapEditor.DrawPanel(area);
+            GUI.Label(new Box(area.x + 12, area.y, width - 24, 52), message);
         }
     }
 }

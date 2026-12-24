@@ -1,0 +1,12 @@
+﻿
+
+<linker>
+
+	<assembly fullname="Assembly-CSharp">
+	    <type fullname="Sango.Core.GameLuaApi" preserve="all"/>
+		<type fullname="Sango.Core.ModLuaHost" preserve="all"/>
+		<type fullname="Sango.Core.ModWindowApi" preserve="all"/>
+		
+	</assembly>
+
+</linker>

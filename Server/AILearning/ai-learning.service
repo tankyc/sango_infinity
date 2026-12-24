@@ -1,0 +1,23 @@
+[Unit]
+Description=Sango formation learning API
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=true
+StateDirectory=sango-ai
+Environment=AI_DATA=/var/lib/sango-ai
+Environment=PORT=3018
+EnvironmentFile=-/etc/sango-ai.env
+WorkingDirectory=/opt/sango-ai
+ExecStart=/usr/bin/node /opt/sango-ai/server.cjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,5 +1,7 @@
 # 用 JSON 定制 UGUI 窗口
 
+要让新窗口响应游戏事件并修改剧本数据，请看 [Lua 模组开发指南](../../Project/Assets/Sango/Scripts/Documentation/LuaMod.md)、[GameEvent 回调索引](../../Project/Assets/Sango/Scripts/Documentation/LuaReference.md) 和 [开仓安民示例](LuaCityRelief/)。
+
 从标题页点击「项目」，在项目子界面选择[界面工坊](Designer.md)。可新建窗口，也可以从 117 个原版窗口中选择一个，调整布局、替换素材和文字样式，保存只包含修改的 JSON 补丁。
 
 完整布局可用 Unity 菜单 **Sango → JSON UI → 批量导出所有窗口** 生成，详见[开发与发布](#开发与发布)。将需要的 JSON 放进模组的 `UI/Windows/`，或按节点名称编写更小的补丁。游戏不直接读取 ZIP。
@@ -63,14 +65,32 @@
 | `min`、`max`、`pivot` | 二维锚点和轴心。铺满父级用 min [0,0]、max [1,1]、size [0,0] |
 | `pos`、`size` | UGUI 锚点坐标 [x,y] 或 [x,y,z]，尺寸增量 [w,h]。Y 向上 |
 | `scale`、`rotation` | 局部缩放 [x,y,z]、四元数 [x,y,z,w] |
+| `screenFit`、`referenceSize` | `height` 等高、`width` 等宽、`cover` 自动铺满、`none` 关闭。设计宽高默认为 [1920,1080]，两个值都须大于等于 1。适用于 RectTransform |
 | `active`、`layer`、`sibling`、`order` | 子节点显隐、Unity 层、同级索引、Canvas 排序值。根节点显隐由窗口生命周期管理 |
 | `text`、`fontSize`、`alignment` | 文本、字号、Unity TextAnchor 数值 0 至 8，4 为居中 |
 | `color`、`rgba` | HTML 颜色，如 #FFE9BCFF，或四个浮点分量，color 优先 |
 | `sprite`、`texture` | Image 或 RawImage 的资源，支持 `Assets/UI/...` 和 `mod://模组Id/相对路径`。后者访问模组 Private 目录。空字符串清除资源 |
 | `raycast`、`interactable` | Graphic 接收射线、Selectable 允许交互。新增文字和普通图片默认不阻挡点击 |
-| `click` | 按钮可添加 `close` 或 `open:window_mod_guide` 这类打开自建窗口的操作。原有 UnityEvent 仍然保留 |
+| `click` | 按钮支持 `close`、`open:window_mod_guide`。自建窗口还支持 `lua:add`，调用创建该窗口的模组脚本 |
+| `change` | 自建窗口的输入框结束编辑、开关/滑动条/滚动条/下拉框值改变时触发，例如 `lua:slide`。参见[工坊教程](Designer.md#用-lua-制作功能窗口)和[完整示例](LuaBudget/) |
 
 每文件上限 4 MiB、4096 条节点记录、64 层。未知字段、非法索引、非法资源路径、重复字段会拒绝加载该文件。运行时不接受 JSON 指定任意脚本类型、方法或实例 ID。布局组、动画、全局大字体和业务脚本仍按原顺序生效，可能覆盖静态初值。
+
+### 全屏背景示例
+
+假设原窗口的全屏父节点下有一个名为 `Background` 的子节点，以下补丁让背景按设计高度等比缩放。画面居中，超出屏幕的部分不可见。换成 `"width"` 可按宽度适配，换成 `"cover"` 可在不同比例下铺满屏幕。详见[工坊全屏适配](Designer.md#全屏适配)。
+
+```json
+{
+  "version": 1,
+  "mode": "patch",
+  "nodes": [
+    { "path": "Background", "screenFit": "height", "referenceSize": [1920, 1080] }
+  ]
+}
+```
+
+未指定 `screenFit` 时沿用原有配置。补丁可用 `"screenFit":"none"` 关闭已有适配，此时省略 `referenceSize`。开启适配时由组件管理位置、尺寸、缩放和锚点，原始参数保留用于恢复。
 
 ## 开发与发布
 
@@ -78,7 +98,7 @@
 
 - 随客户端发布时同步构建 Content 资源包和玩家程序。组件表与 JSON 需要来自同一版本的窗口。IL2CPP 构建会从组件表产生额外的 UnityLinker 保留清单。
 - 有组件表时，重建流程从空节点开始，无需实例化原窗口预制体。粒子叶节点使用原独立特效资源。没有组件表的旧资源包可复用同名预制体的组件并应用 JSON 布局。新增窗口只依赖 JSON 和用到的资源。
-- 模组作者只需分发 JSON 及自有资源。开发调试可在主线程调用 `Window.Instance.ReloadLayouts(Sango.Mod.ModManager.Instance.mEnabledModList)`。打开中的单实例在关闭后下次创建时换版，旧池随空闲超时释放。没有每帧扫描文件。
+- 模组作者分发 JSON、自有资源和使用到的 `Lua/` 目录。开发调试可在主线程调用 `Window.Instance.ReloadLayouts(Sango.Mod.ModManager.Instance.mEnabledModList)`。这只刷新布局。打开中的单实例在关闭后下次创建时换版，旧池随空闲超时释放。没有每帧扫描文件。
 - 标题窗口在登记后预读，首次创建加载窗口时预读 `window_game`。其他窗口按需读取，也可在加载阶段调用 `Window.Instance.PrefetchLayout(name)`。预读只处理 I/O 和解析。构建 Unity 对象仍在主线程执行。大窗口优先分发局部补丁，完整重建可以在加载阶段用 `CreateWindow` 提前构造已配置的单实例。
 - 单实例复用原窗口缓存。多实例通过 `OpenNew` 使用按配置隔离的模板池，模板只执行一次字体缩放和按钮音效绑定。改动配置后再次登记会更换池键。
 

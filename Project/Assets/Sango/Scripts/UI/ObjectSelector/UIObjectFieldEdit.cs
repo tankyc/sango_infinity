@@ -11,18 +11,43 @@ namespace Sango.UI
     {
         public UIObjectDisplayPlane uIObjectDisplayPlane;
         float clickTime = 0;
+        UITextItem lastCell;
+        SangoObject lastObject;
+        ObjectSortTitle lastField;
         List<SangoObject> multObjets = new List<SangoObject>();
+        void OnDisable() => ClearClick();
+        void ClearClick()
+        {
+            clickTime = 0;
+            lastCell = null;
+            lastObject = null;
+            lastField = null;
+        }
+
+        internal bool IsEditClick(UITextItem textItem, float now)
+        {
+            bool touch = uIObjectDisplayPlane && uIObjectDisplayPlane.TouchScrolling;
+            if (clickTime > 0 && now - clickTime < (touch ? .4f : .3f) &&
+                (!touch || (lastCell == textItem && ReferenceEquals(lastObject, textItem.obj)
+                            && lastField == textItem.objectSortTitle)))
+            {
+                ClearClick();
+                return true;
+            }
+            if (touch)
+            {
+                lastCell = textItem;
+                lastObject = textItem.obj;
+                lastField = textItem.objectSortTitle;
+            }
+            clickTime = now;
+            return false;
+        }
+
         public void OnSelectObjectField(UITextItem textItem)
         {
-            if (clickTime <= 0)
+            if (IsEditClick(textItem, Time.realtimeSinceStartup))
             {
-                clickTime = Time.realtimeSinceStartup;
-                return;
-            }
-
-            if(Time.realtimeSinceStartup - clickTime < 0.3f)
-            {
-                clickTime = 0;
                 if(textItem.gameObject.name == "idItem" || textItem.gameObject.name == "textItem")
                 {
                     if(textItem.obj != null )
@@ -52,10 +77,6 @@ namespace Sango.UI
                         Sango.Log.Error(textItem.objectSortTitle.name);
                     }
                 }
-            }
-            else
-            {
-                clickTime = Time.realtimeSinceStartup;
             }
         }
     }

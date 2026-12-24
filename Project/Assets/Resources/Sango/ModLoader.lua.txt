@@ -1,0 +1,120 @@
+-- 此文件在游戏环境内运行。模组仅取得下方构造的 Lua 表，不共享全局表或 package.loaded。
+local game = CS.Sango.Core.GameLuaApi
+
+local function copy(t)
+    local result = {}
+    for k, v in pairs(t) do result[k] = v end
+    return result
+end
+
+-- 防止误写的无限循环卡住主线程。保留已有的调试钩子，嵌套打开窗口时也能恢复。
+local function limit()
+    error("Lua callback exceeded instruction limit", 0)
+end
+
+local function run(fn, ...)
+    local hook, mask, count = debug.gethook()
+    debug.sethook(limit, "", 1000000)
+    local ok, result = pcall(fn, ...)
+    if hook then debug.sethook(hook, mask, count) else debug.sethook() end
+    if not ok then error(result, 0) end
+    return result
+end
+
+local function view(api)
+    -- 避免在滑条变化等高频事件里反复把控件名转为托管字符串。
+    local indices = {}
+    local function resolve(key)
+        local index = indices[key]
+        if not index then
+            index = api:Resolve(key)
+            indices[key] = index
+        end
+        return index
+    end
+    return {
+        name = api.Name,
+        getText = function(key) return api:GetText(resolve(key)) end,
+        setText = function(key, text) api:SetText(resolve(key), tostring(text)) end,
+        getValue = function(key) return api:GetValue(resolve(key)) end,
+        setValue = function(key, value) api:SetValue(resolve(key), value) end,
+        setActive = function(key, active) api:SetActive(resolve(key), active) end,
+        setInteractable = function(key, enabled) api:SetInteractable(resolve(key), enabled) end,
+        close = function() api:Close() end
+    }
+end
+
+return function(host, mainSource)
+    local id = host.Id
+    local mod = {
+        id = id, version = host.Version, platform = game.PlatformName, gameVersion = game.Version,
+        log = function(text) host:Log(tostring(text)) end,
+        open = function(name) return host:Open(name) end,
+        scenario = function()
+            if not host.ScenarioName then return nil end
+            return { name = host.ScenarioName, turn = host.Turn, year = host.Year,
+                     month = host.Month, day = host.Day }
+        end
+    }
+    require("Sango.ModGame")(mod, host, run)
+    local env = {
+        mod = mod, GameEvent = mod.GameEvent, print = mod.log, _VERSION = _VERSION,
+        assert = assert, error = error, ipairs = ipairs, pairs = pairs, next = next,
+        select = select, tonumber = tonumber, tostring = tostring, type = type,
+        math = copy(math), string = copy(string), table = copy(table), utf8 = copy(utf8)
+    }
+    local modules, loading, windows, views = {}, {}, {}, {}
+    local function loadModule(name, optional, source)
+        if type(name) ~= "string" then error("expected module name") end
+        if modules[name] ~= nil then return modules[name] end
+        if loading[name] then error("circular require: " .. name) end
+        source = source or host:ReadModule(name)
+        if not source and optional then return nil end
+        if not source then error("missing module: " .. name) end
+        local chunk = assert(load(source, "@" .. id .. "/Lua/" .. name:gsub("%.", "/") .. ".lua", "t", env))
+        loading[name] = true
+        local ok, value = pcall(chunk)
+        loading[name] = nil
+        if not ok then error(value, 0) end
+        if value == nil then value = true end
+        modules[name] = value
+        return value
+    end
+    env.require = function(name) return loadModule(name) end
+    local main = run(loadModule, "Main", false, mainSource)
+    if main == true then main = {} end
+    assert(type(main) == "table", "Main.lua must return a table or nothing")
+
+    local function dispatch(kind, api, action, source)
+        if kind == "load" then
+            if main.onLoad then main.onLoad() end
+            return
+        elseif kind == "unload" then
+            if main.onUnload then main.onUnload() end
+            return
+        end
+        local ui = views[api]
+        if not ui then
+            ui = view(api)
+            views[api] = ui
+        end
+        if kind == "close" then views[api] = nil end
+        local name = ui.name
+        local controller = windows[name]
+        if not controller then
+            controller = loadModule("Windows." .. name, true) or {}
+            assert(type(controller) == "table", name .. ".lua must return a table")
+            windows[name] = controller
+        end
+        if kind == "action" then
+            local fn = (controller.actions and controller.actions[action]) or (main.actions and main.actions[action])
+            if not fn then error("unknown Lua action: " .. action) end
+            fn(ui, source)
+        else
+            local key = kind == "open" and "onOpen" or "onClose"
+            local fn = controller[key] or main[key]
+            if fn then fn(ui) end
+        end
+    end
+    return function(...) run(dispatch, ...) end
+end

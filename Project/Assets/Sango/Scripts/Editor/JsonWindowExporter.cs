@@ -72,7 +72,6 @@ namespace Sango.UI.Editor
             finally { if (!EditorUtility.IsPersistent(table)) UObject.DestroyImmediate(table); }
         }
 
-        static float[] XY(Vector2 v) => new[] { v.x, v.y };
         static float[] XYZ(Vector3 v) => new[] { v.x, v.y, v.z };
 
         public static JsonWindowLayout Capture(GameObject prefab, out B table)
@@ -92,24 +91,24 @@ namespace Sango.UI.Editor
                 var go = t.gameObject;
                 refs.Add(go.GetInstanceID(), i * 2);
                 refs.Add(t.GetInstanceID(), i * 2 + 1);
-                var q = t.localRotation;
                 var node = layout.nodes[i] = new JsonWindowLayout.Node
                 {
                     name = go.name, parent = i == 0 ? null : (int?)(refs[t.parent.GetInstanceID()] / 2),
-                    layer = go.layer, active = go.activeSelf, scale = XYZ(t.localScale),
-                    rotation = new[] { q.x, q.y, q.z, q.w }
+                    layer = go.layer, active = go.activeSelf
                 };
                 if (t is RectTransform r)
                 {
-                    node.min = XY(r.anchorMin);
-                    node.max = XY(r.anchorMax);
-                    node.pivot = XY(r.pivot);
-                    node.size = XY(r.sizeDelta);
-                    node.pos = XYZ(r.anchoredPosition3D);
+                    node.CaptureTransform(r);
                     if (go.TryGetComponent<LayoutGroup>(out _) || go.TryGetComponent<LayoutElement>(out _))
                         node.layout = JsonWindowLayout.Layout.Capture(go);
                 }
-                else node.pos = XYZ(t.localPosition);
+                else
+                {
+                    var q = t.localRotation;
+                    node.rotation = new[] { q.x, q.y, q.z, q.w };
+                    node.scale = XYZ(t.localScale);
+                    node.pos = XYZ(t.localPosition);
+                }
                 if (t.TryGetComponent<Graphic>(out var graphic))
                 {
                     Color c = graphic.color;

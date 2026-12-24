@@ -137,6 +137,20 @@ namespace Sango.Render
 
         Material skyMat;
         Mesh[] skyMeshes;
+        readonly MeshRenderer[] sectors = new MeshRenderer[4];
+        readonly SkyArea[] layers = new SkyArea[San11Sky.LayerCount];
+        San11Sky distantView;
+        // A valid region table can still be edited and saved when a seasonal image is missing.
+        internal San11Sky SkyTable { get; private set; }
+        internal bool SkyDirty => SkyTable?.Dirty == true;
+        internal bool InvalidSky { get; private set; }
+        internal void MarkSkySaved() => SkyTable?.MarkSaved();
+        internal Texture RegionTexture(int region, int sector) =>
+            distantView == null ? null : layers[distantView.Layer(region, sector)].GetTexture(curSeason);
+        MaterialPropertyBlock sectorProperties;
+        static readonly int MainTex = Shader.PropertyToID("_MainTex");
+        static readonly int NextTex = Shader.PropertyToID("_NextTex");
+        static readonly int SkyBlend = Shader.PropertyToID("_SkyBlend");
         public Transform skyTrans;
 
         public MapSkyBox(MapRender map) : base(map)
@@ -155,6 +169,9 @@ namespace Sango.Render
         public override void Clear()
         {
             base.Clear();
+            SkyTable = null;
+            InvalidSky = false;
+            ResetDistantView();
             allAreas.Clear();
             // 【区域引用也要归零】
             // 只清 allAreas 会留下一个"指向已不在列表里的旧 SkyArea"的 curArea，
@@ -169,10 +186,20 @@ namespace Sango.Render
             }
             if (skyMat != null)
                 GameObject.Destroy(skyMat);
+            if (skyMeshes != null)
+            {
+                foreach (var mesh in skyMeshes)
+                    if (mesh != null) GameObject.Destroy(mesh);
+                skyMeshes = null;
+            }
         }
 
-        internal override void OnSave(BinaryWriter writer)
+        internal override void OnSave(BinaryWriter writer) => OnSaveScale(writer, 1);
+
+        internal override void OnSaveScale(BinaryWriter writer, int scale)
         {
+            if (scale < 1) throw new System.ArgumentOutOfRangeException(nameof(scale));
+            // The blend parameters are heights. Only the horizontal area bounds grow.
             writer.Write(sky_blend_start);
             writer.Write(sky_blend_end);
 
@@ -180,24 +207,17 @@ namespace Sango.Render
             for (int i = 0; i < allAreas.Count; i++)
             {
                 SkyArea area = allAreas[i];
-                writer.Write(area.bounds.x);
-                writer.Write(area.bounds.y);
-                writer.Write(area.bounds.width);
-                writer.Write(area.bounds.height);
-
-                for (int j = 0; j < 4; j++)
-                {
-                    string s = area.seasonTextureNames[j];
-                    if (!string.IsNullOrEmpty(s))
-                        writer.Write(s);
-                    else
-                        writer.Write("");
-                }
+                writer.Write(area.bounds.x * scale);
+                writer.Write(area.bounds.y * scale);
+                writer.Write(area.bounds.width * scale);
+                writer.Write(area.bounds.height * scale);
+                area.OnSave(writer);
             }
 
         }
         internal override void OnLoad(int versionCode, BinaryReader reader)
         {
+            curSeason = map.curSeason;
             curArea = null;
             allAreas.Clear();
             // 版本1的加载
@@ -239,6 +259,54 @@ namespace Sango.Render
                     allAreas.Add(area);
                     area.SetTextrueNames(texNames);
                 }
+            }
+            LoadDistantView();
+        }
+
+        void ResetDistantView()
+        {
+            distantView = null;
+            System.Array.Clear(layers, 0, layers.Length);
+            foreach (var sector in sectors)
+                if (sector != null) sector.SetPropertyBlock(null);
+            if (skyMat != null) skyMat.SetFloat(SkyBlend, 0f);
+        }
+
+        // 同目录同名文件使模组地图可以独立选择。缺少配套数据时仍按地图内的矩形选图。
+        internal void LoadDistantView()
+        {
+            ResetDistantView();
+            SkyTable = null;
+            InvalidSky = false;
+            string file = San11Sky.Locate(map.FileName);
+            if (file == null) return;
+            try
+            {
+                var view = San11Sky.Read(file, map);
+                SkyTable = view;
+                // 复用地图已载入的四季 PNG，旧地图的区域序号和原版图层号顺序不同。
+                for (int layer = 0; layer < layers.Length; ++layer)
+                {
+                    string name = $"{San11Sky.SeasonEntries[0]}山_{layer}";
+                    var area = allAreas.Find(a => a.seasonTextureNames[0] == name);
+                    for (int season = 0; season < 4; ++season)
+                    {
+                        if (area == null || area.seasonTextureNames[season] != $"{San11Sky.SeasonEntries[season]}山_{layer}" ||
+                            area.seasonTextures[season] == null || area.seasonTextures[season] == Texture2D.whiteTexture)
+                            throw new InvalidDataException($"缺少远景图层 {layer}，季节 {season}");
+                    }
+                    layers[layer] = area;
+                }
+                distantView = view;
+                sectorProperties ??= new MaterialPropertyBlock();
+                UpdateRender();
+            }
+            catch (System.Exception ex) when (ex is IOException || ex is InvalidDataException ||
+                                              ex is System.UnauthorizedAccessException)
+            {
+                ResetDistantView();
+                InvalidSky = SkyTable == null;
+                Sango.Log.Warning($"无法加载 {file}，沿用地图矩形远景。{ex.Message}");
             }
         }
 
@@ -397,6 +465,7 @@ namespace Sango.Render
                 sky2.transform.SetParent(sky.transform, false);
                 MeshFilter mf = sky2.AddComponent<MeshFilter>();
                 MeshRenderer mR = sky2.AddComponent<MeshRenderer>();
+                sectors[i] = mR;
                 mf.mesh = mesh;
                 mR.sharedMaterial = skyMat;
 
@@ -443,15 +512,45 @@ namespace Sango.Render
 
         public override void UpdateRender()
         {
-            if (skyMat == null || curArea == null)
-                return;
-
-            skyMat.mainTexture = curArea.GetTexture();
+            if (skyMat == null) return;
+            if (distantView != null)
+            {
+                BindSectors();
+                skyMat.SetFloat(SkyBlend, distantView.Blend);
+            }
+            else if (curArea != null)
+                skyMat.mainTexture = curArea.GetTexture();
+            else return;
 
             // 材质可能在 Inspector 里被换过 shader / 重新赋值，属性会退回 shader 默认值
             //（_HeightFadeBegin / _HeightFadeEnd 变成 0/0 → alpha NaN → 天空盒"凭空消失"）。
             // 切换天空区域 / 季节时顺手补回代码配置的融合参数。
             ApplyMaterialParams();
+        }
+
+        void BindSectors()
+        {
+            int from = distantView.Current;
+            int to = distantView.Target == San11Sky.NoTarget ? from : distantView.Target;
+            for (int i = 0; i < sectors.Length; ++i)
+            {
+                var current = layers[distantView.Layer(from, i)].GetTexture();
+                var next = layers[distantView.Layer(to, i)].GetTexture();
+                sectorProperties.SetTexture(MainTex, current);
+                sectorProperties.SetTexture(NextTex, next);
+                sectors[i].SetPropertyBlock(sectorProperties);
+            }
+        }
+
+        internal void UpdateDistantView(Vector3 focus, float seconds)
+        {
+            int from = distantView.Current, to = distantView.Target;
+            float blend = distantView.Blend;
+            distantView.Advance(focus, seconds);
+            if (from != distantView.Current || to != distantView.Target)
+                BindSectors();
+            if (blend != distantView.Blend)
+                skyMat.SetFloat(SkyBlend, distantView.Blend);
         }
 
         /// <summary>上一次写入材质的深度融合终点（判脏：材质属性每帧写有额外开销）</summary>
@@ -516,6 +615,24 @@ namespace Sango.Render
             UpdateRender();
         }
 
+        // Later rectangles paint over earlier ones. Picking and rendering must agree even
+        // when the camera enters a small rectangle nested inside a larger background.
+        internal int AreaAt(Vector3 position)
+        {
+            var point = new Vector2(position.z, position.x);
+            for (int i = allAreas.Count - 1; i >= 0; --i)
+                if (allAreas[i].bounds.Contains(point)) return i;
+            return -1;
+        }
+
+        internal void AreasChanged()
+        {
+            int index = AreaAt(skyTrans ? skyTrans.position : Vector3.zero);
+            curArea = index >= 0 ? allAreas[index] : null;
+            if (curArea != null) UpdateRender();
+            else if (skyMat) skyMat.mainTexture = Texture2D.whiteTexture;
+        }
+
         public override void Update()
         {
             // 【未创建 / 已清理就直接返回】
@@ -535,23 +652,17 @@ namespace Sango.Render
 
             // 优先判断后面的区域
             Vector3 centerPos = skyTrans.position;
-            Vector2 point = new Vector2(centerPos.z, centerPos.x);
-            if (curArea != null && curArea.bounds.Contains(point))
-                return;
-
-            for (int i = allAreas.Count - 1; i >= 0; i--)
+            if (distantView != null)
             {
-                SkyArea area = allAreas[i];
-                if (area == curArea) continue;
-                if (area.bounds.Contains(point))
-                {
-                    if (area != curArea)
-                    {
-                        curArea = area;
-                        UpdateRender();
-                        return;
-                    }
-                }
+                // 地图观察不随 UIGame 的游戏倍速改变。
+                UpdateDistantView(centerPos, Time.unscaledDeltaTime);
+                return;
+            }
+            int index = AreaAt(centerPos);
+            if (index >= 0 && curArea != allAreas[index])
+            {
+                curArea = allAreas[index];
+                UpdateRender();
             }
         }
     }

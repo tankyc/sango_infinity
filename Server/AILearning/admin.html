@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>编队学习 · 管理台</title><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
+<body><header><span class="seal">策</span><strong>编队学习</strong><small>管理台　/　V2</small>
+<button id="logout" hidden>退出</button></header>
+<main>
+<form id="login"><h1>连接学习服务</h1><p>使用服务器配置的管理令牌。令牌仅保存在当前页面内存中。</p>
+<label>管理令牌<input type="password" id="token" required autocomplete="off" minlength="32"></label>
+<button class="primary">查看统计</button></form>
+<p id="notice" role="status"></p>
+<div id="panel" hidden>
+<div class="bar"><div><h1>战果概览</h1><small id="updated"></small></div><div>
+<label>规则组 <select id="rules"></select></label> <button id="refresh">刷新</button></div></div>
+<div id="cards"></div>
+<section><h2>样本来源</h2><p>近 30 天，按当前规则组统计。调动成功率仅计算结果已确认的任务。</p>
+<div id="sources"></div><small id="quality"></small></section>
+<section><div class="bar"><h2>模型发布</h2><span id="releaseState"></span></div>
+<p>发布会立即重算并固定版本。回滚后保持固定，恢复自动更新才会继续训练。</p>
+<div class="actions"><button class="primary" id="publish">发布并固定</button><button id="resume">恢复自动更新</button>
+<select aria-label="历史版本" id="history"></select><button id="rollback">回滚到所选版本</button></div>
+<div id="patterns"></div></section>
+<section><div class="bar"><h2>热门搭配与任务战果</h2><select id="filter" aria-label="来源筛选">
+<option value="player">玩家</option><option value="selfplay">AI 自对战</option><option value="test">测试</option></select></div>
+<p>当前来源按样本量排名前 50。战果分取实际兵损交换，特技编号按主将和副将顺序显示。</p><div id="top"></div>
+<h2>调动路径与参战时机</h2><p>按出发和目的据点类型分组，比较交战前三轮与观察结束时的战果。</p><div id="routes"></div></section>
+<section><h2>导入隔离样本</h2><p>仅导入剧本测试导出的编队文件，每次最多 512 条。测试样本永不参与训练。</p>
+<form id="import" class="actions"><select id="lane" aria-label="导入通道"><option value="test">测试</option><option value="selfplay">AI 自对战</option></select>
+<input id="file" type="file" accept=".json" required><button>验证并导入</button></form></section>
+</div></main></body></html>

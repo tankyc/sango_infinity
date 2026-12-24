@@ -163,6 +163,12 @@ namespace Sango.Core
                 return null;
             }
 
+            return LoadSourceTextureFromBytes(bytes, out error);
+        }
+
+        internal static Texture2D LoadSourceTextureFromBytes(byte[] bytes, out string error)
+        {
+            error = null;
             if (bytes == null || bytes.Length < 4)
             {
                 error = "图片文件为空或已损坏";

@@ -1,0 +1,146 @@
+-- 在受信任的游戏环境内构建接口。绝不向模组传递宿主、池对象、C# 委托或异常对象。
+local function integer(n)
+    return type(n) == "number" and n >= -2147483648 and n <= 2147483647 and n % 1 == 0
+end
+
+local function protect(fn)
+    return function(...)
+        local ok, value, extra = pcall(fn, ...)
+        if not ok then return nil, tostring(value) end
+        return value, extra
+    end
+end
+
+local function id(n)
+    assert(integer(n), "expected integer")
+    return n
+end
+
+local function scalar(n)
+    assert(type(n) == "boolean" or integer(n) or
+        (type(n) == "number" and n == n and math.abs(n) < math.huge) or type(n) == "string",
+        "expected a scalar")
+    return n
+end
+
+local function checkSlot(ref)
+    assert(type(ref) == "table" and type(ref.kind) == "string", "expected mod.ref")
+    if ref.kind == "cell" then id(ref.x) id(ref.y) else id(ref.id) end
+end
+
+-- 仅传实际参数，避免向零参数事件额外传入 nil。
+local function invoke(fn, count, a, b, c, d, e, f)
+    if count == 0 then return fn() end
+    if count == 1 then return fn(a) end
+    if count == 2 then return fn(a, b) end
+    if count == 3 then return fn(a, b, c) end
+    if count == 4 then return fn(a, b, c, d) end
+    if count == 5 then return fn(a, b, c, d, e) end
+    return fn(a, b, c, d, e, f)
+end
+
+return function(mod, host, run)
+    local data = {}
+    mod.data = data
+    data.fields = protect(function(kind)
+        local result = {}
+        host:DataList(kind, true, result)
+        return result
+    end)
+    data.ids = protect(function(kind)
+        local result = {}
+        host:DataList(kind, false, result)
+        table.sort(result)
+        return result
+    end)
+    data.get = protect(function(kind, key, field)
+        return host:Data(kind, id(key), field, nil, false)
+    end)
+    data.set = protect(function(kind, key, field, value)
+        return host:Data(kind, id(key), field, scalar(value), false)
+    end)
+    data.add = protect(function(kind, key, field, delta)
+        return host:Data(kind, id(key), field, scalar(delta), true)
+    end)
+    data.cell = protect(function(x, y)
+        local result = {x = id(x), y = id(y)}
+        host:CellInfo(x, y, result)
+        return result
+    end)
+    data.item = protect(function(kind, key, item, count, add)
+        if count ~= nil then id(count) end
+        return host:Inventory(kind, id(key), id(item), count, add == true)
+    end)
+    data.equip = protect(function(person, slot, item)
+        return host:Equip(id(person), slot, id(item))
+    end)
+    data.relation = protect(function(first, second, value, add)
+        if value ~= nil then id(value) end
+        return host:Relation(id(first), id(second), value, add == true)
+    end)
+    data.technique = protect(function(force, tech, enabled)
+        assert(enabled == nil or type(enabled) == "boolean", "expected boolean")
+        return host:Technique(id(force), id(tech), enabled)
+    end)
+    data.gainExp = protect(function(person, amount)
+        return host:Experience(id(person), id(amount))
+    end)
+    data.saved = protect(function(key, value)
+        assert(type(key) == "string" and #key > 0 and #key <= 128, "invalid save key")
+        if value ~= nil then id(value) end
+        return host:SavedInt(key, value)
+    end)
+
+    mod.ref = function(kind, key) return {kind = kind, id = key} end
+    mod.cell = function(x, y) return {kind = "cell", x = x, y = y} end
+    mod.effect = protect(function(name, args)
+        local count, result = 0, {}
+        for key, value in pairs(args) do
+            count = count + 1
+            assert(type(key) == "string" and count <= 64, "invalid effect arguments")
+            if key == "Slots" then
+                assert(type(value) == "table" and #value <= 64, "invalid Slots")
+                for _, slot in ipairs(value) do checkSlot(slot) end
+            elseif type(value) == "table" then
+                checkSlot(value)
+            else
+                scalar(value)
+            end
+        end
+        return host:Effect(name, args, result), result
+    end)
+    mod.numbers = function(csv)
+        local result = {}
+        if csv then
+            for s in csv:gmatch("[^,]+") do result[#result + 1] = tonumber(s) end
+        end
+        return result
+    end
+    mod.menu = protect(function(title, window, order)
+        return host:AddMenu(title, window, id(order or 100))
+    end)
+
+    local function subscribe(name, fn, once)
+        assert(type(name) == "string" and type(fn) == "function", "expected GameEvent name and function")
+        local token
+        local function deliver(...)
+            if once then host:Unsubscribe(token) end
+            local value = run(invoke, fn, ...)
+            if value == nil then return end
+            if type(value) == "table" and name == "OnCityResearchCost" then
+                return {id(value[1]), id(value[2]), id(value[3])}
+            end
+            return scalar(value)
+        end
+        token = host:Subscribe(name, deliver)
+        assert(token > 0, "unknown GameEvent or too many listeners: " .. name)
+        return token
+    end
+    mod.on = protect(function(name, fn) return subscribe(name, fn, false) end)
+    mod.once = protect(function(name, fn) return subscribe(name, fn, true) end)
+    mod.off = protect(function(token) return host:Unsubscribe(id(token)) end)
+    local events = {on = mod.on, once = mod.once, off = mod.off}
+    mod.GameEvent = setmetatable(events, {__index = function(_, name)
+        return function(fn) return events.on(name, fn) end
+    end})
+end

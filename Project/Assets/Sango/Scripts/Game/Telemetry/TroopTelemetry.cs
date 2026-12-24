@@ -138,8 +138,8 @@ namespace Sango.Core.Telemetry
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
         {
-            GameEvent.OnTroopLeaveCell -= OnTroopLeaveCell;
-            GameEvent.OnTroopLeaveCell += OnTroopLeaveCell;
+            //GameEvent.OnTroopLeaveCell -= OnTroopLeaveCell;
+            //GameEvent.OnTroopLeaveCell += OnTroopLeaveCell;
         }
 
         /// <summary>

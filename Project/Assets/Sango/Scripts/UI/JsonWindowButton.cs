@@ -7,13 +7,15 @@ namespace Sango.UI
     [RequireComponent(typeof(Button))]
     public sealed class JsonWindowButton : MonoBehaviour
     {
-        public string target;
+        public string target, luaAction;
 
         void Awake() => GetComponent<Button>().onClick.AddListener(Click);
 
         void Click()
         {
-            if (string.IsNullOrEmpty(target))
+            if (!string.IsNullOrEmpty(luaAction))
+                GetComponentInParent<ModLuaWindow>()?.InvokeAction(luaAction, name);
+            else if (string.IsNullOrEmpty(target))
                 GetComponentInParent<UGUIWindow>()?.Close();
             else
                 Window.Instance.Open(target);

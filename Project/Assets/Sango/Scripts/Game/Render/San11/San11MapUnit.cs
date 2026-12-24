@@ -31,6 +31,17 @@ namespace Sango.Render
         System.Random dustRandom;
         readonly System.Collections.Generic.List<(Vector3 point,float birth)> dust = new();
         static TroopBatch dustBatch;
+        // Marching units share the same editable dust textures. The last unit
+        // releases them when its final puff ends or the map closes.
+        static readonly Sango.Core.San11.EffectOverrides dustEdits = new();
+        static int dustUsers;
+        bool usingDust;
+        void ReleaseDust()
+        {
+            if (!usingDust) return;
+            usingDust=false;
+            if (--dustUsers==0) dustEdits.Dispose();
+        }
         float lastDustTime;
         bool marching;
         internal int DustCount => dust.Count;
@@ -124,6 +135,7 @@ namespace Sango.Render
 
         void OnDisable()
         {
+            ReleaseDust();
             ResetPose();
             placed = Moving = false;
             marching = false;
@@ -140,8 +152,8 @@ namespace Sango.Render
         // on their own FCVD wraps. Siege engines roll once per simulation step.
         void DrawDust(Camera camera,float elapsed)
         {
-            if (!Moving && dust.Count==0) { marching=false; return; }
-            if (!HasDust) return;
+            if (!Moving && dust.Count==0) { marching=false; ReleaseDust(); return; }
+            if (!HasDust) { ReleaseDust(); return; }
             var fx = library.Effect(42);
             if (elapsed<lastDustTime) { dust.Clear(); marching=false; }
             if (Moving && marching && elapsed>lastDustTime && elapsed-lastDustTime<=fx.duration)
@@ -168,14 +180,22 @@ namespace Sango.Render
             marching=Moving;
             lastDustTime=elapsed;
             if (dust.Count==0) return;
+            if (!usingDust) { usingDust=true; ++dustUsers; }
+            var edit=dustEdits.Get(42);
+            float duration=edit?.Design.Duration ?? fx.duration;
             dustBatch ??= new TroopBatch(256);
             var rotation=camera.transform.rotation;
             for (int i=dust.Count-1;i>=0;--i)
             {
                 var puff=dust[i];
                 float age=elapsed-puff.birth;
-                if (age>=fx.duration) { dust.RemoveAt(i); continue; }
+                if (age>=duration) { dust.RemoveAt(i); continue; }
                 if (Terrain && !FogIntel.IsWorldPosVisible(puff.point)) continue;
+                if (edit!=null)
+                {
+                    edit.Draw(age,puff.point,transform.rotation,rotation,WorldScale,null,default,null,camera,gameObject.layer);
+                    continue;
+                }
                 // Fx42 contains only camera-facing alpha records.
                 fx.Append(dustBatch,dustBatch,puff.point,transform.rotation,rotation,age,WorldScale,library.regions);
             }

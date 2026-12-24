@@ -25,13 +25,26 @@ namespace Sango.Core
         [JsonProperty]
         public float duration = 2.5f;
 
+        [JsonProperty] internal Workshop.BattleScore workshop;
+
         /// <summary>
         /// 初始化时间轴
         /// </summary>
         /// <param name="timelineData"></param>
         public void Init(JObject timelineData)
         {
+            events.Clear();
+            workshop = null;
+            duration = 2.5f;
             if (timelineData == null) return;
+
+            if (timelineData["workshop"] is JObject data)
+            {
+                workshop = data.ToObject<Workshop.BattleScore>();
+                workshop.Validate();
+                duration = workshop.duration;
+                return;
+            }
 
             if (timelineData.TryGetValue("duration", out JToken durationToken))
             {

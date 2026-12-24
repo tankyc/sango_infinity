@@ -259,73 +259,72 @@ namespace Sango.Core
         /// <param name="path">城池数据文件路径</param>
         public void ImportCityData(string path)
         {
-            if (Scenario == null)
+            try { ImportCities(path); }
+            catch (Exception e) { Log.Warning("城池导入失败 " + e.Message); }
+        }
+
+        internal int ImportCities(string path)
+        {
+            if (Scenario == null) throw new InvalidOperationException("请先新建或加载剧本");
+            if (Application.isMobilePlatform && new FileInfo(path).Length > 32L * 1024 * 1024)
+                throw new InvalidDataException("手机导入文件不能超过 32 MiB");
+
+            var cities = new List<City>();
+            using (var file = System.IO.File.OpenText(path))
+            using (var reader = new JsonTextReader(file) { MaxDepth = 64, DateParseHandling = DateParseHandling.None })
             {
-                Log.Error("请先新建或加载剧本,再导入城池数据");
-                return;
-            }
-            if (string.IsNullOrEmpty(path) || !File.Exists(path))
-            {
-                Log.Error("城池数据文件不存在:" + path);
-                return;
+                if (!reader.Read() || reader.TokenType != JsonToken.StartObject)
+                    throw new InvalidDataException("请选择城池集合或完整剧本 JSON");
+                var serializer = JsonSerializer.CreateDefault();
+                // 新建剧本尚未成为 Scenario.Cur，库存等引用必须从目标剧本解析。
+                serializer.Context = new System.Runtime.Serialization.StreamingContext(
+                    System.Runtime.Serialization.StreamingContextStates.File, Scenario.CommonData);
+                ReadCities(reader, serializer, cities, true);
+                if (reader.Read()) throw new InvalidDataException("文件末尾存在多余数据");
             }
 
-            string text = File.ReadAllText(path);
-            SangoObjectSet<City> citySet = null;
-
-            // 尝试作为完整剧本解析,取其citySet
-            try
+            if (cities.Count == 0) throw new InvalidDataException("文件中没有可用的城池");
+            // 先完整验证，再修改当前剧本。文件中的 Id 不作为数组下标分配内存。
+            foreach (City city in cities)
             {
-                Scenario temp = new Scenario();
-                JsonConvert.PopulateObject(text, temp);
-                if (temp.citySet != null && temp.citySet.Count > 0)
+                city.Id = -1;
+                city.BelongForceId = 0;
+                city.BelongForce = null;
+                city.BelongCorpsId = 0;
+                city.BelongCorps = null;
+                Scenario.citySet.Add(city);
+            }
+            return cities.Count;
+        }
+
+        // 只解析 citySet，跳过完整剧本中的武将、势力和地图。也兼容直接导出的数字键城池集合。
+        void ReadCities(JsonTextReader reader, JsonSerializer serializer, List<City> cities, bool root)
+        {
+            bool wrapped = false;
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonToken.EndObject) return;
+                if (reader.TokenType != JsonToken.PropertyName) throw new InvalidDataException("无效的城池数据");
+                string key = (string)reader.Value;
+                if (!reader.Read()) break;
+                if (root && key == "citySet")
                 {
-                    citySet = temp.citySet;
+                    if (wrapped || cities.Count > 0 || reader.TokenType != JsonToken.StartObject)
+                        throw new InvalidDataException("citySet 数据格式错误");
+                    wrapped = true;
+                    ReadCities(reader, serializer, cities, false);
                 }
-            }
-            catch (Exception e)
-            {
-                Log.Warning("作为完整剧本解析失败,尝试纯城池集合格式:" + e.Message);
-            }
-
-            // 尝试作为纯城池集合解析
-            if (citySet == null)
-            {
-                try
+                else if (!wrapped && int.TryParse(key, out int id) && id > 0)
                 {
-                    JsonSerializerSettings settings = new JsonSerializerSettings();
-                    settings.Converters.Add(new SangoObjectSetCityConverter());
-                    citySet = JsonConvert.DeserializeObject<SangoObjectSet<City>>(text, settings);
+                    if (reader.TokenType != JsonToken.StartObject) throw new InvalidDataException("城池条目格式错误");
+                    var city = serializer.Deserialize<City>(reader);
+                    if (city == null || city.BuildingTypeId <= 0) continue;
+                    city.BuildingType = Scenario.CommonData.BuildingTypes.Get(city.BuildingTypeId);
+                    if (city.IsCity()) cities.Add(city);
                 }
-                catch (Exception e)
-                {
-                    Log.Error("城池数据解析失败:" + e.Message);
-                    return;
-                }
+                else reader.Skip();
             }
-
-            if (citySet == null || citySet.Count == 0)
-            {
-                Log.Warning("城池数据文件中没有有效的城池数据");
-                return;
-            }
-
-            // 导入到当前剧本 - 重新分配Id并清空归属
-            int count = 0;
-            citySet.ForEach(city =>
-            {
-                if (city != null && city.IsCity())
-                {
-                    city.Id = -1;
-                    city.BelongForceId = 0;
-                    city.BelongForce = null;
-                    city.BelongCorpsId = 0;
-                    city.BelongCorps = null;
-                    Scenario.citySet.Add(city);
-                    count++;
-                }
-            });
-            Log.Info("城池数据导入完成,共导入 " + count + " 座城池");
+            throw new InvalidDataException("城池文件不完整");
         }
 
         /// <summary>

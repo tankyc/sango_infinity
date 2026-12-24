@@ -245,6 +245,7 @@ namespace Sango.Tools
                         skyBox.allAreas.Add(area);
                     }
                 }
+                skyBox.LoadDistantView();
             }
         }
 

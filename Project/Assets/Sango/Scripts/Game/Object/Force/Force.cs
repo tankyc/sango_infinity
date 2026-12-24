@@ -454,6 +454,17 @@ namespace Sango.Core
         /// </summary>
         [JsonProperty] public int TechniquePoint { get; private set; }
 
+        // Reversal of a recorded debit. GainTechniquePoint applies reward multipliers a second time.
+        internal void RefundFormationTechnique(int paid)
+        {
+            if (paid <= 0) return;
+            int max = Scenario.Cur?.Variables?.maxForceTechniquePoint ?? 10000;
+            if (max <= 0) max = int.MaxValue;
+            int delta = System.Math.Min(paid,System.Math.Max(0,max - TechniquePoint));
+            TechniquePoint += delta;
+            if (delta > 0) GameEvent.OnForceGainTechniquePoint?.Invoke(this,delta);
+        }
+
         /// <summary>
         /// 霸业点数
         /// </summary>
@@ -2418,7 +2429,7 @@ namespace Sango.Core
                 StratagemSelector.Plan(this, null, scenario, snap);
             }
             LogisticsPlanner.Plan(this, scenario, snap);
-            PersonnelPlanner.Plan(this, scenario, snap);
+            if (!TeamDeployment.Enabled(this)) PersonnelPlanner.Plan(this, scenario, snap);
 
             // 【据点态势采集】对齐 Open311 normal_force_ai 的第一步 load_force_data
             // （s11_game_ai_force.cpp:145-155）：在势力做任何决策前，先把全势力据点的
@@ -2436,6 +2447,7 @@ namespace Sango.Core
             AICommandList.Add(ForceAI.AIForceRanks);        // ② 封官（每 3 回合错峰）
             AICommandList.Add(ForceAI.AIForceStrategist);   // ③ 军师任命（决定行动力倍率）
             AICommandList.Add(ForceAI.AIForceDistricts);    // ④ 军团重编（开关 useAutoCorpsSplit）
+            if (TeamDeployment.Enabled(this)) AICommandList.Add(TeamDeployment.Plan);
             // ⑤ force_personnel：守将召唤不适用（本项目守将不参与行动）；
             //    授宝改造为"按性格 favoriteItemIds 授予"，见 AIForceReward。
             AICommandList.Add(ForceAI.AIForceReward);

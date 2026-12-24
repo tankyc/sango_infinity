@@ -15,6 +15,8 @@ namespace Sango.UI
         int y;
         static readonly string[] alignment = { "左上", "中上", "右上", "左中", "居中", "右中", "左下", "中下", "右下" };
         static readonly string[] modes = { "free", "row", "column", "grid" };
+        static readonly string[] fitKeys = { "none", "height", "width", "cover" };
+        static readonly string[] fitLabels = { "原始布局", "等高裁剪", "等宽裁剪", "自动铺满" };
         static readonly string[] effects = { "none", "TextOutline", "Outline", "Shadow" };
 
         void BuildInspector()
@@ -164,13 +166,16 @@ namespace Sango.UI
             if (i == 0 && (!native || native.TryGetComponent<Canvas>(out _)))
                 EditText("画布层级", (n.order ?? (native ? native.GetComponent<Canvas>().sortingOrder : 0)).ToString(),
                     (a,v) => a.order = Integer(v));
-            Section(Driven(i) ? "变换    /    由父级排列控制" : "变换    /    X 与 Y");
-            VectorFields("位置", Pair(r.anchoredPosition), (a,v) => a.pos = new[] { v[0], v[1], r.anchoredPosition3D.z });
-            VectorFields(r.anchorMin == r.anchorMax ? "宽高" : "尺寸增量", Pair(r.sizeDelta), (a,v) => a.size = v);
-            VectorFields("缩放", Pair(r.localScale), (a,v) => a.scale = new[] { v[0], v[1], r.localScale.z });
-            VectorFields("轴心", Pair(r.pivot), (a,v) => a.pivot = v);
-            VectorFields("锚点下限", Pair(r.anchorMin), (a,v) => a.min = v);
-            VectorFields("锚点上限", Pair(r.anchorMax), (a,v) => a.max = v);
+            if (!ScreenFitFields(i, r, native))
+            {
+                Section(Driven(i) ? "变换    /    由父级排列控制" : "变换    /    X 与 Y");
+                VectorFields("位置", Pair(r.anchoredPosition), (a,v) => a.pos = new[] { v[0], v[1], r.anchoredPosition3D.z });
+                VectorFields(r.anchorMin == r.anchorMax ? "宽高" : "尺寸增量", Pair(r.sizeDelta), (a,v) => a.size = v);
+                VectorFields("缩放", Pair(r.localScale), (a,v) => a.scale = new[] { v[0], v[1], r.localScale.z });
+                VectorFields("轴心", Pair(r.pivot), (a,v) => a.pivot = v);
+                VectorFields("锚点下限", Pair(r.anchorMin), (a,v) => a.min = v);
+                VectorFields("锚点上限", Pair(r.anchorMax), (a,v) => a.max = v);
+            }
             EditText("旋转角度", Num(r.localEulerAngles.z), (a,v) =>
             {
                 var q = Quaternion.Euler(0, 0, Number(v));
@@ -239,8 +244,21 @@ namespace Sango.UI
                 Flag("允许交互", (widget ? widget.control : r.GetComponent<Selectable>()).interactable, (a,v) => a.interactable = v);
             if (Has(WidgetFields.Click) && !native)
             {
-                EditText("点击动作", n.click, (a,v) => a.click = string.IsNullOrWhiteSpace(v) ? null : v.Trim());
-                Label(properties, "close  或  open:window_mod_名称", 2, y, 316, 32, 15, Muted);
+                EditText("点击动作", n.click, (a,v) =>
+                {
+                    a.click = string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+                    if (original != null && JsonWindowLayout.IsLuaAction(a.click))
+                        throw new InvalidOperationException("Lua 动作仅用于自建窗口");
+                });
+                Label(properties, original == null ? "close  /  open:window_mod_名称  /  lua:add" :
+                    "close  或  open:window_mod_名称", 2, y, 316, 32, 14, Muted);
+                y += 36;
+            }
+            if (original == null && JsonWindowLayout.CanChange(fields))
+            {
+                EditText("变化动作", n.change, (a,v) => a.change = string.IsNullOrWhiteSpace(v) ? null : v.Trim());
+                Label(properties, Has(WidgetFields.Input) ? "结束输入时触发，例如 lua:rename" :
+                    "值变化时触发，例如 lua:refresh", 2, y, 316, 32, 15, Muted);
                 y += 36;
             }
             if (Has(WidgetFields.Toggle)) Flag("选中状态", current.isOn == true, (a,v) => a.isOn = v);
@@ -256,6 +274,36 @@ namespace Sango.UI
             }
             LayoutFields(i, current.layout ?? new Layout());
             properties.sizeDelta = new Vector2(0, y + 24);
+        }
+
+        bool ScreenFitFields(int i, RectTransform r, Transform native)
+        {
+            var fit = r.GetComponent<UIFullScreenFit>();
+            int mode = fit && fit.enabled ? (int)fit.FitMode : 0;
+            var design = mode == 0 ? new Vector2(1920, 1080) : fit.ReferenceSize;
+            if (mode == 0 && r.anchorMin == r.anchorMax && r.rect.width >= 1 && r.rect.height >= 1)
+                design = r.rect.size;
+            Options("全屏适配    /    跟随父级尺寸", fitLabels, mode, next =>
+            {
+                if (next == mode) return;
+                Property(i, a =>
+                {
+                    bool inherited = native && native.TryGetComponent<UIFullScreenFit>(out var source) &&
+                        source.enabled && source.FitMode != UIFullScreenFit.Mode.None;
+                    a.screenFit = next == 0 && !inherited ? null : fitKeys[next];
+                    a.referenceSize = next == 0 ? null : Pair(mode == 0 ? design : fit.ReferenceSize);
+                }, true);
+            }, 2);
+            if (mode == 0) return false;
+            VectorFields("设计宽高", Pair(design), (a,v) =>
+            {
+                a.screenFit = fitKeys[mode];
+                a.referenceSize = v;
+            });
+            Label(properties, mode == 1 ? "高度对齐，左右超出时居中裁剪" :
+                mode == 2 ? "宽度对齐，上下超出时居中裁剪" : "等比铺满，超出部分居中裁剪", 2, y, 316, 30, 15, Muted);
+            y += 36;
+            return true;
         }
 
         static Layout Arrangement(Node a) => a.layout ??= new Layout();

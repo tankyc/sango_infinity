@@ -1715,8 +1715,8 @@ namespace Sango.Core
                 return attributeName[lvl];
             else
             {
-                if (GameEvent.OnGetAttributeName != null)
-                    return GameEvent.OnGetAttributeName(lvl);
+                string ext = GameEvent.OnGetAttributeName?.Invoke(lvl);
+                if (!string.IsNullOrEmpty(ext)) return ext;
                 return attributeName[attributeName.Length - 1];
             }
         }
@@ -1727,8 +1727,8 @@ namespace Sango.Core
                 return attributeNameWithColor[lvl];
             else
             {
-                if (GameEvent.OnGetAttributeNameWithColor != null)
-                    return GameEvent.OnGetAttributeNameWithColor(lvl);
+                string ext = GameEvent.OnGetAttributeNameWithColor?.Invoke(lvl);
+                if (!string.IsNullOrEmpty(ext)) return ext;
                 return attributeNameWithColor[attributeNameWithColor.Length - 1];
             }
         }

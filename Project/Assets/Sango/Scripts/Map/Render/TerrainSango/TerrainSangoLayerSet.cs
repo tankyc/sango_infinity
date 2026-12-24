@@ -84,6 +84,8 @@ namespace Sango.Render.TerrainSango
             }
 
             string directory = source.ResolveTerrainTextureDirectory();
+            string layerOverrides = CustomDirectory(source.WorkContent, "Terrain/" + source.SeasonName);
+            directory ??= layerOverrides;
             if (string.IsNullOrEmpty(directory))
             {
                 Log.Warning($"TerrainSango 找不到地表贴图目录（{source.WorkContent}/{source.SeasonName}），地表使用单色");
@@ -123,7 +125,7 @@ namespace Sango.Render.TerrainSango
                 string name = source.Layers[i].DiffuseName;
                 Color32[] pixels = null;
                 if (used[i] && !string.IsNullOrEmpty(name))
-                    pixels = LoadResized(directory, name);
+                    pixels = LoadResized(OverrideOrOriginal(layerOverrides, name, directory), name);
 
                 if (pixels == null)
                 {
@@ -160,7 +162,10 @@ namespace Sango.Render.TerrainSango
                 // 底图按整幅地图 0~1 采样 → Clamp；地格贴图按 gridSize 平铺（UV 跑到几十上百）→ Repeat
                 // 底图按季节换：文件名是 BaseMap{季节索引}.png（旧管线 MapBaseColor 同一套资源），
                 // 用 source.Season 而不是常量 CurrentSeason，否则换季后底图永远停在 Autumn
-                set.BaseMap = LoadFull(assetRoot, "BaseTex", "BaseMap" + source.Season,
+                string baseName = "BaseMap" + source.Season;
+                string custom = CustomDirectory(source.WorkContent, "BaseTex");
+                string baseDirectory = OverrideOrOriginal(custom, baseName, System.IO.Path.Combine(assetRoot, "BaseTex"));
+                set.BaseMap = LoadFull(baseDirectory, "", baseName,
                     TextureWrapMode.Clamp);
                 set.GridTexture = LoadFull(assetRoot, "Grid", "grid", TextureWrapMode.Repeat);
                 if (set.BaseMap == null)
@@ -182,6 +187,24 @@ namespace Sango.Render.TerrainSango
                 Log.Warning($"TerrainSango 有 {set.MissingCount} 层的贴图缺失，已用白色兜底（目录 {directory}）");
 
             return set;
+        }
+
+        // 自建资源按文件覆盖。只画过一个季节时，其他季节和未改动的图层仍由原目录提供。
+        static bool SimpleName(string value) => !string.IsNullOrWhiteSpace(value) && value != "." &&
+            value != ".." && value.IndexOf('/') < 0 && value.IndexOf('\\') < 0 && value.IndexOf(':') < 0;
+
+        static string CustomDirectory(string key, string folder)
+        {
+            if (!SimpleName(key) || string.IsNullOrEmpty(Sango.Path.CustomEditRootPath)) return null;
+            string dir = System.IO.Path.Combine(Sango.Path.CustomEditRootPath, "Assets", "Map", key, folder);
+            return System.IO.Directory.Exists(dir) ? dir : null;
+        }
+
+        internal static string OverrideOrOriginal(string custom, string name, string original)
+        {
+            if (custom == null || !SimpleName(name)) return original;
+            string path = System.IO.Path.Combine(custom, name + ".png");
+            return System.IO.File.Exists(path) ? custom : original;
         }
 
         /// <summary>

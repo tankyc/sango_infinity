@@ -104,6 +104,12 @@ namespace Sango.Render
             }
         }
 
+        internal void RefreshWater(int index, IMapCell cell)
+        {
+            if (cellHasWater != null && index >= 0 && index < cellHasWater.Length)
+                cellHasWater[index] = HasWaterInCell(cell);
+        }
+
         /// <summary>
         /// 扫描一块地形内是否含水域（vertexDatas[x][y].water &gt; 0）。
         ///
@@ -354,8 +360,9 @@ namespace Sango.Render
             {
                 for (int i = 0; i < terrainTemplates.Length; i++)
                 {
-                    if (terrainTemplates[i] != null)
-                        UnityEngine.Object.Destroy(terrainTemplates[i]);
+                    if (terrainTemplates[i] == null) continue;
+                    if (Application.isPlaying) UnityEngine.Object.Destroy(terrainTemplates[i]);
+                    else UnityEngine.Object.DestroyImmediate(terrainTemplates[i]);
                 }
                 terrainTemplates = null;
             }

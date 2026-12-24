@@ -1,957 +1,649 @@
-using UnityEngine;
+using System;
+using System.Collections.Generic;
 using Sango.MapGen;
+using UnityEngine;
+using IO = System.IO;
+using Box = UnityEngine.Rect;
 
 namespace Sango.Tools
 {
-    public class MapEditorWindows
+    public sealed class MapEditorWindows
     {
-        private MapEditor editor;
-        
-        // 顶部菜单高度常量
-        private const float MENU_BAR_HEIGHT = 30f;
-        
-        private bool showSettingsWindow = false;
-        private bool showNewMapWindow = false;
-        private bool showLightWindow = false;
-        private bool showFogWindow = false;
-        
-        private UnityEngine.Rect settingsWindowRect;
-        private UnityEngine.Rect newMapWindowRect;
-        private UnityEngine.Rect lightWindowRect;
-        private UnityEngine.Rect fogWindowRect;
-        
-        private int newMapWidth = 1024;
-        private int newMapHeight = 1024;
-        private string newMapKey = "";
+        internal enum Dialog { None, New, Open, FromScenario, Link, Save, Export, Settings, Generate, Light, Fog, Correction }
+        static readonly string[] Titles = { "", "新建地图", "打开地图", "从剧本打开地图", "载入剧本", "地图另存为",
+            "放大两倍导出", "编辑器设置", "程序化生成", "四季灯光", "四季雾效", "确认地图纠错" };
+        static readonly string[] Seasons = { "秋", "春", "夏", "冬" };
+        readonly MapEditor editor;
+        readonly List<(string path, string label, bool backup)> files = new();
+        readonly List<int> matches = new();
+        readonly Dictionary<string, string> numericText = new();
+        string query = "";
+        bool backupsOnly;
+        Dialog dialog;
+        Vector2 scroll;
+        string width = "1024", height = "1024", key = "", name, warning;
+        Action confirmed;
+        int page;
+        bool backupEnabled;
+        int backupMinutes, backupLimit;
+        float moveSpeed, viewDistance;
+        readonly MapGenConfig mapGenConfig = new();
+        readonly RiverGenConfig mapGenRiverConfig = new();
+        readonly CityGenConfig mapGenCityConfig = new();
+        readonly RoadGenConfig mapGenRoadConfig = new();
+        bool mapGenWithRiver = true, mapGenWithCity = true, mapGenWithRoad = true;
+        string mapGenResultText = "尚未生成";
 
-        // 程序化生成地图窗口
-        private bool showMapGenWindow = false;
-        private UnityEngine.Rect mapGenWindowRect;
-        private Vector2 mapGenScrollPosition = Vector2.zero;
-        private MapGenConfig mapGenConfig = new MapGenConfig();
-        private RiverGenConfig mapGenRiverConfig = new RiverGenConfig();
-        private bool mapGenWithRiver = true;
-        private CityGenConfig mapGenCityConfig = new CityGenConfig();
-        private bool mapGenWithCity = true;
-        private RoadGenConfig mapGenRoadConfig = new RoadGenConfig();
-        private bool mapGenWithRoad = true;
-        private string mapGenResultText = "尚未生成";
-
-        private Vector2 settingsScrollPosition = Vector2.zero;
-
-        public MapEditorWindows(MapEditor editor)
+        public MapEditorWindows(MapEditor editor) => this.editor = editor;
+        public bool IsModalOpen => dialog != Dialog.None;
+        public void CloseAll()
         {
-            this.editor = editor;
+            dialog = Dialog.None;
+            files.Clear();
+            matches.Clear();
+            query = "";
+            backupsOnly = false;
+            numericText.Clear();
+            confirmed = null;
+            warning = null;
+            scroll = default;
+            optionsSwipe = default;
+            page = 0;
         }
 
-        public void Draw()
+        void Begin(Dialog next)
         {
-            DrawSettingsWindow();
-            DrawNewMapWindow();
-            DrawMapGenWindow();
-            DrawLightWindow();
-            DrawFogWindow();
+            editor.FinishStroke();
+            CloseAll();
+            dialog = next;
         }
 
         public void ShowSettingsWindow()
         {
-            showSettingsWindow = true;
+            Begin(Dialog.Settings);
+            backupEnabled = editor.autoSave.AutoSaveEnabled;
+            backupMinutes = (int)(editor.autoSave.AutoSaveInterval / 60);
+            backupLimit = editor.autoSave.AutoSaveLimit;
+            key = editor.IsMapReady ? editor.map.WorkContent : "";
+            if (!editor.IsMapReady) return;
+            moveSpeed = editor.map.mapCamera.keyBoardMoveSpeed;
+            viewDistance = editor.map.mapCamera.EditorViewLimit;
         }
-
         public void ShowNewMapWindow()
         {
-            showNewMapWindow = true;
+            Begin(Dialog.New);
+            key = "";
         }
-
-        /// <summary>
-        /// 显示程序化生成地图窗口
-        /// </summary>
         public void ShowMapGenWindow()
         {
-            showMapGenWindow = true;
+            Begin(Dialog.Generate);
+            if (MapGenContext.Current == null) mapGenResultText = "尚未生成";
         }
+        public void ShowLightWindow() => Begin(Dialog.Light);
+        public void ShowFogWindow() => Begin(Dialog.Fog);
 
-        public void ShowLightWindow()
+        internal void ShowFiles(Dialog next)
         {
-            showLightWindow = true;
-        }
-
-        public void ShowFogWindow()
-        {
-            showFogWindow = true;
-        }
-
-        private void DrawSettingsWindow()
-        {
-            if (showSettingsWindow)
+            Begin(next);
+            if (next == Dialog.Save || next == Dialog.Export)
             {
-                if (settingsWindowRect.width == 0)
-                {
-                    float windowY = Mathf.Max(MENU_BAR_HEIGHT, Screen.height / 2 - 280); // 确保窗口顶部至少距离顶部菜单，避免与顶部菜单重叠
-                    settingsWindowRect = new UnityEngine.Rect(
-                        Screen.width / 2 - 280,
-                        windowY,
-                        560,
-                        560
-                    );
-                }
-
-                // 确保窗口不会与顶部菜单重叠
-                if (settingsWindowRect.y < MENU_BAR_HEIGHT)
-                {
-                    settingsWindowRect.y = MENU_BAR_HEIGHT;
-                }
-
-                GUI.DrawTexture(settingsWindowRect, CreateWindowBackground());
-
-                GUILayout.BeginArea(settingsWindowRect);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("⚙️ 设置", new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter });
-                if (GUILayout.Button("✕", GUILayout.Width(25), GUILayout.Height(25)))
-                {
-                    showSettingsWindow = false;
-                }
-                GUILayout.EndHorizontal();
-                GUILayout.Space(10);
-                GUILayout.Label("", GUI.skin.horizontalSlider);
-                GUILayout.Space(15);
-
-                settingsScrollPosition = GUILayout.BeginScrollView(settingsScrollPosition, GUILayout.Height(410));
-
-                DrawSettingsSection("⌨️ 快捷键设置", () =>
-                {
-                    DrawSettingRow("保存快捷键", $"Ctrl + {editor.shortcuts.save}", () => { });
-                    DrawSettingRow("撤销快捷键", $"Ctrl + {editor.shortcuts.undo}", () => { });
-                    DrawSettingRow("重做快捷键", $"Ctrl + {editor.shortcuts.redo}", () => { });
-                    DrawSettingRow("加载快捷键", $"Ctrl + {editor.shortcuts.load}", () => { });
-                    DrawSettingRow("切换视角", $"{editor.shortcuts.toggleView}", () => { });
-
-                    if (GUILayout.Button("重置为默认", GUILayout.Width(150)))
-                    {
-                        editor.shortcuts.ResetToDefault();
-                    }
-                });
-
-                DrawSettingsSection("� MapKey设置", () =>
-                {
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label("地图标识:", GUILayout.Width(100));
-                    editor.map.WorkContent = GUILayout.TextField(editor.map.WorkContent, GUILayout.Width(300));
-                    GUILayout.EndHorizontal();
-                });
-
-                DrawSettingsSection("💾 自动保存设置", () =>
-                {
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label("启用自动保存:", GUILayout.Width(130));
-                    editor.autoSave.AutoSaveEnabled = GUILayout.Toggle(editor.autoSave.AutoSaveEnabled, "");
-                    GUILayout.EndHorizontal();
-
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label("自动保存间隔(分钟):", GUILayout.Width(150));
-                    float interval = EditorUtility.FloatField(editor.autoSave.AutoSaveInterval / 60f, GUILayout.MaxWidth(70));
-                    if (GUI.changed)
-                    {
-                        interval = Mathf.Clamp(interval, 1f, 60f);
-                        editor.autoSave.AutoSaveInterval = interval * 60f;
-                    }
-                    GUILayout.EndHorizontal();
-
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label("自动保存数量限制:", GUILayout.Width(150));
-                    int limit = EditorUtility.IntField(editor.autoSave.AutoSaveLimit, GUILayout.MaxWidth(70));
-                    if (GUI.changed)
-                    {
-                        limit = Mathf.Clamp(limit, 1, 20);
-                        editor.autoSave.AutoSaveLimit = limit;
-                    }
-                    GUILayout.EndHorizontal();
-                });
-
-                DrawSettingsSection("🎥 相机设置", () =>
-                {
-                    // 地图未加载时 mapCamera 为空，读取其参数会抛空引用
-                    //（实战崩栈：DrawSettingsWindow 的相机设置段）。
-                    if (editor == null || editor.map == null || editor.map.mapCamera == null)
-                    {
-                        GUILayout.Label("地图尚未加载，无法编辑相机参数");
-                        return;
-                    }
-
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label("移动速度:", GUILayout.Width(130));
-                    float moveSpeed = EditorUtility.FloatField(editor.map.mapCamera.keyBoardMoveSpeed, GUILayout.MaxWidth(70));
-                    if (GUI.changed)
-                    {
-                        editor.map.mapCamera.keyBoardMoveSpeed = moveSpeed;
-                    }
-                    GUILayout.EndHorizontal();
-
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label("可视距离:", GUILayout.Width(130));
-                    float viewDistance = EditorUtility.FloatField(editor.map.showLimitLength, GUILayout.MaxWidth(70));
-                    if (GUI.changed)
-                    {
-                        editor.map.showLimitLength = viewDistance;
-                    }
-                    GUILayout.EndHorizontal();
-                });
-
-                GUILayout.EndScrollView();
-                GUILayout.Space(10);
-                GUILayout.Label("", GUI.skin.horizontalSlider);
-                GUILayout.Space(10);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                if (GUILayout.Button("应用", GUILayout.Width(100), GUILayout.Height(30)))
-                {
-                    ApplySettings();
-                }
-                if (GUILayout.Button("取消", GUILayout.Width(100), GUILayout.Height(30)))
-                {
-                    showSettingsWindow = false;
-                }
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-
-                GUILayout.EndArea();
-            }
-        }
-
-        private void DrawNewMapWindow()
-        {
-            if (showNewMapWindow)
-            {
-                if (newMapWindowRect.width == 0)
-                {
-                    float windowY = Mathf.Max(MENU_BAR_HEIGHT, Screen.height / 2 - 200); // 确保窗口顶部至少距离顶部菜单，避免与顶部菜单重叠
-                    newMapWindowRect = new UnityEngine.Rect(
-                        Screen.width / 2 - 250,
-                        windowY,
-                        500,
-                        400
-                    ); 
-                }
-
-                // 确保窗口不会与顶部菜单重叠
-                if (newMapWindowRect.y < MENU_BAR_HEIGHT)
-                {
-                    newMapWindowRect.y = MENU_BAR_HEIGHT;
-                }
-
-                GUI.DrawTexture(newMapWindowRect, CreateWindowBackground());
-
-                GUILayout.BeginArea(newMapWindowRect);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("🗺️ 新建地图", new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter });
-                if (GUILayout.Button("✕", GUILayout.Width(25), GUILayout.Height(25)))
-                {
-                    showNewMapWindow = false;
-                }
-                GUILayout.EndHorizontal();
-                GUILayout.Space(10);
-                GUILayout.Label("", GUI.skin.horizontalSlider);
-                GUILayout.Space(15);
-
-                GUILayout.BeginVertical(GUI.skin.box);
-                GUILayout.Label("地图参数", new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold });
-                GUILayout.Space(8);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("宽度:", GUILayout.Width(100));
-                string widthStr = GUILayout.TextField(newMapWidth.ToString(), GUILayout.Width(100));
-                if (int.TryParse(widthStr, out int width) && width > 0)
-                {
-                    newMapWidth = width;
-                }
-                GUILayout.EndHorizontal();
-
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("高度:", GUILayout.Width(100));
-                string heightStr = GUILayout.TextField(newMapHeight.ToString(), GUILayout.Width(100));
-                if (int.TryParse(heightStr, out int height) && height > 0)
-                {
-                    newMapHeight = height;
-                }
-                GUILayout.EndHorizontal();
-
-                GUILayout.EndVertical();
-                GUILayout.Space(12);
-
-                GUILayout.BeginVertical(GUI.skin.box);
-                GUILayout.Label("MapKey <color=red>*必填</color>", new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold });
-                GUILayout.Space(8);
-
-                GUILayout.Label("剧本地图需要填写此标识,会在Assets/Map/下面新建一个此名字文件夹,地图相关资源会优先在此存放和读取!!");
-
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("地图标识:", GUILayout.Width(100));
-                newMapKey = GUILayout.TextField(newMapKey, GUILayout.Width(350));
-                GUILayout.EndHorizontal();
-                GUILayout.EndVertical();
-                GUILayout.Space(15);
-
-                GUILayout.Label("", GUI.skin.horizontalSlider);
-                GUILayout.Space(10);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                if (GUILayout.Button("创建", GUILayout.Width(100), GUILayout.Height(30)))
-                {
-                    if (newMapWidth <= 0 || newMapHeight <= 0)
-                    {
-                        Sango.Log.Error("地图宽度和高度必须为正整数");
-                        return;
-                    }
-                    // MapData 只接受 4 的倍数，否则地图顶点数据不会创建，
-                    // 后续 MapGrid 建 0 尺寸贴图会抛异常，这里提前拦下并提示
-                    if (newMapWidth % 4 != 0 || newMapHeight % 4 != 0)
-                    {
-                        Sango.Log.Error("地图宽度和高度必须是 4 的倍数");
-                        return;
-                    }
-                    if (string.IsNullOrEmpty(newMapKey))
-                    {
-                        Sango.Log.Error("MapKey不能为空");
-                        return;
-                    }
-
-                    editor.CreateNewMap(newMapWidth, newMapHeight, newMapKey);
-                    editor.lastSavedPath = "";
-                    showNewMapWindow = false;
-                    Sango.Log.Info($"已创建新地图: {newMapWidth} x {newMapHeight}");
-                }
-                if (GUILayout.Button("取消", GUILayout.Width(100), GUILayout.Height(30)))
-                {
-                    showNewMapWindow = false;
-                }
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-
-                GUILayout.EndArea();
-            }
-        }
-
-        /// <summary>
-        /// 绘制程序化生成地图窗口
-        /// </summary>
-        private void DrawMapGenWindow()
-        {
-            if (!showMapGenWindow)
+                name = string.IsNullOrEmpty(editor.lastSavedPath) ? editor.map.WorkContent :
+                    IO.Path.GetFileNameWithoutExtension(editor.lastSavedPath);
+                if (next == Dialog.Export) name += "_2x";
+                else if (!string.IsNullOrEmpty(editor.lastSavedPath) && !MapEditorStorage.IsLocalMap(editor.lastSavedPath))
+                    name += "_副本";
                 return;
-
-            if (mapGenWindowRect.width == 0)
-            {
-                float windowY = Mathf.Max(MENU_BAR_HEIGHT, Screen.height / 2 - 300);
-                mapGenWindowRect = new UnityEngine.Rect(
-                    Screen.width / 2 - 300,
-                    windowY,
-                    600,
-                    600
-                );
             }
-
-            // 确保窗口不会与顶部菜单重叠
-            if (mapGenWindowRect.y < MENU_BAR_HEIGHT)
-                mapGenWindowRect.y = MENU_BAR_HEIGHT;
-
-            GUI.DrawTexture(mapGenWindowRect, CreateWindowBackground());
-
-            GUILayout.BeginArea(mapGenWindowRect);
-
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("程序化生成地图", new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter });
-            if (GUILayout.Button("✕", GUILayout.Width(25), GUILayout.Height(25)))
+            try
             {
-                showMapGenWindow = false;
-            }
-            GUILayout.EndHorizontal();
-            GUILayout.Space(10);
-            GUILayout.Label("", GUI.skin.horizontalSlider);
-            GUILayout.Space(10);
-
-            mapGenScrollPosition = GUILayout.BeginScrollView(mapGenScrollPosition, GUILayout.Height(430));
-
-            GUILayout.BeginVertical(GUI.skin.box);
-            GUILayout.Label("基础参数", new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold });
-            GUILayout.Space(6);
-
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("随机种子:", GUILayout.Width(120));
-            string seedStr = GUILayout.TextField(mapGenConfig.seed.ToString(), GUILayout.Width(120));
-            if (int.TryParse(seedStr, out int seed))
-                mapGenConfig.seed = seed;
-            if (GUILayout.Button("随机", GUILayout.Width(60)))
-            {
-                mapGenConfig.seed = UnityEngine.Random.Range(0, 100000000);
-            }
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("原版骨架(中国):", GUILayout.Width(120));
-            mapGenConfig.useSkeleton = GUILayout.Toggle(mapGenConfig.useSkeleton, "启用", GUILayout.Width(60));
-            GUILayout.Label("高度权重", GUILayout.Width(60));
-            mapGenConfig.skeletonWeight = GUILayout.HorizontalSlider(mapGenConfig.skeletonWeight, 0f, 1f, GUILayout.Width(180));
-            GUILayout.Label(mapGenConfig.skeletonWeight.ToString("F2"), GUILayout.Width(50));
-            GUILayout.EndHorizontal();
-            GUILayout.Label("骨架：" + mapGenConfig.skeletonPath, new GUIStyle(GUI.skin.label) { fontSize = 11 });
-
-            DrawSliderRow("陆地占比", ref mapGenConfig.landRatio, 0.05f, 0.95f);
-            DrawSliderRow("山地占比", ref mapGenConfig.mountainRatio, 0f, 0.6f);
-            DrawSliderRow("浅滩占比", ref mapGenConfig.shallowRatio, 0f, 0.6f);
-            GUILayout.EndVertical();
-            GUILayout.Space(8);
-
-            GUILayout.BeginVertical(GUI.skin.box);
-            GUILayout.Label("气候与地表", new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold });
-            GUILayout.Space(6);
-            DrawSliderRow("森林阈值", ref mapGenConfig.wetThreshold, 0.3f, 0.9f);
-            DrawSliderRow("荒地阈值", ref mapGenConfig.dryThreshold, 0.1f, 0.7f);
-            DrawSliderRow("砂地阈值", ref mapGenConfig.sandThreshold, 0f, 0.4f);
-            DrawSliderRow("湿地阈值", ref mapGenConfig.swampThreshold, 0.5f, 0.95f);
-            DrawSliderRow("草地/土分割", ref mapGenConfig.soilThreshold, 0f, 1f);
-            GUILayout.EndVertical();
-            GUILayout.Space(8);
-
-            GUILayout.BeginVertical(GUI.skin.box);
-            GUILayout.Label("噪声与细节", new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold });
-            GUILayout.Space(6);
-            DrawSliderRow("地形特征尺寸", ref mapGenConfig.terrainFeatureSize, 4f, 128f);
-            DrawSliderRow("气候特征尺寸", ref mapGenConfig.climateFeatureSize, 8f, 256f);
-            DrawSliderRow("大陆频率", ref mapGenConfig.continentScale, 0.05f, 2f);
-            DrawSliderRow("大陆权重", ref mapGenConfig.continentWeight, 0f, 1f);
-            DrawSliderRow("边缘衰减(格)", ref mapGenConfig.edgeFalloffCells, 0f, 80f);
-            DrawIntSliderRow("海平面高度", ref mapGenConfig.seaLevelByte, 1, 60);
-            DrawIntSliderRow("水面高度", ref mapGenConfig.waterByte, 1, 60);
-            DrawIntSliderRow("最高高度", ref mapGenConfig.maxLandByte, 30, 255);
-            DrawSliderRow("陆地高度曲线", ref mapGenConfig.landHeightCurve, 1f, 8f);
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("生成底图:", GUILayout.Width(120));
-            mapGenConfig.generateBaseMap = GUILayout.Toggle(mapGenConfig.generateBaseMap, "启用", GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-            DrawSliderRow("底图地形色权重", ref mapGenConfig.baseMapTint, 0f, 1f);
-            DrawSliderRow("底图明暗强度", ref mapGenConfig.baseMapShade, 0f, 1f);
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("底图四季差异:", GUILayout.Width(120));
-            mapGenConfig.baseMapSeasonal = GUILayout.Toggle(mapGenConfig.baseMapSeasonal, "启用(冬季含积雪)", GUILayout.Width(160));
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("崖贴图分布:", GUILayout.Width(120));
-            mapGenConfig.cliffLayerSpread = GUILayout.Toggle(mapGenConfig.cliffLayerSpread, "启用(按坡度混合岩石贴图)", GUILayout.Width(200));
-            GUILayout.EndHorizontal();
-            DrawSliderRow("陡坡阈值", ref mapGenConfig.cliffSteepSlope, 2f, 60f);
-            DrawSliderRow("缓坡阈值", ref mapGenConfig.cliffGentleSlope, 0f, 30f);
-            GUILayout.Space(4);
-            if (GUILayout.Button("初始化四季贴图层(36 层地表 + 水面)", GUILayout.Height(26)))
-            {
-                if (editor.map == null || editor.map.mapLayer == null)
+                bool maps = next == Dialog.Open;
+                string folder = maps ? "Map" : "Scenario";
+                string mask = maps ? "*.bin" : "*.json";
+                var seen = new HashSet<string>(MapEditorStorage.FileComparer);
+                var names = new Dictionary<string, string>(MapEditorStorage.FileComparer);
+                if (!maps)
+                    foreach (var entry in Core.ShortScenario.all_scenario_info_list)
+                        if (!string.IsNullOrEmpty(entry?.FilePath) && !string.IsNullOrEmpty(entry.Info?.name))
+                            names[entry.FilePath.Replace('\\', '/')] = entry.Info.name;
+                void Add(string path, string source, bool backup = false)
                 {
-                    mapGenResultText = "初始化失败：当前没有地图";
+                    string full = IO.Path.GetFullPath(path);
+                    if (!seen.Add(full)) return;
+                    string label = IO.Path.GetFileNameWithoutExtension(path);
+                    if (backup) label = BackupLabel(label);
+                    if (!maps && names.TryGetValue(full.Replace('\\', '/'), out string title))
+                        label = title + " · " + label;
+                    files.Add((full, source + "    " + label, backup));
                 }
-                else
+                void Scan(string dir, string source, bool backup = false)
                 {
-                    int layers = SeasonLayerSetup.Setup(editor.map,
-                        SeasonLayerSetup.DefaultTerrainLayerCount, true);
-                    mapGenResultText = layers > 0
-                        ? string.Format("四季贴图层已初始化：共 {0} 层(地表 {1} + 水面 1)", layers, layers - 1)
-                        : "四季贴图层初始化失败";
+                    if (!IO.Directory.Exists(dir)) return;
+                    string[] entries = IO.Directory.GetFiles(dir, mask);
+                    Array.Sort(entries, StringComparer.Ordinal);
+                    if (backup) Array.Reverse(entries);
+                    foreach (var file in entries) Add(file, source, backup);
+                }
+                Scan(MapEditorStorage.Folder(folder), "自建");
+                Scan(IO.Path.Combine(Path.ContentRootPath, folder), "内置");
+                foreach (var path in Path.GetFiles(folder, mask, IO.SearchOption.TopDirectoryOnly))
+                    Add(path, "模组");
+                if (maps)
+                {
+                    Scan(MapEditorStorage.Folder("AutoSaveMap"), "备份", true);
+                    Scan(IO.Path.Combine(Path.ContentRootPath, "AutoSaveMap"), "旧备份", true);
                 }
             }
-            GUILayout.EndVertical();
-            GUILayout.Space(8);
+            catch (Exception e) { Report(e); }
+            FilterFiles();
+        }
 
-            GUILayout.BeginVertical(GUI.skin.box);
-            GUILayout.Label("河流", new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold });
-            GUILayout.Space(6);
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("同时生成河流:", GUILayout.Width(120));
-            mapGenWithRiver = GUILayout.Toggle(mapGenWithRiver, "启用", GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("成河汇流量:", GUILayout.Width(120));
-            mapGenRiverConfig.flowThreshold = Mathf.RoundToInt(GUILayout.HorizontalSlider(mapGenRiverConfig.flowThreshold, 4f, 60f, GUILayout.Width(320)));
-            GUILayout.Label(mapGenRiverConfig.flowThreshold.ToString(), GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("大江加宽倍数:", GUILayout.Width(120));
-            mapGenRiverConfig.widenFlowFactor = Mathf.RoundToInt(GUILayout.HorizontalSlider(mapGenRiverConfig.widenFlowFactor, 0f, 10f, GUILayout.Width(320)));
-            GUILayout.Label(mapGenRiverConfig.widenFlowFactor.ToString(), GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("大江判定倍数:", GUILayout.Width(120));
-            mapGenRiverConfig.majorRiverFactor = Mathf.RoundToInt(GUILayout.HorizontalSlider(mapGenRiverConfig.majorRiverFactor, 0f, 20f, GUILayout.Width(320)));
-            GUILayout.Label(mapGenRiverConfig.majorRiverFactor.ToString(), GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("河川水面落差:", GUILayout.Width(120));
-            mapGenConfig.riverDrop = Mathf.RoundToInt(GUILayout.HorizontalSlider(mapGenConfig.riverDrop, 1f, 40f, GUILayout.Width(320)));
-            GUILayout.Label(mapGenConfig.riverDrop.ToString(), GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("河川岸线下沉:", GUILayout.Width(120));
-            mapGenConfig.riverBankDrop = Mathf.RoundToInt(GUILayout.HorizontalSlider(mapGenConfig.riverBankDrop, 0f, 20f, GUILayout.Width(320)));
-            GUILayout.Label(mapGenConfig.riverBankDrop.ToString(), GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-            GUILayout.EndVertical();
-            GUILayout.Space(8);
+        static string BackupLabel(string stem)
+        {
+            int split = stem.LastIndexOf(MapEditorStorage.Marker, StringComparison.Ordinal);
+            if (split <= 0) return stem;
+            string time = stem.Substring(split + MapEditorStorage.Marker.Length);
+            // The old desktop editor used local time. New snapshots use millisecond UTC timestamps.
+            bool current = time.Length == 19;
+            if (!DateTime.TryParseExact(time, current ? "yyyyMMdd_HHmmss_fff" : "yyyyMMdd_HHmmss",
+                System.Globalization.CultureInfo.InvariantCulture, current ? System.Globalization.DateTimeStyles.AssumeUniversal
+                    : System.Globalization.DateTimeStyles.None, out var date)) return stem;
+            return $"{date:yyyy-MM-dd HH:mm:ss}    {stem.Substring(0, split)}";
+        }
 
-            GUILayout.BeginVertical(GUI.skin.box);
-            GUILayout.Label("城市与领地", new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold });
-            GUILayout.Space(6);
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("生成城市:", GUILayout.Width(120));
-            mapGenWithCity = GUILayout.Toggle(mapGenWithCity, "启用", GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("城市数量:", GUILayout.Width(120));
-            mapGenCityConfig.cityCount = Mathf.RoundToInt(GUILayout.HorizontalSlider(mapGenCityConfig.cityCount, 2f, 120f, GUILayout.Width(320)));
-            GUILayout.Label(mapGenCityConfig.cityCount.ToString(), GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("最小间距(格):", GUILayout.Width(120));
-            mapGenCityConfig.minSpacing = Mathf.RoundToInt(GUILayout.HorizontalSlider(mapGenCityConfig.minSpacing, 2f, 20f, GUILayout.Width(320)));
-            GUILayout.Label(mapGenCityConfig.minSpacing.ToString(), GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("内政半径(格):", GUILayout.Width(120));
-            mapGenCityConfig.interiorRadius = Mathf.RoundToInt(GUILayout.HorizontalSlider(mapGenCityConfig.interiorRadius, 0f, 8f, GUILayout.Width(320)));
-            GUILayout.Label(mapGenCityConfig.interiorRadius.ToString(), GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-            GUILayout.EndVertical();
-            GUILayout.Space(8);
+        void FilterFiles()
+        {
+            matches.Clear();
+            page = 0;
+            for (int i = 0; i < files.Count; ++i)
+                if ((!backupsOnly || files[i].backup) && files[i].label.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                    matches.Add(i);
+        }
 
-            GUILayout.BeginVertical(GUI.skin.box);
-            GUILayout.Label("道路", new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold });
-            GUILayout.Space(6);
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("生成道路:", GUILayout.Width(120));
-            mapGenWithRoad = GUILayout.Toggle(mapGenWithRoad, "启用", GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("山地代价:", GUILayout.Width(120));
-            mapGenRoadConfig.cliffCost = Mathf.RoundToInt(GUILayout.HorizontalSlider(mapGenRoadConfig.cliffCost, 5f, 120f, GUILayout.Width(320)));
-            GUILayout.Label(mapGenRoadConfig.cliffCost.ToString(), GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("渡河代价:", GUILayout.Width(120));
-            mapGenRoadConfig.riverCost = Mathf.RoundToInt(GUILayout.HorizontalSlider(mapGenRoadConfig.riverCost, 5f, 120f, GUILayout.Width(320)));
-            GUILayout.Label(mapGenRoadConfig.riverCost.ToString(), GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-            GUILayout.EndVertical();
-            GUILayout.Space(8);
+        void Report(Exception e)
+        {
+            editor.autoSave.ShowSaveNotification(e.Message);
+            Log.Error(e.ToString());
+        }
 
-            GUILayout.BeginVertical(GUI.skin.box);
-            GUILayout.Label("生成结果", new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold });
-            GUILayout.Space(6);
+        internal void ConfirmCorrection(string text, Action action)
+        {
+            Begin(Dialog.Correction);
+            Confirm(text, action);
+        }
+
+        void Confirm(string text, Action action)
+        {
+            warning = text;
+            confirmed = action;
+        }
+
+        void ReplaceDocument(Action action)
+        {
+            if (editor.autoSave.IsDirty)
+                Confirm("当前地图有尚未保存的修改。放弃这些修改并继续？", action);
+            else action();
+        }
+
+        void Open(string path, bool backup)
+        {
+            Dialog choice = dialog;
+            void Load()
+            {
+                if (choice == Dialog.Open) editor.OpenDocument(path, backup);
+                else if (choice == Dialog.FromScenario) editor.LoadMapFromScenario(path);
+                else editor.LoadScenario(path);
+                CloseAll();
+            }
+            if (choice == Dialog.Link && editor.scenario == null) Load();
+            else ReplaceDocument(Load);
+        }
+
+        void SaveTo(string path)
+        {
+            bool export = dialog == Dialog.Export;
+            bool replaceScenario = editor.WouldReplaceScenario(path);
+            void Write()
+            {
+                if (editor.SaveDocument(path, export, replaceScenario)) CloseAll();
+            }
+            bool attachments = (export || editor.map.mapSkyBox.SkyDirty) &&
+                    IO.File.Exists(IO.Path.ChangeExtension(path, ".sky")) ||
+                (export || editor.map.mapModels.effectEdits?.Dirty == true) &&
+                    IO.File.Exists(IO.Path.ChangeExtension(path, ".effects.json"));
+            if (attachments) Confirm("将覆盖同名地图与天空、特效附件" +
+                (replaceScenario ? "和关联剧本" : "") + "，确定继续？", Write);
+            else if (replaceScenario) Confirm("将保存地图并覆盖已有剧本 " +
+                IO.Path.GetFileName(IO.Path.ChangeExtension(path, ".scenario.json")) + "，确定继续？", Write);
+            else if (IO.File.Exists(path)) Confirm("已存在同名地图，确认覆盖 " + IO.Path.GetFileName(path) + "？", Write);
+            else Write();
+        }
+
+        PanelSwipe optionsSwipe;
+
+        public void Draw()
+        {
+            if (!IsModalOpen) return;
+            var bounds = MapEditor.GuiBounds;
+            bool pick = dialog == Dialog.Open || dialog == Dialog.FromScenario || dialog == Dialog.Link;
+            bool save = dialog == Dialog.Save || dialog == Dialog.Export;
+            float target = confirmed != null ? 180 : save ? 265 : dialog == Dialog.New ? 334 : 566;
+            float panelWidth = Mathf.Min(570, bounds.width - 16);
+            float panelHeight = Mathf.Min(target, bounds.height - 16);
+            var panel = new Box(bounds.center.x - panelWidth / 2, bounds.center.y - panelHeight / 2, panelWidth, panelHeight);
+            MapEditor.DrawPanel(panel);
+            if (!pick && !save && confirmed == null && dialog != Dialog.New)
+                optionsSwipe.Handle(new Box(panel.x + 14, panel.y + 94, panel.width - 28, panel.height - 154), ref scroll);
+            GUILayout.BeginArea(new Box(panel.x + 14, panel.y + 9, panel.width - 28, panel.height - 18));
+            MapEditor.DrawSection(Titles[(int)dialog]);
+            try
+            {
+                if (confirmed != null)
+                {
+                    GUILayout.Label(warning);
+                    GUILayout.FlexibleSpace();
+                    GUILayout.BeginHorizontal();
+                    bool cancel = GUILayout.Button("取消"), proceed = GUILayout.Button("确认继续");
+                    GUILayout.EndHorizontal();
+                    var action = confirmed;
+                    if (cancel || proceed)
+                    {
+                        confirmed = null;
+                        if (dialog == Dialog.Correction) CloseAll();
+                    }
+                    if (proceed) action();
+                }
+                else if (pick) DrawFiles(panelHeight);
+                else if (save) DrawSave();
+                else if (dialog == Dialog.New) DrawNew();
+                else DrawOptions();
+            }
+            catch (Exception e) when (e is not ExitGUIException) { Report(e); }
+            finally { GUILayout.EndArea(); }
+        }
+
+        internal static int FilesPerPage(float height, bool touch) =>
+            Mathf.Max(1, Mathf.FloorToInt((height - (touch ? 210 : 192)) / (touch ? 50 : 42)));
+
+        void DrawFiles(float panelHeight)
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("搜索", GUILayout.Width(40));
+            string filter = GUILayout.TextField(query, 120, GUILayout.ExpandWidth(true));
+            bool backup = dialog == Dialog.Open && GUILayout.Toggle(backupsOnly, "仅备份", GUI.skin.button, GUILayout.Width(72));
+            GUILayout.EndHorizontal();
+            if (query != filter || backup != backupsOnly)
+            {
+                query = filter;
+                backupsOnly = backup;
+                FilterFiles();
+            }
+            int perPage = FilesPerPage(panelHeight, MapEditor.TouchMode);
+            int pages = Mathf.Max(1, (matches.Count + perPage - 1) / perPage);
+            page = Mathf.Clamp(page, 0, pages - 1);
+            if (matches.Count == 0) GUILayout.Label(files.Count == 0 ? "没有可打开的文件。" : "没有匹配的文件。");
+            int end = Mathf.Min(matches.Count, (page + 1) * perPage);
+            for (int i = page * perPage; i < end; i++)
+            {
+                var file = files[matches[i]];
+                if (GUILayout.Button(file.label)) { Open(file.path, file.backup); return; }
+            }
+            GUILayout.FlexibleSpace();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("上一页")) page = Mathf.Max(0, page - 1);
+            GUILayout.Label($"  {page + 1} / {pages}", GUILayout.Width(85));
+            if (GUILayout.Button("下一页")) page = Mathf.Min(pages - 1, page + 1);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            bool browse = HasNativeDialog && GUILayout.Button("浏览文件…");
+            bool close = GUILayout.Button("取消");
+            GUILayout.EndHorizontal();
+            if (close) CloseAll();
+            if (browse)
+            {
+                bool map = dialog == Dialog.Open;
+                var selected = WindowDialog.OpenFileDialog(Titles[(int)dialog],
+                    IO.Path.Combine(Path.ContentRootPath, map ? "Map" : "Scenario"),
+                    map ? "地图 (*.bin)|*.bin" : "剧本 (*.json)|*.json");
+                if (selected?.Length > 0) Open(selected[0], false);
+            }
+        }
+
+        static bool HasNativeDialog => UnityEngine.Application.platform == RuntimePlatform.WindowsPlayer ||
+            UnityEngine.Application.platform == RuntimePlatform.WindowsEditor;
+
+        void DrawSave()
+        {
+            name = GUILayout.TextField(name, 120);
+            GUILayout.Label("保存在自建目录 CustomEdit/Map，自动添加 .bin。");
+            GUILayout.Label(editor.scenario == null ? "底图与地表资源按地图标识共享。" :
+                HasNativeDialog ? "关联剧本同步保存。另选外部目录时写入同名 .scenario.json。" : "关联剧本将同步保存到自建目录。");
+            GUILayout.FlexibleSpace();
+            GUILayout.BeginHorizontal();
+            bool browse = HasNativeDialog && GUILayout.Button("选择目录…");
+            bool close = GUILayout.Button("取消");
+            bool save = GUILayout.Button("保存");
+            GUILayout.EndHorizontal();
+            if (close) CloseAll();
+            if (save) SaveTo(MapEditorStorage.Target(name));
+            if (browse)
+            {
+                var path = WindowDialog.SaveFileDialog(Titles[(int)dialog], IO.Path.Combine(Path.ContentRootPath, "Map"),
+                    IO.Path.GetFileName(MapEditorStorage.Target(name)), "地图 (*.bin)|*.bin");
+                if (!string.IsNullOrEmpty(path)) SaveTo(path.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) ? path : path + ".bin");
+            }
+        }
+
+        void DrawNew()
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("地图标识", GUILayout.Width(78));
+            key = GUILayout.TextField(key, 100);
+            GUILayout.EndHorizontal();
+            GUILayout.Label("标识用于查找地图资源。宽高请填 64 的正整数倍。");
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("宽", GUILayout.Width(24));
+            width = GUILayout.TextField(width, 6);
+            GUILayout.Label("高", GUILayout.Width(24));
+            height = GUILayout.TextField(height, 6);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("256 × 256")) width = height = "256";
+            if (GUILayout.Button("512 × 512")) width = height = "512";
+            if (GUILayout.Button("1024 × 1024")) width = height = "1024";
+            GUILayout.EndHorizontal();
+            GUILayout.FlexibleSpace();
+            GUILayout.BeginHorizontal();
+            bool close = GUILayout.Button("取消");
+            bool create = GUILayout.Button("创建地图");
+            GUILayout.EndHorizontal();
+            if (close) CloseAll();
+            if (!create) return;
+            int.TryParse(width, out var w);
+            int.TryParse(height, out var h);
+            MapEditorStorage.ValidateNewSize(w, h);
+            string id = MapEditorStorage.Name(key);
+            ReplaceDocument(() =>
+            {
+                editor.CreateNewMap(w, h, id);
+                CloseAll();
+            });
+        }
+
+        void DrawOptions()
+        {
+            MapEditor.DrawScrollButtons(ref scroll);
+            scroll = GUILayout.BeginScrollView(scroll, false, true);
+            try
+            {
+                if (dialog == Dialog.Settings) DrawSettings();
+                else if (dialog == Dialog.Generate) DrawGeneration();
+                else DrawLighting();
+            }
+            finally { GUILayout.EndScrollView(); }
+            GUILayout.BeginHorizontal();
+            bool generate = dialog == Dialog.Generate && GUILayout.Button("生成地形");
+            bool apply = dialog == Dialog.Settings && GUILayout.Button("应用");
+            bool close = GUILayout.Button("关闭");
+            GUILayout.EndHorizontal();
+            if (generate)
+                Confirm(mapGenConfig.generateBaseMap
+                    ? "将覆盖当前地形和同标识的四季底图文件，并清空编辑历史。确定继续？"
+                    : "生成将覆盖当前地形并清空编辑历史，确定继续？", Generate);
+            if (apply)
+            {
+                if (editor.IsMapReady && MapEditorStorage.Name(key) != editor.map.WorkContent)
+                    Confirm("改变地图标识后，将从新标识对应的目录加载资源。原目录中的贴图不会迁移。确定继续？", ApplySettings);
+                else ApplySettings();
+            }
+            if (close) CloseAll();
+        }
+
+        void ApplySettings()
+        {
+            if (editor.IsMapReady)
+            {
+                string id = MapEditorStorage.Name(key);
+                if (editor.map.WorkContent != id)
+                {
+                    editor.map.WorkContent = id;
+                    editor.autoSave.MarkDirty();
+                }
+                var camera = editor.map.mapCamera;
+                camera.keyBoardMoveSpeed = moveSpeed;
+                camera.EditorViewLimit = viewDistance;
+                camera.NeedUpdateViewDistance();
+            }
+            editor.autoSave.Configure(backupEnabled, backupMinutes, backupLimit);
+            CloseAll();
+        }
+
+        static float Slider(string label, float value, float min, float max, bool whole = false)
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(label, GUILayout.Width(115), GUILayout.Height(36));
+            float result = GUILayout.HorizontalSlider(value, min, max, GUILayout.ExpandWidth(true));
+            GUILayout.Label(whole ? Mathf.RoundToInt(result).ToString() : result.ToString("0.##"), GUILayout.Width(54));
+            GUILayout.EndHorizontal();
+            return result;
+        }
+
+        static int Number(string label, int value, int min, int max) =>
+            Mathf.RoundToInt(Slider(label, value, min, max, true));
+
+        // Keep partially typed signs and decimals without applying invalid values to the scene.
+        float NumericField(string label, float value, float minimum = float.MinValue)
+        {
+            if (!numericText.TryGetValue(label, out string text))
+                numericText[label] = text = value.ToString("R");
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(label, GUILayout.Width(115));
+            string next = GUILayout.TextField(text, 32, GUILayout.ExpandWidth(true));
+            GUILayout.EndHorizontal();
+            if (next == text) return value;
+            numericText[label] = next;
+            return float.TryParse(next, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.CurrentCulture, out float number) &&
+                !float.IsInfinity(number) && !float.IsNaN(number) && number >= minimum ? number : value;
+        }
+
+        void DrawSettings()
+        {
+            MapEditor.DrawSection("自动备份");
+            backupEnabled = GUILayout.Toggle(backupEnabled, "启用自动备份", GUI.skin.button);
+            backupMinutes = Number("间隔（分钟）", backupMinutes, 1, 60);
+            backupLimit = Number("每张地图保留", backupLimit, 1, 20);
+            if (editor.IsMapReady)
+            {
+                MapEditor.DrawSection("地图资源标识");
+                key = GUILayout.TextField(key, 120);
+                MapEditor.DrawSection("相机");
+                moveSpeed = NumericField("移动速度", moveSpeed, 0);
+                viewDistance = NumericField("可视距离上限", viewDistance, 0);
+                GUILayout.Label("填 0 使用自动视距。相机设置仅对当前地图会话生效。");
+            }
+            if (!MapEditor.TouchMode)
+            {
+                MapEditor.DrawSection("键盘快捷键");
+                GUILayout.Label("Ctrl + S 保存    Ctrl + Z 撤销    Ctrl + Y 重做");
+                GUILayout.Label("Ctrl + O / L 打开    V 切换视角");
+                if (GUILayout.Button("恢复默认快捷键")) editor.shortcuts.ResetToDefault();
+            }
+        }
+
+        void DrawLighting()
+        {
+            var map = editor.map;
+            int i = GUILayout.SelectionGrid(map.curSeason, Seasons, 4);
+            if (i != map.curSeason)
+            {
+                numericText.Clear();
+                map.curSeason = i;
+                foreach (var brush in editor.brushes) brush.OnSeasonChanged(i);
+            }
+            bool fog = dialog == Dialog.Fog;
+            if (fog)
+            {
+                bool preview = GUILayout.Toggle(RenderSettings.fog, "预览雾效", GUI.skin.button);
+                if (preview != RenderSettings.fog || preview != map.mapFog.fogEnabled)
+                    map.mapFog.fogEnabled = RenderSettings.fog = preview;
+            }
+            Color[] colors = fog ? map.mapFog.fog_color : map.mapLight.light_color;
+            Color color = colors[i];
+            MapEditor.DrawSection(fog ? "雾色" : "光色");
+            color.r = Slider("红", color.r, 0, Mathf.Max(1, color.r));
+            color.g = Slider("绿", color.g, 0, Mathf.Max(1, color.g));
+            color.b = Slider("蓝", color.b, 0, Mathf.Max(1, color.b));
+            bool changed = color != colors[i];
+            colors[i] = color;
+            if (fog)
+            {
+                var f = map.mapFog;
+                float start = NumericField("起点距离", f.fog_start[i], 0);
+                float end = NumericField("结束距离", f.fog_end[i], start);
+                if (start != f.fog_start[i] && end < start)
+                {
+                    end = start;
+                    numericText.Remove("结束距离");
+                }
+                changed |= start != f.fog_start[i] || end != f.fog_end[i];
+                f.fog_start[i] = start;
+                f.fog_end[i] = end;
+                if (changed) f.UpdateRender();
+            }
+            else
+            {
+                var l = map.mapLight;
+                float intensity = NumericField("灯光强度", l.light_intensity[i], 0);
+                Vector3 direction = l.light_direction[i];
+                direction.x = NumericField("方向 X", direction.x);
+                direction.y = NumericField("方向 Y", direction.y);
+                direction.z = NumericField("方向 Z", direction.z);
+                changed |= intensity != l.light_intensity[i] || direction != l.light_direction[i];
+                l.light_intensity[i] = intensity;
+                l.light_direction[i] = direction;
+                if (changed) l.UpdateRender();
+            }
+            if (changed) editor.autoSave.MarkDirty();
+        }
+
+        void Generate()
+        {
+            // Release the previous height field and cell arrays before allocating another set.
+            MapGenContext.Current = null;
+            editor.undoRedoManager.ClearHistory();
+            editor.autoSave.MarkDirty();
+            var result = MapGenerator.GenerateAll(editor.map, mapGenConfig, mapGenWithRiver ? mapGenRiverConfig : null,
+                mapGenWithCity ? mapGenCityConfig : null, null, mapGenWithCity && mapGenWithRoad ? mapGenRoadConfig : null);
+            editor.grid_brush.RefreshGeneratedGrid();
+            mapGenResultText = result?.message ?? "生成失败";
+            if (result?.success == true && result.terrainCounts != null)
+            {
+                int[] t = result.terrainCounts;
+                mapGenResultText += $"\n水域 {t[9]} · 浅滩 {t[14]} · 山地 {t[16]}" +
+                    $"\n草地 {t[1]} · 土 {t[2]} · 砂地 {t[3]}" +
+                    $"\n森林 {t[6]} · 荒地 {t[10]} · 湿地 {t[4]}" +
+                    $"\n都市 {t[17]} · 主径 {t[11]} · 栈道 {t[12]} · 渡所 {t[13]}";
+            }
+            scroll = Vector2.zero;
+        }
+
+        void ApplyGeneratedCities()
+        {
+            var context = MapGenContext.Current;
+            var cfg = new ScenarioCityGenConfig { buildingTypeId = 1, autoExport = false };
+            var result = ScenarioCityBuilder.Build(editor.scenario, context, cfg);
+            mapGenResultText = result.message;
+            if (!result.success) return;
+            editor.autoSave.MarkDirty();
+            // Saving reads the rendered positions back into the scenario. Move existing
+            // objects immediately, then create renderers only for newly generated sites.
+            foreach (var site in context.cities)
+            {
+                var city = editor.scenario.citySet.Get(site.id);
+                if (city?.Render?.MapObject != null)
+                    city.Render.MapObject.position = editor.map.CoordsToPosition(city.x, city.y);
+            }
+            editor.undoRedoManager.ClearHistory();
+            foreach (var site in context.cities)
+            {
+                var city = editor.scenario.citySet.Get(site.id);
+                if (city != null && city.Render?.MapObject == null && city.BuildingType != null)
+                    city.Render = new EditorBuildingRender(city);
+            }
+            if (editor.CheckBrush() == editor.city_brush) editor.city_brush.OnEnter();
+            mapGenResultText += "\n保存地图时同步写入剧本文件。";
+        }
+
+        void DrawGeneration()
+        {
+            var c = mapGenConfig;
             GUILayout.Label(mapGenResultText);
-            GUILayout.EndVertical();
-
-            GUILayout.EndScrollView();
-
-            GUILayout.Space(10);
-            GUILayout.Label("", GUI.skin.horizontalSlider);
-            GUILayout.Space(8);
-
-            GUILayout.BeginHorizontal();
-            GUILayout.FlexibleSpace();
-            if (GUILayout.Button("开始生成", GUILayout.Width(120), GUILayout.Height(32)))
+            if (GUILayout.Button("将生成的城市写入当前剧本"))
             {
-                MapGenResult result = MapGenerator.GenerateAll(editor.map, mapGenConfig,
-                    mapGenWithRiver ? mapGenRiverConfig : null,
-                    mapGenWithCity ? mapGenCityConfig : null,
-                    null,
-                    (mapGenWithCity && mapGenWithRoad) ? mapGenRoadConfig : null);
-                mapGenResultText = BuildMapGenResultText(result);
-            }
-            if (GUILayout.Button("写入剧本城市", GUILayout.Width(140), GUILayout.Height(32)))
-            {
-                if (editor.scenario == null)
-                {
-                    mapGenResultText = "未加载剧本：请先用「文件/从剧本加载地图」加载剧本";
-                }
-                else if (MapGenContext.Current == null || MapGenContext.Current.cities == null)
-                {
-                    mapGenResultText = "尚未生成城市：请先点击「开始生成」";
-                }
+                if (editor.scenario == null || MapGenContext.Current?.cities == null || MapGenContext.Current.cities.Count == 0)
+                    mapGenResultText = "请先载入剧本并生成城市";
                 else
-                {
-                    ScenarioCityGenConfig scenarioCfg = new ScenarioCityGenConfig
-                    {
-                        buildingTypeId = 1,
-                        autoExport = true
-                    };
-                    ScenarioCityResult scenarioResult = ScenarioCityBuilder.Build(
-                        editor.scenario, MapGenContext.Current, scenarioCfg);
-                    mapGenResultText = scenarioResult.message;
-                }
+                    Confirm("将更新剧本中的城市位置和邻接关系，并清空编辑历史。确定继续？", ApplyGeneratedCities);
             }
-            if (GUILayout.Button("关闭", GUILayout.Width(100), GUILayout.Height(32)))
-            {
-                showMapGenWindow = false;
-            }
-            GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
-
-            GUILayout.EndArea();
-        }
-
-        /// <summary>
-        /// 绘制一行带数值显示的滑动条
-        /// </summary>
-        /// <param name="label">标签</param>
-        /// <param name="value">被编辑的数值</param>
-        /// <param name="min">最小值</param>
-        /// <param name="max">最大值</param>
-        private void DrawSliderRow(string label, ref float value, float min, float max)
-        {
+            MapEditor.DrawSection("地形与气候");
             GUILayout.BeginHorizontal();
-            GUILayout.Label(label + ":", GUILayout.Width(120));
-            value = GUILayout.HorizontalSlider(value, min, max, GUILayout.Width(320));
-            GUILayout.Label(value.ToString("F3"), GUILayout.Width(60));
+            c.seed = EditorUtility.IntField(c.seed);
+            if (GUILayout.Button("随机种子")) c.seed = UnityEngine.Random.Range(0, 100000000);
             GUILayout.EndHorizontal();
-        }
-
-        /// <summary>
-        /// 绘制一行带数值显示的整数滑动条
-        /// </summary>
-        /// <param name="label">标签</param>
-        /// <param name="value">被编辑的整数</param>
-        /// <param name="min">最小值</param>
-        /// <param name="max">最大值</param>
-        private void DrawIntSliderRow(string label, ref int value, int min, int max)
-        {
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(label + ":", GUILayout.Width(120));
-            value = Mathf.RoundToInt(GUILayout.HorizontalSlider(value, min, max, GUILayout.Width(320)));
-            GUILayout.Label(value.ToString(), GUILayout.Width(60));
-            GUILayout.EndHorizontal();
-        }
-
-        /// <summary>
-        /// 把生成结果整理为中文文本
-        /// </summary>
-        /// <param name="result">生成结果</param>
-        /// <returns>展示文本</returns>
-        private string BuildMapGenResultText(MapGenResult result)
-        {
-            if (result == null)
-                return "生成失败";
-
-            if (!result.success)
-                return result.message;
-
-            System.Text.StringBuilder sb = new System.Text.StringBuilder();
-            sb.AppendLine(result.message);
-            sb.AppendFormat("水域: {0}    浅滩: {1}    山地(崖): {2}\n",
-                result.terrainCounts[9], result.terrainCounts[14], result.terrainCounts[16]);
-            sb.AppendFormat("草地: {0}    土: {1}    砂地: {2}\n",
-                result.terrainCounts[1], result.terrainCounts[2], result.terrainCounts[3]);
-            sb.AppendFormat("森林: {0}    荒地: {1}    湿地: {2}\n",
-                result.terrainCounts[6], result.terrainCounts[10], result.terrainCounts[4]);
-            sb.AppendFormat("都市: {0}    主径: {1}    栈道: {2}    渡所: {3}\n",
-                result.terrainCounts[17], result.terrainCounts[11], result.terrainCounts[12], result.terrainCounts[13]);
-            return sb.ToString();
-        }
-
-        private void DrawLightWindow()
-        {
-            if (showLightWindow)
-            {
-                if (lightWindowRect.width == 0)
+            c.useSkeleton = GUILayout.Toggle(c.useSkeleton, "使用中国地形骨架", GUI.skin.button);
+            if (c.useSkeleton) GUILayout.Label("骨架文件  " + c.skeletonPath);
+            c.skeletonWeight = Slider("骨架权重", c.skeletonWeight, 0, 1);
+            c.landRatio = Slider("陆地占比", c.landRatio, .05f, .95f);
+            c.mountainRatio = Slider("山地占比", c.mountainRatio, 0, .6f);
+            c.shallowRatio = Slider("浅滩占比", c.shallowRatio, 0, .6f);
+            c.wetThreshold = Slider("森林阈值", c.wetThreshold, .3f, .9f);
+            c.dryThreshold = Slider("荒地阈值", c.dryThreshold, .1f, .7f);
+            c.sandThreshold = Slider("砂地阈值", c.sandThreshold, 0, .4f);
+            c.swampThreshold = Slider("湿地阈值", c.swampThreshold, .5f, .95f);
+            c.soilThreshold = Slider("草地分界", c.soilThreshold, 0, 1);
+            MapEditor.DrawSection("噪声与细节");
+            c.terrainFeatureSize = Slider("地形特征尺寸", c.terrainFeatureSize, 4, 128);
+            c.climateFeatureSize = Slider("气候特征尺寸", c.climateFeatureSize, 8, 256);
+            c.continentScale = Slider("大陆频率", c.continentScale, .05f, 2);
+            c.continentWeight = Slider("大陆权重", c.continentWeight, 0, 1);
+            c.edgeFalloffCells = Slider("边缘衰减", c.edgeFalloffCells, 0, 80);
+            c.seaLevelByte = Number("海平面", c.seaLevelByte, 1, 60);
+            c.waterByte = Number("水面", c.waterByte, 1, 60);
+            c.maxLandByte = Number("最高高度", c.maxLandByte, 30, 255);
+            c.landHeightCurve = Slider("陆地高度曲线", c.landHeightCurve, 1, 8);
+            c.generateBaseMap = GUILayout.Toggle(c.generateBaseMap, "生成底图", GUI.skin.button);
+            c.baseMapTint = Slider("底图地形色", c.baseMapTint, 0, 1);
+            c.baseMapShade = Slider("底图明暗", c.baseMapShade, 0, 1);
+            c.baseMapSeasonal = GUILayout.Toggle(c.baseMapSeasonal, "底图四季差异", GUI.skin.button);
+            c.cliffLayerSpread = GUILayout.Toggle(c.cliffLayerSpread, "按坡度混合岩石贴图", GUI.skin.button);
+            c.cliffSteepSlope = Slider("陡坡阈值", c.cliffSteepSlope, 2, 60);
+            c.cliffGentleSlope = Slider("缓坡阈值", c.cliffGentleSlope, 0, 30);
+            if (GUILayout.Button("初始化四季贴图层"))
+                Confirm("将重设四季贴图层并清空编辑历史。确定继续？", () =>
                 {
-                    float windowY = Mathf.Max(MENU_BAR_HEIGHT, Screen.height / 2 - 280); // 确保窗口顶部至少距离顶部菜单，避免与顶部菜单重叠
-                    lightWindowRect = new UnityEngine.Rect(
-                        Screen.width / 2 - 300,
-                        windowY,
-                        600,
-                        560
-                    );
-                }
-
-                // 确保窗口不会与顶部菜单重叠
-                if (lightWindowRect.y < MENU_BAR_HEIGHT)
-                {
-                    lightWindowRect.y = MENU_BAR_HEIGHT;
-                }
-
-                GUI.DrawTexture(lightWindowRect, CreateWindowBackground());
-
-                GUILayout.BeginArea(lightWindowRect);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("💡 灯光设置", new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter });
-                if (GUILayout.Button("✕", GUILayout.Width(25), GUILayout.Height(25)))
-                {
-                    showLightWindow = false;
-                }
-                GUILayout.EndHorizontal();
-                GUILayout.Space(10);
-                GUILayout.Label("", GUI.skin.horizontalSlider);
-                GUILayout.Space(15);
-
-                // 地图未加载时 mapLight 为空（编辑器刚打开/切换场景），
-                // 继续绘制会直接抛空引用（实战崩栈：DrawLightWindow）。
-                if (editor == null || editor.map == null || editor.map.mapLight == null)
-                {
-                    GUILayout.Label("地图尚未加载，无法编辑灯光");
-                    GUILayout.EndArea();
-                    return;
-                }
-
-                string[] seasons = { "秋", "春", "夏", "冬" };
-
-                // 保存原始背景颜色
-                Color originalColor = GUI.backgroundColor;
-                
-                for (int i = 0; i < 4; i++)
-                {
-                    GUILayout.BeginVertical(GUI.skin.box);
-                    GUILayout.BeginHorizontal();
-
-                    // 如果是当前季节，设置较亮的颜色
-                    if (i == editor.map.curSeason)
-                    {
-                        GUI.backgroundColor = new Color(0.7f, 0.9f, 1.0f); // 亮蓝色
-                    }
-                    else
-                    {
-                        GUI.backgroundColor = originalColor;
-                    }
-                    
-                    if (GUILayout.Button(seasons[i], GUILayout.Width(50), GUILayout.Height(30)))
-                    {
-                        editor.map.curSeason = i;
-                        foreach (BrushBase brush in editor.brushes)
-                        {
-                            brush.OnSeasonChanged(i);
-                        }
-                    }
-
-                    GUILayout.Space(15);
-
-                    GUILayout.Label("灯光颜色:", GUILayout.Width(70));
-                    int seasonIndex = i;
-                    EditorUtility.ColorField(editor.map.mapLight.light_color[seasonIndex], "", (color) => { editor.map.mapLight.light_color[seasonIndex] = color; });
-
-                    GUILayout.Label("灯光强度:", GUILayout.Width(70));
-                    editor.map.mapLight.light_intensity[i] = EditorUtility.FloatField(editor.map.mapLight.light_intensity[i], GUILayout.Width(80));
-                    editor.map.mapLight.light_intensity[i] = Mathf.Max(0, editor.map.mapLight.light_intensity[i]);
-
-                    GUILayout.Label("灯光方向:", GUILayout.Width(70));
-                    editor.map.mapLight.light_direction[i] = EditorUtility.Vector3Field(editor.map.mapLight.light_direction[i], "");
-
-                    GUILayout.EndHorizontal();
-                    GUILayout.EndVertical();
-                    GUILayout.Space(10);
-                }
-                
-                // 恢复原始背景颜色
-                GUI.backgroundColor = originalColor;
-
-                GUILayout.Space(10);
-                GUILayout.Label("", GUI.skin.horizontalSlider);
-                GUILayout.Space(10);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                if (GUILayout.Button("应用", GUILayout.Width(100), GUILayout.Height(30)))
-                {
-                    editor.map.mapLight.UpdateRender();
-                    string message = "灯光设置已应用";
-                    Sango.Log.Info(message);
-                    editor.autoSave.ShowSaveNotification(message);
-                }
-                if (GUILayout.Button("关闭", GUILayout.Width(100), GUILayout.Height(30)))
-                {
-                    showLightWindow = false;
-                }
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-
-                GUILayout.EndArea();
-            }
-        }
-
-        private void DrawFogWindow()
-        {
-            if (showFogWindow)
-            {
-                if (fogWindowRect.width == 0)
-                {
-                    float windowY = Mathf.Max(MENU_BAR_HEIGHT, Screen.height / 2 - 280); // 确保窗口顶部至少距离顶部菜单，避免与顶部菜单重叠
-                    fogWindowRect = new UnityEngine.Rect(
-                        Screen.width / 2 - 300,
-                        windowY,
-                        600,
-                        560
-                    );
-                }
-
-                // 确保窗口不会与顶部菜单重叠
-                if (fogWindowRect.y < MENU_BAR_HEIGHT)
-                {
-                    fogWindowRect.y = MENU_BAR_HEIGHT;
-                }
-
-                GUI.DrawTexture(fogWindowRect, CreateWindowBackground());
-
-                GUILayout.BeginArea(fogWindowRect);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("🌫️ 雾效设置", new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter });
-                if (GUILayout.Button("✕", GUILayout.Width(25), GUILayout.Height(25)))
-                {
-                    showFogWindow = false;
-                }
-                GUILayout.EndHorizontal();
-                GUILayout.Space(10);
-                GUILayout.Label("", GUI.skin.horizontalSlider);
-                GUILayout.Space(15);
-
-                GUILayout.BeginVertical(GUI.skin.box);
-                GUILayout.Label("雾效显示开关", new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold });
-                GUILayout.Space(8);
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("启用雾效:", GUILayout.Width(80));
-                RenderSettings.fog = GUILayout.Toggle(RenderSettings.fog, "");
-                GUILayout.EndHorizontal();
-                GUILayout.EndVertical();
-                GUILayout.Space(12);
-
-                string[] seasons = { "秋", "春", "夏", "冬" };
-
-                // 保存原始背景颜色
-                Color originalColor = GUI.backgroundColor;
-                
-                for (int i = 0; i < 4; i++)
-                {
-                    GUILayout.BeginVertical(GUI.skin.box);
-                    GUILayout.BeginHorizontal();
-
-                    // 如果是当前季节，设置较亮的颜色
-                    if (i == editor.map.curSeason)
-                    {
-                        GUI.backgroundColor = new Color(0.7f, 0.9f, 1.0f); // 亮蓝色
-                    }
-                    else
-                    {
-                        GUI.backgroundColor = originalColor;
-                    }
-                    
-                    if (GUILayout.Button(seasons[i], GUILayout.Width(50), GUILayout.Height(30)))
-                    {
-                        editor.map.curSeason = i;
-                        foreach (BrushBase brush in editor.brushes)
-                        {
-                            brush.OnSeasonChanged(i);
-                        }
-                    }
-
-                    GUILayout.Space(15);
-
-                    GUILayout.Label("雾颜色:", GUILayout.Width(60));
-                    int fogSeasonIndex = i;
-                    EditorUtility.ColorField(editor.map.mapFog.fog_color[fogSeasonIndex], "", (color) => { 
-                        editor.map.mapFog.fog_color[fogSeasonIndex] = color;
-                        if (fogSeasonIndex == editor.map.curSeason)
-                        {
-                            editor.map.mapFog.UpdateRender();
-                        }
-                    });
-
-                    GUILayout.Label("起点距离:", GUILayout.Width(70));
-                    float newStart = EditorUtility.FloatField(editor.map.mapFog.fog_start[i], GUILayout.Width(80));
-                    if (newStart != editor.map.mapFog.fog_start[i])
-                    {
-                        editor.map.mapFog.fog_start[i] = Mathf.Max(0, newStart);
-                        if (i == editor.map.curSeason)
-                        {
-                            editor.map.mapFog.UpdateRender();
-                        }
-                    }
-
-                    GUILayout.Label("结束距离:", GUILayout.Width(70));
-                    float newEnd = EditorUtility.FloatField(editor.map.mapFog.fog_end[i], GUILayout.Width(80));
-                    if (newEnd != editor.map.mapFog.fog_end[i])
-                    {
-                        editor.map.mapFog.fog_end[i] = Mathf.Max(editor.map.mapFog.fog_start[i], newEnd);
-                        if (i == editor.map.curSeason)
-                        {
-                            editor.map.mapFog.UpdateRender();
-                        }
-                    }
-
-                    GUILayout.EndHorizontal();
-                    GUILayout.EndVertical();
-                    GUILayout.Space(10);
-                }
-                
-                // 恢复原始背景颜色
-                GUI.backgroundColor = originalColor;
-
-                GUILayout.Space(10);
-                GUILayout.Label("", GUI.skin.horizontalSlider);
-                GUILayout.Space(10);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                if (GUILayout.Button("应用", GUILayout.Width(100), GUILayout.Height(30)))
-                {
-                    editor.map.mapFog.UpdateRender();
-                    string message = "雾效设置已应用";
-                    Sango.Log.Info(message);
-                    editor.autoSave.ShowSaveNotification(message);
-                }
-                if (GUILayout.Button("关闭", GUILayout.Width(100), GUILayout.Height(30)))
-                {
-                    showFogWindow = false;
-                }
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-
-                GUILayout.EndArea();
-            }
-        }
-
-        private void DrawSettingsSection(string title, System.Action content)
-        {
-            GUILayout.BeginVertical(GUI.skin.box);
-            GUILayout.Label(title, new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold });
-            GUILayout.Space(8);
-            content();
-            GUILayout.EndVertical();
-            GUILayout.Space(12);
-        }
-
-        private void DrawSettingRow(string label, string value, System.Action onModify)
-        {
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(label + ":", GUILayout.Width(130));
-            GUILayout.Label(value, new GUIStyle(GUI.skin.label) { normal = new GUIStyleState { textColor = Color.cyan } });
-            if (GUILayout.Button("修改", GUILayout.Width(70)))
-            {
-                onModify();
-            }
-            GUILayout.EndHorizontal();
-        }
-
-        private Texture2D CreateWindowBackground()
-        {
-            Texture2D texture = new Texture2D(1, 1);
-            texture.SetPixel(0, 0, new Color(0.15f, 0.15f, 0.18f, 0.95f));
-            texture.Apply();
-            return texture;
-        }
-
-        private void ApplySettings()
-        {
-            showSettingsWindow = false;
-            string message = "设置已应用";
-            Sango.Log.Info(message);
-            editor.autoSave.ShowSaveNotification(message);
+                    int count = SeasonLayerSetup.Setup(editor.map, SeasonLayerSetup.DefaultTerrainLayerCount, true);
+                    if (count == 0) throw new InvalidOperationException("四季贴图层初始化失败");
+                    editor.undoRedoManager.ClearHistory();
+                    editor.autoSave.MarkDirty();
+                    editor.autoSave.ShowSaveNotification($"已初始化 {count} 层");
+                });
+            MapEditor.DrawSection("河流与道路");
+            mapGenWithRiver = GUILayout.Toggle(mapGenWithRiver, "生成河流", GUI.skin.button);
+            var r = mapGenRiverConfig;
+            r.flowThreshold = Number("成河汇流量", r.flowThreshold, 4, 60);
+            r.widenFlowFactor = Number("大江加宽倍数", r.widenFlowFactor, 0, 10);
+            r.majorRiverFactor = Number("大江判定倍数", r.majorRiverFactor, 0, 20);
+            c.riverDrop = Number("水面落差", c.riverDrop, 1, 60);
+            c.riverBankDrop = Number("岸线下沉", c.riverBankDrop, 0, 30);
+            mapGenWithCity = GUILayout.Toggle(mapGenWithCity, "生成城市", GUI.skin.button);
+            var city = mapGenCityConfig;
+            city.cityCount = Number("城市数量", city.cityCount, 2, 120);
+            city.minSpacing = Number("最小间距", city.minSpacing, 2, 20);
+            city.interiorRadius = Number("内政半径", city.interiorRadius, 0, 8);
+            mapGenWithRoad = GUILayout.Toggle(mapGenWithRoad, "生成道路", GUI.skin.button);
+            var road = mapGenRoadConfig;
+            road.cliffCost = Number("山地代价", road.cliffCost, 5, 120);
+            road.riverCost = Number("渡河代价", road.riverCost, 5, 120);
         }
     }
 }

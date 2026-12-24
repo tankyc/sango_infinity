@@ -27,6 +27,11 @@ namespace Sango.Core
             {
                 if (reader.TokenType == JsonToken.EndArray)
                 {
+                    if (serializer.Context.Context is ScenarioCommonData common)
+                    {
+                        if ((ints.Count & 1) != 0) throw new JsonSerializationException("城池库存缺少物品数量");
+                        return dest.FromArray(ints.ToArray(), common);
+                    }
                     return dest.FromArray(ints.ToArray());
                 }
                 else if (reader.TokenType == JsonToken.Integer)

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "mode": "create",
+  "nodes": [
+    { "name": "window_mod_city_relief", "kind": "image", "order": 342, "min": [0,0], "max": [1,1], "size": [0,0], "color": "#0D1724BD", "raycast": true },
+    { "name": "Panel", "parent": 0, "kind": "ui.window", "size": [736,390], "text": "开仓安民" },
+    { "name": "City", "parent": 1, "kind": "ui.label", "pos": [0,62], "size": [664,58], "fontSize": 30, "alignment": 4, "text": "城中粮食与治安" },
+    { "name": "Hint", "parent": 1, "kind": "ui.label", "pos": [0,-6], "size": [664,48], "fontSize": 20, "alignment": 4, "text": "每次发放 200 粮，治安提高 5 点，最高 100。" },
+    { "name": "Back", "parent": 1, "kind": "ui.button", "pos": [-106,-100], "size": [174,52], "text": "返回", "click": "close" },
+    { "name": "Apply", "parent": 1, "kind": "ui.confirm", "pos": [106,-100], "size": [174,52], "text": "发放粮食", "click": "lua:apply" }
+  ]
+}

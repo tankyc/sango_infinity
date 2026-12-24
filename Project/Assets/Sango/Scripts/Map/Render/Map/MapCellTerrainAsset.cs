@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.IO;
 using Sango.Core;
 using Unity.Collections;
@@ -181,61 +180,10 @@ namespace Sango.Render
             asset.layers = layers;
             asset.LayerCount = layers.Length;
             asset.QuadSize = mapData.quadSize;
-            asset.VertexWidth = mapData.vertex_width + 1;
-            asset.VertexHeight = mapData.vertex_height + 1;
             asset.WaterLayerIndex = layers.Length - 1;
-
             int season = Mathf.Clamp(map.curSeason, 0, 3);
-
-            // ---- ① 控制贴图 / 高度 / 水面高度（一次遍历三张 R8）----
-            int texW = asset.VertexWidth;
-            int texH = asset.VertexHeight;
-            int texelCount = texW * texH;
-
-            // 【池化】三张 R8 各占 texW*texH 字节（1024² 时各 1MB）。
-            // CreateR8 内部走 SetPixelData（把数据拷进纹理），因此 CreateR8 返回后数组即可归还。
-            // 【必须清零】Rent 拿到的数组内容不确定，地图边缘等未写入的 texel 会残留上一轮的脏数据。
-            byte[] control = ArrayPool<byte>.Shared.Rent(texelCount);
-            byte[] height = ArrayPool<byte>.Shared.Rent(texelCount);
-            byte[] water = ArrayPool<byte>.Shared.Rent(texelCount);
-            Array.Clear(control, 0, texelCount);
-            Array.Clear(height, 0, texelCount);
-            Array.Clear(water, 0, texelCount);
-
-            try
-            {
-                MapData.VertexData[][] vm = mapData.vertexDatas;
-                if (vm == null || vm.Length == 0)
-                    return null;
-
-                // 轴序：texel.x = vx（世界 Z 方向）、texel.y = vy（世界 X 方向），与 vertexDatas[x][y] 一致。
-                // 【内存布局】Unity 纹理是行主序：texel(vx, vy) 位于 index = vy * texW + vx（vy 是行）。
-                for (int x = 0; x < texW && x < vm.Length; x++)
-                {
-                    MapData.VertexData[] col = vm[x];
-                    int copy = Mathf.Min(texH, col.Length);
-                    for (int y = 0; y < copy; y++)
-                    {
-                        MapData.VertexData v = col[y];
-                        int index = y * texW + x;
-                        control[index] = v.textureIndex;
-                        height[index] = v.height;
-                        // water 字段本身就是"有没有水"的唯一真值：0 = 无水，非 0 = 水面高度（×0.5 得世界高度）。
-                        // 远景水面的 clip 与岸线 alpha 全部从这一张图推出来，不再额外烘掩码。
-                        water[index] = v.water;
-                    }
-                }
-
-                asset.ControlTex = CreateR8("MapCellTerrain_Control", texW, texH, control);
-                asset.HeightTex = CreateR8("MapCellTerrain_Height", texW, texH, height);
-                asset.WaterHeightTex = CreateR8("MapCellTerrain_Water", texW, texH, water);
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(control);
-                ArrayPool<byte>.Shared.Return(height);
-                ArrayPool<byte>.Shared.Return(water);
-            }
+            if (mapData.vertexDatas == null || mapData.vertexDatas.Length == 0) return null;
+            asset.BuildVertexTextures(mapData);
 
             // ---- ② 图层贴图数组 + 每层参数 ----
             asset.BuildLayerArray(season);
@@ -255,8 +203,36 @@ namespace Sango.Render
             Current = asset;
             if (asset.MissingCount > 0)
                 Log.Warning($"MapCellTerrainAsset 有 {asset.MissingCount} 层贴图缺失，已用白色兜底");
-            Log.Info($"MapCellTerrainAsset 烘焙完成：{texW}x{texH} 控制贴图，{asset.LayerCount} 层贴图数组", Log.LogType.World);
+            Log.Info($"MapCellTerrainAsset 烘焙完成：{asset.VertexWidth}x{asset.VertexHeight} 控制贴图，{asset.LayerCount} 层贴图数组", Log.LogType.World);
             return asset;
+        }
+
+        // 直接填可读纹理的 CPU 缓冲，避免同时租借、清空和复制三幅全地图尺寸的 byte[]。
+        internal void BuildVertexTextures(MapData data)
+        {
+            VertexWidth = data.vertex_width + 1;
+            VertexHeight = data.vertex_height + 1;
+            ControlTex = CreateR8("MapCellTerrain_Control", VertexWidth, VertexHeight);
+            HeightTex = CreateR8("MapCellTerrain_Height", VertexWidth, VertexHeight);
+            WaterHeightTex = CreateR8("MapCellTerrain_Water", VertexWidth, VertexHeight);
+            var control = ControlTex.GetRawTextureData<byte>();
+            var heights = HeightTex.GetRawTextureData<byte>();
+            var water = WaterHeightTex.GetRawTextureData<byte>();
+            for (int x = 0; x < VertexWidth && x < data.vertexDatas.Length; x++)
+            {
+                var column = data.vertexDatas[x];
+                int end = Math.Min(VertexHeight, column.Length);
+                for (int y = 0, i = x; y < end; y++, i += VertexWidth)
+                {
+                    var vertex = column[y];
+                    control[i] = vertex.textureIndex;
+                    heights[i] = vertex.height;
+                    water[i] = vertex.water;
+                }
+            }
+            ControlTex.Apply(false, false);
+            HeightTex.Apply(false, false);
+            WaterHeightTex.Apply(false, false);
         }
 
         /// <summary>
@@ -287,86 +263,63 @@ namespace Sango.Render
             FillLayerArray(season);
         }
 
-        /// <summary>
-        /// 缺图层用的白色兜底像素（按 TextureSize 惰性分配并复用）。
-        /// 详见 <see cref="FillLayerArray"/> 内的说明。
-        /// </summary>
-        static Color32[] sharedWhitePixels;
-
-        /// <summary>
-        /// 取指定长度的共享白色像素数组；长度变化（换地图尺寸）时重新分配。
-        /// </summary>
-        /// <param name="length">像素数量</param>
-        /// <returns>内容全白的数组；**只读使用**，调用方不得修改其中元素</returns>
-        static Color32[] GetSharedWhitePixels(int length)
+        void FillLayerArray(int season, int first = 0, int count = int.MaxValue)
         {
-            if (sharedWhitePixels == null || sharedWhitePixels.Length != length)
-            {
-                sharedWhitePixels = new Color32[length];
-                Color32 white = new Color32(255, 255, 255, 255);
-                for (int i = 0; i < length; i++)
-                    sharedWhitePixels[i] = white;
-            }
-            return sharedWhitePixels;
-        }
-
-        /// <summary>
-        /// 把指定季节的全部图层贴图灌进纹理数组，并同步每层 tiling 参数。
-        ///
-        /// 【首次烘焙与季节切换共用本方法】四季贴图各一套，切换季节时只有贴图内容与
-        /// textureScale 会变；走同一条路径才能保证"开局季节"与"切季后的季节"取图口径一致。
-        /// </summary>
-        /// <param name="season">季节索引 0~3（Autumn / Spring / Summer / Winter）</param>
-        private void FillLayerArray(int season)
-        {
-            // 白色兜底（缺图的层）：静态复用，全部缺图层共用同一份。
-            //
-            // 【为什么不再每次 new】TextureSize = 256，`new Color32[256*256]` 单次 256KB；
-            // 切季节（RefreshSeason → FillLayerArray）会把本方法再走一遍，四季各多一次白分配。
-            // 注意量级：这一步只省 256KB/次，RebuildTerrainAsset 那 20.2MB 的大头在
-            // ResizeToTextureSize 的"每层重采样"（见该方法的说明），这里只是顺手消掉。
-            // SetPixels32 只读不写该数组，静态共享安全。
-            Color32[] white = GetSharedWhitePixels(TextureSize * TextureSize);
-
+            int end = first + Math.Min(count, layers.Length - first);
             MissingCount = 0;
-            Vector4[] parameters = new Vector4[layers.Length];
             for (int i = 0; i < layers.Length; i++)
             {
-                MapLayer.LayerData layer = layers[i];
-                Color32[] pixels = null;
-
-                // 【必须走 GetDiffuse】不能直接读 layer.diffuse[season]：
-                // 它的构造默认值是 whiteTexture，真贴图只在 MapLayer.OnLoad / 材质刷新时才就位；
-                // GetDiffuse 内部会走 EnsureSeasonTexture 主动加载（并顺带算好
-                // layer.textureScale），是唯一可靠的取值入口。
-                Texture source = null;
-                if (layer != null)
+                var layer = layers[i];
+                var source = layer?.GetDiffuse(season);
+                bool missing = !source || source == Texture2D.whiteTexture;
+                if (missing && i != WaterLayerIndex) MissingCount++;
+                if (i < first || i >= end) continue;
+                var pixels = LayerArray.GetPixelData<Color32>(0, i);
+                if (missing || !ResampleLayer(source, pixels))
                 {
-                    Texture raw = layer.GetDiffuse(season);
-                    if (raw != null && raw != Texture2D.whiteTexture)
-                        source = raw;
+                    var white = new Color32(255, 255, 255, 255);
+                    for (int p = 0; p < pixels.Length; p++) pixels[p] = white;
                 }
-
-                if (source != null)
-                    pixels = ResizeToTextureSize(source);
-                if (pixels == null)
-                {
-                    if (i != WaterLayerIndex)
-                        MissingCount++;
-                    pixels = white;
-                }
-                LayerArray.SetPixels32(pixels, i);
-
-                if (layer != null)
-                    parameters[i] = new Vector4(layer.textureScale.x, layer.textureScale.y,
-                        layer.isLit ? 1f : 0f, layer.isWaterLayer ? 1f : 0f);
-                else
-                    parameters[i] = Vector4.one;
+                WriteScale(i);
             }
-            LayerArray.Apply(true, false);      // 生成 mip：远景压缩到几个像素时避免闪噪点
-
-            LayerParams.SetPixelData(parameters, 0);
+            LayerArray.Apply(true, false);
             LayerParams.Apply(false, false);
+        }
+
+        void WriteScale(int index)
+        {
+            var values = LayerParams.GetRawTextureData<Vector4>();
+            var layer = layers[index];
+            values[index] = layer == null ? Vector4.one : new Vector4(layer.textureScale.x,
+                layer.textureScale.y, layer.isLit ? 1 : 0, layer.isWaterLayer ? 1 : 0);
+        }
+
+        internal void RefreshScale(int index)
+        {
+            WriteScale(index);
+            LayerParams.Apply(false, false);
+            if (index == WaterLayerIndex) RefreshWaterTexture(BakedSeason);
+        }
+
+        // 调整图层时保留 R8 通道、材质和批渲染器。新增图层仅调整切片容量。
+        internal void RefreshLayers(MapLayer.LayerData[] updated, int season, int first, int count)
+        {
+            layers = updated;
+            if (updated.Length != LayerCount)
+            {
+                LayerCount = updated.Length;
+                WaterLayerIndex = LayerCount - 1;
+                DestroyObject(LayerArray);
+                DestroyObject(LayerParams);
+                BuildLayerArray(season);
+                ApplyMaterialParams(TerrainMaterial);
+                ApplyMaterialParams(TerrainInstanceMaterial);
+                ApplyMaterialParams(WaterInstanceMaterial);
+            }
+            else if (season != BakedSeason) FillLayerArray(season);
+            else FillLayerArray(season, first, count);
+            BakedSeason = season;
+            RefreshWaterTexture(season);
         }
 
         /// <summary>
@@ -423,30 +376,10 @@ namespace Sango.Render
             }
         }
 
-        /// <summary>
-        /// 重采样用的中间纹理与像素缓冲（静态复用，随进程存活固定一份）。
-        ///
-        /// 【为什么必须复用】本方法在 <see cref="FillLayerArray"/> 里对**每一层**贴图调用一次，
-        /// 一张地图 36~49 层就是 36~49 次。原先每次 `new Texture2D(256×256, RGBA32)` 再
-        /// `GetPixels32()` 取一个新数组，单次约 2 × 256KB，全程合计 18~25MB GC ——
-        /// 这才是 Profiler 里 <c>MapTerrain.RebuildTerrainAsset</c> 那 20.2MB 的主因
-        /// （白色兜底数组只有 256KB，不是主要来源）。
-        /// 现在纹理与数组都只分配一次，之后每层只做 Blit + ReadPixels + 原地填充。
-        /// </summary>
-        static Texture2D resampleTexture;
+        // ReadPixels 后的 CPU 缓冲直接拷进目标切片，无需回传中间纹理或经由托管数组。
+        Texture2D resampleTexture;
 
-        /// <summary>重采样结果缓冲（与 <see cref="resampleTexture"/> 配套，避免每层 new Color32[]）</summary>
-        static Color32[] resamplePixels;
-
-        /// <summary>
-        /// 把任意尺寸贴图重采样到 TextureSize²，结果写入**共享缓冲**。
-        /// </summary>
-        /// <param name="source">源贴图</param>
-        /// <returns>
-        /// 共享像素缓冲：**下一次调用会被覆盖**，调用方必须立即消费（SetPixels32），不得保存引用；
-        /// 重采样失败时返回 null。
-        /// </returns>
-        private static Color32[] ResizeToTextureSize(Texture source)
+        bool ResampleLayer(Texture source, NativeArray<Color32> pixels)
         {
             RenderTexture target = null;
             // 提前记下当前激活的 RT：ReadPixels 抛异常时也要确保恢复，
@@ -467,26 +400,15 @@ namespace Sango.Render
                     };
                 }
 
-                int pixelCount = TextureSize * TextureSize;
-                if (resamplePixels == null || resamplePixels.Length != pixelCount)
-                    resamplePixels = new Color32[pixelCount];
-
                 RenderTexture.active = target;
-                resampleTexture.ReadPixels(new Rect(0, 0, TextureSize, TextureSize), 0, 0);
-                resampleTexture.Apply(false, false);
-
-                // 【零分配取值】GetPixelData 返回纹理内部内存的 NativeArray 视图（不需要也不允许 Dispose），
-                // CopyTo 直接填充复用的 resamplePixels。
-                // 注意：Texture2D.GetPixels32() 在 2021.3 只有无参 / miplevel 两个重载，
-                // 无参重载每次都会 new 一个 TextureSize² 的数组 —— 那正是原先的分配来源。
-                NativeArray<Color32> nativePixels = resampleTexture.GetPixelData<Color32>(0);
-                nativePixels.CopyTo(resamplePixels);
-                return resamplePixels;
+                resampleTexture.ReadPixels(new Rect(0, 0, TextureSize, TextureSize), 0, 0, false);
+                resampleTexture.GetPixelData<Color32>(0).CopyTo(pixels);
+                return true;
             }
             catch (Exception exception)
             {
                 Log.Warning($"MapCellTerrainAsset 重采样图层贴图失败: {source.name} ({exception.Message})");
-                return null;
+                return false;
             }
             finally
             {
@@ -635,14 +557,24 @@ namespace Sango.Render
                 return;
             }
 
-            Texture2D baseMap = LoadFullFromDisk(assetRoot, "BaseTex", "BaseMap" + season, TextureWrapMode.Clamp);
-            if (baseMap != null)
+            // 编辑器已有按自建目录优先级加载的底图，重建图层时沿用它，避免覆盖尚未保存的画布。
+            // 此引用由 MapBaseColor / TerrainBrush 管理，不可放到本资产的销毁列表中。
+            Texture canvas = Tools.MapEditor.IsEditOn ? map.mapBaseColor?.texture[season] : null;
+            if (canvas && canvas != Texture2D.whiteTexture)
             {
-                Shader.SetGlobalTexture("_BaseTex", baseMap);
-                globalBaseTex = baseMap;
+                Shader.SetGlobalTexture("_BaseTex", canvas);
             }
             else
-                Log.Warning($"MapCellTerrainAsset 找不到底图 BaseTex/BaseMap{season}.png，底图叠加已跳过");
+            {
+                Texture2D baseMap = LoadFullFromDisk(assetRoot, "BaseTex", "BaseMap" + season, TextureWrapMode.Clamp);
+                if (baseMap != null)
+                {
+                    Shader.SetGlobalTexture("_BaseTex", baseMap);
+                    globalBaseTex = baseMap;
+                }
+                else
+                    Log.Warning($"MapCellTerrainAsset 找不到底图 BaseTex/BaseMap{season}.png，底图叠加已跳过");
+            }
 
             Texture2D gridTex = LoadFullFromDisk(assetRoot, "Grid", "grid", TextureWrapMode.Repeat);
             if (gridTex != null)
@@ -704,7 +636,7 @@ namespace Sango.Render
         }
 
         /// <summary>创建 R8 单通道贴图（Point + Clamp：texel 与顶点格 1:1 对齐，不允许插值越界）。</summary>
-        private static Texture2D CreateR8(string name, int width, int height, byte[] pixels)
+        private static Texture2D CreateR8(string name, int width, int height)
         {
             Texture2D texture = new Texture2D(width, height, TextureFormat.R8, false, true)
             {
@@ -714,8 +646,6 @@ namespace Sango.Render
                 anisoLevel = 0,
                 hideFlags = HideFlags.HideAndDontSave,
             };
-            texture.SetPixelData(pixels, 0);
-            texture.Apply(false, false);
             return texture;
         }
 
@@ -724,6 +654,7 @@ namespace Sango.Render
         {
             DestroyObject(LayerArray);
             DestroyObject(LayerParams);
+            DestroyObject(resampleTexture);
             DestroyObject(ControlTex);
             DestroyObject(HeightTex);
             DestroyObject(WaterHeightTex);

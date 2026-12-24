@@ -227,6 +227,7 @@ namespace Sango.Render
         public void NewMap(int w, int h)
         {
             Clear();
+            FileName = null;
             Init();
             InitMat();
             mapWidth = w;
@@ -469,8 +470,8 @@ namespace Sango.Render
             InitMat();
             LogStage("初始化材质");
 
-            FileStream fs = new FileStream(filename, FileMode.Open, FileAccess.Read);
-            BinaryReader binr = new BinaryReader(fs);
+            using var fs = new FileStream(filename, FileMode.Open, FileAccess.Read);
+            using var binr = new BinaryReader(fs);
             int versionCode = binr.ReadInt32();
             Sango.Log.Info("地图版本:" + versionCode, Sango.Log.LogType.World);
             if (versionCode >= 6)
@@ -480,7 +481,7 @@ namespace Sango.Render
 
             // 第一层迷雾底图：读取 map_parchment；缺图时回退 Texture2D.blackTexture。
             // 未探索区域直接显示这张纹理，混合强度恒为 1，不再回退到 ScenarioVariables 的纯色。
-            Texture fogUnexploredTex = LoadParchmentTex();
+            Texture fogUnexploredTex = Tools.MapEditor.IsEditOn ? Texture2D.blackTexture : LoadParchmentTex();
             if (fogUnexploredTex != null && fogUnexploredTex != Texture2D.blackTexture)
             {
                 fogUnexploredTex.wrapMode = TextureWrapMode.Clamp;
@@ -530,9 +531,7 @@ namespace Sango.Render
             LogStage("模型");
             mapLabelSet.OnLoad(versionCode, binr);
             LogStage("城市标签");
-            fs.Flush();
             binr.Close();
-            fs.Close();
 
             // 图层贴图名已随 mapLayer.OnLoad 就绪，重建 MapCell 共享地形资产
             // （控制贴图 / TexArray / 共享材质）。首次 Init 时数据未加载，那一次是跳过的。
@@ -559,8 +558,8 @@ namespace Sango.Render
 
         public void SaveMap(string filename)
         {
-            FileStream fs = new FileStream(filename, FileMode.Create, FileAccess.ReadWrite);
-            BinaryWriter binr = new BinaryWriter(fs);
+            using var fs = new FileStream(filename, FileMode.Create, FileAccess.Write, FileShare.None, 65536);
+            using var binr = new BinaryWriter(fs);
             binr.Write(VERSION);
             binr.Write(WorkContent);
             binr.Write(mapWidth);
@@ -576,15 +575,14 @@ namespace Sango.Render
             mapCamera.OnSave(binr);
             mapModels.OnSave(binr);
             mapLabelSet.OnSave(binr);
-            fs.Flush();
-            binr.Close();
-            fs.Close();
         }
 
-        public void SaveScaleMap(string filename, int scale)
+        public void SaveScaleMap(string filename, int scale) => SaveScaleMap(filename, scale, null);
+
+        internal void SaveScaleMap(string filename, int scale, Action<int, string, RenderTexture> stageSeason)
         {
-            FileStream fs = new FileStream(filename, FileMode.Create, FileAccess.ReadWrite);
-            BinaryWriter binr = new BinaryWriter(fs);
+            using var fs = new FileStream(filename, FileMode.Create, FileAccess.Write, FileShare.None, 65536);
+            using var binr = new BinaryWriter(fs);
             binr.Write(VERSION);
             binr.Write(WorkContent);
             binr.Write(mapWidth * scale);
@@ -595,30 +593,29 @@ namespace Sango.Render
             mapTerrain.OnSaveScale(binr, scale);
             mapLight.OnSaveScale(binr, scale);
             mapFog.OnSaveScale(binr, scale);
-            mapBaseColor.OnSaveScale(binr, scale);
+            mapBaseColor.SaveTextures(stageSeason);
             mapSkyBox.OnSaveScale(binr, scale);
             mapCamera.OnSaveScale(binr, scale);
             mapModels.OnSaveScale(binr, scale);
             mapLabelSet.OnSaveScale(binr, scale);
-            fs.Flush();
-            binr.Close();
-            fs.Close();
+        }
+
+        static Texture LoadMapTexture(string path)
+        {
+#if UNITY_EDITOR
+            // Optional textures can be absent on a newly created map. The player-only
+            // Content.pkg strips type trees, so authoring in Unity uses loose assets.
+            if (Tools.MapEditor.IsEditOn) return TextureLoader.LoadFromFileSync(path, true, false);
+#endif
+            return ObjectLoader.LoadObject<Texture>(path);
         }
 
         public Texture CreateTexture(string textureName)
         {
-            string destPath = $"Assets/Map/{WorkContent}/{textureName}";
-            Texture texture = ObjectLoader.LoadObject<Texture>(destPath);
-            if (texture == null)
-            {
-                destPath = $"Assets/Map/{DefaultContentName}/{textureName}";
-                texture = ObjectLoader.LoadObject<Texture>(destPath);
-                if (texture == null)
-                {
-                    texture = Texture2D.whiteTexture;
-                }
-            }
-            return texture;
+            Texture texture = LoadMapTexture($"Assets/Map/{WorkContent}/{textureName}");
+            if (!texture && WorkContent != DefaultContentName)
+                texture = LoadMapTexture($"Assets/Map/{DefaultContentName}/{textureName}");
+            return texture ? texture : Texture2D.whiteTexture;
         }
 
         public Tools.Rect ViewRectCache;
@@ -856,7 +853,6 @@ namespace Sango.Render
 
         internal void BindModel(MapObject mapObject)
         {
-            Sango.Log.Error($"BIND: objId:{mapObject.objId}, bindId:{mapObject.bindId} ");
             replaceBindModelFunc?.Invoke(mapObject);
         }
 

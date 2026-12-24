@@ -9,7 +9,8 @@ namespace Sango.Core.Player
         public bool scaleable_new = false;
         private void OnEnable()
         {
-            if (scaleable_new)
+            if (scaleable_new && !(TryGetComponent<Sango.UI.UIFullScreenFit>(out var fit) &&
+                fit.enabled && fit.FitMode != Sango.UI.UIFullScreenFit.Mode.None))
             {
                 float s = Game.Instance.CanvasScalerFactor;
                 if (s < 1)

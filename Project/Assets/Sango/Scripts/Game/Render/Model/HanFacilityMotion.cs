@@ -14,6 +14,7 @@ namespace Sango.Render.Model
         HanPedestrians people;
         HanWorkshopEffects work;
         bool ambient, nearby, afterEffect;
+        internal bool HasAmbient => ambient;
         float phase, nextCheck;
 
         internal static HanFacilityMotion Attach(Transform root)

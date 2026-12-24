@@ -32,6 +32,9 @@ namespace Sango.Render
             public Texture[] mask = new Texture[4];
             public Material material;
             public Vector2 textureScale = Vector2.one;
+            // 缩放为各季共用的地图字段。只有尚未指定缩放的新层才从图片尺寸推导。
+            bool hasScale;
+            Texture2D[] imports;
             //public Mesh combineMesh;
 
 
@@ -68,8 +71,7 @@ namespace Sango.Render
 
                     Texture tex = layer.map.CreateTexture($"Terrain/{seasonName}/{diffuseTexName[i]}");
                     diffuse[i] = tex;
-                    textureScale = new Vector2(layer.map.mapData.vertex_width * 64 / tex.width,
-                                  -layer.map.mapData.vertex_height * 64 / tex.height);
+                    if (!hasScale && i == layer.curSeason) SetDefaultScale(tex);
                     if (i == layer.curSeason)
                     {
                         material.SetTexture("_BaseMap", tex);
@@ -102,8 +104,7 @@ namespace Sango.Render
                     if (tex != null)
                     {
                         diffuse[season] = tex;
-                        textureScale = new Vector2(layer.map.mapData.vertex_width * 32 / tex.width,
-                                      -layer.map.mapData.vertex_height * 32 / tex.height);
+                        if (!hasScale) SetDefaultScale(tex);
                     }
                 }
                 if (normal[season] == null && !string.IsNullOrEmpty(normalTexName[season]))
@@ -124,10 +125,18 @@ namespace Sango.Render
                 return diffuseTexName[season];
             }
 
+            void SetDefaultScale(Texture tex)
+            {
+                if (!tex || tex == Texture2D.whiteTexture) return;
+                textureScale = new Vector2(layer.map.mapData.vertex_width * 32f / tex.width,
+                                          -layer.map.mapData.vertex_height * 32f / tex.height);
+                hasScale = true;
+            }
+
             public void UpdateDiffuse(int index, Texture tex, bool updateScale = true)
             {
                 diffuse[index] = tex;
-                textureScale = new Vector2(32768 * 2 / tex.width, -32768 * 2 / tex.height);
+                if (updateScale) SetDefaultScale(tex);
                 if (index == layer.curSeason)
                     UpdateMaterial(layer.curSeason);
             }
@@ -135,10 +144,24 @@ namespace Sango.Render
             public void UpdateDiffuse(int index, Texture tex, string texName, bool updateScale = true)
             {
                 diffuseTexName[index] = texName;
-                diffuse[index] = tex;
-                textureScale = new Vector2(32768 * 2 / tex.width, -32768 * 2 / tex.height);
-                if (index == layer.curSeason)
-                    UpdateMaterial(layer.curSeason);
+                UpdateDiffuse(index, tex, updateScale);
+            }
+
+            // 仅释放编辑器自己解码的图片。共享白图和 AssetStore 持有的原图不归图层管理。
+            internal void SetImportedDiffuse(int season, Texture2D image, string name, bool updateScale)
+            {
+                imports ??= new Texture2D[4];
+                ReleaseImport(season);
+                imports[season] = image;
+                UpdateDiffuse(season, image, name, updateScale);
+            }
+
+            internal void ReleaseImport(int season)
+            {
+                if (imports == null || !imports[season]) return;
+                if (diffuse[season] == imports[season]) diffuse[season] = null;
+                Release(imports[season]);
+                imports[season] = null;
             }
 
             public void UpdateLayerIndex(int index)
@@ -148,16 +171,17 @@ namespace Sango.Render
 
             public void UpdateTextureScale(Vector2 scale)
             {
+                hasScale = true;
                 textureScale = scale;
-                if (diffuse != null)
+                if (material.HasProperty("_BaseMap"))
                 {
                     material.SetTextureScale("_BaseMap", textureScale);
                 }
-                if (normal != null)
+                if (material.HasProperty("_BumpMap"))
                 {
                     material.SetTextureScale("_BumpMap", textureScale);
                 }
-                if (mask != null)
+                if (material.HasProperty("_MaskMap"))
                 {
                     material.SetTextureScale("_MaskMap", textureScale);
                 }
@@ -285,8 +309,11 @@ namespace Sango.Render
                 isLit = reader.ReadBoolean();
                 textureScale.x = reader.ReadSingle();
                 textureScale.y = reader.ReadSingle();
-                for (int i = 0; i < diffuseTexName.Length; i++)
+                hasScale = true;
+                for (int stored = 0; stored < diffuseTexName.Length; stored++)
                 {
+                    // 旧格式前三季顺序为 2、0、1。先转换槽位再加载，保持文件名和纹理缓存一致。
+                    int i = versionCode < 7 && stored < 3 ? (stored + 2) % 3 : stored;
                     diffuseTexName[i] = reader.ReadString();
                     string seasonName = MapRender.SeasonNames[i];
 
@@ -319,8 +346,6 @@ namespace Sango.Render
                         {
                             Texture tex = layer.map.CreateTexture($"Terrain/{seasonName}/{diffuseTexName[i]}");
                             diffuse[i] = tex;
-                            textureScale = new Vector2(layer.map.mapData.vertex_width * 32 / tex.width,
-                                          -layer.map.mapData.vertex_height * 32 / tex.height);
                             material.SetTexture("_BaseMap", tex);
                             material.SetTextureScale("_BaseMap", textureScale);
                         }
@@ -370,23 +395,6 @@ namespace Sango.Render
                     }
                 }
 
-                if (versionCode < 7)
-                {
-                    string temp = diffuseTexName[0];
-                    diffuseTexName[0] = diffuseTexName[1];
-                    diffuseTexName[1] = diffuseTexName[2];
-                    diffuseTexName[2] = temp;
-
-                    temp = normalTexName[0];
-                    normalTexName[0] = normalTexName[1];
-                    normalTexName[1] = normalTexName[2];
-                    normalTexName[2] = temp;
-
-                    temp = maskTexName[0];
-                    maskTexName[0] = maskTexName[1];
-                    maskTexName[1] = maskTexName[2];
-                    maskTexName[2] = temp;
-                }
             }
         }
 
@@ -402,6 +410,30 @@ namespace Sango.Render
         public override void Init()
         {
             base.Init();
+        }
+
+        static void Release(UnityEngine.Object resource)
+        {
+            if (!resource) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(resource);
+            else UnityEngine.Object.DestroyImmediate(resource);
+        }
+
+        void ReleaseGroundLayers()
+        {
+            foreach (var layer in layerDatas)
+            {
+                if (layer == null) continue;
+                for (int s = 0; s < 4; s++) layer.ReleaseImport(s);
+                if (!layer.isWaterLayer) Release(layer.material);
+            }
+        }
+
+        public override void Clear()
+        {
+            base.Clear();
+            ReleaseGroundLayers();
+            Release(waterMat);
         }
 
         internal override void OnSave(BinaryWriter writer)
@@ -422,6 +454,7 @@ namespace Sango.Render
         internal override void OnLoad(int versionCode, BinaryReader reader)
         {
             int layerSize = reader.ReadInt32();
+            ReleaseGroundLayers();
             layerDatas = new LayerData[layerSize];
             for (int i = 0; i < layerDatas.Length; i++)
             {
@@ -485,6 +518,7 @@ namespace Sango.Render
                 layerDatas[oldLen] = layerDatas[oldLen - 1];
                 layerDatas[oldLen - 1] = layer;
                 layer.UpdateLayerIndex(oldLen - 1);
+                layerDatas[oldLen].UpdateLayerIndex(oldLen);
             }
             else
             {

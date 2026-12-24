@@ -261,21 +261,41 @@ namespace Sango
         /// </summary>
         public static bool castShadow = true;
 
+        internal Vector3 StageOffset;
+        Matrix4x4[] stageMatrices;
+
         void DrawMesh()
         {
             if (mesh == null) return;
 
+            // Timeline travel is visual only. Keep the terrain and movement matrices intact.
+            var matrices = _matrixes;
+            if (StageOffset != Vector3.zero)
+            {
+                if (stageMatrices == null || stageMatrices.Length != _matrixes.Length)
+                    stageMatrices = new Matrix4x4[_matrixes.Length];
+                for (int i = 0; i < showCount; ++i)
+                {
+                    var m = _matrixes[i];
+                    m.m03 += StageOffset.x;
+                    m.m13 += StageOffset.y;
+                    m.m23 += StageOffset.z;
+                    stageMatrices[i] = m;
+                }
+                matrices = stageMatrices;
+            }
+
             if (SystemInfo.supportsInstancing)
             {
                 ShadowCastingMode cast = castShadow ? ShadowCastingMode.On : ShadowCastingMode.Off;
-                Graphics.DrawMeshInstanced(mesh, 0, material, _matrixes, showCount, _mpb, cast, true, 0);
+                Graphics.DrawMeshInstanced(mesh, 0, material, matrices, showCount, _mpb, cast, true, 0);
             }
             else
             {
                 for (int i = 0; i < showCount; i++)
                 {
                     material.SetFloat("_StartTime", _ani_start_time[i]);
-                    Graphics.DrawMesh(mesh, _matrixes[i], material, 0);
+                    Graphics.DrawMesh(mesh, matrices[i], material, 0);
                 }
             }
         }

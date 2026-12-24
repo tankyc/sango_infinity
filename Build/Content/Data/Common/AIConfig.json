@@ -756,6 +756,23 @@
   "frontHysteresisTurns": 4,
   "frontHysteresisBias": 1.15,
   "usePersonnelPlanner": true,
+  // Legacy 保持原策略。Shadow 仅试算。Templates 启用模板和缺员调度。Adaptive 增加战役与学习。
+  // 本机游戏设置可覆盖模式。网络分享授权独立保存在本机，模组不能启用。
+  "aiPlanningMode": "Adaptive",
+  "useTeamDeployment": true,
+  "useTeamLookahead": true,
+  // 原版无推荐队时，新策略使用下面的候选。原版样例不跨模组套用人物与特技编号。
+  "aiFormationTemplates": [
+    {"name":"张飞守隘","memberPersonIds":[433],"fill":{"intelligence":80,"count":1},"troopTypeId":2,"minTroops":3000,"priority":60},
+    {"name":"枪将补武","featureIds":[35],"fill":{"strength":85,"count":1},"troopTypeId":2,"minTroops":3000,"priority":40},
+    {"name":"戟将护卫","featureIds":[36],"fill":{"command":75,"count":1},"troopTypeId":3,"minTroops":3000,"priority":40},
+    {"name":"吕布陈宫","memberPersonIds":[661,447],"troopTypeId":5,"minTroops":5000,"priority":60},
+    {"name":"骑将突袭","featureIds":[38,14],"troopTypeId":5,"minTroops":3000,"priority":50},
+    {"name":"鬼谋百出","featureIds":[66,65],"troopTypeId":4,"minTroops":3000,"priority":50},
+    {"name":"神算百出连环","featureIds":[64,65,67],"troopTypeId":4,"minTroops":5000,"priority":60},
+    {"name":"工神攻坚","featureIds":[47],"fill":{"command":80,"count":1},"troopTypeId":13,"minTroops":3000,"priority":50},
+    {"name":"轻骑截击","fill":{"command":75,"strength":80,"count":1},"troopTypeId":5,"minTroops":3000,"priority":10}
+  ],
   "personnelIdealPersonsCity": 6,
   "personnelIdealPersonsSubCity": 2,
   "personnelKeepRear": 2,

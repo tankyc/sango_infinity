@@ -106,7 +106,7 @@ namespace Sango.Core.Player
 
             for (int i = 0; i < personList.Count; i++)
             {
-                personList[i].TransformToCity(transformTo[0]);
+                AIPlanningState.PlayerTransfer(personList[i], transformTo[0]);
             }
             // 【修正两处】
             // ① 键用错了：这里扣的是"派遣"，却取 `CallPerson`（召唤）的成本；

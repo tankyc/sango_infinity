@@ -13,7 +13,7 @@ namespace Sango.UI
     {
         sealed class Layer
         {
-            public string path;
+            public string path, modId;
             public JsonWindowLayout layout;
             public bool failed;
             Task pending;
@@ -65,7 +65,7 @@ namespace Sango.UI
         readonly Dictionary<string, WindowFiles> files = new Dictionary<string, WindowFiles>(StringComparer.Ordinal);
         public const string Folder = "UI/Windows";
 
-        public void AddRoot(string root)
+        public void AddRoot(string root, string modId = null)
         {
             if (string.IsNullOrEmpty(root)) return;
             string folder = IO.Path.Combine(root, Folder);
@@ -77,7 +77,7 @@ namespace Sango.UI
                     var name = IO.Path.GetFileNameWithoutExtension(path);
                     if (!ModAssetPath.IsValidPrivateKey(name)) continue;
                     if (!files.TryGetValue(name, out var list)) files.Add(name, list = new WindowFiles());
-                    list.Add(new Layer { path = path });
+                    list.Add(new Layer { path = path, modId = modId });
                 }
             }
             catch (Exception e) { Debug.LogWarning($"[JSON UI] 无法枚举 {folder}，{e.Message}"); }
@@ -164,6 +164,9 @@ namespace Sango.UI
                     if (layout.mode == "create" && !JsonWindowLayout.IsCustomWindow(name))
                         throw new InvalidDataException("自建窗口需要 window_mod_ 前缀，原窗口请使用 patch 或 rebuild");
                     root = layout.Build(name, bindings, prefab);
+                    // 只由创建窗口的那一层指定脚本归属，补丁不能改绑其它模组。
+                    if (layout.mode == "create")
+                        root.GetComponent<ModLuaWindow>().Owner = layers[start].modId;
                     for (current = start + 1; current < layers.Count; ++current)
                         if (!layers[current].failed) layers[current].layout.ApplyPatch(root);
                     layers.standalone = layout.mode == "create";

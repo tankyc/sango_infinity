@@ -91,6 +91,9 @@ namespace Sango.Core
                     if (city.IsBorderCity)
                         score += 0.2f;
 
+                    if (score > 0 && !snapshot.IsTransportingTo(city,force) &&
+                        (CampaignPlanner.Hold(city,scenario) || CampaignPlanner.Target(city,scenario) > 0))
+                        score += .2f;
                     d.Score = score > 1f ? 1f : score;
                     board[city.Id] = d;
                 }

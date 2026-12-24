@@ -1,5 +1,6 @@
-﻿using Sango.Core;
+using Sango.Core;
 using Sango.Tools;
+using EditType = Sango.Tools.UndoRedo.TerrainEditCommand.EditType;
 using System;
 using System.IO;
 using Unity.Burst;
@@ -494,6 +495,14 @@ namespace Sango.Render
         public override void Clear()
         {
             base.Clear();
+            if (editPatch)
+            {
+                if (Application.isPlaying) GameObject.Destroy(editPatch);
+                else GameObject.DestroyImmediate(editPatch);
+            }
+            editPatch = null;
+            uploadPending = null;
+            deferredHeight.Clear();
 
             // 队列里可能还持有即将销毁的块，先清掉；目标档位复位为平台默认值
             lodRebuildQueue.Clear();
@@ -565,10 +574,172 @@ namespace Sango.Render
                 terrainAsset.RefreshSeason(season);
         }
 
+        Texture2D editPatch;
+        Texture2D uploadPending;
+
+        // 常规笔触跨一个块角时会同时触及四块。跨出笔触范围后逐帧结算，抬手最多补这四块。
+        const int HeightBatchLimit = 4;
+        readonly System.Collections.Generic.List<(int index, RectInt bounds)> deferredHeight =
+            new System.Collections.Generic.List<(int, RectInt)>(HeightBatchLimit);
+        internal bool HasDeferredHeight => deferredHeight.Count != 0;
+
+        void QueueHeight(int index, RectInt bounds)
+        {
+            for (int i = 0; i < deferredHeight.Count; i++)
+            {
+                var prior = deferredHeight[i];
+                if (prior.index != index) continue;
+                bounds.SetMinMax(Vector2Int.Min(prior.bounds.min, bounds.min), Vector2Int.Max(prior.bounds.max, bounds.max));
+                deferredHeight.RemoveAt(i);
+                break;
+            }
+            if (deferredHeight.Count == HeightBatchLimit) CommitHeight(0);
+            deferredHeight.Add((index, bounds));
+        }
+
+        void CommitHeight(int slot)
+        {
+            var patch = deferredHeight[slot];
+            deferredHeight.RemoveAt(slot);
+            if (terrainCells[patch.index] is MapCellBatch batch) batch.RefreshHeightCollider(patch.bounds);
+        }
+
+        internal void FlushHeightColliders(System.Collections.Generic.HashSet<int> current = null)
+        {
+            if (current == null)
+            {
+                while (HasDeferredHeight) CommitHeight(deferredHeight.Count - 1);
+                return;
+            }
+            for (int i = 0; i < deferredHeight.Count; i++)
+            {
+                if (current.Contains(deferredHeight[i].index)) continue;
+                CommitHeight(i);
+                break;
+            }
+        }
+
+        internal void RefreshScale(int layer)
+        {
+            terrainAsset?.RefreshScale(layer);
+        }
+
+        internal void RefreshLayers(int first, int count)
+        {
+            if (usingSharedAssetCells)
+            {
+                if (terrainAsset == null) RebuildTerrainAsset();
+                else terrainAsset.RefreshLayers(map.mapLayer.layerDatas, map.curSeason, first, count);
+            }
+            else
+            {
+                foreach (var cell in frameUpdateCells)
+                    if (cell is MapCell legacy) legacy.RefreshEditedMesh();
+            }
+        }
+
+        // 近景网格、远景 R8 高度/水位、共享材质的图层索引共用地图顶点数据。
+        // 仅把受影响的那一个通道、那一个块传给 GPU。整图 Apply 只用于设备不支持局部复制时。
+        internal void RefreshEditCell(int index, EditType type, RectInt bounds, bool dragging = false)
+        {
+            if (terrainCells == null || index < 0 || index >= terrainCells.Length) return;
+            var cell = terrainCells[index];
+            if (cell is MapCell legacy)
+            {
+                legacy.RefreshEditedMesh();
+                return;
+            }
+            if (!(cell is MapCellBatch batch)) return;
+            if (terrainAsset != null)
+            {
+                UploadEditedRegion(type, bounds.x, bounds.y, bounds.width, bounds.height, true);
+                if (type == EditType.Water) batchRenderer.RefreshWater(index, cell);
+                if (type == EditType.Texture) return;
+            }
+            bool defer = dragging && type == EditType.Height && batch.HasMesh();
+            batch.RefreshEditedMesh(type, bounds, defer);
+            if (defer) QueueHeight(index, bounds);
+        }
+
+        internal void FlushEdits()
+        {
+            if (uploadPending) uploadPending.Apply(false, false);
+            uploadPending = null;
+        }
+
+        void UploadEditedRegion(EditType type, int x, int y, int w, int h, bool patch)
+        {
+            Texture2D target = type == EditType.Texture ? terrainAsset.ControlTex :
+                type == EditType.Water ? terrainAsset.WaterHeightTex : terrainAsset.HeightTex;
+            if (!target) return;
+            w = Mathf.Min(w, target.width - x);
+            h = Mathf.Min(h, target.height - y);
+            if (w <= 0 || h <= 0) return;
+            patch &= (SystemInfo.copyTextureSupport & UnityEngine.Rendering.CopyTextureSupport.Basic) != 0;
+            if (patch && (!editPatch || editPatch.width < w || editPatch.height < h))
+            {
+                if (editPatch) GameObject.Destroy(editPatch);
+                editPatch = new Texture2D(cellSize + 1, cellSize + 1, TextureFormat.R8, false, true);
+            }
+            Texture2D source = patch ? editPatch : target;
+            var raw = source.GetRawTextureData<byte>();
+            int stride = source.width;
+            int offset = patch ? 0 : x + y * stride;
+            var data = map.mapData.vertexDatas;
+            for (int i = 0; i < w; i++)
+            {
+                var column = data[x + i];
+                for (int j = 0; j < h; j++)
+                    raw[offset + j * stride + i] = Tools.UndoRedo.TerrainEditCommand.Value(ref column[y + j], type);
+            }
+            if (patch)
+            {
+                editPatch.Apply(false, false);
+                Graphics.CopyTexture(editPatch, 0, 0, 0, 0, w, h, target, 0, 0, x, y);
+            }
+            else uploadPending = target;
+        }
+
+        internal void RefreshAllHeights(bool allChannels = false)
+        {
+            deferredHeight.Clear();
+            if (terrainAsset != null)
+            {
+                UploadEditedRegion(EditType.Height, 0, 0, terrainAsset.VertexWidth, terrainAsset.VertexHeight, false);
+                FlushEdits();
+            }
+            // 未建网格的块重新进入视野时从最新顶点数据构建。
+            foreach (var cell in frameUpdateCells)
+            {
+                if (cell is MapCellBatch batch)
+                {
+                    if (allChannels) batch.RefreshEditedMesh();
+                    else batch.RefreshEditedMesh(EditType.Height, new RectInt(batch.startCoords, batch.quadBounds + Vector2Int.one));
+                }
+                else if (cell is MapCell legacy) legacy.RefreshEditedMesh();
+            }
+        }
+
         public void Rebuild()
         {
             // 运行时 terrainCells 为空数组（旧地形不创建），Clear 之后还可能为 null，两种都要挡住
             if (terrainCells == null) return;
+            if (MapEditor.IsEditOn)
+            {
+                // 批量导入高度、图层或水域时，离屏网格可能尚未创建；远景贴图仍必须覆盖整张地图。
+                if (terrainAsset != null)
+                {
+                    int w = terrainAsset.VertexWidth, h = terrainAsset.VertexHeight;
+                    UploadEditedRegion(EditType.Texture, 0, 0, w, h, false);
+                    FlushEdits();
+                    UploadEditedRegion(EditType.Water, 0, 0, w, h, false);
+                    FlushEdits();
+                    for (int i = 0; i < terrainCells.Length; i++)
+                        if (terrainCells[i] != null) batchRenderer.RefreshWater(i, terrainCells[i]);
+                }
+                RefreshAllHeights(true);
+                return;
+            }
 
             for (int i = 0; i < terrainCells.Length; i++)
             {
@@ -877,17 +1048,9 @@ namespace Sango.Render
             float dt = Time.deltaTime;
             bool allowUnload = meshUnloadDelay > 0f;
 
-            // 编辑态下所有块都要强制可见并保持重建，回退到全量扫描（编辑器性能不敏感，行为保持不变）
-            if (MapEditor.IsEditOn)
-            {
-                for (int i = 0; i < terrainCells.Length; i++)
-                {
-                    IMapCell cell = terrainCells[i];
-                    if (cell == null) continue;
-                    cell.Update();
-                }
-                return;
-            }
+            // 编辑器的块同样由 MapModels 根据视野登记。手机平移后尽早释放离屏网格。
+            float unloadAfter = MapEditor.IsEditOn && MapEditor.TouchMode
+                ? Mathf.Min(meshUnloadDelay, 1.5f) : meshUnloadDelay;
 
             // 从后往前遍历：解登记（含被清理）的块就地剔除，尾部删除接近 O(1)
             for (int i = frameUpdateCells.Count - 1; i >= 0; i--)
@@ -906,6 +1069,7 @@ namespace Sango.Render
                 if (!cell.visible && !cell.IsInThreadLoad() && !cell.HasMesh())
                 {
                     cell.inFrameUpdateList = false;
+                    frameUpdateCells.RemoveAt(i);
                     continue;
                 }
 
@@ -920,141 +1084,91 @@ namespace Sango.Render
                 if (!cell.HasMesh()) continue;
 
                 cell.idleTime += dt;
-                if (cell.idleTime >= meshUnloadDelay)
+                if (cell.idleTime >= unloadAfter)
+                {
                     cell.ReleaseMesh();
+                    // 回收会清除登记标志。现在就移除条目，避免同帧重新入镜时登记两份。
+                    if (!cell.inFrameUpdateList) frameUpdateCells.RemoveAt(i);
+                }
             }
         }
 
-        /// <summary>
-        /// 地形射线拾取：用与渲染同源的顶点高度场做射线步进。
-        ///
-        /// 【为什么必须补这条路径】远景 Instanced 接管后块的 MeshRenderer 全关，同时：
-        ///   · 不可见块的网格会被空闲卸载（<see cref="IMapCell.ReleaseMesh"/>）；
-        ///   · 远景期间新进入视野的块干脆不建 CPU 网格（渲染不依赖它）。
-        /// 这两种状态下 Map 层的 MeshCollider 都没有可命中的三角形，
-        /// <c>GameController.CheckMouseIsOnMapCell</c> 的 Physics.Raycast 会直接穿透 ——
-        /// 表现就是"相机拉远后点不到地图"。
-        ///
-        /// 【算法】与 <see cref="TerrainSango.TerrainSangoBootstrap.TryGetMapHit"/> 同源：
-        ///   沿射线按一格顶点间距（quadSize）步进，保证不会跨过一格山脊；
-        ///   首次从"地形上方"穿到"下方"后，在该区间二分 8 次收敛到实际交点。
-        ///
-        /// 【轴序】世界 X = vy * quadSize、世界 Z = vx * quadSize，
-        ///   与 <see cref="MapData.VertexPosition(byte, int, int)"/> 完全一致
-        ///   （顶点高度 = height * 0.5）。
-        ///
-        /// 【原版无对应实现】原版地形是纯 CPU 网格，直接吃 MeshCollider，不需要高度场求交。
-        /// </summary>
-        /// <param name="ray">世界空间射线（通常来自相机 ScreenPointToRay）</param>
-        /// <param name="point">命中的世界坐标</param>
-        /// <returns>是否命中地形</returns>
+        // 拖动中的碰撞网格可能尚未烘焙，远景也可能根本没有网格。沿射线穿过的格子逐一检查
+        // 与 BuildTerrainMesh / BuildWaterMesh 相同的两片三角形，取地表或水面更近的那个交点。
         public bool TryGetMapHit(Ray ray, out Vector3 point)
         {
-            point = Vector3.zero;
-
-            if (map == null || map.mapData == null)
+            point = default;
+            var data = map?.mapData;
+            if (data?.vertexDatas == null || data.quadSize <= 0 || data.vertex_width <= 0 || data.vertex_height <= 0)
                 return false;
 
-            MapData mapData = map.mapData;
-            MapData.VertexData[][] vm = mapData.vertexDatas;
-            if (vm == null || vm.Length == 0 || vm[0] == null)
-                return false;
+            // 顶点 x 沿世界 Z、顶点 y 沿世界 X。水平坐标换算成格，参数 t 仍为世界距离。
+            var origin = ray.origin;
+            var direction = ray.direction;
+            double q = data.quadSize;
+            double ox = origin.z / q, oy = origin.x / q, dx = direction.z / q, dy = direction.x / q;
+            double enter = 0, exit = 12000;
+            if (!ClipAxis(ox, dx, data.vertex_width, ref enter, ref exit)
+                || !ClipAxis(oy, dy, data.vertex_height, ref enter, ref exit)
+                || !ClipAxis(origin.y, direction.y, 127.5, ref enter, ref exit)) return false;
 
-            float quad = mapData.quadSize;
-            if (quad <= 0f)
-                return false;
-
-            int vxMax = vm.Length;              // vx 方向（世界 Z）
-            int vyMax = vm[0].Length;           // vy 方向（世界 X）
-            float sizeZ = (vxMax - 1) * quad;   // 世界 Z 边长
-            float sizeX = (vyMax - 1) * quad;   // 世界 X 边长
-            if (sizeX <= 0f || sizeZ <= 0f)
-                return false;
-
-            float step = Mathf.Max(quad, 1f);
-            const float maxDistance = 12000f;   // 覆盖"相机拉到全局"仍能点地的距离
-
-            float previous = 0f;
-            bool previousAbove = true;
-            bool hasPrevious = false;
-
-            for (float t = 0f; t <= maxDistance; t += step)
+            int x = Mathf.Clamp((int)(ox + dx * enter), 0, data.vertex_width - 1);
+            int y = Mathf.Clamp((int)(oy + dy * enter), 0, data.vertex_height - 1);
+            int sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1;
+            double tx = dx == 0 ? double.PositiveInfinity : (x + (sx > 0 ? 1 : 0) - ox) / dx;
+            double ty = dy == 0 ? double.PositiveInfinity : (y + (sy > 0 ? 1 : 0) - oy) / dy;
+            double strideX = Math.Abs(1 / dx), strideY = Math.Abs(1 / dy);
+            var vertices = data.vertexDatas;
+            while (x >= 0 && x < data.vertex_width && y >= 0 && y < data.vertex_height)
             {
-                Vector3 p = ray.GetPoint(t);
-                bool inside = p.x >= 0f && p.x <= sizeX && p.z >= 0f && p.z <= sizeZ;
-                if (!inside)
-                {
-                    // 图外不判定，但仍推进基准位置（避免斜射进入地图时第一次判定缺少参照）
-                    previous = t;
-                    previousAbove = true;
-                    hasPrevious = true;
-                    continue;
-                }
+                double end = Math.Min(exit, Math.Min(tx, ty));
+                double nearest = double.PositiveInfinity;
+                var a = vertices[x][y];
+                var b = vertices[x + 1][y];
+                var c = vertices[x + 1][y + 1];
+                var d = vertices[x][y + 1];
+                CheckQuad(a.height * .5, b.height * .5, c.height * .5, d.height * .5);
+                if ((a.water | b.water | c.water | d.water) != 0)
+                    CheckQuad(data.VertexWaterPosition(a, x, y).y, data.VertexWaterPosition(b, x + 1, y).y,
+                        data.VertexWaterPosition(c, x + 1, y + 1).y, data.VertexWaterPosition(d, x, y + 1).y);
 
-                bool above = p.y >= SampleMapHeightWorld(mapData, p.x, p.z);
-                if (hasPrevious && previousAbove && !above)
+                if (nearest < double.PositiveInfinity)
                 {
-                    // 穿越区间内二分收敛
-                    float lo = previous;
-                    float hi = t;
-                    for (int i = 0; i < 8; i++)
-                    {
-                        float mid = (lo + hi) * 0.5f;
-                        Vector3 pm = ray.GetPoint(mid);
-                        if (pm.y >= SampleMapHeightWorld(mapData, pm.x, pm.z))
-                            lo = mid;
-                        else
-                            hi = mid;
-                    }
-
-                    Vector3 hitPoint = ray.GetPoint((lo + hi) * 0.5f);
-                    hitPoint.y = SampleMapHeightWorld(mapData, hitPoint.x, hitPoint.z);
-                    point = hitPoint;
+                    point = ray.GetPoint((float)nearest);
                     return true;
                 }
+                if (end >= exit) break;
+                enter = end;
+                if (tx <= end) { x += sx; tx += strideX; }
+                if (ty <= end) { y += sy; ty += strideY; }
 
-                previous = t;
-                previousAbove = above;
-                hasPrevious = true;
+                void CheckQuad(double h00, double h10, double h11, double h01)
+                {
+                    CheckTriangle(h00, h10 - h00, h11 - h10, true);
+                    CheckTriangle(h00, h11 - h01, h01 - h00, false);
+                }
+
+                void CheckTriangle(double height, double slopeX, double slopeY, bool lower)
+                {
+                    double speed = direction.y - slopeX * dx - slopeY * dy;
+                    if (speed >= 0) return;
+                    double t = (height - origin.y + slopeX * (ox - x) + slopeY * (oy - y)) / speed;
+                    const double epsilon = 1e-7;
+                    if (t < enter - epsilon || t > end + epsilon || t >= nearest) return;
+                    double diagonal = (ox - x) - (oy - y) + (dx - dy) * t;
+                    if (lower ? diagonal >= -epsilon : diagonal <= epsilon) nearest = Math.Max(0, t);
+                }
             }
-
             return false;
         }
 
-        /// <summary>
-        /// 高度场双线性采样：世界坐标 → 世界高度。
-        /// 轴序与 <see cref="MapData.VertexPosition(byte, int, int)"/> 一致
-        /// （vertexDatas[vx][vy]，世界 X = vy * quadSize、世界 Z = vx * quadSize）。
-        /// </summary>
-        /// <param name="mapData">地图数据</param>
-        /// <param name="wx">世界 X</param>
-        /// <param name="wz">世界 Z</param>
-        /// <returns>该位置的地形高度</returns>
-        static float SampleMapHeightWorld(MapData mapData, float wx, float wz)
+        static bool ClipAxis(double origin, double direction, double extent, ref double enter, ref double exit)
         {
-            MapData.VertexData[][] vm = mapData.vertexDatas;
-            float quad = mapData.quadSize;
-
-            float fx = wx / quad;   // vy
-            float fz = wz / quad;   // vx
-            int vyMax = vm[0].Length;
-            int vxMax = vm.Length;
-
-            int vy0 = Mathf.Clamp(Mathf.FloorToInt(fx), 0, vyMax - 1);
-            int vx0 = Mathf.Clamp(Mathf.FloorToInt(fz), 0, vxMax - 1);
-            int vy1 = Mathf.Min(vy0 + 1, vyMax - 1);
-            int vx1 = Mathf.Min(vx0 + 1, vxMax - 1);
-
-            float ty = Mathf.Clamp01(fx - vy0);
-            float tx = Mathf.Clamp01(fz - vx0);
-
-            // 顶点高度 = height * 0.5（与 MapData.VertexPosition 同口径）
-            float h00 = vm[vx0][vy0].height * 0.5f;
-            float h10 = vm[vx1][vy0].height * 0.5f;
-            float h01 = vm[vx0][vy1].height * 0.5f;
-            float h11 = vm[vx1][vy1].height * 0.5f;
-
-            return Mathf.Lerp(Mathf.Lerp(h00, h10, tx), Mathf.Lerp(h01, h11, tx), ty);
+            if (direction == 0) return origin >= 0 && origin <= extent;
+            double first = -origin / direction, last = (extent - origin) / direction;
+            enter = Math.Max(enter, Math.Min(first, last));
+            exit = Math.Min(exit, Math.Max(first, last));
+            return enter <= exit;
         }
 
         public override void UpdateImmediate()

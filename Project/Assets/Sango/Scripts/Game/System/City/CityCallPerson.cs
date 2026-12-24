@@ -105,7 +105,7 @@ namespace Sango.Core.Player
 
             for (int i = 0; i < personList.Count; i++)
             {
-                personList[i].TransformToCity(TargetCity);
+                AIPlanningState.PlayerTransfer(personList[i], TargetCity);
             }
 
             // 走 ReduceActionPoint 而非裸 `-=`：前者内部带据点 AI 记账钩子

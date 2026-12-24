@@ -96,6 +96,7 @@ namespace Sango.Render
         // A scenario can be unloaded before the scripted attack reaches its hit frame.
         internal void CancelPlayback()
         {
+            skill?.EndPerformance();
             playback?.Finish();
             playback = null;
             if (troop != null && troop.Render != null && IsVisible())

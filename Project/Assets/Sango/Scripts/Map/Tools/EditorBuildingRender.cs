@@ -1,4 +1,3 @@
-﻿
 using Sango.Core;
 using Sango.UI;
 using Sango.Render.Model;
@@ -9,29 +8,28 @@ namespace Sango.Tools
 {
     public class EditorBuildingRender : ObjectRender
     {
-        BuildingBase Building { get; set; }
-        BuildingBaseModel BuildingModel { get; set; }
-        UGUIWindow HeadBar { get; set; }
+        readonly BuildingBase building;
+        BuildingBaseModel buildingModel;
+        UIBuildingBaseHeadbar headBar;
+        bool flashing;
 
-        bool isComplate = false;
         public EditorBuildingRender(BuildingBase building)
         {
             Owener = building;
-            Building = building;
-            MapObject = MapObject.Create($"{Building.Name}", "Building");
-            MapObject.objType = Building.BuildingType.kind;
-            MapObject.modelId = Building.BuildingType.Id;
-            if (!string.IsNullOrEmpty(building.model))
-                MapObject.modelAsset = building.model;
-            else
-            {
-                MapObject.modelAsset = building.BuildingType.model;
-            }
+            this.building = building;
+            CreateObject();
+        }
 
-            Vector3 p = MapRender.Instance.mapGrid.CoordsToPosition(Building.x, Building.y);
-            p.y = MapRender.Instance.GetMaxVertexHeight(Building.x, Building.y);
-            MapObject.transform.position = p;
-            MapObject.transform.rotation = Quaternion.Euler(new Vector3(0, Building.rot * Mathf.Rad2Deg, 0));
+        string ModelAsset => string.IsNullOrEmpty(building.model) ? building.BuildingType.model : building.model;
+
+        void CreateObject()
+        {
+            if (building?.BuildingType == null || building.Id <= 0 || MapRender.Instance?.mapGrid == null) return;
+            MapObject = MapObject.Create(building.Name ?? "", "Building");
+            MapObject.objType = building.BuildingType.kind;
+            MapObject.modelId = building.BuildingType.Id;
+            MapObject.modelAsset = ModelAsset;
+            RefreshPose();
             MapObject.transform.localScale = Vector3.one;
             MapObject.bounds = new Sango.Tools.Rect(0, 0, 32, 32);
             MapObject.onModelLoadedCallback = OnModelLoaded;
@@ -40,122 +38,82 @@ namespace Sango.Tools
             MapRender.Instance.AddDynamic(MapObject);
         }
 
-        protected virtual string GetHeadbarAsset()
+        internal void RefreshPose()
         {
-            return GameRenderHelper.CityHeadbarRes;
+            var map = MapRender.Instance;
+            if (!MapObject || map?.mapGrid == null) return;
+            Vector3 p = map.mapGrid.CoordsToPosition(building.x, building.y);
+            p.y = map.GetMaxVertexHeight(building.x, building.y) + building.heightOffset;
+            MapObject.position = p;
+            MapObject.transform.rotation = Quaternion.Euler(0, building.rot * Mathf.Rad2Deg, 0);
         }
+
+        protected virtual string GetHeadbarAsset() => GameRenderHelper.CityHeadbarRes;
 
         public void OnModelLoaded(GameObject obj)
         {
-            BuildingModel = MapObject.GetComponentInChildren<BuildingBaseModel>(true);
-            if (BuildingModel != null)
+            if (!MapObject || !obj) return;
+            ReleaseModel();
+            buildingModel = MapObject.GetComponentInChildren<BuildingBaseModel>(true);
+            if (buildingModel)
             {
-                BuildingModel.Init(Building);
+                buildingModel.Init(building);
+                buildingModel.SetFlash(flashing);
             }
 
-            if (HeadBar != null)
-            {
-                PoolManager.Recycle(HeadBar.gameObject);
-                HeadBar = null;
-            }
-
-            string headbarAsset = GetHeadbarAsset();
-            GameObject headBar = PoolManager.Create(headbarAsset);
-            if (headBar != null)
-            {
-                headBar.transform.SetParent(obj.transform, false);
-                headBar.transform.localPosition = Vector3.zero;
-                BillboardUI billboardUI = headBar.GetComponent<BillboardUI>();
-                if (billboardUI != null)
-                {
-                    //billboardUI.cacheOffset = new Vector3(0, 30, 0);
-                    billboardUI.Update();
-                }
-                UGUIWindow uGUIWindow = headBar.GetComponent<UGUIWindow>();
-                if (uGUIWindow != null)
-                {
-                    UIBuildingBaseHeadbar uITroopHeadbar = uGUIWindow as UIBuildingBaseHeadbar;
-                    if (uITroopHeadbar != null)
-                    {
-                        uITroopHeadbar.Init(Building);
-                    }
-                }
-                HeadBar = uGUIWindow;
-            }
-
-        }
-
-        public override void OnModelVisibleChange(MapObject obj)
-        {
-            base.OnModelVisibleChange(obj);
-            //if (obj.visible == false)
-            //{
-            //    BuildingModel = null;
-            //    if (HeadBar != null)
-            //    {
-            //        PoolManager.Recycle(HeadBar.gameObject);
-            //        HeadBar = null;
-            //    }
-            //    return;
-            //}
+            GameObject bar = PoolManager.Create(GetHeadbarAsset());
+            if (!bar) return;
+            headBar = bar.GetComponent<UIBuildingBaseHeadbar>();
+            if (!headBar) { PoolManager.Recycle(bar); return; }
+            bar.transform.SetParent(obj.transform, false);
+            bar.transform.localPosition = Vector3.zero;
+            var billboard = bar.GetComponent<BillboardUI>();
+            if (billboard) billboard.Update();
+            headBar.Init(building);
         }
 
         public void UpdateInfo()
         {
-            if (HeadBar != null)
+            if (building?.BuildingType == null) { Clear(); return; }
+            if (!MapObject) { CreateObject(); return; }
+            MapObject.name = building.Name ?? "";
+            MapObject.objType = building.BuildingType.kind;
+            MapObject.modelId = building.BuildingType.Id;
+            if (MapObject.modelAsset != ModelAsset)
             {
-                UIBuildingBaseHeadbar uITroopHeadbar = HeadBar as UIBuildingBaseHeadbar;
-                if (uITroopHeadbar != null)
-                {
-                    uITroopHeadbar.UpdateState(Building);
-                }
+                ReleaseModel();
+                MapObject.ChangeModel(ModelAsset);
+                return;
             }
-
-            if (BuildingModel != null)
-            {
-                BuildingModel.Init(Building);
-            }
-
-            //if (isComplate == false && Building.isComplate)
-            //{
-            //    isComplate = Building.isComplate;
-            //    MapObject.ChangeModel(Building.BuildingType.model);
-            //}
+            if (headBar) headBar.Init(building);
+            if (buildingModel) buildingModel.Init(building);
         }
 
-        public override void UpdateRender()
+        public override void UpdateRender() => UpdateInfo();
+
+        void ReleaseModel()
         {
-            base.UpdateRender();
-            UpdateInfo();
+            if (buildingModel && buildingModel.flashFalg) buildingModel.SetFlash(false);
+            buildingModel = null;
+            if (headBar) PoolManager.Recycle(headBar.gameObject);
+            headBar = null;
         }
 
         public override void Clear()
         {
-            BuildingModel = null;
-            if (HeadBar != null)
-            {
-                PoolManager.Recycle(HeadBar.gameObject);
-                HeadBar = null;
-            }
+            ReleaseModel();
             base.Clear();
         }
 
         public override void ShowInfo(int damage, int damageType)
         {
-            if (HeadBar != null)
-            {
-                UIBuildingBaseHeadbar uITroopHeadbar = HeadBar as UIBuildingBaseHeadbar;
-                if (uITroopHeadbar != null)
-                {
-                    uITroopHeadbar.ShowInfo(damage, damageType);
-                }
-            }
+            if (headBar) headBar.ShowInfo(damage, damageType);
         }
 
         public override void SetFlash(bool b)
         {
-            BuildingModel?.SetFlash(b);
+            flashing = b;
+            if (buildingModel) buildingModel.SetFlash(b);
         }
-
     }
 }

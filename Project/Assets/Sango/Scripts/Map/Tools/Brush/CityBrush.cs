@@ -46,66 +46,30 @@ namespace Sango.Tools
         /// </summary>
         public class CityNeighborEditCommand : IUndoableCommand
         {
-            private MapEditor editor;
-            private City city1;
-            private City city2;
-            private bool isAdd;
-            private string actionName;
+            readonly City first, second;
+            readonly int oldFirst, oldSecond, newFirst, newSecond;
+            public string Description { get; }
 
             public CityNeighborEditCommand(MapEditor editor, City city1, City city2, bool isAdd, string actionName)
             {
-                this.editor = editor;
-                this.city1 = city1;
-                this.city2 = city2;
-                this.isAdd = isAdd;
-                this.actionName = actionName;
+                first = city1;
+                second = city2;
+                Description = actionName;
+                oldFirst = first.NeighborList.objects.IndexOf(second);
+                oldSecond = second.NeighborList.objects.IndexOf(first);
+                newFirst = !isAdd ? -1 : oldFirst >= 0 ? oldFirst : first.NeighborList.Count;
+                newSecond = !isAdd ? -1 : oldSecond >= 0 ? oldSecond : second.NeighborList.Count;
             }
 
-            public string Description
-            {
-                get { return actionName; }
-            }
+            public void Execute() => Redo();
+            public void Redo() => Apply(newFirst, newSecond);
+            public void Undo() => Apply(oldFirst, oldSecond);
+            public void Destroy() { }
 
-            public void Execute()
+            void Apply(int a, int b)
             {
-                if (isAdd)
-                {
-                    if (!city1.NeighborList.Contains(city2))
-                        city1.NeighborList.Add(city2);
-                    if (!city2.NeighborList.Contains(city1))
-                        city2.NeighborList.Add(city1);
-                }
-                else
-                {
-                    city1.NeighborList.Remove(city2);
-                    city2.NeighborList.Remove(city1);
-                }
-            }
-
-            public void Undo()
-            {
-                if (!isAdd)
-                {
-                    if (!city1.NeighborList.Contains(city2))
-                        city1.NeighborList.Add(city2);
-                    if (!city2.NeighborList.Contains(city1))
-                        city2.NeighborList.Add(city1);
-                }
-                else
-                {
-                    city1.NeighborList.Remove(city2);
-                    city2.NeighborList.Remove(city1);
-                }
-            }
-
-            public void Redo()
-            {
-                Execute();
-            }
-
-            public void Destroy()
-            {
-                // 清理资源
+                MapEditor.SetNeighbor(first, second, a);
+                MapEditor.SetNeighbor(second, first, b);
             }
         }
 
@@ -113,16 +77,6 @@ namespace Sango.Tools
         /// 当前选中的城市
         /// </summary>
         private City selectedCity = null;
-
-        /// <summary>
-        /// 鼠标悬停的城市
-        /// </summary>
-        private City hoverCity = null;
-
-        /// <summary>
-        /// 是否显示城市线路
-        /// </summary>
-        private bool showCityLines = false;
 
         /// <summary>
         /// 工具栏标题数组
@@ -150,7 +104,7 @@ namespace Sango.Tools
         /// <summary>
         /// 是否正在
         /// </summary>
-        private bool isMoving = false;
+        private bool confirmDelete;
 
         /// <summary>
         /// 连接起始城市
@@ -160,7 +114,8 @@ namespace Sango.Tools
         /// <summary>
         /// 线路渲染器列表
         /// </summary>
-        private List<GameObject> lineRenderers = new List<GameObject>();
+        readonly List<LineRenderer> lineRenderers = new List<LineRenderer>();
+        int activeLines;
 
         /// <summary>
         /// 属性编辑器窗口
@@ -200,7 +155,7 @@ namespace Sango.Tools
         /// <summary>
         /// 滚动位置
         /// </summary>
-        private Vector2 scrollPos = Vector2.zero;
+        private int modelPage;
 
         public CityBrush(MapEditor e) : base(e)
         {
@@ -214,7 +169,7 @@ namespace Sango.Tools
         {
             currentModelList.Clear();
             int modelType = cityTypeToModelType[currentCityType];
-            GameData.Instance.ModelConfigs.ForEach(config =>
+            GameData.Instance?.ModelConfigs?.ForEach(config =>
             {
                 if (config.modelType == modelType)
                 {
@@ -239,7 +194,8 @@ namespace Sango.Tools
                 selectedCity.Render.SetFlash(false);
             }
             selectedCity = null;
-            hoverCity = null;
+            confirmDelete = false;
+            editor.undoRedoManager.HistoryChanged -= RefreshConnections;
             isConnecting = false;
             connectStartCity = null;
             ClearLineRenderers();
@@ -268,12 +224,8 @@ namespace Sango.Tools
         /// <param name="config">模型配置</param>
         public void SelectModel(ModelConfig config)
         {
+            ClearPreviewModel();
             selectedModelConfig = config;
-
-            if (previewModel != null)
-            {
-                GameObject.Destroy(previewModel);
-            }
             previewModel = PoolManager.Create(selectedModelConfig.model);
             if (previewModel != null)
             {
@@ -295,128 +247,76 @@ namespace Sango.Tools
             }
         }
 
+        void CreateCity(Vector3 center)
+        {
+            if (selectedModelConfig == null) return;
+            var common = editor.scenario.CommonData;
+            var pos = editor.map.PositionToCoords(center);
+            if (!MapEditor.CanPlaceCity(editor.scenario, editor.map.mapGrid, pos.x, pos.y))
+            {
+                editor.autoSave?.ShowSaveNotification("请选择空闲的地图格");
+                return;
+            }
+
+            City city;
+            BuildingType type;
+            switch (currentCityType)
+            {
+                case CityType.Gate:
+                    city = new Gate();
+                    type = common?.BuildingTypes?.Get(2);
+                    break;
+                case CityType.Port:
+                    city = new Port();
+                    type = common?.BuildingTypes?.Get(3);
+                    break;
+                default:
+                    city = new City { troopsLimit = 100000, storeLimit = 400000, goldLimit = 100000, foodLimit = 1000000 };
+                    type = common?.BuildingTypes?.Find(x => x != null && x.kind == selectedModelConfig.modelKind);
+                    break;
+            }
+            var level = common?.CityLevelTypes?.Get(1);
+            if (type == null || level == null)
+            {
+                editor.autoSave?.ShowSaveNotification("剧本缺少建筑类型或城市等级");
+                return;
+            }
+            city.BuildingType = type;
+            city.CityLevelType = level;
+            city.x = pos.x;
+            city.y = pos.y;
+            city.model = selectedModelConfig.model;
+            if (currentCityType != CityType.City)
+            {
+                var parent = MapEditor.NearestParent(editor.scenario, pos.x, pos.y);
+                if (parent == null)
+                {
+                    editor.autoSave?.ShowSaveNotification("请先创建一座城市，再添加关港");
+                    return;
+                }
+                MapEditor.SetParent(city, parent, parent.Id);
+            }
+            editor.scenario.citySet.Add(city);
+            city.Name = $"[{city.Id}]{selectedModelConfig.Name}";
+            city.Render = new EditorBuildingRender(city);
+            editor.undoRedoManager.AddCommand(new Change("创建城池", () => RestoreCity(city), () => RemoveCity(city)));
+            if (!editor.AlternateHeld) ClearPreviewModel();
+        }
+
         public override void Modify(Vector3 center, MapEditor editor)
         {
-            // 【防御】地图编辑器在剧本尚未加载 / 已卸载时仍可能收到笔刷事件，
-            // 此时 editor.scenario 为 null，建城末尾的 citySet.Add 会空引用。
-            if (editor == null || editor.scenario == null || editor.scenario.citySet == null)
-                return;
-
+            if (editor?.scenario?.citySet == null) return;
+            confirmDelete = false;
             switch (controlType)
             {
                 case CityEditorType.None:
-                    if (selectedCity != null)
-                        selectedCity.Render.SetFlash(false);
-
+                    selectedCity?.Render?.SetFlash(false);
                     selectedCity = GetCityAtPosition(center);
-                    if (selectedCity != null && selectedCity.Render != null)
-                    {
-                        selectedCity.Render.SetFlash(true);
-                    }
+                    if (propertyEditorWindow != null) propertyEditorWindow.SetCity(selectedCity);
+                    else selectedCity?.Render?.SetFlash(true);
                     break;
                 case CityEditorType.Create:
-                    {
-
-                        if (previewModel != null && selectedModelConfig != null)
-                        {
-                            // 【防御】ScenarioCommonData 未加载时 BuildingTypes / CityLevelTypes 为 null，
-                            // 建城时会在这里空引用（地图编辑器先于剧本加载打开的情况）。
-                            var commonData = GameData.Instance.ScenarioCommonData;
-                            if (commonData == null || commonData.BuildingTypes == null || commonData.CityLevelTypes == null)
-                            {
-                                Sango.Log.Error("[CityBrush] ScenarioCommonData 未就绪，跳过建城");
-                                return;
-                            }
-
-                            Sango.Hexagon.Hex hex = editor.map.mapGrid.hexWorld.PositionToHex(center);
-                            Sango.Hexagon.Coord offset = Sango.Hexagon.Coord.OffsetFromCube(hex);
-
-                            City newCity = null;
-                            switch (currentCityType)
-                            {
-                                case CityType.Gate:
-                                    newCity = new Gate();
-                                    newCity.BuildingType = GameData.Instance.ScenarioCommonData.BuildingTypes.Get(2);
-
-                                    // 默认为最近的城池属地
-                                    float minDis = 99999;
-                                    editor.scenario.citySet.ForEach(x =>
-                                    {
-                                        // Render 未加载（编辑器里部分城池只有数据没有渲染体）时跳过，
-                                        // 否则 x.Render.MapObject 会空引用
-                                        if (x.IsCity() && x.Render != null && x.Render.MapObject != null)
-                                        {
-                                            float len = (x.Render.MapObject.position - center).sqrMagnitude;
-                                            if (len < minDis)
-                                            {
-                                                newCity.BelongCity = x;
-                                                newCity.BelongCityId = x.Id;
-                                                minDis = len;
-                                            }
-                                        }
-                                    });
-
-                                    break;
-                                case CityType.Port:
-                                    newCity = new Port();
-                                    newCity.BuildingType = GameData.Instance.ScenarioCommonData.BuildingTypes.Get(3);
-                                    // 默认为最近的城池属地
-                                    minDis = 99999;
-                                    editor.scenario.citySet.ForEach(x =>
-                                    {
-                                        // Render 未加载（编辑器里部分城池只有数据没有渲染体）时跳过，
-                                        // 否则 x.Render.MapObject 会空引用
-                                        if (x.IsCity() && x.Render != null && x.Render.MapObject != null)
-                                        {
-                                            float len = (x.Render.MapObject.position - center).sqrMagnitude;
-                                            if (len < minDis)
-                                            {
-                                                newCity.BelongCity = x;
-                                                newCity.BelongCityId = x.Id;
-                                                minDis = len;
-                                            }
-                                        }
-                                    });
-
-                                    break;
-                                default:
-                                    newCity = new City();
-                                    newCity.BuildingType = GameData.Instance.ScenarioCommonData.BuildingTypes.Find(x=>x.kind == selectedModelConfig.modelKind);
-                                    newCity.troopsLimit = 100000;
-                                    newCity.storeLimit = 400000;
-                                    newCity.goldLimit = 100000;
-                                    newCity.foodLimit = 1000000;
-                                    break;
-                            }
-                            newCity.CityLevelType = GameData.Instance.ScenarioCommonData.CityLevelTypes.Get(1);
-                            // 【防御】建筑类型 / 城市等级类型缺失时后面的 Render 构建会空引用
-                            if (newCity.BuildingType == null || newCity.CityLevelType == null)
-                            {
-                                Sango.Log.Error("[CityBrush] 建筑类型或城市等级类型缺失，跳过建城");
-                                return;
-                            }
-                            newCity.x = offset.col;
-                            newCity.y = offset.row;
-                            newCity.model = selectedModelConfig.model;
-
-                            editor.scenario.citySet.Add(newCity);
-                            newCity.Name = $"[{newCity.Id}]{selectedModelConfig.Name}";
-
-                            newCity.Render = new EditorBuildingRender(newCity);
-
-                            Sango.Log.Info($"添加{cityTypeNames[(int)currentCityType]}: {newCity.Name}");
-
-                            //if (showCityLines)
-                            //{
-                            //    CreateLineRenderers();
-                            //}
-
-                            if (!Input.GetKey(KeyCode.LeftShift))
-                            {
-                                ClearPreviewModel();
-                            }
-                        }
-                    }
+                    CreateCity(center);
                     break;
                 case CityEditorType.Connect:
                     {
@@ -427,17 +327,14 @@ namespace Sango.Tools
                             {
                                 if (connectStartCity != city)
                                 {
-                                    bool isNeighbor = connectStartCity.NeighborList.Contains(city);
+                                    bool isNeighbor = connectStartCity.NeighborList.Contains(city) && city.NeighborList.Contains(connectStartCity);
                                     if (!isNeighbor)
                                     {
                                         CityNeighborEditCommand command = new CityNeighborEditCommand(editor, connectStartCity, city, true, $"添加邻接城市: {connectStartCity.Name} - {city.Name}");
                                         editor.undoRedoManager.AddCommand(command, true);
                                         connectHint = $"添加邻接城市: {connectStartCity.Name} - {city.Name}";
                                         Sango.Log.Info($"添加邻接城市: {connectStartCity.Name} - {city.Name}");
-                                        //if (showCityLines)
-                                        {
-                                            CreateLineRenderers();
-                                        }
+
                                     }
                                     else
                                     {
@@ -476,10 +373,17 @@ namespace Sango.Tools
                         }
                         else
                         {
-                            Sango.Hexagon.Hex hex = editor.map.mapGrid.hexWorld.PositionToHex(center);
-                            Sango.Hexagon.Coord offset = Sango.Hexagon.Coord.OffsetFromCube(hex);
-                            selectedCity.x = offset.col;
-                            selectedCity.y = offset.row;
+                            var city = selectedCity;
+                            var old = new Vector2Int(city.x, city.y);
+                            var dest = editor.map.PositionToCoords(center);
+                            if (!MapEditor.CanPlaceCity(editor.scenario, editor.map.mapGrid, dest.x, dest.y, city))
+                            {
+                                editor.autoSave?.ShowSaveNotification("请选择空闲的地图格");
+                                return;
+                            }
+                            if (old != dest)
+                                editor.undoRedoManager.AddCommand(new Change("移动城池",
+                                    () => MoveCity(city, dest), () => MoveCity(city, old)), true);
                             if (selectedCity != null && selectedCity.Render != null)
                             {
                                 selectedCity.Render.SetFlash(false);
@@ -499,24 +403,22 @@ namespace Sango.Tools
                                 {
                                     if (connectStartCity.IsCity() == city.IsCity())
                                     {
-                                        connectHint = $"不能将相同类型的都市附属!!!";
+                                        connectHint = $"请选择一座城市和一个关港";
                                         return;
                                     }
 
-                                    if (!connectStartCity.IsCity())
-                                    {
-                                        connectStartCity.BelongCity = city;
-                                        connectStartCity.BelongCityId = city.Id;
-                                    }
-                                    else
-                                    {
-                                        city.BelongCity = connectStartCity;
-                                        city.BelongCityId = connectStartCity.Id;
-                                    }
+                                    City port = connectStartCity.IsCity() ? city : connectStartCity;
+                                    City parent = connectStartCity.IsCity() ? connectStartCity : city;
+                                    City old = port.BelongCity;
+                                    int oldId = port.BelongCityId;
+                                    if (old != parent || oldId != parent.Id)
+                                        editor.undoRedoManager.AddCommand(new Change("调整归属",
+                                        () => MapEditor.SetParent(port, parent, parent.Id),
+                                        () => MapEditor.SetParent(port, old, oldId)), true);
                                 }
                                 isConnecting = false;
                                 connectStartCity = null;
-                                CreateLineRenderers(false);
+                                connectHint = "已更新归属";
                             }
                             else
                             {
@@ -539,273 +441,91 @@ namespace Sango.Tools
 
         public override void OnGUI()
         {
-            GUILayout.Label("城池编辑");
-            GUILayout.Space(10);
-
-            UnityEngine.Color lastColor = GUI.backgroundColor;
-            GUI.backgroundColor = UnityEngine.Color.cyan;
-            int editMode = GUILayout.SelectionGrid((int)controlType, toolbarTitle, 3, GUILayout.Height(90));
-            if (editMode != (int)controlType)
+            if (editor.scenario == null) return;
+            MapEditor.DrawSection("城池与关港");
+            var mode = (CityEditorType)GUILayout.SelectionGrid((int)controlType, toolbarTitle, 3, GUILayout.Height(80));
+            if (mode != controlType)
             {
-                controlType = (CityEditorType)editMode;
-                isConnecting = false;
-                editor.SetModelSelectionMod(controlType == CityEditorType.Move);
-                if(controlType != CityEditorType.Move)
-                {
-                    RTEditor.EditorObjectSelection.Instance.ClearSelection(false);
-                    selectedCity = null;
-                }
-                switch (controlType)
-                {
-                    case CityEditorType.None:
-                        {
-                            break;
-                        }
-                    case CityEditorType.Connect:
-                        CreateLineRenderers();
-                        break;
-                    case CityEditorType.Belong:
-                        CreateLineRenderers(false);
-                        break;
-                    default:
-                        ClearLineRenderers();
-                        break;
-                }
-                //OnEditTypeChange();
+                ClosePropertyEditorWindow();
+                ClearPreviewModel();
+                connectStartCity = null;
+                connectHint = "";
+                isConnecting = confirmDelete = false;
+                controlType = mode;
+                editor.SetModelSelectionMod(false);
+                RefreshConnections();
             }
-            GUI.backgroundColor = lastColor;
-            switch (controlType)
+            if (mode == CityEditorType.Create)
             {
-                case CityEditorType.None:
-                    {
-                        // 城市类型选择
-                        if (GUILayout.Button("编辑城市属性"))
-                        {
-                            OpenPropertyEditorWindow();
-                        }
-                    }
-                    break;
-                case CityEditorType.Create:
-                    { // 城市类型选择
-                        GUILayout.Label("城市类型:");
-                        int typeIndex = GUILayout.SelectionGrid((int)currentCityType, cityTypeNames, 3);
-                        if (typeIndex != (int)currentCityType)
-                        {
-                            currentCityType = (CityType)typeIndex;
-                            UpdateModelList();
-                            ClearPreviewModel();
-                        }
-                        GUILayout.Space(10);
-                        // 模型选择列表
-                        GUILayout.Label("选择模型:");
-                        scrollPos = GUILayout.BeginScrollView(scrollPos, GUILayout.Width(306), GUILayout.Height(200));
-                        foreach (var config in currentModelList)
-                        {
-                            GUILayout.BeginHorizontal();
-                            bool isSelected = selectedModelConfig != null && selectedModelConfig.Id == config.Id;
-                            lastColor = GUI.backgroundColor;
-                            GUI.backgroundColor = isSelected ? UnityEngine.Color.green : UnityEngine.Color.white;
-                            if (GUILayout.Button(config.Name, GUILayout.Width(150)))
-                            {
-                                SelectModel(config);
-                            }
-                            GUI.backgroundColor = lastColor;
-                            GUILayout.Label($"ID: {config.Id}");
-                            GUILayout.EndHorizontal();
-                        }
-                        GUILayout.EndScrollView();
-                        GUILayout.Space(10);
-                        // 当前选中模型提示
-                        if (selectedModelConfig != null)
-                        {
-                            GUILayout.Label($"当前选中: {selectedModelConfig.Name}", new GUIStyle(GUI.skin.label) { normal = new GUIStyleState() { textColor = Color.green } });
-                            GUILayout.Label("点击地图放置城市，右键取消", new GUIStyle(GUI.skin.label) { fontSize = 12 });
-                        }
-                        else
-                        {
-                            GUILayout.Label("请先选择一个模型", new GUIStyle(GUI.skin.label) { normal = new GUIStyleState() { textColor = Color.yellow } });
-                        }
-                        GUILayout.Space(10);
-                    }
-                    break;
-                case CityEditorType.Connect:
-                    {
-                        // 城市属性编辑按钮
-                        if (selectedCity != null)
-                        {
-                            GUILayout.Label($"当前选中城市: {selectedCity.Name}");
-                            GUILayout.Space(10);
-
-                            // 连接城市按钮（只在选中城市时展示）
-                            if (GUILayout.Button("连接城市"))
-                            {
-                                isConnecting = true;
-                                connectStartCity = selectedCity;
-                                connectHint = $"开始连接城市，选择起始城市: {selectedCity.Name}";
-                                Sango.Log.Info($"开始连接城市，选择起始城市: {selectedCity.Name}");
-                            }
-
-                            // 显示连接提示
-                            if (!string.IsNullOrEmpty(connectHint))
-                            {
-                                GUILayout.Space(5);
-                                GUILayout.Label(connectHint, new GUIStyle(GUI.skin.label) { fontSize = 12, normal = new GUIStyleState() { textColor = Color.yellow } });
-                            }
-
-                            GUILayout.Space(10);
-
-                            //if (GUILayout.Button("移动城市"))
-                            //{
-                            //    OpenPropertyEditorWindow();
-                            //}
-
-                            //if (GUILayout.Button("编辑城市属性"))
-                            //{
-                            //    OpenPropertyEditorWindow();
-                            //}
-
-                            // 显示邻接城市
-                            GUILayout.Label("邻接城市:");
-                            for (int i = 0; i < selectedCity.NeighborList.Count; i++)
-                            {
-                                City neighbor = selectedCity.NeighborList[i];
-                                if (neighbor != null)
-                                {
-                                    GUILayout.BeginHorizontal();
-                                    GUILayout.Label(neighbor.Name);
-                                    if (GUILayout.Button("移除"))
-                                    {
-                                        CityNeighborEditCommand command = new CityNeighborEditCommand(editor, selectedCity, neighbor, false, $"移除邻接城市: {selectedCity.Name} - {neighbor.Name}");
-                                        editor.undoRedoManager.AddCommand(command, true);
-                                        Sango.Log.Info($"移除邻接城市: {selectedCity.Name} - {neighbor.Name}");
-                                        // 移除邻接城市后刷新linerenderer的展示
-                                        CreateLineRenderers();
-                                    }
-                                    GUILayout.EndHorizontal();
-                                }
-                            }
-                        }
-                        else
-                        {
-                            GUILayout.Label("请选择一个城市");
-                        }
-                    }
-                    break;
-                case CityEditorType.Move:
-                    {
-                        // 城市属性编辑按钮
-                        if (selectedCity != null)
-                        {
-                            GUILayout.Label($"当前选中城市: {selectedCity.Name}");
-                            GUILayout.Space(10);
-
-                            // 显示邻接城市
-                            GUILayout.Label("邻接城市:");
-                            for (int i = 0; i < selectedCity.NeighborList.Count; i++)
-                            {
-                                City neighbor = selectedCity.NeighborList[i];
-                                if (neighbor != null)
-                                {
-                                    GUILayout.BeginHorizontal();
-                                    GUILayout.Label(neighbor.Name);
-                                    if (GUILayout.Button("移除"))
-                                    {
-                                        CityNeighborEditCommand command = new CityNeighborEditCommand(editor, selectedCity, neighbor, false, $"移除邻接城市: {selectedCity.Name} - {neighbor.Name}");
-                                        editor.undoRedoManager.AddCommand(command, true);
-                                        Sango.Log.Info($"移除邻接城市: {selectedCity.Name} - {neighbor.Name}");
-                                        // 移除邻接城市后刷新linerenderer的展示
-                                        CreateLineRenderers();
-                                    }
-                                    GUILayout.EndHorizontal();
-                                }
-                            }
-                        }
-                        else
-                        {
-                            GUILayout.Label("请选择一个城市");
-                        }
-                    }
-                    break;
-                case CityEditorType.Belong:
-                    {
-                        // 城市属性编辑按钮
-                        if (selectedCity != null)
-                        {
-                            GUILayout.Label($"当前选中城市: {selectedCity.Name}");
-                            GUILayout.Space(10);
-
-                            // 连接城市按钮（只在选中城市时展示）
-                            if (selectedCity.IsCity() && GUILayout.Button("选择附庸港关"))
-                            {
-                                isConnecting = true;
-                                connectStartCity = selectedCity;
-                                connectHint = $"开始选择港关，选择目标港关: {selectedCity.Name}";
-                            }
-
-                            if (!selectedCity.IsCity() && GUILayout.Button("选择附庸都市"))
-                            {
-                                isConnecting = true;
-                                connectStartCity = selectedCity;
-                                connectHint = $"开始附庸都市，选择目标都市: {selectedCity.Name}";
-                            }
-
-                            // 显示连接提示
-                            if (!string.IsNullOrEmpty(connectHint))
-                            {
-                                GUILayout.Space(5);
-                                GUILayout.Label(connectHint, new GUIStyle(GUI.skin.label) { fontSize = 12, normal = new GUIStyleState() { textColor = Color.yellow } });
-                            }
-
-                            GUILayout.Space(10);
-
-                            // 显示邻接城市
-                            //if (selectedCity.IsCity())
-                            //{
-                            //    GUILayout.Label("附属城市:");
-                            //    editor.scenario.citySet.ForEach(x =>
-                            //    {
-                            //        if (!x.IsCity() && x.BelongCityId == selectedCity.Id)
-                            //        {
-                            //            GUILayout.Label(x.Name);
-                            //            CreateLineRenderers(false);
-                            //        }
-                            //    });
-                            //}
-                        }
-                        else
-                        {
-                            GUILayout.Label("请选择一个城市");
-                        }
-                    }
-                    break;
+                var type = (CityType)GUILayout.SelectionGrid((int)currentCityType, cityTypeNames, 3);
+                if (type != currentCityType)
+                {
+                    currentCityType = type;
+                    UpdateModelList();
+                    ClearPreviewModel();
+                    modelPage = 0;
+                }
+                MapEditor.DrawSection(selectedModelConfig == null ? "选择模型" : "待放置  " + selectedModelConfig.Name);
+                int last = Mathf.Max(0, (currentModelList.Count - 1) / 8);
+                GUILayout.BeginHorizontal();
+                if (GUILayout.Button("上一页")) modelPage = Mathf.Max(0, modelPage - 1);
+                GUILayout.Label($"{modelPage + 1} / {last + 1}");
+                if (GUILayout.Button("下一页")) modelPage = Mathf.Min(last, modelPage + 1);
+                GUILayout.EndHorizontal();
+                for (int i = modelPage * 8; i < Mathf.Min(modelPage * 8 + 8, currentModelList.Count); i++)
+                    if (GUILayout.Button(currentModelList[i].Name)) SelectModel(currentModelList[i]);
+                return;
             }
-
-            //// 显示城市线路开关
-            //showCityLines = GUILayout.Toggle(showCityLines, "显示城市线路");
-            //if (showCityLines != (lineRenderers.Count > 0))
-            //{
-            //    if (showCityLines)
-            //    {
-            //        CreateLineRenderers();
-            //    }
-            //    else
-            //    {
-            //        ClearLineRenderers();
-            //    }
-            //}
-            //GUILayout.Space(10);
-
-
+            if (mode == CityEditorType.None && GUILayout.Button("编辑城池属性")) OpenPropertyEditorWindow();
+            if (selectedCity == null) { GUILayout.Label("点按地图上的城池或关港进行选择。"); return; }
+            MapEditor.DrawSection(selectedCity.Name);
+            if (mode == CityEditorType.Move)
+            {
+                GUILayout.Label("点按新的位置完成移动。");
+                return;
+            }
+            if (mode == CityEditorType.None)
+            {
+                if (GUILayout.Button(confirmDelete ? "确认删除所选城池" : "删除城池"))
+                {
+                    if (confirmDelete) DeleteSelected();
+                    else confirmDelete = true;
+                }
+                return;
+            }
+            if (GUILayout.Button(mode == CityEditorType.Connect ? "连接到另一座城池" : "更改关港归属"))
+            {
+                isConnecting = true;
+                connectStartCity = selectedCity;
+                connectHint = "请点按目标城池或关港";
+            }
+            if (!string.IsNullOrEmpty(connectHint)) GUILayout.Label(connectHint);
+            if (mode != CityEditorType.Connect) return;
+            MapEditor.DrawSection("邻接城市");
+            for (int i = 0; i < selectedCity.NeighborList.Count; i++)
+            {
+                var other = selectedCity.NeighborList[i];
+                if (other == null) continue;
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(other.Name);
+                if (GUILayout.Button("移除", GUILayout.Width(76)))
+                    editor.undoRedoManager.AddCommand(new CityNeighborEditCommand(editor, selectedCity, other, false,
+                        "移除连接  " + other.Name), true);
+                GUILayout.EndHorizontal();
+            }
         }
 
-        /// <summary>
-        /// 打开属性编辑窗口
-        /// </summary>
         private void OpenPropertyEditorWindow()
         {
             if (propertyEditorWindow == null)
             {
                 propertyEditorWindow = EditorWindow.AddWindow<CityPropertyEditorWindow>(1102, new UnityEngine.Rect(0, 0, 400, 600), null, "城市属性编辑") as CityPropertyEditorWindow;
+                propertyEditorWindow.SelectionChanged = city =>
+                {
+                    selectedCity = city;
+                    connectStartCity = null;
+                    isConnecting = confirmDelete = false;
+                };
                 propertyEditorWindow.Initialize(editor.scenario, editor.undoRedoManager, selectedCity);
             }
             else
@@ -817,324 +537,149 @@ namespace Sango.Tools
 
         public override void OnEnter()
         {
-            //if (showCityLines)
-            {
-                CreateLineRenderers();
-            }
+            editor.undoRedoManager.HistoryChanged -= RefreshConnections;
+            editor.undoRedoManager.HistoryChanged += RefreshConnections;
+            RefreshConnections();
         }
 
-        public override void DrawGizmos(Vector3 center)
+        internal void InspectConnections(City city)
         {
-            switch (controlType)
-            {
-                case CityEditorType.Move:
-                    {
-                        // 城市类型选择
-                        if (selectedCity != null)
-                        {
-                            Vector3 pos = center;
-                            Sango.Hexagon.Hex hex = editor.map.mapGrid.hexWorld.PositionToHex(center);
-                            Sango.Hexagon.Coord offset = Sango.Hexagon.Coord.OffsetFromCube(hex);
-                            pos = editor.map.mapGrid.hexWorld.CoordsToPosition(offset.col, offset.row);
-                            pos.y = editor.map.mapGrid.GetGridHeight(offset.col, offset.row);
-                            selectedCity.Render.MapObject.position = pos;
-                        }
-                    }
-                    break;
-                case CityEditorType.Create:
-                    {
-                        if (previewModel != null)
-                        {
-                            Vector3 pos = center;
-                            Sango.Hexagon.Hex hex = editor.map.mapGrid.hexWorld.PositionToHex(center);
-                            Sango.Hexagon.Coord offset = Sango.Hexagon.Coord.OffsetFromCube(hex);
-                            pos = editor.map.mapGrid.hexWorld.CoordsToPosition(offset.col, offset.row);
-                            pos.y = editor.map.mapGrid.GetGridHeight(offset.col, offset.row);
-                            previewModel.transform.position = pos;
-                        }
-                    }
-                    break;
-                case CityEditorType.Connect:
-                    {
-                        City city = GetCityAtPosition(center);
-                        if (city != hoverCity)
-                        {
-                            hoverCity = city;
-                        }
+            controlType = CityEditorType.Connect;
+            selectedCity = city;
+            selectedCity?.Render?.SetFlash(true);
+            RefreshConnections();
+        }
 
-                        if (isConnecting && connectStartCity != null && hoverCity != null && hoverCity != connectStartCity)
-                        {
-                            Gizmos.color = Color.yellow;
-                            Gizmos.DrawLine(connectStartCity.Render.MapObject.transform.position, hoverCity.Render.MapObject.transform.position);
-                        }
-                    }
-                    break;
+        void RefreshConnections()
+        {
+            if (controlType == CityEditorType.Connect || controlType == CityEditorType.Belong)
+                CreateLineRenderers(controlType == CityEditorType.Connect);
+            else ClearLineRenderers();
+        }
+
+        void MoveCity(City city, Vector2Int dest)
+        {
+            city.x = dest.x;
+            city.y = dest.y;
+            (city.Render as EditorBuildingRender)?.RefreshPose();
+        }
+
+        void RestoreCity(City city)
+        {
+            editor.scenario.citySet.Add(city);
+            MapEditor.SetParent(city, city.BelongCity, city.BelongCityId);
+            city.Render = new EditorBuildingRender(city);
+        }
+
+        void RemoveCity(City city)
+        {
+            if (city == selectedCity) selectedCity = null;
+            if (city == connectStartCity) { connectStartCity = null; isConnecting = false; }
+            confirmDelete = false;
+            ClosePropertyEditorWindow();
+            city.BelongCity?.subCities.Remove(city);
+            editor.scenario.citySet.Remove(city);
+            city.Render?.Clear();
+            city.Render = null;
+        }
+
+        void DeleteSelected()
+        {
+            confirmDelete = false;
+            City city = selectedCity;
+            string reason = MapEditor.CityDeletionBlocker(editor.scenario, city);
+            if (reason != null)
+            {
+                editor.autoSave?.ShowSaveNotification(reason);
+                return;
             }
+            var neighbors = new List<(City city, int index)>();
+            var ports = new List<(City port, City replacement)>();
+            foreach (City other in editor.scenario.citySet)
+            {
+                if (other == null || other == city) continue;
+                int index = other.NeighborList.objects.IndexOf(city);
+                if (index >= 0) neighbors.Add((other, index));
+                if (other.BelongCityId != city.Id) continue;
+                var nearest = MapEditor.NearestParent(editor.scenario, other.x, other.y, city);
+                if (nearest == null)
+                {
+                    editor.autoSave?.ShowSaveNotification("请先为关港指定其他归属城市");
+                    return;
+                }
+                ports.Add((other, nearest));
+            }
+            editor.undoRedoManager.AddCommand(new Change("删除城池", () =>
+            {
+                foreach (var n in neighbors) MapEditor.SetNeighbor(n.city, city, -1);
+                foreach (var p in ports) MapEditor.SetParent(p.port, p.replacement, p.replacement.Id);
+                RemoveCity(city);
+            }, () =>
+            {
+                RestoreCity(city);
+                foreach (var n in neighbors) MapEditor.SetNeighbor(n.city, city, n.index);
+                foreach (var p in ports) MapEditor.SetParent(p.port, city, city.Id);
+            }), true);
+        }
+
+        internal sealed class Change : IUndoableCommand
+        {
+            readonly System.Action apply, revert;
+            public string Description { get; }
+            public Change(string title, System.Action apply, System.Action revert)
+            {
+                Description = title;
+                this.apply = apply;
+                this.revert = revert;
+            }
+            public void Execute() => apply();
+            public void Undo() => revert();
+            public void Redo() => apply();
+            public void Destroy() { }
         }
 
         public override void Update()
         {
-            if (RTEditor.EditorObjectSelection.Instance.SelectedGameObjects.Count > 0)
+            if (editor.scenario?.citySet == null) return;
+            if (Input.GetMouseButtonDown(1)) { Clear(); OnEnter(); return; }
+            if (Input.GetKeyDown(KeyCode.Delete) && selectedCity != null && propertyEditorWindow == null && GUIUtility.keyboardControl == 0)
             {
-                if (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Escape))
-                {
-                    RTEditor.EditorObjectSelection.Instance.ClearSelection(false);
-                    selectedCity = null;
-                }
+                DeleteSelected();
                 return;
             }
-
-            switch (controlType)
+            if (controlType == CityEditorType.Create || (controlType == CityEditorType.Move && selectedCity != null))
             {
-                case CityEditorType.Move:
-                    {
-                        // 城市类型选择
-                        if (selectedCity != null)
-                        {
-                            if (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Escape))
-                            {
-                                Vector3 pos = editor.map.mapGrid.hexWorld.CoordsToPosition(selectedCity.x, selectedCity.y);
-                                pos.y = editor.map.mapGrid.GetGridHeight(selectedCity.x, selectedCity.y);
-                                selectedCity.Render.MapObject.position = pos;
-                                selectedCity = null;
-                                return;
-                            }
-
-                            Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
-                            RaycastHit hit;
-                            if (Physics.Raycast(ray, out hit, editor.map.showLimitLength + 2000, editor.rayCastLayer))
-                            {
-                                if (hit.point != lastCenter)
-                                {
-                                    if (Input.GetMouseButtonDown(0))
-                                    {
-                                        Modify(hit.point, editor);
-                                        lastCenter = hit.point;
-                                        return;
-                                    }
-                                    DrawGizmos(hit.point);
-                                }
-                            }
-                        }
-                    }
-                    break;
-                case CityEditorType.Create:
-                    {
-                        if (previewModel != null)
-                        {
-                            if (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Escape))
-                            {
-                                ClearPreviewModel();
-                                return;
-                            }
-
-                            Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
-                            RaycastHit hit;
-                            if (Physics.Raycast(ray, out hit, editor.map.showLimitLength + 2000, editor.rayCastLayer))
-                            {
-                                if (hit.point != lastCenter)
-                                {
-                                    if (!IsPointerOverUI() && Input.GetMouseButtonDown(0))
-                                    {
-                                        Modify(hit.point, editor);
-                                        lastCenter = hit.point;
-                                        return;
-                                    }
-                                    DrawGizmos(hit.point);
-                                }
-                            }
-                        }
-
-                        if (selectedCity != null && Input.GetKeyDown(KeyCode.Delete))
-                        {
-                            if(selectedCity.IsCity())
-                            {
-                                editor.scenario.citySet.ForEach(x =>
-                                {
-                                    if (x != null)
-                                    {
-                                        if (x.IsCity())
-                                        {
-                                            x.NeighborList.Remove(selectedCity);
-                                        }
-                                        else
-                                        {
-                                            if(x.BelongCityId == selectedCity.Id)
-                                            {
-                                                float minDis = 99999;
-                                                editor.scenario.citySet.ForEach(y =>
-                                                {
-                                                    if (y.IsCity() && y != selectedCity)
-                                                    {
-                                                        float len = (x.Render.MapObject.position - y.Render.MapObject.position).sqrMagnitude;
-                                                        if (len < minDis)
-                                                        {
-                                                            x.BelongCity = y;
-                                                            x.BelongCityId = y.Id;
-                                                            minDis = len;
-                                                        }
-                                                    }
-                                                });
-                                            }
-                                        }
-                                    }
-                                });
-                            }
-
-                            editor.scenario.citySet.Remove(selectedCity);
-                            selectedCity.Render?.Clear();
-                            Sango.Log.Info($"删除城市: {selectedCity.Name}");
-
-
-                            selectedCity = null;
-                        }
-                    }
-                    break;
-                case CityEditorType.Connect:
-                    {
-                        if (lineRenderers.Count > 0)
-                        {
-                            UpdateLineRenderers();
-                        }
-
-                        if (Input.GetMouseButtonDown(1))
-                        {
-                            if (isConnecting)
-                            {
-                                isConnecting = false;
-                                connectStartCity = null;
-                                connectHint = "连接操作已取消";
-                                Sango.Log.Info("连接操作已取消");
-                            }
-                            else if (selectedCity != null)
-                            {
-                                if (selectedCity.Render != null)
-                                {
-                                    selectedCity.Render.SetFlash(false);
-                                }
-                                selectedCity = null;
-                                Sango.Log.Info("取消选择城市");
-                            }
-                        }
-                    }
-                    break;
-                case CityEditorType.Belong:
-                    {
-                        if (lineRenderers.Count > 0)
-                        {
-                            UpdateLineRenderers();
-                        }
-
-                        if (Input.GetMouseButtonDown(1))
-                        {
-                            if (isConnecting)
-                            {
-                                isConnecting = false;
-                                connectStartCity = null;
-                                connectHint = "连接操作已取消";
-                                Sango.Log.Info("连接操作已取消");
-                            }
-                            else if (selectedCity != null)
-                            {
-                                if (selectedCity.Render != null)
-                                {
-                                    selectedCity.Render.SetFlash(false);
-                                }
-                                selectedCity = null;
-                                Sango.Log.Info("取消选择城市");
-                            }
-                        }
-                    }
-                    break;
-            }
-
-
-            if (!IsPointerOverUI() && Input.GetMouseButtonDown(0))
-            {
-                Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
-                RaycastHit hit;
-                if (Physics.Raycast(ray, out hit, editor.map.showLimitLength + 2000, editor.rayCastObjectLayer))
+                if (!editor.TryGetTerrainPoint(out var point)) return;
+                if (previewModel)
                 {
-                    Modify(hit.point, editor);
+                    var coords = editor.map.PositionToCoords(point);
+                    previewModel.transform.position = editor.map.CoordsToPosition(coords.x, coords.y);
                 }
+                if (editor.PointerPressed) Modify(point, editor);
+                return;
             }
+            if (!editor.PointerPressed) return;
+            confirmDelete = false;
+            var ray = Camera.main.ScreenPointToRay(editor.PointerPosition);
+            if (Physics.Raycast(ray, out var hit, editor.map.showLimitLength + 2000, editor.rayCastObjectLayer))
+                Modify(hit.point, editor);
+            else if (editor.TryGetTerrainPoint(out var terrain)) Modify(terrain, editor);
         }
 
-        /// <summary>
-        /// 编辑城市属性（int类型）
-        /// </summary>
-        private void EditCityProperty(string name, ref int value, int min, int max)
+        City GetCityAtPosition(Vector3 position)
         {
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(name, GUILayout.Width(100));
-            string newValueStr = GUILayout.TextField(value.ToString(), GUILayout.Width(100));
-            if (int.TryParse(newValueStr, out int newValue) && newValue != value)
-            {
-                newValue = Mathf.Clamp(newValue, min, max);
-                CityEditCommand command = new CityEditCommand(selectedCity, name.ToLower(), value, newValue, $"修改城市{name}: {value} -> {newValue}");
-                editor.undoRedoManager.AddCommand(command, true);
-                value = newValue;
-            }
-            GUILayout.EndHorizontal();
-        }
-
-        /// <summary>
-        /// 编辑城市属性（float类型）
-        /// </summary>
-        private void EditCityProperty(string name, ref float value, float min, float max)
-        {
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(name, GUILayout.Width(100));
-            string newValueStr = GUILayout.TextField(value.ToString(), GUILayout.Width(100));
-            if (float.TryParse(newValueStr, out float newValue) && newValue != value)
-            {
-                newValue = Mathf.Clamp(newValue, min, max);
-                CityEditCommand command = new CityEditCommand(selectedCity, name.ToLower(), value, newValue, $"修改城市{name}: {value} -> {newValue}");
-                editor.undoRedoManager.AddCommand(command, true);
-                value = newValue;
-            }
-            GUILayout.EndHorizontal();
-        }
-
-        /// <summary>
-        /// 编辑城市属性（byte类型）
-        /// </summary>
-        private void EditCityProperty(string name, ref byte value, int min, int max)
-        {
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(name, GUILayout.Width(100));
-            string newValueStr = GUILayout.TextField(value.ToString(), GUILayout.Width(100));
-            if (int.TryParse(newValueStr, out int newValue) && newValue != value)
-            {
-                newValue = Mathf.Clamp(newValue, min, max);
-                CityEditCommand command = new CityEditCommand(selectedCity, name.ToLower(), value, (byte)newValue, $"修改城市{name}: {value} -> {newValue}");
-                editor.undoRedoManager.AddCommand(command, true);
-                value = (byte)newValue;
-            }
-            GUILayout.EndHorizontal();
-        }
-
-        /// <summary>
-        /// 获取指定位置的城市
-        /// </summary>
-        private City GetCityAtPosition(Vector3 position)
-        {
-            if (editor.scenario == null || editor.scenario.citySet == null)
-                return null;
-
+            City nearest = null;
+            float best = editor.map.mapGrid.gridSize * (MapEditor.TouchMode ? 1.35f : .8f);
+            best *= best;
             foreach (City city in editor.scenario.citySet)
             {
-                if (city != null && city.Render != null && city.Render.MapObject != null)
-                {
-                    Collider collider = city.Render.MapObject.GetComponent<Collider>();
-                    if (collider != null && collider.bounds.Contains(position))
-                    {
-                        return city;
-                    }
-                }
+                if (city == null) continue;
+                var obj = city.Render?.MapObject;
+                var delta = (obj ? obj.position : editor.map.CoordsToPosition(city.x, city.y)) - position;
+                float d = delta.x * delta.x + delta.z * delta.z;
+                if (d < best) { best = d; nearest = city; }
             }
-
-            return null;
+            return nearest;
         }
 
         // 定义100个常用颜色
@@ -1246,246 +791,59 @@ namespace Sango.Tools
         };
 
 
-        /// <summary>
-        /// 创建城市之间的线路
-        /// </summary>
-        private void CreateLineRenderers(bool showNeighbor = true)
+        readonly HashSet<(int, int)> connections = new HashSet<(int, int)>();
+        Material lineMaterial;
+
+        void CreateLineRenderers(bool showNeighbor = true)
         {
-            ClearLineRenderers();
-
-            if (editor.scenario == null || editor.scenario.citySet == null)
-                return;
-
-
+            if (editor.scenario?.citySet == null) { ClearLineRenderers(); return; }
+            connections.Clear();
+            activeLines = 0;
+            if (!lineMaterial)
+            {
+                var shader = Shader.Find("Sango/Particles/Alpha Blended") ?? Shader.Find("Unlit/Color");
+                if (shader == null) return;
+                lineMaterial = new Material(shader) { renderQueue = 4000 };
+                lineMaterial.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.Disabled);
+            }
             foreach (City city in editor.scenario.citySet)
             {
-                if (city != null && city.Render != null && city.Render.MapObject != null)
+                if (city?.Render?.MapObject == null) continue;
+                if (showNeighbor)
                 {
-                    if (city.IsCity())
-                    {
-                        if (showNeighbor)
-                        {
-                            foreach (City neighbor in city.NeighborList)
-                            {
-                                if (neighbor != null && neighbor.Render != null && neighbor.Render.MapObject != null)
-                                {
-                                    // 确保只创建一次线路，避免AB和BA重复
-                                    if (city.Id > neighbor.Id) // 只处理city.Id > neighbor.Id的情况，确保每个组合只处理一次
-                                    {
-                                        // 避免重复创建线路
-                                        bool lineExists = false;
-                                        foreach (GameObject lineObj in lineRenderers)
-                                        {
-                                            LineRenderer lineRenderer = lineObj.GetComponent<LineRenderer>();
-                                            if (lineRenderer != null)
-                                            {
-                                                Vector3 start = lineRenderer.GetPosition(0);
-                                                Vector3 end = lineRenderer.GetPosition(2);
-                                                Vector3 cityPos = city.Render.MapObject.transform.position;
-                                                Vector3 neighborPos = neighbor.Render.MapObject.transform.position;
-                                                if ((start == cityPos && end == neighborPos) || (start == neighborPos && end == cityPos))
-                                                {
-                                                    lineExists = true;
-                                                    break;
-                                                }
-                                            }
-                                        }
-
-                                        if (!lineExists)
-                                        {
-                                            GameObject lineObj = new GameObject($"CityLine_{city.Name}_{neighbor.Name}");
-                                            LineRenderer lineRenderer = lineObj.AddComponent<LineRenderer>();
-                                            // 使用Sango/Particles/Alpha Blended shader
-                                            Shader sangoShader = Shader.Find("Sango/Particles/Alpha Blended");
-                                            if (sangoShader != null)
-                                            {
-                                                lineRenderer.material = new Material(sangoShader);
-                                            }
-                                            else
-                                            {
-                                                // 如果找不到Sango shader，使用默认的Unlit/Color作为备份
-                                                lineRenderer.material = new Material(Shader.Find("Unlit/Color"));
-                                            }
-                                            lineRenderer.material.renderQueue = 4000;
-                                            // 设置ZTest为Disabled
-                                            lineRenderer.material.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.Disabled);
-
-                                            // 根据城市ID从颜色库中获取颜色
-                                            int cityColorIndex = city.Id % colorLibrary.Length;
-                                            int neighborColorIndex = neighbor.Id % colorLibrary.Length;
-                                            Color startColor = colorLibrary[cityColorIndex];
-                                            Color endColor = colorLibrary[neighborColorIndex];
-
-                                            // 设置LineRenderer的颜色渐变
-                                            Gradient gradient = new Gradient();
-                                            gradient.SetKeys(
-                                                new GradientColorKey[] { new GradientColorKey(startColor, 0f), new GradientColorKey(endColor, 1f) },
-                                                new GradientAlphaKey[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 1f) }
-                                            );
-                                            lineRenderer.colorGradient = gradient;
-                                            lineRenderer.numCapVertices = 16;
-                                            lineRenderer.numCornerVertices = 16;
-
-                                            Vector3 startPos = city.Render.MapObject.transform.position;
-                                            Vector3 endPos = neighbor.Render.MapObject.transform.position;
-                                            Vector3 midPos = (startPos + endPos) / 2f;
-
-                                            lineRenderer.positionCount = 3;
-                                            lineRenderer.SetPosition(0, startPos);
-                                            lineRenderer.SetPosition(1, midPos);
-                                            lineRenderer.SetPosition(2, endPos);
-
-                                            lineRenderer.startWidth = 3f;
-                                            lineRenderer.endWidth = 3f;
-                                            lineRenderer.widthCurve = new AnimationCurve(
-                                                new Keyframe(0f, 3f),
-                                                new Keyframe(0.5f, 10f),
-                                                new Keyframe(1f, 3f)
-                                            );
-
-                                            lineRenderers.Add(lineObj);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    else
-                    {
-                        if (city != null && city.Render != null && city.Render.MapObject != null)
-                        {
-                            City neighbor = editor.scenario.citySet.Get(city.BelongCityId);
-                            if (neighbor != null && neighbor.Render != null && neighbor.Render.MapObject != null)
-                            {
-                                // 避免重复创建线路
-                                bool lineExists = false;
-                                foreach (GameObject lineObj in lineRenderers)
-                                {
-                                    LineRenderer lineRenderer = lineObj.GetComponent<LineRenderer>();
-                                    if (lineRenderer != null)
-                                    {
-                                        Vector3 start = lineRenderer.GetPosition(0);
-                                        Vector3 end = lineRenderer.GetPosition(2);
-                                        Vector3 cityPos = city.Render.MapObject.transform.position;
-                                        Vector3 neighborPos = neighbor.Render.MapObject.transform.position;
-                                        if ((start == cityPos && end == neighborPos) || (start == neighborPos && end == cityPos))
-                                        {
-                                            lineExists = true;
-                                            break;
-                                        }
-                                    }
-                                }
-
-                                if (!lineExists)
-                                {
-                                    GameObject lineObj = new GameObject($"CityLine_{city.Name}_{neighbor.Name}");
-                                    LineRenderer lineRenderer = lineObj.AddComponent<LineRenderer>();
-                                    // 使用Sango/Particles/Alpha Blended shader
-                                    Shader sangoShader = Shader.Find("Sango/Particles/Alpha Blended");
-                                    if (sangoShader != null)
-                                    {
-                                        lineRenderer.material = new Material(sangoShader);
-                                    }
-                                    else
-                                    {
-                                        // 如果找不到Sango shader，使用默认的Unlit/Color作为备份
-                                        lineRenderer.material = new Material(Shader.Find("Unlit/Color"));
-                                    }
-                                    lineRenderer.material.renderQueue = 4000;
-                                    // 设置ZTest为Disabled
-                                    lineRenderer.material.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.Disabled);
-
-                                    // 根据城市ID从颜色库中获取颜色
-                                    int cityColorIndex = city.Id % colorLibrary.Length;
-                                    int neighborColorIndex = neighbor.Id % colorLibrary.Length;
-                                    Color startColor = colorLibrary[cityColorIndex];
-                                    Color endColor = colorLibrary[neighborColorIndex];
-
-                                    // 设置LineRenderer的颜色渐变
-                                    Gradient gradient = new Gradient();
-                                    gradient.SetKeys(
-                                        new GradientColorKey[] { new GradientColorKey(startColor, 0f), new GradientColorKey(endColor, 1f) },
-                                        new GradientAlphaKey[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 1f) }
-                                    );
-                                    lineRenderer.colorGradient = gradient;
-                                    lineRenderer.numCapVertices = 16;
-                                    lineRenderer.numCornerVertices = 16;
-
-                                    Vector3 startPos = city.Render.MapObject.transform.position;
-                                    Vector3 endPos = neighbor.Render.MapObject.transform.position;
-                                    Vector3 midPos = (startPos + endPos) / 2f;
-
-                                    lineRenderer.positionCount = 3;
-                                    lineRenderer.SetPosition(0, startPos);
-                                    lineRenderer.SetPosition(1, midPos);
-                                    lineRenderer.SetPosition(2, endPos);
-
-                                    lineRenderer.startWidth = 3f;
-                                    lineRenderer.endWidth = 3f;
-                                    lineRenderer.widthCurve = new AnimationCurve(
-                                        new Keyframe(0f, 3f),
-                                        new Keyframe(0.5f, 10f),
-                                        new Keyframe(1f, 3f)
-                                    );
-
-                                    lineRenderers.Add(lineObj);
-                                }
-                            }
-                        }
-                    }
+                    foreach (City neighbor in city.NeighborList) DrawLink(city, neighbor);
                 }
+                else if (!city.IsCity())
+                    DrawLink(city, editor.scenario.citySet.Get(city.BelongCityId));
             }
+            for (int i = activeLines; i < lineRenderers.Count; i++) lineRenderers[i].enabled = false;
         }
 
-        /// <summary>
-        /// 更新城市之间的线路
-        /// </summary>
-        private void UpdateLineRenderers()
+        void DrawLink(City a, City b)
         {
-            foreach (GameObject lineObj in lineRenderers)
-            {
-                LineRenderer lineRenderer = lineObj.GetComponent<LineRenderer>();
-                if (lineRenderer != null)
-                {
-                    // 这里可以添加线路更新逻辑，比如根据城市位置变化更新线路
-                }
-            }
+            if (b?.Render?.MapObject == null || a == b ||
+                !connections.Add((Mathf.Min(a.Id, b.Id), Mathf.Max(a.Id, b.Id)))) return;
+            if (activeLines == lineRenderers.Count)
+                lineRenderers.Add(new GameObject("City link").AddComponent<LineRenderer>());
+            var line = lineRenderers[activeLines++];
+            line.enabled = true;
+            line.sharedMaterial = lineMaterial;
+            line.startColor = colorLibrary[a.Id % colorLibrary.Length];
+            line.endColor = colorLibrary[b.Id % colorLibrary.Length];
+            line.positionCount = 2;
+            line.SetPosition(0, a.Render.MapObject.position);
+            line.SetPosition(1, b.Render.MapObject.position);
+            line.startWidth = line.endWidth = 4;
         }
 
-        /// <summary>
-        /// 清理城市之间的线路
-        /// </summary>
-        private void ClearLineRenderers()
+        void ClearLineRenderers()
         {
-            foreach (GameObject lineObj in lineRenderers)
-            {
-                if (lineObj != null)
-                {
-                    GameObject.Destroy(lineObj);
-                }
-            }
+            foreach (var obj in lineRenderers)
+                if (obj) GameObject.Destroy(obj.gameObject);
+            if (lineMaterial) GameObject.Destroy(lineMaterial);
+            lineMaterial = null;
             lineRenderers.Clear();
-        }
-
-        /// <summary>
-        /// 拖拽开始
-        /// </summary>
-        public override void OnDragStart(Vector3 center)
-        {
-        }
-
-        /// <summary>
-        /// 拖拽过程
-        /// </summary>
-        public override void OnDrag(Vector3 center)
-        {
-        }
-
-        /// <summary>
-        /// 拖拽结束
-        /// </summary>
-        public override void OnDragEnd(Vector3 center)
-        {
+            connections.Clear();
         }
     }
 }

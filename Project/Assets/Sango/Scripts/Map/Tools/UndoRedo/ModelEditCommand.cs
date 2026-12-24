@@ -16,6 +16,9 @@ namespace Sango.Tools.UndoRedo
             /// 被创建的地图物件
             /// </summary>
             MapObject _mapObject;
+            // A later delete command may own the same detached model. Evicting the
+            // earlier create must leave it intact for undoing that delete.
+            bool ownsDetached;
 
             public ObjectCreateAction(MapObject sourceObject)
             {
@@ -27,7 +30,7 @@ namespace Sango.Tools.UndoRedo
             /// </summary>
             public void Execute()
             {
-                if (RuntimeEditorApplication.Instance.EnableUndoRedo) EditorUndoRedoSystem.Instance.RegisterAction(this);
+                // The map history already owns this command, including on touch devices.
                 RestoreToMap();
             }
 
@@ -37,6 +40,7 @@ namespace Sango.Tools.UndoRedo
             public void Undo()
             {
                 RemoveFromMap();
+                ownsDetached = true;
             }
 
             /// <summary>
@@ -62,7 +66,7 @@ namespace Sango.Tools.UndoRedo
                 MapObject mapObject = _mapObject;
                 _mapObject = null;
 
-                if (mapObject == null || mapObject.gameObject == null)
+                if (!ownsDetached || mapObject == null || mapObject.gameObject == null)
                     return;
 
                 // 仍在地图数据里：保留物件，直接丢弃命令对它的引用即可
@@ -81,15 +85,16 @@ namespace Sango.Tools.UndoRedo
             void RestoreToMap()
             {
                 if (_mapObject == null) return;
+                ownsDetached = false;
 
                 if (_mapObject.gameObject != null)
                     _mapObject.gameObject.SetActive(true);
 
-                _mapObject.AddToMap(true);
+                _mapObject.AddToMap(false);
 
                 // 撤销后重做：manager 已存在时 AddToMap 是空操作，这里补回渲染/保存列表
                 if (!_mapObject.isAdded && _mapObject.manager != null)
-                    _mapObject.manager.AddStatic(_mapObject);
+                    _mapObject.manager.AddDynamic(_mapObject);
             }
 
             /// <summary>
@@ -100,11 +105,42 @@ namespace Sango.Tools.UndoRedo
             {
                 if (_mapObject == null) return;
 
-                if (_mapObject.manager != null)
+                if (_mapObject.manager != null && _mapObject.isAdded)
                     _mapObject.manager.Remove(_mapObject);
+                // Keep the anchor for redo. Off-screen phone models can release their mesh.
+                _mapObject.visible = false;
 
                 if (_mapObject.gameObject != null)
                     _mapObject.gameObject.SetActive(false);
+            }
+        }
+
+        // Ctrl+D 一次可能复制多个模型。整组共享一条历史，重做沿用原 ID 和实例。
+        internal sealed class Copies : IUndoableAndRedoableAction
+        {
+            readonly List<ObjectCreateAction> actions = new List<ObjectCreateAction>();
+
+            internal void Add(MapObject item)
+            {
+                var action = new ObjectCreateAction(item);
+                actions.Add(action);
+                action.Redo();
+            }
+
+            public void Undo()
+            {
+                for (int i = actions.Count - 1; i >= 0; i--) actions[i].Undo();
+            }
+
+            public void Redo()
+            {
+                foreach (var action in actions) action.Redo();
+            }
+
+            public void OnRemovedFromUndoRedoStack()
+            {
+                foreach (var action in actions) action.OnRemovedFromUndoRedoStack();
+                actions.Clear();
             }
         }
 
@@ -144,6 +180,7 @@ namespace Sango.Tools.UndoRedo
         public void Undo()
         {
             urAction?.Undo();
+            editor?.map?.mapModels?.InvalidateEditorView();
         }
         
         /// <summary>
@@ -152,6 +189,7 @@ namespace Sango.Tools.UndoRedo
         public void Redo()
         {
             urAction?.Redo();
+            editor?.map?.mapModels?.InvalidateEditorView();
         }
 
         public void Destroy()

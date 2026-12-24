@@ -29,6 +29,13 @@ namespace RTEditor
         public delegate bool IsOverUI();
         public event IsOverUI IsOverUIHandler;
 
+        // Optional host hooks for editors whose scene objects also live in a document.
+        public System.Func<bool> BlockInput { get; set; }
+        public System.Predicate<GameObject> ObjectFilter { get; set; }
+        public System.Func<GameObject> PickOverride { get; set; }
+        public System.Func<List<GameObject>, List<GameObject>, IUndoableAndRedoableAction> DuplicateOverride { get; set; }
+        public bool HostBlocksInput => BlockInput != null && BlockInput();
+
         /// <summary>
         /// Event handler which can be used to handle the click of an object.
         /// </summary>
@@ -438,18 +445,24 @@ namespace RTEditor
         /// </remarks>
         public void UndoRedoSelection(ObjectSelectionSnapshot objectSelectionSnapshot, UndoRedoActionType undoRedoActionType)
         {
+            // A document history may still be replayed after the selection tool was closed.
+            if (!isActiveAndEnabled || objectSelectionSnapshot == null) return;
             // Store the currently selected objects. We will need to inform them that they have been deselected
             List<GameObject> previouslySelectedOjects = new List<GameObject>(SelectedGameObjects);
 
             // Apply the snapshot
             _selectedObjects = new HashSet<GameObject>(objectSelectionSnapshot.SelectedGameObjects);
             _lastSelectedGameObject = objectSelectionSnapshot.LastSelectedGameObject;
+            _selectedObjects.RemoveWhere(obj => !obj || !obj.activeInHierarchy || (ObjectFilter != null && !ObjectFilter(obj)));
+            if (!_selectedObjects.Contains(_lastSelectedGameObject))
+                _lastSelectedGameObject = RetrieveAGameObjectFromObjectSelectionCollection();
 
             // Inform the previosuly selected objects that they are no longer selected
             ObjectDeselectActionType deselectActionType = undoRedoActionType == UndoRedoActionType.Undo ? ObjectDeselectActionType.Undo : ObjectDeselectActionType.Redo;
             var deselectEventArgs = new ObjectDeselectEventArgs(deselectActionType);
             foreach(var gameObj in previouslySelectedOjects)
             {
+                if (!gameObj) continue;
                 IRTEditorEventListener editorEventListener = gameObj.GetComponent<IRTEditorEventListener>();
                 if (editorEventListener != null) editorEventListener.OnDeselected(deselectEventArgs);
             }
@@ -591,6 +604,7 @@ namespace RTEditor
         /// </param>
         private bool CanSelectObject(GameObject gameObj, ObjectSelectActionType selectActionType)
         {
+            if (ObjectFilter != null && !ObjectFilter(gameObj)) return false;
             // Ignore null and inactive objects. Also check if the selection mechansim can operate.
             if (gameObj == null || gameObj.activeSelf == false || !CanOperate()) return false;
 
@@ -630,7 +644,13 @@ namespace RTEditor
             // entries can become available when objects are deleted from the scene.
             RemoveNullAndInactiveObjectRefs();
 
-            if(DeleteSelectionShortcut.IsActiveInCurrentFrame())
+            if (HostBlocksInput)
+            {
+                if (InputDevice.Instance.WasReleasedInCurrentFrame(0)) OnInputDeviceFirstButtonUp();
+                return;
+            }
+
+            if(NumberOfSelectedObjects != 0 && DeleteSelectionShortcut.IsActiveInCurrentFrame())
             {
                 var deleteAction = new DeleteSelectedObjectsAction();
                 deleteAction.Execute();
@@ -672,17 +692,21 @@ namespace RTEditor
         /// </summary>
         private void RemoveNullAndInactiveObjectRefs()
         {
-            List<GameObject> inactiveObjects = new List<GameObject>(_selectedObjects).FindAll(item => item != null && !item.activeSelf);
-            _selectedObjects.RemoveWhere(item => item == null || !item.activeSelf);
-            _maskedObjects.RemoveWhere(item => item == null);
-
-            // If any inactive objects were found, fire an object selection changed event
-            if(inactiveObjects.Count != 0)
+            if (_maskedObjects.Count > 0) _maskedObjects.RemoveWhere(item => !item);
+            // Called on every frame. Allocate event data only if something changed.
+            List<GameObject> inactiveObjects = null;
+            foreach (var item in _selectedObjects)
             {
-                var selChangedEventArgs = new ObjectSelectionChangedEventArgs(ObjectSelectActionType.None, new List<GameObject>(), 
-                                                                              ObjectDeselectActionType.DeselectInactive, inactiveObjects);
-                OnSelectionChanged(selChangedEventArgs);
+                if (item && item.activeSelf) continue;
+                if (inactiveObjects == null) inactiveObjects = new List<GameObject>();
+                if (item) inactiveObjects.Add(item);
             }
+            if (inactiveObjects == null) return;
+            _selectedObjects.RemoveWhere(item => !item || !item.activeSelf);
+            if (!_selectedObjects.Contains(_lastSelectedGameObject))
+                _lastSelectedGameObject = RetrieveAGameObjectFromObjectSelectionCollection();
+            OnSelectionChanged(new ObjectSelectionChangedEventArgs(ObjectSelectActionType.None,
+                new List<GameObject>(), ObjectDeselectActionType.DeselectInactive, inactiveObjects));
         }
 
         /// <summary>
@@ -941,6 +965,7 @@ namespace RTEditor
         /// </returns>
         private GameObject PickObjectInScene()
         {
+            if (PickOverride != null) return PickOverride();
             GameObject pickedObject = null;
             GameObjectRayHit gameObjectRayHit = null;
 
@@ -954,6 +979,7 @@ namespace RTEditor
             {
                 // Retrieve all object ray hits and remove all object hits that reference objects which can not be selected
                 List<GameObjectRayHit> objectRayHits = cursorRayHit.SortedObjectRayHits;
+                if (ObjectFilter != null) objectRayHits.RemoveAll(item => !ObjectFilter(item.HitObject));
                 if (!ObjectSelectionSettings.CanSelectLightObjects) objectRayHits.RemoveAll(item => !item.HitObject.HasMesh() && item.HitObject.HasLight());
                 if (!ObjectSelectionSettings.CanSelectParticleSystemObjects) objectRayHits.RemoveAll(item => !item.HitObject.HasMesh() && item.HitObject.HasParticleSystem());
                 if (!ObjectSelectionSettings.CanSelectSpriteObjects) objectRayHits.RemoveAll(item => item.HitObject.IsSprite());

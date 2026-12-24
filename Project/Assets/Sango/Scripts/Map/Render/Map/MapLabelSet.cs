@@ -84,7 +84,8 @@ namespace Sango.Render
         {
             foreach (var label in labels)
             {
-                map.Remove(label);
+                if (!label) continue;
+                if (label.isAdded) map.Remove(label);
                 label.Destroy();
             }
             labels.Clear();
@@ -98,14 +99,19 @@ namespace Sango.Render
         /// <returns>找到的标注，未找到返回null</returns>
         public MapLabel FindLabelAtPosition(Vector3 position, float distance = 10f)
         {
+            // The label floats above the surface, so height must not affect selection.
+            MapLabel closest = null;
+            float best = distance * distance;
             foreach (var label in labels)
             {
-                if (Vector3.Distance(label.position, position) <= distance)
-                {
-                    return label;
-                }
+                if (!label) continue;
+                Vector3 delta = label.position - position;
+                float squared = delta.x * delta.x + delta.z * delta.z;
+                if (squared > best) continue;
+                best = squared;
+                closest = label;
             }
-            return null;
+            return closest;
         }
 
         /// <summary>

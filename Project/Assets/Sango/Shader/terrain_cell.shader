@@ -353,13 +353,15 @@ Shader "Sango/terrain_cell"
                     uv = uv - _BrushUV.xy;
                     uv *= size;
                     half4 col = SAMPLE_TEXTURE2D(_BrushTex, SamplerState_Point_Clamp, uv);
+                    // Keep the preview inside the same footprint as brush.shader, including the white fallback.
+                    if (any(uv < 0) || any(uv > 1)) col.a = 0;
                     col.rgb = 1;
                     col *= _BrushColor;
 
                     diffuse = lerp(diffuse, baseColor.rgb, _BrushUV.z);
                     diffuse = lerp(diffuse, col.rgb, col.a);
                 }
-                else
+                else if (_Brush.w > 0)
                 {
                     float3 brushCenter = _Brush.xyz;
                     float3 pixsPos = i.posWorld;

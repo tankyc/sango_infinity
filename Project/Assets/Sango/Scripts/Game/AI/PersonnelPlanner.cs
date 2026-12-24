@@ -28,6 +28,8 @@ namespace Sango.Core
         public int FromCityId;
         public int ToCityId;
         public float Score;
+        public TroopTeam Team;
+        public int Deadline;
     }
 
     /// <summary>人才调度规划器。</summary>
@@ -45,11 +47,25 @@ namespace Sango.Core
         public static void Clear()
         {
             plans.Clear();
+            TeamDeployment.Clear();
+            TeamPlanner.Reset();
             lastMoveTurn.Clear();
         }
 
         /// <summary>为势力生成本回合人员调动建议。</summary>
-        public static void Plan(Force force, Scenario scenario, AIWorldSnapshot snapshot)
+        public static bool Reserved(City city, Person p)
+        {
+            return city?.BelongForce != null && p != null && TeamDeployment.Enabled(city.BelongForce)
+                && plans.TryGetValue(city.BelongForce.Id,out var group) && group.TryGetValue(city.Id,out var move)
+                && move.Team != null && move.PersonId == p.Id && move.Deadline > Scenario.Cur.TurnCount;
+        }
+
+        public static bool HasTeamMove(City city) => city?.BelongForce != null &&
+            TeamDeployment.Enabled(city.BelongForce) && plans.TryGetValue(city.BelongForce.Id,out var group)
+            && group.TryGetValue(city.Id,out var move) && move.Team != null;
+
+        public static void Plan(Force force, Scenario scenario, AIWorldSnapshot snapshot,
+            List<PersonnelMove> proposals = null)
         {
             if (force == null || scenario == null)
                 return;
@@ -85,7 +101,7 @@ namespace Sango.Core
                     if (demand > 0)
                         demands.Add(new CityDemand(city, demand));
                 }
-                if (demands.Count == 0)
+                if (demands.Count == 0 && proposals == null)
                     return;
 
                 demands.Sort((a, b) => b.Demand.CompareTo(a.Demand));
@@ -95,13 +111,30 @@ namespace Sango.Core
                 // 已使用出发城 / 已选武将：避免同一出发城被多个缺口城重复选中
                 // （forcePlans 以出发城为键，重复写会互相覆盖，导致计划数与实际调动数对不上），
                 // 同时保证同一武将本回合只被规划一次。
-                HashSet<int> usedFrom = new HashSet<int>();
-                HashSet<int> usedPersons = new HashSet<int>();
+                usedFrom.Clear();
+                usedPersons.Clear();
+                teamTargets.Clear();
+                if (proposals != null)
+                {
+                    maxMoves = System.Math.Min(maxMoves,4);
+                    foreach (var suggestion in proposals)
+                    {
+                        if (moved >= System.Math.Min(maxMoves,2)) break;
+                        if (usedFrom.Contains(suggestion.FromCityId) || usedPersons.Contains(suggestion.PersonId)) continue;
+                        forcePlans[suggestion.FromCityId] = suggestion;
+                        usedFrom.Add(suggestion.FromCityId);
+                        usedPersons.Add(suggestion.PersonId);
+                        teamTargets.Add(suggestion.ToCityId);
+                        moved++;
+                    }
+                }
 
                 // 2) 贪心匹配：缺口最大者优先，选距离近、能力高的富余武将
                 for (int i = 0; i < demands.Count && moved < maxMoves; i++)
                 {
                     City to = demands[i].City;
+                    if (proposals != null && (usedFrom.Contains(to.Id) || scenario.aiPlanning?.Pending(to.Id) == true ||
+                        teamTargets.Contains(to.Id))) continue;
                     if (force.IsPlayer)
                     {
                         Corps toCorps = to.BelongCorps;
@@ -121,7 +154,7 @@ namespace Sango.Core
                             continue;
                         if (force.IsPlayer && from.BelongCorps != to.BelongCorps)
                             continue;
-                        if (usedFrom.Contains(from.Id))
+                        if (usedFrom.Contains(from.Id) || teamTargets.Contains(from.Id))
                             continue;
                         if (!HasSurplus(from, cfg))
                             continue;
@@ -134,6 +167,9 @@ namespace Sango.Core
                         if (movable <= 0)
                             continue;
 
+                        int dist = from.Distance(to);
+                        if (dist < 0) continue;
+                        if (dist == 0) dist = 1;
                         for (int p = 0; p < free.Count; p++)
                         {
                             Person person = free[p];
@@ -148,13 +184,10 @@ namespace Sango.Core
                             if (IsCoolingDown(person.Id, scenario.TurnCount, cfg.personnelMoveCooldownTurns))
                                 continue;
 
-                            float quality = CalcPersonQuality(person);
-                            int dist = from.Distance(to);
-                            // 负数表示不可达：跳过该出发城，不能当成 0 距离参与评分
-                            if (dist < 0)
+                            if (proposals != null && (!TeamDeployment.CanMove(person,from,to) ||
+                                scenario.aiPlanning?.Cooling(person.Id,scenario.TurnCount,cfg.personnelMoveCooldownTurns) == true))
                                 continue;
-                            if (dist == 0)
-                                dist = 1;
+                            float quality = CalcPersonQuality(person);
                             float score = quality / (1f + dist * 0.15f);
                             if (score > bestScore)
                             {
@@ -221,6 +254,7 @@ namespace Sango.Core
                 return false;
             if (dest == null || !dest.IsAlive || dest == city)
                 return false;
+            if (!TeamDeployment.StillNeeded(move,person,city,dest,scenario)) return false;
             if (dest.BelongForce != city.BelongForce)
                 return false;
             if (city.BelongForce.IsPlayer)
@@ -255,6 +289,13 @@ namespace Sango.Core
             if (city == null || city.BelongForce == null || personId <= 0)
                 return;
             lastMoveTurn[personId] = turn;
+            if (HasTeamMove(city))
+            {
+                var s = Scenario.Cur;
+                AIPlanningState.Of(s).TrackMove(s.personSet.Get(personId),
+                    s.citySet.Get(plans[city.BelongForce.Id][city.Id].ToCityId),false,plans[city.BelongForce.Id][city.Id].Team,
+                    BattleLearning.CityBand(city));
+            }
 
             Dictionary<int, PersonnelMove> forcePlans;
             if (plans.TryGetValue(city.BelongForce.Id, out forcePlans))
@@ -268,6 +309,9 @@ namespace Sango.Core
             public CityDemand(City city, float demand) { City = city; Demand = demand; }
         }
 
+        static readonly HashSet<int> usedFrom = new HashSet<int>();
+        static readonly HashSet<int> usedPersons = new HashSet<int>();
+        static readonly HashSet<int> teamTargets = new HashSet<int>();
         static readonly List<CityDemand> demandBuffer = new List<CityDemand>(32);
 
         static float CalcCityDemand(Force force, City city)

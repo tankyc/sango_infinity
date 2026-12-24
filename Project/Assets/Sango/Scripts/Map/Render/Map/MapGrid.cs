@@ -78,7 +78,7 @@ namespace Sango.Render
             Thief = 3,
         }
 
-        public class San11GridData
+        public struct San11GridData
         {
             // HeadInfo = "SHEX0008";
 
@@ -92,7 +92,7 @@ namespace Sango.Render
             public byte defence;   // 防守
             public byte thief;     // 贼
             public byte flood;     // 水淹
-            public byte fire;      // 火焰的智力(值),为0则没有火,否则为放火者的智力值0-255
+            public byte fire;      // 保留旧字段名。SHEX0008 记录 +9 的低 4 位是远景区域号（4842B0）。
             public byte ruins;     // 庙与遗迹 
 
             public void OnLoad(int versionCode, BinaryReader reader)
@@ -135,21 +135,6 @@ namespace Sango.Render
             public UnityEngine.UI.Text textObj;
             public bool visible;
 
-            //public int terrainState;
-#if UNITY_STANDALONE_WIN
-            public San11GridData san11GridData;
-#endif
-            public GridData()
-            {
-#if UNITY_STANDALONE_WIN
-
-                san11GridData = new San11GridData()
-                {
-                    tType = 31,
-                    dir = 6
-                };
-#endif
-            }
             public void SetTerrainType(byte v)
             {
                 terrainType = v;
@@ -209,7 +194,6 @@ namespace Sango.Render
                 writer.Write(terrainType);
                 writer.Write(terrainState);
                 writer.Write(areaId);
-                //san11GridData.OnSave(writer);
             }
         }
 
@@ -231,6 +215,11 @@ namespace Sango.Render
             base.Clear();
             Shader.SetGlobalTexture("_GridMask", null);
             Shader.SetGlobalTexture("_RangeMask", null);
+            Shader.SetGlobalTexture("_DarkMask", null);
+            if (GridMaskTexture) GameObject.Destroy(GridMaskTexture);
+            if (RangeMaskTexture) GameObject.Destroy(RangeMaskTexture);
+            if (DarkMaskTexture) GameObject.Destroy(DarkMaskTexture);
+            GridMaskTexture = RangeMaskTexture = DarkMaskTexture = null;
             Shader.SetGlobalTexture("_FogMask", null);
             Shader.SetGlobalTexture("_FogSoftMask", null);
             Shader.SetGlobalFloat("_FogEnabled", 0f);
@@ -247,6 +236,7 @@ namespace Sango.Render
             ResetSoftFogCache();
             fogEnabled = false;
             gridDatas = null;
+            Imported311 = null;
         }
 
         public void Create(int size)
@@ -279,7 +269,8 @@ namespace Sango.Render
             {
                 GameObject.Destroy(GridMaskTexture);
             }
-            GridMaskTexture = new Texture2D(bounds.x, bounds.y, TextureFormat.ARGB32, false);
+            // RGBA32 与 Color32 字段顺序相同，可直接批量改写可通行性 alpha。
+            GridMaskTexture = new Texture2D(bounds.x, bounds.y, TextureFormat.RGBA32, false);
             GridMaskTexture.wrapMode = TextureWrapMode.Clamp;
             GridMaskTexture.filterMode = FilterMode.Point;
 
@@ -288,10 +279,11 @@ namespace Sango.Render
                 GameObject.Destroy(RangeMaskTexture);
             }
 
-            RangeMaskTexture = new Texture2D(bounds.x, bounds.y, TextureFormat.ARGB32, false);
+            RangeMaskTexture = new Texture2D(bounds.x, bounds.y, TextureFormat.RGBA32, false);
             RangeMaskTexture.wrapMode = TextureWrapMode.Clamp;
             RangeMaskTexture.filterMode = FilterMode.Point;
 
+            if (DarkMaskTexture) GameObject.Destroy(DarkMaskTexture);
             DarkMaskTexture = new Texture2D(bounds.x, bounds.y, TextureFormat.ARGB32, false);
             DarkMaskTexture.wrapMode = TextureWrapMode.Clamp;
             DarkMaskTexture.filterMode = FilterMode.Point;
@@ -313,8 +305,7 @@ namespace Sango.Render
             FogSoftTexture.filterMode = FilterMode.Bilinear;
             ResetSoftFogCache();
 
-            // 【性能】三张蒙版纹理用 SetPixels32 一次性清空，
-            // 替代原先逐像素 SetPixel（数十万次原生调用）
+            // 五张蒙版复用同一块零值缓冲。
             Color32[] clearPixels = new Color32[bounds.x * bounds.y];
             GridMaskTexture.SetPixels32(clearPixels);
             RangeMaskTexture.SetPixels32(clearPixels);
@@ -325,9 +316,9 @@ namespace Sango.Render
 
             // 迷雾纹理初始为全 0（R=0 未探索 / G=0 不可见），shader 开关默认关闭，
             // 因此不开启迷雾的剧本画面与改动前完全一致。
-            FogMaskTexture.SetPixels32(new Color32[bounds.x * bounds.y]);
+            FogMaskTexture.SetPixels32(clearPixels);
             FogMaskTexture.Apply(false);
-            FogSoftTexture.SetPixels32(new Color32[bounds.x * bounds.y]);
+            FogSoftTexture.SetPixels32(clearPixels);
             FogSoftTexture.Apply(false);
 
             Shader.SetGlobalTexture("_GridMask", GridMaskTexture);
@@ -341,6 +332,12 @@ namespace Sango.Render
 
 
 
+            InitializeCells();
+        }
+
+        internal void InitializeCells()
+        {
+            Imported311 = null;
             gridDatas = new GridData[bounds.x][];
             for (int x = 0; x < gridDatas.Length; ++x)
             {
@@ -380,112 +377,175 @@ namespace Sango.Render
             tex.mipMapBias = -1110.4f;
             Shader.SetGlobalTexture("_GridTex", gridTexture);
         }
-        //public void LoadFrom311GridData(string filename)
-        //{
-        //    FileStream fs = new FileStream(filename, FileMode.Open, FileAccess.Read);
-        //    BinaryReader binr = new BinaryReader(fs);
-        //    binr.ReadBytes(8);
-        //    for (int i = 0; i < 40000; ++i) {
-        //        int y = i % 200;
-        //        int x = i / 200;
-        //        GridData data = gridDatas[x + 28][y + 28];
-        //        data.san11GridData.OnLoad(0, binr);
-        //    }
-        //}
+        // 原版 311 只交换地图中央 200 × 200 格。未导入时不为每个地图格分配扩展记录。
+        internal const int Offset311 = 28, Side311 = 200, Count311 = Side311 * Side311;
+        internal const int RecordBytes311 = 11;
+        internal San11GridData[] Imported311 { get; private set; }
+        internal bool Supports311 => GetGridData(Offset311 + Side311 - 1, Offset311 + Side311 - 1) != null;
+        const int FlagMask311 = (1 << (int)GridState.Defence) | (1 << (int)GridState.Interior) | (1 << (int)GridState.Thief);
+
+        internal struct Before311
+        {
+            internal ushort area;
+            internal byte terrain, flags;
+        }
+
+        GridData Cell311(int index) => gridDatas[Offset311 + index / Side311][Offset311 + index % Side311];
+
+        void Require311()
+        {
+            if (!Supports311) throw new InvalidDataException("311 地格至少需要 228 × 228 格");
+        }
+
+        internal Before311[] Capture311()
+        {
+            Require311();
+            var values = new Before311[Count311];
+            for (int i = 0; i < Count311; ++i)
+            {
+                var data = Cell311(i);
+                values[i] = new Before311
+                {
+                    terrain = data.terrainType,
+                    area = data.areaId,
+                    flags = (byte)(data.terrainState & FlagMask311)
+                };
+            }
+            return values;
+        }
+
+        // 导入前读完全部记录。中途断流、文件过短或错误的文件头不会改写当前地图。
+        internal static San11GridData[] Read311(string filename)
+        {
+            using var input = System.IO.File.OpenRead(filename);
+            using var reader = new BinaryReader(input);
+            if (input.Length < 8 + Count311 * RecordBytes311 ||
+                Encoding.ASCII.GetString(reader.ReadBytes(8)) != "SHEX0008")
+                throw new InvalidDataException("地格文件版本不符或数据不完整");
+            var cells = new San11GridData[Count311];
+            for (int i = 0; i < cells.Length; ++i) cells[i].OnLoad(0, reader);
+            return cells;
+        }
+
+        internal void Apply311(San11GridData[] records, Before311[] restore = null)
+        {
+            Require311();
+            if (restore == null ? records?.Length != Count311 : restore.Length != Count311)
+                throw new InvalidDataException("地格数量不完整");
+            var pixels = GridMaskTexture ? GridMaskTexture.GetPixelData<Color32>(0) : default;
+            for (int i = 0; i < Count311; i++)
+            {
+                var data = Cell311(i);
+                if (restore == null)
+                {
+                    var src = records[i];
+                    data.terrainType = unchecked((byte)(src.tType + 1));
+                    data.areaId = (ushort)(src.areaId + 1);
+                    data.SetGridState(GridState.Defence, src.defence != 0);
+                    data.SetGridState(GridState.Interior, src.interior != 0);
+                    data.SetGridState(GridState.Thief, src.thief != 0);
+                }
+                else
+                {
+                    data.terrainType = restore[i].terrain;
+                    data.areaId = restore[i].area;
+                    data.terrainState = (data.terrainState & ~FlagMask311) | restore[i].flags;
+                }
+                if (pixels.IsCreated)
+                {
+                    int x = Offset311 + i / Side311, y = Offset311 + i % Side311;
+                    int p = (bounds.y - y - 1) * bounds.x + x;
+                    var color = pixels[p];
+                    color.a = GetMovable(data) ? (byte)255 : (byte)0;
+                    pixels[p] = color;
+                }
+            }
+            Imported311 = records;
+            if (GridMaskTexture) EndUpdateMovable();
+        }
+
+        public void LoadFrom311GridData(string filename) => Apply311(Read311(filename));
+
         public void SaveTo311GridData(string filename)
         {
-            FileStream fs = new FileStream(filename, FileMode.Create, FileAccess.ReadWrite);
-            BinaryWriter binr = new BinaryWriter(fs);
-            //SHEX0008
-            binr.Write('S');
-            binr.Write('H');
-            binr.Write('E');
-            binr.Write('X');
-            binr.Write('0');
-            binr.Write('0');
-            binr.Write('0');
-            binr.Write('8');
-            for (int i = 0; i < 40000; ++i)
+            Require311();
+            if (System.IO.File.Exists(filename)) throw new IOException("文件已存在，请换个名称导出副本");
+            string temp = filename + "." + System.Guid.NewGuid().ToString("N") + ".saving";
+            try
             {
-                int y = i % 200;
-                int x = i / 200;
-                GridData data = gridDatas[x + 28][y + 28];
-#if UNITY_STANDALONE_WIN
-
-                if (data.san11GridData != null)
+                using (var writer = new BinaryWriter(new FileStream(temp, FileMode.CreateNew, FileAccess.Write)))
                 {
-                    data.san11GridData.tType = (byte)(data.terrainType - 1);
-                    data.san11GridData.areaId = (byte)(data.areaId - 1);
-                    data.san11GridData.defence = (byte)(data.HasGridState(GridState.Defence) ? 1 : 0);
-                    data.san11GridData.thief = (byte)(data.HasGridState(GridState.Thief) ? 1 : 0);
-                    data.san11GridData.interior = (byte)(data.HasGridState(GridState.Interior) ? 1 : 0);
-                    data.san11GridData.OnSave(binr);
+                    writer.Write(Encoding.ASCII.GetBytes("SHEX0008"));
+                    for (int i = 0; i < Count311; ++i)
+                    {
+                        var data = Cell311(i);
+                        if (data.areaId > 256)
+                            throw new InvalidDataException("存在超过 256 的区域编号，311 格式无法保存");
+                        var record = Imported311 == null ? new San11GridData { dir = 6 } : Imported311[i];
+                        record.tType = unchecked((byte)(data.terrainType - 1));
+                        record.areaId = unchecked((byte)(data.areaId - 1));
+                        record.defence = (byte)(data.HasGridState(GridState.Defence) ? 1 : 0);
+                        record.interior = (byte)(data.HasGridState(GridState.Interior) ? 1 : 0);
+                        record.thief = (byte)(data.HasGridState(GridState.Thief) ? 1 : 0);
+                        record.OnSave(writer);
+                    }
                 }
-#endif
+                System.IO.File.Move(temp, filename);
+            }
+            finally
+            {
+                if (System.IO.File.Exists(temp)) System.IO.File.Delete(temp);
             }
         }
 
-        public void LoadFrom311GridData(string filename)
-        {
-            FileStream fs = new FileStream(filename, FileMode.Open, FileAccess.Read);
-            BinaryReader binr = new BinaryReader(fs);
-            binr.ReadBytes(8);
-            for (int i = 0; i < 40000; ++i)
-            {
-                int y = i % 200;
-                int x = i / 200;
-                GridData data = gridDatas[x + 28][y + 28];
-#if UNITY_STANDALONE_WIN
+        internal override void OnSave(BinaryWriter writer) => OnSaveScale(writer, 1);
 
-                San11GridData sanData = new San11GridData();
-                sanData.OnLoad(0, binr);
-                data.terrainType = (byte)(sanData.tType + 1);
-                data.areaId = (ushort)(sanData.areaId + 1);
-                data.SetGridState(GridState.Defence, sanData.defence > 0);
-                data.SetGridState(GridState.Thief, sanData.thief > 0);
-                data.SetGridState(GridState.Interior, sanData.interior > 0);
-                data.san11GridData = sanData;
-#endif
-            }
-        }
-
-        internal override void OnSave(BinaryWriter writer)
+        // v6 起先读地格，再读顶点间距。列数必须与 MapData 初始间距 5 下的 Create 一致。
+        // 非整除时应先放大再取整，不能把原有格数直接翻倍，否则后续所有区段都会错位。
+        internal Vector2Int ScaledBounds(int scale)
         {
-            writer.Write(gridSize);
-            for (int x = 0; x < gridDatas.Length; ++x)
-            {
-                GridData[] yTable = gridDatas[x];
-                for (int y = 0; y < yTable.Length; ++y)
-                {
-                    GridData data = yTable[y];
-                    data.OnSave(writer);
-                }
-            }
-            if (string.IsNullOrEmpty(gridTextureName))
-                writer.Write("");
-            else
-                writer.Write(gridTextureName);
+            if (scale < 1) throw new System.ArgumentOutOfRangeException(nameof(scale));
+            if (bounds.x <= 0 || bounds.y <= 0) throw new InvalidDataException("地图尚未初始化地格");
+            if (map == null) return new Vector2Int(checked(bounds.x * scale), checked(bounds.y * scale));
+            int size = System.Math.Max(5, gridSize);
+            int Width(int count, int factor) => checked((int)(count * 5L * factor / size));
+            if (Width(map.mapWidth, 1) != bounds.x || Width(map.mapHeight, 1) != bounds.y)
+                throw new InvalidDataException("地格数量与地图尺寸不一致，无法放大导出");
+            return new Vector2Int(Width(map.mapWidth, scale), Width(map.mapHeight, scale));
         }
 
         internal override void OnSaveScale(BinaryWriter writer, int scale)
         {
+            Vector2Int target = scale == 1 ? bounds : ScaledBounds(scale);
+            if (gridSize <= 0 || gridDatas == null || gridDatas.Length != bounds.x)
+                throw new InvalidDataException("地图地格数据不完整");
             writer.Write(gridSize);
-
-            int scaleLength = gridDatas.Length * scale;
-            for (int x = 0; x < scaleLength; ++x)
+            // 复用一列，保留地形、全部状态位和 16 位区域号。末端不足一格时延用最后一格。
+            var column = new byte[checked(target.y * 7)];
+            for (int x = 0; x < bounds.x; x++)
             {
-                GridData[] yTable = gridDatas[x / 2];
-                int y_scaleLength = yTable.Length * scale;
-                for (int y = 0; y < y_scaleLength; ++y)
+                GridData[] cells = gridDatas[x];
+                if (cells == null || cells.Length != bounds.y) throw new InvalidDataException("地图地格列不完整");
+                int offset = 0;
+                for (int y = 0; y < bounds.y; y++)
                 {
-                    GridData data = yTable[y / 2];
-                    data.OnSave(writer);
+                    GridData data = cells[y] ?? throw new InvalidDataException("地图包含空地格");
+                    int rows = y == bounds.y - 1 ? target.y - y * scale : scale;
+                    for (int i = 0; i < rows; i++)
+                    {
+                        column[offset++] = data.terrainType;
+                        column[offset++] = (byte)data.terrainState;
+                        column[offset++] = (byte)(data.terrainState >> 8);
+                        column[offset++] = (byte)(data.terrainState >> 16);
+                        column[offset++] = (byte)(data.terrainState >> 24);
+                        column[offset++] = (byte)data.areaId;
+                        column[offset++] = (byte)(data.areaId >> 8);
+                    }
                 }
+                int columns = x == bounds.x - 1 ? target.x - x * scale : scale;
+                for (int i = 0; i < columns; i++) writer.Write(column);
             }
-            if (string.IsNullOrEmpty(gridTextureName))
-                writer.Write("");
-            else
-                writer.Write(gridTextureName);
+            writer.Write(gridTextureName ?? "");
         }
 
         internal override void OnLoad(int versionCode, BinaryReader reader)
@@ -500,10 +560,7 @@ namespace Sango.Render
 
             if (versionCode >= 5)
             {
-                // 【性能】新版格式每格字节数固定，一次性 ReadBytes 读入内存再解析，
-                // 替代原先数十万次 BinaryReader 调用；
-                // 蒙版纹理也改为 GetPixels32 整块取出 → 内存中改 alpha → SetPixels32 一次写回，
-                // 替代原先每格一次 GetPixel + SetPixel 的原生纹理调用（这是原加载的最大热点）。
+                // 新版地格按列连续存储。复用单列缓冲，避免另存整张地图与纹理的副本。
                 // 每格字节数: terrainType(1) + terrainState(4,仅v>=7) + areaId(2,仅v>=8)
                 int bytesPerCell = 1;
                 if (versionCode >= 7) bytesPerCell += 4;
@@ -511,22 +568,12 @@ namespace Sango.Render
 
                 int width = gridDatas.Length;
                 int height = gridDatas[0].Length;
-                long totalCells = (long)width * height;
-                long totalBytes = totalCells * bytesPerCell;
-                byte[] cellBuffer = reader.ReadBytes((int)totalBytes);
-                if (cellBuffer.Length < totalBytes)
-                {
-                    // 数据不足说明地图文件损坏，给出明确的中文日志
-                    Sango.Log.Error("地图格子数据不完整,文件可能已损坏!", Sango.Log.LogType.World);
-                    return;
-                }
-
-                Color32[] maskPixels = GridMaskTexture.GetPixels32();
-                int maskWidth = GridMaskTexture.width;
-
-                int offset = 0;
+                byte[] cellBuffer = new byte[height * bytesPerCell];
+                var maskPixels = GridMaskTexture.GetPixelData<Color32>(0);
                 for (int x = 0; x < width; ++x)
                 {
+                    ReadColumn(reader, cellBuffer);
+                    int offset = 0;
                     GridData[] yTable = gridDatas[x];
                     for (int y = 0; y < height; ++y)
                     {
@@ -551,14 +598,12 @@ namespace Sango.Render
                         if (terrainType != null && terrainType.moveable)
                         {
                             // 纹理按垂直翻转存储（与旧逻辑保持一致）
-                            int py = GridMaskTexture.height - y - 1;
-                            maskPixels[py * maskWidth + x].a = 255;
+                            maskPixels[(height - y - 1) * width + x] = new Color32(0, 0, 0, 255);
                         }
 
                         map.OnBindGridData(x, y, data);
                     }
                 }
-                GridMaskTexture.SetPixels32(maskPixels);
             }
             else
             {
@@ -590,6 +635,17 @@ namespace Sango.Render
             SetGridTexture(string.IsNullOrEmpty(gridTexName) ? "grid" : gridTexName);
             ApplyGridMask();
         }
+        internal static void ReadColumn(BinaryReader reader, byte[] column)
+        {
+            int offset = 0;
+            while (offset < column.Length)
+            {
+                int read = reader.Read(column, offset, column.Length - offset);
+                if (read == 0) throw new EndOfStreamException("地图地格数据不完整");
+                offset += read;
+            }
+        }
+
         public void ShowGrid(bool b)
         {
             Shader.SetGlobalFloat("_GridFlag", b ? 1 : 0);
@@ -615,7 +671,7 @@ namespace Sango.Render
         public bool GetMovable(GridData data)
         {
             TerrainType terrainType = GameData.Instance.ScenarioCommonData.TerrainTypes.Get(data.terrainType);
-            return terrainType.moveable;
+            return terrainType != null && terrainType.moveable;
         }
 
         public void BeginUpdateMovable(int x, int y)

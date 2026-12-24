@@ -75,6 +75,12 @@ namespace Sango
         {
             return useCount > 0;
         }
+        internal bool ReleaseDestroyedInstance()
+        {
+            if (useCount <= 0) return false;
+            useCount--;
+            return true;
+        }
         public void Recycle(T node)
         {
             if (node == null)
@@ -306,6 +312,17 @@ namespace Sango
         public static bool Recycle(GameObject obj)
         {
             return Instance._Recycle(obj);
+        }
+
+        // 仅供将随父层级一起销毁的实例使用。归还借用计数，不移动节点或放入复用队列。
+        public static bool ReleaseOnDestroy(GameObject obj)
+        {
+            if (!obj || !obj.TryGetComponent<NodeInfo>(out var node) || node.recycled || node.key == null)
+                return false;
+            if (!Instance.all_pools.TryGetValue(node.key, out var pool) || !pool.ReleaseDestroyedInstance())
+                return false;
+            node.recycled = true;
+            return true;
         }
 
         //public static bool AttachScript(LuaTable table, bool callawake = true)

@@ -45,6 +45,7 @@ namespace Sango.Render
             // 所以这类建筑只能用势力名兜底，不能直接解引用 BelongCity。
             string ownerName = Building.BelongCity?.Name ?? Building.BelongForce?.Name ?? "据点";
             MapObject = MapObject.Create($"{ownerName}-{Building.Name}");
+            MapObject.effectBuilding = building;
             MapObject.objType = Building.BuildingType.kind;
             MapObject.modelId = Building.BuildingType.Id;
             isComplate = building.isComplate;
@@ -75,9 +76,11 @@ namespace Sango.Render
         public void OnModelLoaded(GameObject obj)
         {
             BuildingModel = MapObject.GetComponentInChildren<BuildingModel>(true);
+            MapObject.hasFacilityMotion = false;
             if (BuildingModel != null)
             {
                 BuildingModel.Init(Building);
+                MapObject.hasFacilityMotion = BuildingModel.Motion && BuildingModel.Motion.HasAmbient;
                 BuildingModel.SetFlash(false);
                 UpdateMaxLevelEffect();
             }

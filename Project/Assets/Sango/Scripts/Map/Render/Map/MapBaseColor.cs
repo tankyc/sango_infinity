@@ -1,89 +1,131 @@
-﻿using System.IO;
+using System.IO;
 using UnityEngine;
-using UnityEngine.Rendering;
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
-#endif
 namespace Sango.Render
 {
     public class MapBaseColor : MapProperty
     {
-        //public string[] baseTextrueName = new string[4];
         public Texture[] texture = new Texture[4];
+        Texture2D[] generated;
+
         public MapBaseColor(MapRender map) : base(map)
         {
-            texture = new Texture[4] { Texture2D.whiteTexture,
-                Texture2D.whiteTexture, Texture2D.whiteTexture, Texture2D.whiteTexture };
+            for (int i = 0; i < texture.Length; i++) texture[i] = Texture2D.whiteTexture;
         }
 
-        public override void Init()
+        // AssetStore owns source files, TerrainBrush owns the editable canvases.
+        // Only images generated from scratch belong to the document.
+        internal void SetGenerated(Texture2D[] images)
         {
-            base.Init();
+            ReleaseGenerated();
+            generated = images;
+            System.Array.Copy(images, texture, images.Length);
+            System.Array.Clear(edited, 0, edited.Length);
+            System.Array.Clear(lastBackup, 0, lastBackup.Length);
+            UpdateRender();
         }
+
+        void ReleaseGenerated()
+        {
+            if (generated == null) return;
+            for (int i = 0; i < generated.Length; i++)
+            {
+                var image = generated[i];
+                if (!image || System.Array.IndexOf(generated, image) != i) continue;
+                if (Application.isPlaying) UnityEngine.Object.Destroy(image);
+                else UnityEngine.Object.DestroyImmediate(image);
+            }
+            generated = null;
+        }
+
         public override void Clear()
         {
             base.Clear();
-            texture = new Texture[4] { Texture2D.whiteTexture,
-                Texture2D.whiteTexture, Texture2D.whiteTexture, Texture2D.whiteTexture };
-            //baseTextrueName = null;
+            ReleaseGenerated();
+            System.Array.Clear(edited, 0, edited.Length);
+            System.Array.Clear(lastBackup, 0, lastBackup.Length);
+            System.Array.Clear(savedPath, 0, savedPath.Length);
+            for (int i = 0; i < texture.Length; i++) texture[i] = Texture2D.whiteTexture;
             Shader.SetGlobalTexture("_BaseTex", Texture2D.whiteTexture);
         }
-        internal override void OnSave(BinaryWriter writer)
+        // 底图是外置文件。仅在实际修改后编码，自动保存时不会为未动的季节分配临时整图。
+        readonly bool[] edited = new bool[4];
+        readonly string[] lastBackup = new string[4];
+        readonly string[] savedPath = new string[4];
+
+        internal void MarkEdited(int season)
+        {
+            edited[season] = true;
+            lastBackup[season] = savedPath[season] = null;
+        }
+
+        internal string BackupPath { get; set; }
+
+        internal override void OnSave(BinaryWriter writer) => SaveTextures(null);
+
+        internal void SaveTextures(System.Action<int, string, RenderTexture> stage)
         {
             for (int i = 0; i < texture.Length; i++)
             {
-                if (texture[i] == null)
+                if (!edited[i] || !(texture[i] is RenderTexture canvas) || !canvas) continue;
+                if (!string.IsNullOrEmpty(BackupPath))
+                {
+                    string target = System.IO.Path.ChangeExtension(BackupPath, $"BaseMap{i}.png");
+                    string source = lastBackup[i];
+                    if (System.IO.File.Exists(source)) System.IO.File.Copy(source, target);
+                    else Export(canvas, target);
+                    lastBackup[i] = target;
                     continue;
+                }
+                // Never write an edited texture back into the installed game or an active mod.
+                string dir = System.IO.Path.Combine(Tools.MapEditorStorage.Folder("Assets"), "Map", map.WorkContent);
+                string file = $"{dir}/BaseTex/BaseMap{i}.png";
+                if (file == savedPath[i] && System.IO.File.Exists(file)) continue;
+                Sango.Directory.Create(file, false);
+                if (stage != null) stage(i, file, canvas);
                 else
                 {
-                    Texture2D texture2D = texture[i] as Texture2D;
-                    if (texture2D != null)
-                    {
-                        //byte[] bytes = texture2D.EncodeToPNG();
-                        //writer.Write(bytes.Length);
-                        //writer.Write(texture2D.width);
-                        //writer.Write(texture2D.height);
-                        //writer.Write(bytes);
-                        continue;
-                    }
-                    else
-                    {
-                        RenderTexture renderTexture = texture[i] as RenderTexture;
-                        if (renderTexture != null)
-                        {
-                            int width = renderTexture.width;
-                            int height = renderTexture.height;
-                            texture2D = new Texture2D(width, height, TextureFormat.RGB24, false);
-                            RenderTexture.active = renderTexture;
-                            texture2D.ReadPixels(new UnityEngine.Rect(0, 0, width, height), 0, 0);
-                            texture2D.Apply();
-                            byte[] bytes = texture2D.EncodeToPNG();
-
-                            string dir = Path.FindDirectory($"Assets/Map/{map.WorkContent}");
-                            if (dir == null)
-                            {
-                                dir = $"{Path.ContentRootPath}/Assets/Map/{map.WorkContent}";
-                            }
-
-                            string fileName = $"{dir}/BaseTex/BaseMap{i}.png";
-                            Sango.Directory.Create(fileName, false);
-                            FileStream fileStream = new FileStream(fileName, FileMode.Create, FileAccess.Write);
-                            fileStream.Write(bytes, 0, bytes.Length);
-                            fileStream.Dispose();
-                            fileStream.Close();
-
-                            //writer.Write(bytes.Length);
-                            //writer.Write(width);
-                            //writer.Write(height);
-                            //writer.Write(bytes);
-                        }
-                        else
-                        {
-                            //writer.Write(0);
-                        }
-                    }
+                    Export(canvas, file);
+                    SeasonSaved(i, file);
                 }
             }
         }
+
+        internal void SeasonSaved(int season, string file)
+        {
+            Loader.AssetStore.Instance.RemoveAsset(file.Replace('\\', '/'));
+            savedPath[season] = file;
+        }
+
+        internal static void Export(RenderTexture canvas, string file, bool bitmap = false)
+        {
+            var previous = RenderTexture.active;
+            var pixels = new Texture2D(canvas.width, canvas.height, TextureFormat.RGB24, false);
+            try
+            {
+                RenderTexture.active = canvas;
+                pixels.ReadPixels(new Rect(0, 0, canvas.width, canvas.height), 0, 0, false);
+                // EncodeToPNG 读取 CPU 缓冲，不需要 Apply 再上传一次。
+                byte[] bytes = pixels.EncodeToPNG();
+                Core.Scenario.WriteFileSafely(file, temp => System.IO.File.WriteAllBytes(temp, bytes));
+                if (bitmap)
+                {
+                    var rgb = pixels.GetRawTextureData<byte>();
+                    int width = canvas.width;
+                    Tools.TerrainBrush.WriteBitmap(System.IO.Path.ChangeExtension(file, ".bmp"), width, canvas.height, (x, y) =>
+                    {
+                        int offset = (y * width + x) * 3;
+                        return new Color32(rgb[offset], rgb[offset + 1], rgb[offset + 2], 255);
+                    });
+                }
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                if (Application.isPlaying) UnityEngine.Object.Destroy(pixels);
+                else UnityEngine.Object.DestroyImmediate(pixels);
+            }
+        }
+
         /// <summary>
         /// 是否加载 BaseMap{i}_full.png（实际尺寸）。
         ///
@@ -126,14 +168,11 @@ namespace Sango.Render
         {
             if (versionCode > 5)
             {
-                for (int i = 0; i < 4; i++)
-                {
-                    texture[i] = LoadSeasonTexture(i);
-                    if (i == curSeason)
-                    {
-                        UpdateRender();
-                    }
-                }
+                // While editing, load a season's image the first time it becomes visible.
+                curSeason = map.curSeason;
+                for (int i = 0; i < texture.Length; i++)
+                    texture[i] = Tools.MapEditor.IsEditOn && i != curSeason ? null : LoadSeasonTexture(i);
+                UpdateRender();
                 return;
             }
 
@@ -211,9 +250,15 @@ namespace Sango.Render
 
 
 
+        internal Texture GetSeasonTexture(int season)
+        {
+            if (!texture[season]) texture[season] = LoadSeasonTexture(season);
+            return texture[season];
+        }
+
         public override void UpdateRender()
         {
-            Shader.SetGlobalTexture("_BaseTex", texture[curSeason]);
+            Shader.SetGlobalTexture("_BaseTex", GetSeasonTexture(curSeason));
         }
 
     }

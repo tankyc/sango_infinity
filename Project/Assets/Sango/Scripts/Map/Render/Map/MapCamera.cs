@@ -127,6 +127,9 @@ namespace Sango.Render
         /// </summary>
         public float viewDistanceBase = 300f;
 
+        // Session-only cap. Zero keeps automatic culling, including on a freshly opened map.
+        internal float EditorViewLimit { get; set; }
+
         public MapCamera(MapRender map) : base(map)
         {
             viewPlane = new Plane(Vector3.up, Vector3.zero);
@@ -321,7 +324,8 @@ namespace Sango.Render
             set
             {
                 float h = map.mapData.world_height, w = map.mapData.world_width;
-                float bx = Mathf.Min(safeBoder, h * .5f), bz = Mathf.Min(safeBoder, w * .5f);
+                float border = MapEditor.IsEditOn ? 0f : safeBoder;
+                float bx = Mathf.Min(border, h * .5f), bz = Mathf.Min(border, w * .5f);
                 value.x = Mathf.Clamp(value.x, bx, h-bx);
                 value.z = Mathf.Clamp(value.z, bz, w-bz);
                 look_position = value;
@@ -427,8 +431,10 @@ namespace Sango.Render
             // 开始距离 = 裁剪面 × 0.75，切换相机距离时同步调整
             if (map.mapFog != null)
             {
-                UnityEngine.RenderSettings.fogStartDistance = farClip * 0.75f;
-                UnityEngine.RenderSettings.fogEndDistance = farClip + 5f;
+                // Preview the current season's authored distances while editing. In game the
+                // existing camera-relative fog continues to follow zoom and the far plane.
+                UnityEngine.RenderSettings.fogStartDistance = MapEditor.IsEditOn ? map.mapFog.fogStart : farClip * 0.75f;
+                UnityEngine.RenderSettings.fogEndDistance = MapEditor.IsEditOn ? map.mapFog.fogEnd : farClip + 5f;
             }
 
             // 【必须写 camera 字段，不能写 Camera.main】
@@ -495,7 +501,9 @@ namespace Sango.Render
 
             float baseDistance = viewDistanceBase > 0.01f ? viewDistanceBase : 300f;
             float factor = Mathf.Max(1f, distance / baseDistance);
-            map.showLimitLength = CalcShowLimitLength(factor * 1100f, farClip);
+            float radius = factor * 1100f;
+            if (MapEditor.IsEditOn && EditorViewLimit > 0) radius = Mathf.Min(radius, EditorViewLimit);
+            map.showLimitLength = CalcShowLimitLength(radius, farClip);
         }
 
         /// <summary>
@@ -720,20 +728,15 @@ namespace Sango.Render
         public override void Update()
         {
             if (enabled == false) return;
-            if (Sango.Tools.MapEditor.IsEditOn)
+            // The editor owns touch gestures. The game camera must never process the same
+            // contact again as a drag or rotation while a tool is painting.
+            if (MapEditor.IsEditOn && !MapEditor.TouchMode && MapEditor.Active &&
+                !MapEditor.Active.IsPointerOverUI())
             {
-
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
                 MoveCameraKeyBoard();
                 ZoomCamera();
                 RotateCamera();
                 MouseDragWorld();
-#else
-            MoveCameraKeyBoard();
-            ZoomCameraMobile();
-            RotateCameraMobile();
-            MouseDragWorldMobile();
-#endif
             }
             // 视距同步：距离变了 / 被强制置脏就重算雾效与远裁剪面。
             // 刻意放在 changed 判断之外 —— 顶视图缓动与读档定位可能只改 cur_distance、

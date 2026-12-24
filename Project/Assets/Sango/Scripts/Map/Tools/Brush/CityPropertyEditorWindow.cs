@@ -51,6 +51,7 @@ namespace Sango.Tools
         /// 当前选中的城池
         /// </summary>
         private City selectedCity;
+        internal Action<City> SelectionChanged;
 
         /// <summary>
         /// 左侧城池列表滚动位置
@@ -65,7 +66,10 @@ namespace Sango.Tools
         /// <summary>
         /// 添加库存时选择的道具下拉索引
         /// </summary>
-        private int addItemIndex = 0;
+        private ItemType selectedItem;
+        readonly List<SangoObject> choices = new List<SangoObject>();
+        string choiceField;
+        Vector2 choiceScroll;
 
         /// <summary>
         /// 添加库存时输入的数量文本
@@ -89,7 +93,7 @@ namespace Sango.Tools
             { "BelongForceId", "所属势力" },
             { "BelongCorpsId", "所属军团" },
             { "BelongCityId", "所属城池" },
-            { "BuildingType", "建筑类型" },
+            { "BuildingTypeId", "建筑类型" },
             { "durability", "当前耐久" },
             { "x", "X坐标" },
             { "y", "Y坐标" },
@@ -125,10 +129,19 @@ namespace Sango.Tools
             { "commerceLimit", "最大商业值" },
             { "agricultureLimit", "最大农业值" },
             { "durabilityLimit", "最大耐久" },
-            { "province", "所属州" },
+            { "ProvinceId", "所属州" },
             { "NeighborList", "相邻城市" },
-            { "CityLevelType", "城市等级" },
+            { "CityLevelTypeId", "城市等级" },
             { "jobCounter", "工作计数" },
+            { "bumperHarvestRemainingMonths", "丰收剩余月数" },
+            { "lastItemDiscoverTurn", "上次发现道具" },
+            { "lastRumorTurn", "上次流言回合" },
+            { "specialty", "特产编号" },
+            { "disasterBits", "灾害标记" },
+            { "nextDisasterBits", "下月灾害" },
+            { "rate", "粮价指数" },
+            { "featureIds", "建筑特色" },
+            { "barbarianTribe", "部族编号" },
         };
 
         // ==================== 字段显示顺序 ====================
@@ -139,7 +152,7 @@ namespace Sango.Tools
         private static readonly string[] FieldOrder =
         {
             "Id", "Name",
-            "BelongForceId", "BelongCorpsId", "BelongCityId", "BuildingType",
+            "BelongForceId", "BelongCorpsId", "BelongCityId", "BuildingTypeId",
             // 耐久与最大耐久紧邻显示
             "durability", "durabilityLimit", "model",
             "food", "gold", "population", nameof(City.ruralPopulation),
@@ -147,7 +160,7 @@ namespace Sango.Tools
             "security", "morale", "troops",
             "troopsLimit", "storeLimit", "goldLimit", "foodLimit",
             "baseGainGold", "baseGainFood",
-            "province", "CityLevelType",
+            "ProvinceId", "CityLevelTypeId",
         };
 
         // ==================== 数值范围表 ====================
@@ -180,7 +193,7 @@ namespace Sango.Tools
         /// </summary>
         private static readonly HashSet<string> IntIdFieldNames = new HashSet<string>
         {
-            "BelongForceId", "BelongCorpsId", "BelongCityId",
+            "BelongForceId", "BelongCorpsId", "BelongCityId", "BuildingTypeId", "ProvinceId", "CityLevelTypeId",
         };
 
         /// <summary>
@@ -196,17 +209,7 @@ namespace Sango.Tools
             "workingAppointType", "commerce", "agriculture", "commerceLimit", "agricultureLimit",
             "woundedTroops", "hasBusiness", "popularSupport", "energy", "jobCounter",
             // 相邻城市列表
-            "NeighborList",
-        };
-
-        /// <summary>
-        /// 对象引用类型到公共数据集合字段名的映射
-        /// </summary>
-        private static readonly Dictionary<Type, string> CommonDataFieldMap = new Dictionary<Type, string>
-        {
-            { typeof(BuildingType), "BuildingTypes" },
-            { typeof(CityLevelType), "CityLevelTypes" },
-            { typeof(Province), "Provinces" },
+            "NeighborList", "NeighborList_list",
         };
 
         /// <summary>
@@ -277,6 +280,10 @@ namespace Sango.Tools
                 selectedCity.Render.SetFlash(false);
             }
             selectedCity = city;
+            choices.Clear();
+            choiceField = null;
+            SelectionChanged?.Invoke(city);
+            showList = false;
             if (selectedCity != null && selectedCity.Render != null)
             {
                 selectedCity.Render.SetFlash(true);
@@ -295,8 +302,12 @@ namespace Sango.Tools
         {
             if (visible)
             {
-                windowRect = GUILayout.Window(windowId, windowRect, OnDrawWindow, windowName);
-                ConstrainWindowToScreen();
+                if (MapEditor.TouchMode)
+                {
+                    var bounds = MapEditor.GuiBounds;
+                    windowRect.size = new Vector2(Mathf.Min(540, bounds.width - 12), bounds.height - 12);
+                }
+                DrawAuxiliary(OnDrawWindow);
             }
         }
 
@@ -305,9 +316,6 @@ namespace Sango.Tools
         /// </summary>
         private void OnDrawWindow(int winId)
         {
-            // 同步int归属字段与对象引用,保证撤销/重做后引用一致
-            SyncReferenceFields();
-
             DrawTitleBar();
 
             if (scenario == null || scenario.citySet == null)
@@ -315,17 +323,35 @@ namespace Sango.Tools
                 GUILayout.Label("未加载剧本,无法编辑城池属性");
                 return;
             }
-            if (selectedCity == null)
+            if (choiceField != null)
             {
-                GUILayout.Label("请选择城池");
+                DrawChoices();
+                return;
+            }
+            if (MapEditor.TouchMode)
+            {
+                if (!showList && selectedCity != null)
+                {
+                    if (GUILayout.Button("切换城池")) showList = true;
+                    MapEditor.DrawScrollButtons(ref propertyScroll);
+                    DrawPropertyPanel();
+                }
+                else
+                {
+                    MapEditor.DrawScrollButtons(ref cityListScroll);
+                    DrawCityListPanel();
+                }
                 return;
             }
 
             GUILayout.BeginHorizontal();
             DrawCityListPanel();
-            DrawPropertyPanel();
+            if (selectedCity != null) DrawPropertyPanel();
+            else GUILayout.Label("请选择城池");
             GUILayout.EndHorizontal();
         }
+
+        bool showList;
 
         /// <summary>
         /// 绘制窗口标题栏
@@ -342,7 +368,7 @@ namespace Sango.Tools
             };
             GUILayout.Label(title, titleStyle);
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button("x", GUILayout.Width(30)))
+            if (GUILayout.Button("×", GUILayout.Width(MapEditor.TouchMode ? 44 : 30)))
             {
                 CloseWindow();
             }
@@ -357,10 +383,11 @@ namespace Sango.Tools
         /// </summary>
         private void DrawCityListPanel()
         {
-            GUILayout.BeginVertical(GUILayout.Width(CITY_LIST_WIDTH));
+            float listWidth = MapEditor.TouchMode ? windowRect.width - 28 : CITY_LIST_WIDTH;
+            GUILayout.BeginVertical(GUILayout.Width(listWidth));
             GUILayout.Label("城池列表", new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 13 });
 
-            cityListScroll = GUILayout.BeginScrollView(cityListScroll, GUILayout.Width(CITY_LIST_WIDTH), GUILayout.ExpandHeight(true));
+            cityListScroll = GUILayout.BeginScrollView(cityListScroll, GUILayout.Width(listWidth), GUILayout.ExpandHeight(true));
 
             List<City> cities = GetSortedCities();
 
@@ -369,14 +396,15 @@ namespace Sango.Tools
                 GUILayout.Label("暂无城池");
             }
 
-            foreach (City city in cities)
+            for (int row = 0; row < cities.Count; row++)
             {
+                City city = cities[row];
                 bool isSelected = city == selectedCity;
                 if (isSelected)
                 {
                     GUI.backgroundColor = new Color(0.4f, 0.75f, 1f);
                 }
-                if (GUILayout.Button($"{city.Id}.{city.Name}", GUILayout.Width(CITY_LIST_WIDTH - 20)))
+                if (GUILayout.Button($"{city.Id}.{city.Name}", GUILayout.Width(listWidth - 30)))
                 {
                     SetCity(city);
                 }
@@ -390,22 +418,17 @@ namespace Sango.Tools
         /// <summary>
         /// 获取按ID排序的城池列表
         /// </summary>
+        private readonly List<City> cityRows = new List<City>();
+
         private List<City> GetSortedCities()
         {
-            List<City> cities = new List<City>();
-            if (scenario == null || scenario.citySet == null)
-            {
-                return cities;
-            }
-            scenario.citySet.ForEach(city =>
-            {
-                if (city != null)
-                {
-                    cities.Add(city);
-                }
-            });
-            cities.Sort((a, b) => a.Id.CompareTo(b.Id));
-            return cities;
+            cityRows.Clear();
+            // The data set is indexed by ID. Slot 0 is a placeholder, Count is capacity.
+            var entries = scenario?.citySet?.objects;
+            if (entries != null)
+                for (int i = 1; i < entries.Length; i++)
+                    if (entries[i] != null) cityRows.Add(entries[i]);
+            return cityRows;
         }
 
         /// <summary>
@@ -424,7 +447,7 @@ namespace Sango.Tools
                 return cityListScroll;
             }
             // 列表项高度(按钮高度加间距),需与DrawCityListPanel保持一致
-            const float itemHeight = 25f;
+            const float itemHeight = 39f;
             float contentHeight = cities.Count * itemHeight;
             // 滚动区域可视高度估算(窗口高度减去标题栏和列表头部区域)
             float viewHeight = windowRect.height - MENU_BAR_HEIGHT - 60f;
@@ -446,7 +469,7 @@ namespace Sango.Tools
             {
                 string group = GetGroupTitle(member);
                 // 跳过不需要在窗口中编辑的字段(位置坐标、相邻城市等)
-                if (HiddenFieldNames.Contains(member.Name))
+                if (HiddenFieldNames.Contains(member.Name) || (member.Name == nameof(City.BelongCityId) && selectedCity.IsCity()))
                 {
                     continue;
                 }
@@ -470,14 +493,7 @@ namespace Sango.Tools
         /// <param name="title">分组标题</param>
         private void DrawGroupTitle(string title)
         {
-            GUILayout.Space(8);
-            GUILayout.Label(title, new GUIStyle(GUI.skin.label)
-            {
-                fontStyle = FontStyle.Bold,
-                fontSize = 13,
-                normal = { textColor = new Color(0.85f, 0.6f, 0.2f) },
-            });
-            GUILayout.Space(4);
+            MapEditor.DrawSection(title);
         }
 
         // ==================== 成员绘制 ====================
@@ -545,9 +561,9 @@ namespace Sango.Tools
             {
                 DrawDictionarySummary(value as Dictionary<int, int>);
             }
-            else if (typeof(SangoObject).IsAssignableFrom(type))
+            else if (value is int[] ids)
             {
-                DrawObjectPopup(member, value as SangoObject);
+                GUILayout.Label(string.Join("、", ids), GUILayout.Width(VALUE_WIDTH));
             }
             else
             {
@@ -573,7 +589,6 @@ namespace Sango.Tools
                 if (newValue != displayValue)
                 {
                     CreateEditCommand(member.Name, value, newValue, $"修改城市{GetDisplayName(member)}: {displayValue} -> {newValue}");
-                    SetValue(member, selectedCity, newValue);
                 }
             }
         }
@@ -625,15 +640,16 @@ namespace Sango.Tools
         /// </summary>
         private void DrawFloatField(MemberInfo member, float value)
         {
-            string text = GUILayout.TextField(value.ToString("F2"), GUILayout.Width(VALUE_WIDTH));
-            if (float.TryParse(text, out float newValue) && newValue != value)
+            string original = value.ToString("G9");
+            string text = GUILayout.TextField(original, GUILayout.Width(VALUE_WIDTH));
+            if (text != original && float.TryParse(text, out float newValue)
+                && !float.IsInfinity(newValue) && !float.IsNaN(newValue) && newValue != value)
             {
                 Vector2 range = GetFloatRange(member.Name);
                 newValue = Mathf.Clamp(newValue, range.x, range.y);
                 if (newValue != value)
                 {
                     CreateEditCommand(member.Name, value, newValue, $"修改城市{GetDisplayName(member)}: {value:F2} -> {newValue:F2}");
-                    SetValue(member, selectedCity, newValue);
                 }
             }
         }
@@ -652,7 +668,6 @@ namespace Sango.Tools
                 if (newByteValue != value)
                 {
                     CreateEditCommand(member.Name, value, newByteValue, $"修改城市{GetDisplayName(member)}: {value} -> {newByteValue}");
-                    SetValue(member, selectedCity, newByteValue);
                 }
             }
         }
@@ -666,7 +681,6 @@ namespace Sango.Tools
             if (newValue != value)
             {
                 CreateEditCommand(member.Name, value, newValue, $"修改城市{GetDisplayName(member)}: {value} -> {newValue}");
-                SetValue(member, selectedCity, newValue);
             }
         }
 
@@ -679,8 +693,7 @@ namespace Sango.Tools
             string newValue = GUILayout.TextField(safeValue, GUILayout.Width(VALUE_WIDTH));
             if (newValue != safeValue)
             {
-                CreateEditCommand(member.Name, safeValue, newValue, $"修改城市{GetDisplayName(member)}: {safeValue} -> {newValue}");
-                SetValue(member, selectedCity, newValue);
+                CreateEditCommand(member.Name, value, newValue, $"修改城市{GetDisplayName(member)}: {safeValue} -> {newValue}");
             }
         }
 
@@ -689,55 +702,100 @@ namespace Sango.Tools
         /// </summary>
         private void DrawIntIdPopup(MemberInfo member, int value)
         {
-            List<SangoObject> candidates = GetIntIdCandidates(member.Name);
-            List<string> names = new List<string> { "无" };
-            foreach (SangoObject obj in candidates)
+            SangoObject current = null;
+            if (value > 0)
             {
-                names.Add($"{obj.Id}.{obj.Name}");
-            }
-
-            int index = 0;
-            for (int i = 0; i < candidates.Count; i++)
-            {
-                if (candidates[i].Id == value)
+                switch (member.Name)
                 {
-                    index = i + 1;
-                    break;
+                    case nameof(City.BelongForceId): current = scenario.forceSet?.Get(value); break;
+                    case nameof(City.BelongCorpsId): current = scenario.corpsSet?.Get(value); break;
+                    case nameof(City.BelongCityId): current = scenario.citySet?.Get(value); break;
+                    case nameof(City.BuildingTypeId): current = scenario.CommonData?.BuildingTypes?.Get(value); break;
+                    case nameof(City.CityLevelTypeId): current = scenario.CommonData?.CityLevelTypes?.Get(value); break;
+                    case nameof(City.ProvinceId): current = scenario.CommonData?.Provinces?.Get(value); break;
                 }
             }
+            string label = current != null ? ChoiceName(current) : value > 0 ? $"缺失  {value}" : "无";
+            if (GUILayout.Button(label, GUILayout.Width(VALUE_WIDTH))) OpenChoices(member.Name);
+        }
 
-            int newIndex = EditorUtility.Popup(index, names.ToArray(), GUILayout.Width(VALUE_WIDTH));
-            if (newIndex != index)
+        static string ChoiceName(SangoObject obj) => $"{obj.Id}. {obj.Name}";
+
+        // 在属性窗内部切换选择页，使用同一安全区、缩放和滚动规则。仅打开时枚举候选。
+        void OpenChoices(string field)
+        {
+            GUI.FocusControl(null);
+            choiceScroll = Vector2.zero;
+            choiceField = field;
+            choices.Clear();
+            var common = scenario.CommonData;
+            switch (field)
             {
-                int newId = newIndex == 0 ? 0 : candidates[newIndex - 1].Id;
-                ApplyIntIdChange(member.Name, newId);
-                CreateEditCommand(member.Name, value, newId, $"修改城市{GetDisplayName(member)}: {value} -> {newId}");
+                case nameof(City.BelongForceId):
+                    scenario.forceSet?.ForEach(obj => choices.Add(obj));
+                    break;
+                case nameof(City.BelongCorpsId):
+                    scenario.corpsSet?.ForEach(obj => choices.Add(obj));
+                    break;
+                case nameof(City.BelongCityId):
+                    scenario.citySet?.ForEach(obj => { if (obj != selectedCity && obj.IsCity()) choices.Add(obj); });
+                    break;
+                case nameof(City.BuildingTypeId):
+                    common?.BuildingTypes?.ForEach(obj => { if (CompatibleType(selectedCity, obj)) choices.Add(obj); });
+                    break;
+                case nameof(City.CityLevelTypeId):
+                    common?.CityLevelTypes?.ForEach(obj => choices.Add(obj));
+                    break;
+                case nameof(City.ProvinceId):
+                    common?.Provinces?.ForEach(obj => choices.Add(obj));
+                    break;
+                case nameof(City.itemStore):
+                    common?.ItemTypes?.ForEach(obj => choices.Add(obj));
+                    break;
             }
         }
 
-        /// <summary>
-        /// 绘制对象引用字段的下拉菜单映射(建筑类型/所属州/城市等级)
-        /// </summary>
-        private void DrawObjectPopup(MemberInfo member, SangoObject value)
+        // 剧本反序列化根据 2、3 两个建筑 ID 分别创建 Gate 和 Port，编辑时不可跨类型。
+        internal static bool CompatibleType(City city, BuildingType type)
         {
-            List<SangoObject> candidates = GetObjectCandidates(GetMemberType(member));
-            List<string> names = new List<string> { "无" };
-            foreach (SangoObject obj in candidates)
-            {
-                names.Add($"{obj.Id}.{obj.Name}");
-            }
+            if (city == null || type == null) return false;
+            if (city is Port) return type.Id == 3 && type.kind == (int)BuildingKindType.Port;
+            if (city is Gate) return type.Id == 2 && type.kind == (int)BuildingKindType.Gate;
+            return type.Id != 2 && type.Id != 3 &&
+                (type.kind == (int)BuildingKindType.City || type.kind == (int)BuildingKindType.LittleCity);
+        }
 
-            int index = value == null ? 0 : System.Math.Max(0, candidates.IndexOf(value)) + 1;
-
-            int newIndex = EditorUtility.Popup(index, names.ToArray(), GUILayout.Width(VALUE_WIDTH));
-            if (newIndex != index)
+        void DrawChoices()
+        {
+            string field = choiceField;
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("返回", GUILayout.Width(80))) choiceField = null;
+            GUILayout.Label("选择" + FieldDisplayNames[field]);
+            GUILayout.EndHorizontal();
+            if (MapEditor.TouchMode) MapEditor.DrawScrollButtons(ref choiceScroll);
+            choiceScroll = GUILayout.BeginScrollView(choiceScroll, GUILayout.ExpandHeight(true));
+            if (field == nameof(City.BelongForceId) || field == nameof(City.BelongCorpsId) || field == nameof(City.ProvinceId))
+                if (GUILayout.Button("无")) Choose(field, null);
+            if (choices.Count == 0) GUILayout.Label("剧本中没有可用项目");
+            for (int i = 0; i < choices.Count; i++)
             {
-                SangoObject newValue = newIndex == 0 ? null : candidates[newIndex - 1];
-                string oldName = value != null ? value.Name : "无";
-                string newName = newValue != null ? newValue.Name : "无";
-                CreateEditCommand(member.Name, value, newValue, $"修改城市{GetDisplayName(member)}: {oldName} -> {newName}");
-                SetValue(member, selectedCity, newValue);
+                var obj = choices[i];
+                if (obj != null && GUILayout.Button(ChoiceName(obj))) Choose(field, obj);
             }
+            GUILayout.EndScrollView();
+        }
+
+        void Choose(string field, SangoObject choice)
+        {
+            choiceField = null;
+            if (field == nameof(City.itemStore))
+            {
+                selectedItem = choice as ItemType;
+                return;
+            }
+            var command = ReferenceChange(scenario, selectedCity, field, choice, out string message);
+            if (command != null) Apply(command);
+            if (message != null) MapEditor.Active?.autoSave?.ShowSaveNotification(message);
         }
 
         /// <summary>
@@ -765,70 +823,18 @@ namespace Sango.Tools
                 }
             }
 
-            GUILayout.Space(4);
+            if (GUILayout.Button(selectedItem != null ? ChoiceName(selectedItem) : "选择道具", GUILayout.Width(VALUE_WIDTH)))
+                OpenChoices(nameof(City.itemStore));
             GUILayout.BeginHorizontal();
-            List<ItemType> itemTypes = GetStoreItemTypes();
-            if (itemTypes.Count == 0)
-            {
-                GUILayout.Label("无可用道具", GUILayout.Width(VALUE_WIDTH));
-            }
-            else
-            {
-                // 修正失效的下拉索引
-                if (addItemIndex >= itemTypes.Count)
-                {
-                    addItemIndex = 0;
-                }
-                List<string> names = new List<string>();
-                foreach (ItemType itemType in itemTypes)
-                {
-                    names.Add($"{itemType.Id}.{itemType.Name}");
-                }
-                addItemIndex = EditorUtility.Popup(addItemIndex, names.ToArray(), GUILayout.Width(110));
-                addItemCountText = GUILayout.TextField(addItemCountText, GUILayout.Width(45));
-                if (GUILayout.Button("添加", GUILayout.Width(45)))
-                {
-                    if (int.TryParse(addItemCountText, out int number) && number > 0)
-                    {
-                        AddItemToStore(itemTypes[addItemIndex], number);
-                    }
-                }
-            }
+            addItemCountText = GUILayout.TextField(addItemCountText, GUILayout.Width(90));
+            if (GUILayout.Button("添加", GUILayout.Width(70)) &&
+                int.TryParse(addItemCountText, out int count) && count > 0)
+                AddItemToStore(selectedItem, count);
             GUILayout.EndHorizontal();
             GUILayout.EndVertical();
         }
 
-        /// <summary>
-        /// 获取全部道具类型列表
-        /// </summary>
-        private List<ItemType> GetStoreItemTypes()
-        {
-            List<ItemType> result = new List<ItemType>();
-            if (scenario == null || scenario.CommonData == null)
-            {
-                return result;
-            }
-            scenario.CommonData.ItemTypes.ForEach(itemType =>
-            {
-                if (itemType != null)
-                {
-                    result.Add(itemType);
-                }
-            });
-            return result;
-        }
-
-        /// <summary>
-        /// 根据道具存储ID获取道具类型
-        /// </summary>
-        private ItemType GetItemType(int storeKindId)
-        {
-            if (scenario == null || scenario.CommonData == null)
-            {
-                return null;
-            }
-            return scenario.CommonData.ItemTypes.Get(storeKindId);
-        }
+        private ItemType GetItemType(int storeKindId) => scenario?.CommonData?.ItemTypes?.Get(storeKindId);
 
         /// <summary>
         /// 向城池库存中添加道具并记录撤销命令
@@ -844,10 +850,10 @@ namespace Sango.Tools
             {
                 return;
             }
-            ItemStore oldStore = store.Copy();
-            store.Add(itemType, number);
+            if (store.TotalNumber > int.MaxValue - number) return;
             ItemStore newStore = store.Copy();
-            CreateEditCommand("itemStore", oldStore, newStore, $"为城市{selectedCity.Name}添加道具 {itemType.Name} x{number}");
+            newStore.Add(itemType, number);
+            CreateEditCommand("itemStore", store, newStore, $"为城市{selectedCity.Name}添加道具 {itemType.Name} x{number}");
         }
 
         /// <summary>
@@ -863,100 +869,94 @@ namespace Sango.Tools
             GUILayout.Label($"记录 {dict.Count} 条", GUILayout.Width(VALUE_WIDTH));
         }
 
-        // ==================== 归属字段变更逻辑 ====================
-
-        /// <summary>
-        /// 应用int型ID字段的变更,同步对象引用与城内武将归属
-        /// </summary>
-        /// <param name="fieldName">字段名</param>
-        /// <param name="newId">新的对象ID</param>
-        private void ApplyIntIdChange(string fieldName, int newId)
+        internal static IUndoableCommand ReferenceChange(Scenario scenario, City city, string field,
+            SangoObject choice, out string message)
         {
-            switch (fieldName)
+            message = null;
+            if (scenario == null || city == null) return null;
+            int id = choice?.Id ?? 0;
+            switch (field)
             {
-                case "BelongForceId":
+                case nameof(City.BelongForceId):
+                case nameof(City.BelongCorpsId):
                 {
-                    Force newForce = newId == 0 ? null : scenario.forceSet.Get(newId);
-                    selectedCity.BelongForceId = newId;
-                    selectedCity.BelongForce = newForce;
-                    // 同步城内武将的归属势力
-                    foreach (Person person in scenario.personSet)
+                    var corps = field == nameof(City.BelongCorpsId) ? choice as Corps : MapEditor.ResolveCityCorps(scenario, city, id);
+                    if (id > 0 && (corps == null || corps.BelongForce == null))
                     {
-                        if (person != null && person.BelongCity == selectedCity)
-                        {
-                            person.BelongForceId = newId;
-                            // 【修复】同步军团：势力变更后保留旧势力军团会造成"势力与军团分家"的归属不一致
-                            if (newForce == null || person.BelongCorps == null
-                                || person.BelongCorps.BelongForce != newForce)
-                                person.BelongCorps = newForce?.CapitalCorps;
-                        }
+                        message = "没有可用的军团，请先在剧本中设置军团归属";
+                        return null;
                     }
-                    break;
+                    if (city.BelongCorpsId == (corps?.Id ?? 0) && city.BelongForceId == (corps?.BelongForceId ?? 0)) return null;
+                    return new MapEditor.CityOwnerChange(scenario, city, corps);
                 }
-                case "BelongCorpsId":
+                case nameof(City.BelongCityId):
                 {
-                    Corps newCorps = newId == 0 ? null : scenario.corpsSet.Get(newId);
-                    selectedCity.BelongCorpsId = newId;
-                    selectedCity.BelongCorps = newCorps;
-                    // 同步城内武将的归属军团
-                    foreach (Person person in scenario.personSet)
+                    if (!(choice is City next) || next == city || !next.IsCity() || city.IsCity()) return null;
+                    var old = city.BelongCity;
+                    int previous = city.BelongCityId;
+                    if (old == next && previous == id) return null;
+                    return new CityBrush.Change("更改关港归属",
+                        () => MapEditor.SetParent(city, next, id),
+                        () => MapEditor.SetParent(city, old, previous));
+                }
+                case nameof(City.BuildingTypeId):
+                {
+                    if (!(choice is BuildingType next) || !CompatibleType(city, next) || city.BuildingTypeId == id) return null;
+                    int previous = city.BuildingTypeId;
+                    var old = scenario.CommonData?.BuildingTypes?.Get(previous);
+                    return new CityBrush.Change("更改建筑类型", () =>
                     {
-                        if (person != null && person.BelongCity == selectedCity)
-                        {
-                            person.BelongCorps = newCorps;
-                            person.BelongCorpsId = newId;
-                        }
-                    }
-                    break;
+                        city.BuildingType = next;
+                        (city.Render as EditorBuildingRender)?.UpdateInfo();
+                    }, () =>
+                    {
+                        city.BuildingType = old;
+                        city.BuildingTypeId = previous;
+                        (city.Render as EditorBuildingRender)?.UpdateInfo();
+                    });
                 }
-                case "BelongCityId":
+                case nameof(City.CityLevelTypeId):
                 {
-                    selectedCity.BelongCityId = newId;
-                    selectedCity.BelongCity = newId == 0 ? null : scenario.citySet.Get(newId);
-                    break;
+                    if (!(choice is CityLevelType next) || city.CityLevelTypeId == id) return null;
+                    int previous = city.CityLevelTypeId;
+                    var old = scenario.CommonData?.CityLevelTypes?.Get(previous);
+                    return new CityBrush.Change("更改城市等级", () =>
+                    {
+                        city.CityLevelType = next;
+                        (city.Render as EditorBuildingRender)?.UpdateInfo();
+                    }, () =>
+                    {
+                        city.CityLevelType = old;
+                        city.CityLevelTypeId = previous;
+                        (city.Render as EditorBuildingRender)?.UpdateInfo();
+                    });
                 }
+                case nameof(City.ProvinceId):
+                {
+                    int previous = city.ProvinceId;
+                    if (previous == id) return null;
+                    var old = city.province;
+                    return new CityBrush.Change("更改所属州",
+                        () => city.province = choice as Province,
+                        () => { city.province = old; city.ProvinceId = previous; });
+                }
+                default: return null;
             }
         }
 
-        /// <summary>
-        /// 同步int归属字段与对象引用,保证任何修改路径(含撤销重做)下引用一致
-        /// </summary>
-        private void SyncReferenceFields()
+        void Apply(IUndoableCommand command)
         {
-            if (selectedCity == null || scenario == null)
-            {
-                return;
-            }
-            if (selectedCity.BelongForceId != (selectedCity.BelongForce?.Id ?? 0))
-            {
-                selectedCity.BelongForce = selectedCity.BelongForceId > 0 ? scenario.forceSet.Get(selectedCity.BelongForceId) : null;
-            }
-            if (selectedCity.BelongCorpsId != (selectedCity.BelongCorps?.Id ?? 0))
-            {
-                selectedCity.BelongCorps = selectedCity.BelongCorpsId > 0 ? scenario.corpsSet.Get(selectedCity.BelongCorpsId) : null;
-            }
-            if (selectedCity.BelongCityId != (selectedCity.BelongCity?.Id ?? 0))
-            {
-                selectedCity.BelongCity = selectedCity.BelongCityId > 0 ? scenario.citySet.Get(selectedCity.BelongCityId) : null;
-            }
+            if (undoRedoManager != null) undoRedoManager.AddCommand(command, true);
+            else command.Execute();
         }
 
-        // ==================== 撤销重做 ====================
-
-        /// <summary>
-        /// 创建并记录一个城市属性编辑命令
-        /// </summary>
-        /// <param name="propertyName">属性名</param>
-        /// <param name="oldValue">旧值</param>
-        /// <param name="newValue">新值</param>
-        /// <param name="actionName">操作描述</param>
         private void CreateEditCommand(string propertyName, object oldValue, object newValue, string actionName)
         {
-            if (undoRedoManager != null)
-            {
-                CityEditCommand command = new CityEditCommand(selectedCity, propertyName, oldValue, newValue, actionName);
-                undoRedoManager.AddCommand(command, true);
-            }
+            var city = selectedCity;
+            var command = new CityEditCommand(city, propertyName, oldValue, newValue, actionName);
+            Apply(new CityBrush.Change(actionName,
+                () => { command.Execute(); (city.Render as EditorBuildingRender)?.UpdateInfo(); },
+                () => { command.Undo(); (city.Render as EditorBuildingRender)?.UpdateInfo(); }));
         }
 
         // ==================== 辅助方法 ====================
@@ -1080,78 +1080,6 @@ namespace Sango.Tools
         }
 
         /// <summary>
-        /// 获取int型ID字段的候选对象列表
-        /// </summary>
-        private List<SangoObject> GetIntIdCandidates(string fieldName)
-        {
-            List<SangoObject> result = new List<SangoObject>();
-            if (scenario == null)
-            {
-                return result;
-            }
-            switch (fieldName)
-            {
-                case "BelongForceId":
-                    scenario.forceSet.ForEach(force =>
-                    {
-                        if (force != null)
-                        {
-                            result.Add(force);
-                        }
-                    });
-                    break;
-                case "BelongCorpsId":
-                    scenario.corpsSet.ForEach(corps =>
-                    {
-                        if (corps != null)
-                        {
-                            result.Add(corps);
-                        }
-                    });
-                    break;
-                case "BelongCityId":
-                    scenario.citySet.ForEach(city =>
-                    {
-                        if (city != null)
-                        {
-                            result.Add(city);
-                        }
-                    });
-                    break;
-            }
-            return result;
-        }
-
-        /// <summary>
-        /// 获取对象引用类型的候选对象列表(来自公共数据集合)
-        /// </summary>
-        private List<SangoObject> GetObjectCandidates(Type type)
-        {
-            List<SangoObject> result = new List<SangoObject>();
-            if (scenario == null || scenario.CommonData == null)
-            {
-                return result;
-            }
-            if (!CommonDataFieldMap.TryGetValue(type, out string fieldName))
-            {
-                return result;
-            }
-            FieldInfo field = typeof(ScenarioCommonData).GetField(fieldName);
-            IDatabase set = field != null ? field.GetValue(scenario.CommonData) as IDatabase : null;
-            if (set != null)
-            {
-                set.ForEach(obj =>
-                {
-                    if (obj != null)
-                    {
-                        result.Add(obj);
-                    }
-                });
-            }
-            return result;
-        }
-
-        /// <summary>
         /// 获取成员类型
         /// </summary>
         private static Type GetMemberType(MemberInfo member)
@@ -1184,26 +1112,11 @@ namespace Sango.Tools
         }
 
         /// <summary>
-        /// 设置成员值
-        /// </summary>
-        private static void SetValue(MemberInfo member, object target, object value)
-        {
-            if (member is FieldInfo field)
-            {
-                field.SetValue(target, value);
-            }
-            else if (member is PropertyInfo property && property.CanWrite)
-            {
-                property.SetValue(target, value, null);
-            }
-        }
-
-        /// <summary>
         /// 关闭窗口
         /// </summary>
         private void CloseWindow()
         {
-            if (selectedCity != null && selectedCity.Render != null)
+            if (SelectionChanged == null && selectedCity != null && selectedCity.Render != null)
             {
                 selectedCity.Render.SetFlash(false);
             }

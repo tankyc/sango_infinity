@@ -36,6 +36,8 @@ namespace Sango.Core
         float beginRealtime;
         float lastProgressRealtime;
         float lastSampleRealtime;
+        double loadStart, readyMs;
+        List<AIPerfSample> initialPerf;
         bool finished;
 
         readonly List<TurnSample> samples = new List<TurnSample>();
@@ -69,6 +71,8 @@ namespace Sango.Core
             public long calls;
             public double avgMs;
             public double maxMs;
+            public double p95Ms, p99Ms;
+            public int overflow;
         }
 
         public sealed class TestReport
@@ -96,6 +100,11 @@ namespace Sango.Core
             public RoutePlanStats routePlan;
             public TempoFixtureReport tempoFixture;
             public List<AIPerfSample> perf;
+            public double loadToReadyMs;
+            public List<AIPerfSample> startupPerf;
+            public string aiMode;
+            public int orderedMoves, arrivals, combatMoves, settledExchanges, droppedExchanges;
+            public int ranked, templateWins, noTeam, shadowDifferences;
             public List<TurnSample> turns;
             public List<ScenarioTestLogEntry> errors;
         }
@@ -150,6 +159,7 @@ namespace Sango.Core
         void Begin(string dataPath)
         {
             IsRunning = true;
+            BattleLearning.StartSimulation(plan.exportFormationSelfPlay);
             finished = false;
             beginRealtime = Time.realtimeSinceStartup;
             ProgressText = "准备加载测试数据...";
@@ -174,6 +184,7 @@ namespace Sango.Core
                     Finish(false, "找不到 Player 系统（GameSystemManager 未初始化）");
                     yield break;
                 }
+                loadStart = Time.realtimeSinceStartupAsDouble;
                 player.LoadFromPath(dataPath);
             }
             catch (Exception e)
@@ -218,6 +229,8 @@ namespace Sango.Core
             StratagemSelector.ResetStats();
             TroopRoutePlanService.ResetStats();
             TroopAIProfiler.ResetStats();
+            readyMs = (Time.realtimeSinceStartupAsDouble - loadStart) * 1000.0;
+            initialPerf = BuildPerfSamples();
             AIDiagnostics.ResetLifetime();
             if (plan.tempoFixtures)
                 ScenarioTestTempoFixtures.Ensure(scenario);
@@ -356,6 +369,7 @@ namespace Sango.Core
 
         static List<AIPerfSample> BuildPerfSamples()
         {
+            AIDiagnostics.FlushActiveFrame();
             List<AIPerfSample> list = new List<AIPerfSample>((int)AIDiagPhase.Count);
             for (int i = 0; i < (int)AIDiagPhase.Count; i++)
             {
@@ -367,6 +381,9 @@ namespace Sango.Core
                 sample.calls = AIDiagnostics.GetLifetimeCallCount(phase);
                 sample.avgMs = AIDiagnostics.GetLifetimeAverageMs(phase);
                 sample.maxMs = AIDiagnostics.GetLifetimeMaxMs(phase);
+                sample.p95Ms = AIDiagnostics.Percentile(phase, 95);
+                sample.p99Ms = AIDiagnostics.Percentile(phase, 99);
+                sample.overflow = AIDiagnostics.Overflow(phase);
                 list.Add(sample);
             }
             return list;
@@ -506,6 +523,18 @@ namespace Sango.Core
                     }
                     : null,
                 perf = BuildPerfSamples(),
+                loadToReadyMs = readyMs,
+                startupPerf = initialPerf,
+                aiMode = AIConfig.Instance.aiPlanningMode,
+                ranked = TeamPlanner.decisions,
+                templateWins = TeamPlanner.templatePicks,
+                noTeam = TeamPlanner.rejected,
+                shadowDifferences = TeamPlanner.shadowDifferences,
+                orderedMoves = Scenario.Cur?.aiPlanning?.ordered ?? 0,
+                arrivals = Scenario.Cur?.aiPlanning?.arrived ?? 0,
+                combatMoves = Scenario.Cur?.aiPlanning?.fielded ?? 0,
+                settledExchanges = Scenario.Cur?.aiPlanning?.settled ?? 0,
+                droppedExchanges = Scenario.Cur?.aiPlanning?.dropped ?? 0,
                 turns = samples,
                 errors = new List<ScenarioTestLogEntry>(ScenarioTestMode.GetErrors()),
             };
@@ -553,6 +582,7 @@ namespace Sango.Core
 
         void WriteReport(TestReport report)
         {
+            var selfPlay=BattleLearning.FinishSimulation();
             try
             {
                 string path = string.IsNullOrEmpty(plan.reportPath)
@@ -563,6 +593,9 @@ namespace Sango.Core
                     System.IO.Directory.CreateDirectory(dir);
                 System.IO.File.WriteAllText(path, JsonConvert.SerializeObject(report, Formatting.Indented),
                     new UTF8Encoding(false));
+                if(report.passed && selfPlay!=null && selfPlay.rows.Count>0)
+                    System.IO.File.WriteAllText(path+".selfplay.json", JsonConvert.SerializeObject(selfPlay),
+                        new UTF8Encoding(false));
                 Sango.Log.Warning("[剧本测试] 报告已写入：" + path);
             }
             catch (Exception e)

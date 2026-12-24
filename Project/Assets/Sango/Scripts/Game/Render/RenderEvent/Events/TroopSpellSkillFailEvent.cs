@@ -52,6 +52,7 @@ namespace Sango.Render
 
         public override void Exit(Scenario scenario)
         {
+            replaceSkill?.EndPerformance();
             playback?.Finish();
             playback = null;
             if (IsVisible())

@@ -15,6 +15,7 @@ namespace Sango.UI
         bool live, reloaded, titleButton;
         string windowName, windowLabel;
         RectTransform modal, center, left, right;
+        Transform content;
         Text status, fileTitle, problem;
         Button undo, redo, copySelection, deleteSelection;
         Text previewCaption, saveCaption;
@@ -53,14 +54,22 @@ namespace Sango.UI
         {
             font = Resources.Load<Font>("siyuancn") ?? Resources.Load<Font>("kaiti");
             Tint(Fill(transform, "Background"), Ink, true);
-            var bar = Tint(Fill(transform, "Header"), Header);
+            content = transform;
+            if (Application.isMobilePlatform)
+            {
+                var frame = Fill(transform, "SafeFrame");
+                EditorMobileLayout.Install(frame, new Vector2(1600, 900));
+                content = frame;
+            }
+            var bar = Tint(Fill(content, "Header"), Header);
             bar.anchorMin = Vector2.up;
             bar.offsetMin = new Vector2(0, -68);
             Tint(At(bar, "Seal", 20, 20, 5, 28), Gold);
             Label(bar, "界面工坊", 38, 0, 130, 68, 25, Gold);
-            fileTitle = Label(bar, "", 184, 0, 450, 68, 18);
+            fileTitle = Label(bar, "", 184, 0, 346, 68, 18);
             var buttons = At(bar, "Actions", -800, 14, 800, 40);
             buttons.anchorMin = buttons.anchorMax = Vector2.one;
+            Btn(buttons, "Lua 脚本", -252, 0, 110, 40, EditScript, Deep, Jade);
             Btn(buttons, "原版窗口", -130, 0, 116, 40, () => ConfirmDiscard(BrowseOriginals), Deep, Jade);
             Btn(buttons, "新建", 0, 0, 82, 40, () => ConfirmDiscard(New));
             Btn(buttons, "打开", 90, 0, 82, 40, () => ConfirmDiscard(Open));
@@ -70,14 +79,14 @@ namespace Sango.UI
             saveCaption = Btn(buttons, "保存为模组", 512, 0, 144, 40, Save, Jade, Ink).GetComponentInChildren<Text>();
             Btn(buttons, "退出", 680, 0, 100, 40, () => ConfirmDiscard(Exit));
 
-            left = Tint(Fill(transform, "Library", 0, 70, 0, 38), Slate);
+            left = Tint(Fill(content, "Library", 0, 70, 0, 38), Slate);
             left.anchorMax = Vector2.up;
             left.offsetMax = new Vector2(310, -70);
-            right = Tint(Fill(transform, "Inspector", 0, 70, 0, 38), Slate);
+            right = Tint(Fill(content, "Inspector", 0, 70, 0, 38), Slate);
             right.anchorMin = Vector2.right;
             right.offsetMin = new Vector2(-348, 38);
-            center = Fill(transform, "Canvas", 312, 70, 350, 38);
-            var foot = Tint(Fill(transform, "Status"), Header);
+            center = Fill(content, "Canvas", 312, 70, 350, 38);
+            var foot = Tint(Fill(content, "Status"), Header);
             foot.anchorMax = Vector2.right;
             foot.offsetMax = new Vector2(0, 36);
             status = Write(Fill(foot, "Message", 18, 0, 18, 0), "", 16, Muted);
@@ -120,7 +129,8 @@ namespace Sango.UI
             Dismiss();
             Fit();
             Select(doc.Count > 1 ? 1 : 0);
-            Status("点击或拖入元件    /    Ctrl 多选    /    拖角缩放    /    滚轮缩放画布    /    中键平移    /    Ctrl + S 保存");
+            Status(Application.isMobilePlatform ? "点按或拖入元件    /    拖动四角调整大小    /    双指缩放和平移    /    从层级开启多选" :
+                "点击或拖入元件    /    Ctrl 多选    /    拖角缩放    /    滚轮缩放画布    /    中键平移    /    Ctrl + S 保存");
         }
 
         void New()
@@ -140,7 +150,7 @@ namespace Sango.UI
         RectTransform Dialog(string title, float w, float h)
         {
             Dismiss();
-            modal = Tint(Fill(transform, "Modal"), new Color(0, .02f, .04f, .75f), true);
+            modal = Tint(Fill(content, "Modal"), new Color(0, .02f, .04f, .75f), true);
             var box = Tint(Mid(modal, "Dialog", w, h), Slate, true);
             Tint(At(box, "Top", 0, 0, w, 3), Jade);
             Label(box, title, 26, 12, w - 148, 52, 23, Gold);

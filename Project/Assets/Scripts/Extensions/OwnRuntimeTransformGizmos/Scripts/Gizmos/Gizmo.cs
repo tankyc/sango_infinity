@@ -445,15 +445,26 @@ namespace RTEditor
             MaterialPool.Instance.GizmoLine.SetInt("_StencilRefValue", _doNotUseStencil);
         }
 
+        private bool _pressedOverHost;
+
         /// <summary>
         /// Performs any necesary updates for the current frame.
         /// </summary>
         protected virtual void Update()
         {
             // Throw any necessary mouse button input events
-            if (InputDevice.Instance.WasPressedInCurrentFrame(0)) OnInputDeviceFirstButtonDown();
-            if (InputDevice.Instance.WasReleasedInCurrentFrame(0)) OnInputDeviceFirstButtonUp();
-            if (InputDevice.Instance.WasMoved()) OnInputDeviceMoved();
+            bool blocked = EditorObjectSelection.Instance.HostBlocksInput;
+            if (InputDevice.Instance.WasPressedInCurrentFrame(0))
+            {
+                _pressedOverHost = blocked;
+                if (!blocked) OnInputDeviceFirstButtonDown();
+            }
+            if (InputDevice.Instance.WasReleasedInCurrentFrame(0))
+            {
+                if (!_pressedOverHost) OnInputDeviceFirstButtonUp();
+                _pressedOverHost = false;
+            }
+            if (!blocked && !_pressedOverHost && InputDevice.Instance.WasMoved()) OnInputDeviceMoved();
 
             // We always need to make sure that the gizmo scale is set up properly. This is necessary especially when
             // the '_preserveGizmoScreenSize' variable is set to true because then we need to make sure that the gizmo

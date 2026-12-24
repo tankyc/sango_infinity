@@ -317,8 +317,14 @@ namespace RTEditor
         /// <summary>
         /// Performs any necessary initializations.
         /// </summary>
-        private void Start()
+        private void Start() => EnsureInitialized();
+
+        // A host can enable the component and select an object in the same frame, before Start.
+        bool initialized;
+        public void EnsureInitialized()
         {
+            if (initialized) return;
+            initialized = true;
             // Make sure all properties are valid
             ValidatePropertiesForRuntime();
 
@@ -338,6 +344,7 @@ namespace RTEditor
 
         private void Update()
         {
+            if (EditorObjectSelection.Instance.HostBlocksInput) return;
             if (_activateTranslationGizmoShortcut.IsActiveInCurrentFrame()) ChangeActiveGizmo(GizmoType.Translation);
             else
             if (_activateRotationGizmoShortcut.IsActiveInCurrentFrame()) ChangeActiveGizmo(GizmoType.Rotation);
@@ -510,6 +517,13 @@ namespace RTEditor
             else if (gizmoType == GizmoType.Rotation) return _rotationGizmo;
             else if (gizmoType == GizmoType.Scale) return _scaleGizmo;
             return _volumeScaleGizmo;
+        }
+
+        public void RefreshSelectionPose()
+        {
+            if (!_activeGizmo || !isActiveAndEnabled || EditorObjectSelection.Instance.NumberOfSelectedObjects == 0) return;
+            EstablishActiveGizmoPosition();
+            UpdateActiveGizmoRotation();
         }
 
         /// <summary>

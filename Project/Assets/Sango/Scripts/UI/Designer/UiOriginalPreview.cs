@@ -219,6 +219,9 @@ namespace Sango.UI
                     fit.verticalFit = size.verticalFit;
                     fit.enabled = size.enabled;
                     break;
+                case UIFullScreenFit full:
+                    if (full.enabled) go.AddComponent<UIFullScreenFit>().Configure(full.FitMode, full.ReferenceSize);
+                    break;
                 case AspectRatioFitter ratio:
                     var aspect = go.AddComponent<AspectRatioFitter>();
                     aspect.aspectMode = ratio.aspectMode;

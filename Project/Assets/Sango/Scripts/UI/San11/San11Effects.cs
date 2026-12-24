@@ -46,15 +46,8 @@ namespace Sango.Core.San11
                 stop.ThrowIfCancellationRequested();
                 Data m = archive.Read(125 + id, "KSEF0131");
                 if (duel) Entries.Add(id, (m.Length,m.EntryTag()));
-                Data.Check(m.Int(8) == m.Length && m.Int(12) == 1 && m.Int(16) == 20 &&
-                    m.Int(100) == 1 && m.Int(104) == 1 && m.Int(188) == m.Length - 188, "KSEF container");
-                var layers = new List<Layer>();
+                var layers = Decode(m);
                 Definitions.Add(id, layers);
-                int n = m.Int(204);
-                int table = 188 + m.Int(220);
-                m.Range(table,4,n);
-                Data.Check(n <= 4, "KSEF roots");
-                for (int j = 0; j < n; j++) SystemAt(m,188 + m.Int(table + j*4),0,layers);
                 foreach (var layer in layers)
                 {
                     if (Textures.ContainsKey(layer.Image)) continue;
@@ -62,6 +55,18 @@ namespace Sango.Core.San11
                     Textures.Add(layer.Image,(pixels,w,h));
                 }
             }
+        }
+
+        internal static List<Layer> Decode(Data m)
+        {
+            Data.Check(m.Int(8) == m.Length && m.Int(12) == 1 && m.Int(16) == 20 &&
+                m.Int(100) == 1 && m.Int(104) == 1 && m.Int(188) == m.Length - 188, "KSEF container");
+            var layers = new List<Layer>();
+            int n = m.Int(204), table = checked(188 + m.Int(220));
+            m.Range(table,4,n);
+            Data.Check(n > 0 && n <= 4, "KSEF roots");
+            for (int j = 0; j < n; j++) SystemAt(m,checked(188 + m.Int(table + j*4)),0,layers);
+            return layers;
         }
 
         // 795980 shape dispatch. Sample once on the worker so the simulation
@@ -75,6 +80,9 @@ namespace Sango.Core.San11
             float Unit() => (float)random.NextDouble();
             float Read(int i) => m.Float(p+80+4*i);
             float radius=Read(0);
+            // 469D90 samples the local XZ rectangle before applying the shape matrix.
+            if (kind==5) return matrix.MultiplyPoint3x4(new Vector3(
+                (Unit()-.5f)*radius,0,(Unit()-.5f)*Read(1)));
             // 469380 box and 469F90 conical surface (map effects 42 and 67).
             if (kind==1) return matrix.MultiplyPoint3x4(new Vector3(
                 (Unit()-.5f)*radius,(Unit()-.5f)*Read(1),(Unit()-.5f)*Read(2)));
@@ -177,7 +185,8 @@ namespace Sango.Core.San11
                 bool strip = m.U16(child+4)==6;
                 int table = checked(child+m.Int(child+(strip ? 316 : 272)));
                 int n = m.Int(table+12);
-                Data.Check(n>0 && n<=64 && (uint)m.Int(table)<=2 && m.Float(table+8)>=0, "KSEF UV");
+                // 173 also uses mode 3. Keep the authored UVs, preview its initial frame.
+                Data.Check(n>0 && n<=64 && (uint)m.Int(table)<=3 && m.Float(table+8)>=0, "KSEF UV");
                 var frames = new Vector4[n];
                 for (int j=0;j<n;j++)
                 {
@@ -222,6 +231,7 @@ namespace Sango.Core.San11
         static readonly int Frame = Shader.PropertyToID("_Frame");
         readonly List<San11Trail> trails = new List<San11Trail>();
         readonly San11DuelEffects samples;
+        readonly EffectOverrides edits = new();
 
         public San11Bursts(San11Effects bank, Material material)
         {
@@ -297,6 +307,13 @@ namespace Sango.Core.San11
                 ref Burst b = ref active[i];
                 if (b.Id == 0) continue;
                 float age = b.Age;
+                var edit = edits.Get(b.Id);
+                if (edit != null)
+                {
+                    if (age >= edit.Design.Duration) b.Id = 0;
+                    else edit.Draw(age,b.Position,b.Rotation,billboard,1,cmd,vp,material);
+                    continue;
+                }
                 if (samples != null && samples.Append(b.Id,age,b.Position,b.Rotation,billboard,out bool finished))
                 {
                     if (finished) b.Id = 0;
@@ -346,6 +363,7 @@ namespace Sango.Core.San11
         public void Dispose()
         {
             samples?.Dispose();
+            edits.Dispose();
             foreach (var tex in textures.Values) San11Renderer.Free(tex);
             San11Renderer.Free(quad);
             foreach (var trail in trails) San11Renderer.Free(trail.Mesh);

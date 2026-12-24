@@ -74,7 +74,9 @@ static SangoFilePickerDelegate* gActiveFilePickerDelegate = nil;
 
 @end
 
-extern "C" void SangoPickZipFile(const char* callbackGoName) {
+enum class SangoDocumentKind { Zip, Json, Log };
+
+static void SangoPickDocument(const char* callbackGoName, SangoDocumentKind kind) {
     NSString* goName = callbackGoName ? [NSString stringWithUTF8String:callbackGoName] : @"";
     if (goName.length == 0) {
         return;
@@ -96,15 +98,30 @@ extern "C" void SangoPickZipFile(const char* callbackGoName) {
         UIDocumentPickerViewController* picker = nil;
 #if __has_include(<UniformTypeIdentifiers/UniformTypeIdentifiers.h>)
         if (@available(iOS 14.0, *)) {
-            picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeZIP] asCopy:NO];
+            UTType* type = kind == SangoDocumentKind::Log ? UTTypePlainText :
+                kind == SangoDocumentKind::Json ? UTTypeJSON : UTTypeZIP;
+            picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[type] asCopy:NO];
         }
 #endif
         if (!picker) {
-            NSArray<NSString*>* types = @[@"public.zip-archive", @"com.pkware.zip-archive"];
+            NSArray<NSString*>* types = kind == SangoDocumentKind::Log ? @[@"public.plain-text"] :
+                kind == SangoDocumentKind::Json ? @[@"public.json"] : @[@"public.zip-archive", @"com.pkware.zip-archive"];
             picker = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:types inMode:UIDocumentPickerModeOpen];
         }
         picker.delegate = delegate;
         picker.allowsMultipleSelection = NO;
         [rootVC presentViewController:picker animated:YES completion:nil];
     });
+}
+
+extern "C" void SangoPickZipFile(const char* callbackGoName) {
+    SangoPickDocument(callbackGoName, SangoDocumentKind::Zip);
+}
+
+extern "C" void SangoPickJsonFile(const char* callbackGoName) {
+    SangoPickDocument(callbackGoName, SangoDocumentKind::Json);
+}
+
+extern "C" void SangoPickLogFile(const char* callbackGoName) {
+    SangoPickDocument(callbackGoName, SangoDocumentKind::Log);
 }

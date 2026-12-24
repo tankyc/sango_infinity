@@ -622,7 +622,7 @@ namespace Sango.Core
 
         /// <summary>
         /// 可监听改写研究特定技巧的花费和时间
-        /// 城市, 执行者, 科技, 技巧点花费, 资金花费, 时间
+        /// 城市, 执行者, 科技, 资金花费, 技巧点花费, 时间（与 Technique.GetCost 一致）
         /// </summary>
         public static EventDelegate<City, Person[], Technique, OverrideData<int>, OverrideData<int>, OverrideData<int>> OnCityResearchCost;
 

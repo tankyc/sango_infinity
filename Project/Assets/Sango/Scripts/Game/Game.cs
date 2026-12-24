@@ -23,6 +23,7 @@ namespace Sango.Core
     public class Game : App
     {
         private static Game _instance;
+        public GameLua Lua { get; } = new GameLua();
 
         public new static Game Instance
         {
@@ -68,6 +69,10 @@ namespace Sango.Core
             inited = false;
             CanvasScalerFactor = CanvasScaler.referenceResolution.y / 1080f;
             base.Init(start, targetPlatform);
+#if UNITY_EDITOR || UNITY_STANDALONE || UNITY_ANDROID || UNITY_IOS
+            try { Lua.Init(); }
+            catch (System.Exception e) { Debug.LogException(e); }
+#endif
             Window.Instance.Init(1024, 720);
             ActionBase.Init();
             Condition.Init();
@@ -107,7 +112,11 @@ namespace Sango.Core
             Sango.Core.Scenario.FlushPendingSaves();
 
             try { GameEvent.OnGameShutdown?.Invoke(); }
-            finally { Sango.Manager.AudioManager.Instance.Shutdown(); }
+            finally
+            {
+                try { Lua.Dispose(); }
+                finally { Sango.Manager.AudioManager.Instance.Shutdown(); }
+            }
         }
 
         /// <summary>
@@ -218,6 +227,7 @@ namespace Sango.Core
             float deltaTime = Time.deltaTime;
             AssetStore.Instance.CheckExpired();
             PoolManager.Instance.CheckExpired(deltaTime);
+            Lua.Tick();
 
             if (!inited) return;
 

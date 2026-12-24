@@ -58,6 +58,8 @@ namespace Sango.UI
         void Begin(List<ShortScenario> source, int type, ScenarioEdit edit)
         {
             ResetSession();
+            if (Application.isMobilePlatform && sureButton && sureButton.TryGetComponent<Button>(out var confirm))
+                EditorMobileLayout.Expand(confirm.targetGraphic, 3, 6);
             CreatePool ??= new CreatePool<UIScenarioItem>(uIScenarioItem);
             if (infoText) defaultHint ??= infoText.text;
             all_scenario_list = source;

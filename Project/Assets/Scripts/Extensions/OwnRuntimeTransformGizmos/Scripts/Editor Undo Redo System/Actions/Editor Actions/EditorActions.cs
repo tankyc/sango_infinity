@@ -12,6 +12,7 @@ namespace RTEditor
         /// After the action is executed, this will hold all objects which were deeted.
         /// </summary>
         private List<GameObject> _deletedObjects;
+        private bool _ownsDeletedObjects;
         /// <summary>
         /// The selection snapshot before the objects were deleted. Allows us to undo.
         /// </summary>
@@ -27,7 +28,7 @@ namespace RTEditor
         public void Execute()
         {
             // Only delete if we didn't delete already and if we are allowed to delete
-            if (_postDeleteSnapshot == null)
+            if (_postDeleteSnapshot == null && EditorObjectSelection.Instance.NumberOfSelectedObjects != 0)
             {
                 // Take a pre delete selection snapshot which will allow us to undo
                 _preDeleteSnapshot = new ObjectSelectionSnapshot();
@@ -45,12 +46,11 @@ namespace RTEditor
                     selectedObject.SetActive(false);
                 }
 
-                // Take a post delete snapshot to allow us to redo
+                // Capture the empty selection, not the objects which are now hidden.
+                EditorObjectSelection.Instance.OnDeleted();
+                _ownsDeletedObjects = true;
                 _postDeleteSnapshot = new ObjectSelectionSnapshot();
                 _postDeleteSnapshot.TakeSnapshot();
-
-                // Inform the selection module that the objects were deleted
-                EditorObjectSelection.Instance.OnDeleted();
 
                 // Record th action with the Undo/Redo system
                 EditorUndoRedoSystem.Instance.RegisterAction(this);
@@ -72,6 +72,7 @@ namespace RTEditor
                 }
 
                 // Inform the selection about the Undo event
+                _ownsDeletedObjects = false;
                 EditorObjectSelection.Instance.UndoRedoSelection(_preDeleteSnapshot, UndoRedoActionType.Undo);
             }
         }
@@ -91,6 +92,7 @@ namespace RTEditor
                 }
 
                 // Inform the selection about the Redo event
+                _ownsDeletedObjects = true;
                 EditorObjectSelection.Instance.UndoRedoSelection(_postDeleteSnapshot, UndoRedoActionType.Redo);
             }
         }
@@ -100,22 +102,13 @@ namespace RTEditor
         /// </summary>
         public void OnRemovedFromUndoRedoStack()
         {
-            // When the action is popped of the stack, we need to make sure that if the
-            // objects are in their delete state (they might not be if the action was
-            // undone), we actually delete them from the scene. Otherwise, they would 
-            // just be left behind.
-            if (_deletedObjects != null && _deletedObjects.Count != 0)
-            {
-                // We can check if the objects are in the deleted state, if the first
-                // (or any) element inside the array is inactive.
-                if (!_deletedObjects[0].activeInHierarchy)
-                {
-                    // Delete the objects
-                    foreach (var gameObject in _deletedObjects) GameObject.Destroy(gameObject);
-                    _deletedObjects.Clear();
-                    _deletedObjects = null;
-                }
-            }
+            // A new delete after Undo may already own the same inactive object.
+            // Discarding the old redo branch must leave the new action usable.
+            if (_ownsDeletedObjects && _deletedObjects != null)
+                foreach (var obj in _deletedObjects)
+                    if (obj && !obj.activeSelf) GameObject.Destroy(obj);
+            _deletedObjects = null;
+            _ownsDeletedObjects = false;
         }
     }
 
@@ -125,6 +118,7 @@ namespace RTEditor
         private List<GameObject> _sourceParents = new List<GameObject>();
         private List<GameObject> _duplicateObjectParents = new List<GameObject>();
         private ObjectSelectionSnapshot _preDuplicateSelectionSnapshot;
+        private IUndoableAndRedoableAction _documentCopies;
         #endregion
 
         #region Constructors
@@ -142,7 +136,16 @@ namespace RTEditor
         {
             if(_sourceParents.Count != 0)
             {
-                foreach(var parent in _sourceParents)
+                var selection = EditorObjectSelection.Instance;
+                if (selection.DuplicateOverride != null)
+                {
+                    _preDuplicateSelectionSnapshot = new ObjectSelectionSnapshot();
+                    _preDuplicateSelectionSnapshot.TakeSnapshot();
+                    _documentCopies = selection.DuplicateOverride(_sourceParents, _duplicateObjectParents);
+                    if (_documentCopies == null) return;
+                    SelectCopies();
+                }
+                else foreach(var parent in _sourceParents)
                 {
                     Transform parentTransform = parent.transform;
                     GameObject clone = parent.CloneAbsTRS(parentTransform.position, parentTransform.rotation, parentTransform.lossyScale, parentTransform.parent);
@@ -154,8 +157,22 @@ namespace RTEditor
             }
         }
 
+        private void SelectCopies()
+        {
+            var selection = EditorObjectSelection.Instance;
+            if (!selection.isActiveAndEnabled) return;
+            selection.ClearSelection(false);
+            selection.SetSelectedObjects(_duplicateObjectParents, false);
+        }
+
         public void Undo()
         {
+            if (_documentCopies != null)
+            {
+                _documentCopies.Undo();
+                EditorObjectSelection.Instance.UndoRedoSelection(_preDuplicateSelectionSnapshot, UndoRedoActionType.Undo);
+                return;
+            }
             if(_duplicateObjectParents.Count != 0)
             {
                 foreach(var parent in _duplicateObjectParents)
@@ -168,6 +185,12 @@ namespace RTEditor
 
         public void Redo()
         {
+            if (_documentCopies != null)
+            {
+                _documentCopies.Redo();
+                SelectCopies();
+                return;
+            }
             if (_sourceParents.Count != 0)
             {
                 _duplicateObjectParents.Clear();
@@ -182,6 +205,10 @@ namespace RTEditor
 
         public void OnRemovedFromUndoRedoStack()
         {
+            _documentCopies?.OnRemovedFromUndoRedoStack();
+            _documentCopies = null;
+            _duplicateObjectParents.Clear();
+            _sourceParents.Clear();
         }
         #endregion
     }

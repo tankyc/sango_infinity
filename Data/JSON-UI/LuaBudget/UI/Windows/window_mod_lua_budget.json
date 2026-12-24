@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "mode": "create",
+  "nodes": [
+    { "name": "window_mod_lua_budget", "kind": "image", "order": 341, "min": [0,0], "max": [1,1], "size": [0,0], "color": "#0D1724BD", "raycast": true },
+    { "name": "Panel", "parent": 0, "kind": "ui.window", "size": [760,470], "text": "军需筹划" },
+    { "name": "Total", "parent": 1, "kind": "ui.label", "pos": [0,95], "size": [640,58], "fontSize": 32, "alignment": 4, "text": "每辆粮车可运 200 石" },
+    { "name": "Less", "parent": 1, "kind": "ui.button", "pos": [-244,15], "size": [110,48], "text": "减少", "click": "lua:adjust" },
+    { "name": "Carts", "parent": 1, "kind": "ui.slider", "pos": [0,15], "size": [334,34], "change": "lua:slide" },
+    { "name": "More", "parent": 1, "kind": "ui.button", "pos": [244,15], "size": [110,48], "text": "增加", "click": "lua:adjust" },
+    { "name": "Hint", "parent": 1, "kind": "ui.label", "pos": [0,-59], "size": [620,40], "alignment": 4, "text": "拖动滑条试算运量，最多 20 辆。不会扣除游戏资源。" },
+    { "name": "Reset", "parent": 1, "kind": "ui.button", "pos": [-96,-142], "size": [158,50], "text": "重置", "click": "lua:reset" },
+    { "name": "Back", "parent": 1, "kind": "ui.confirm", "pos": [96,-142], "size": [158,50], "text": "返回", "click": "close" }
+  ]
+}

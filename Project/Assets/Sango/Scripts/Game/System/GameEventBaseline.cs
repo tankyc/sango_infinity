@@ -56,6 +56,8 @@ namespace Sango.Core
         /// <summary>强制重拍基线。调试用：确认"当前状态是干净的"之后再调用才有意义。</summary>
         public static void Capture()
         {
+            // 模组可随时热重载。基线只保存固定订阅，动态订阅由模组生命周期管理。
+            using var pause = ModGameSignal.Pause();
             List<Entry> list = new List<Entry>();
             int handlerCount = 0;
 
@@ -100,6 +102,7 @@ namespace Sango.Core
             if (baseline == null)
                 return -1;
 
+            using var pause = ModGameSignal.Pause();
             List<Delegate> removedHandlers = new List<Delegate>();
             List<Delegate> restoredHandlers = new List<Delegate>();
             StringBuilder detail = new StringBuilder();

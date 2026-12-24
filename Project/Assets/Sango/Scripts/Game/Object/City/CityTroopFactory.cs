@@ -260,7 +260,10 @@ namespace Sango.Core
             troop.ForEachPerson(person => members.Add(person));
 
             // 编成/解散调用方：部队已按目标城编制，直接收回
+            var receipt = troop.formationReceipt;
+            troop.formationReceipt = null;
             troop.EnterCity(city);
+            receipt?.Refund(city);
 
             foreach (Person person in members)
             {

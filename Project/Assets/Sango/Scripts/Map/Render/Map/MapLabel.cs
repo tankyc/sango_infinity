@@ -262,8 +262,11 @@ namespace Sango.Render
         /// <summary>
         /// 销毁对象
         /// </summary>
+        void OnDestroy() => DestroyLabelResource();
+
         public void Destroy()
         {
+            if (!this) return;
             // 销毁标注资源
             DestroyLabelResource();
 

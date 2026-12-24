@@ -39,6 +39,8 @@ namespace Sango.Render
         readonly float scale;
         // The render queue plays one event at a time. Both batches are flushed within Sample.
         static TroopBatch alpha, add;
+        readonly EffectOverrides edits = new();
+        Camera drawCamera;
 
         internal TroopCast(San11MapUnit unit,San11TroopLibrary.Move spec,Vector3 end,bool critical,bool assisted,bool hit82=false)
         {
@@ -106,6 +108,7 @@ namespace Sango.Render
 
         internal void Finish()
         {
+            edits.Dispose();
             San11Sound.Stop(AttackSound(move.action, assist), ref attackChannel);
             if (source && source.Owner==this) source.ResetPose();
             foreach (var target in targets)
@@ -256,6 +259,7 @@ namespace Sango.Render
         internal void Sample(float time, Camera camera)
         {
             if (!source || source.Owner!=this || !camera) return;
+            drawCamera=camera;
             var end=source.transform.parent ? source.transform.parent.position : source.transform.position;
             if (!source.sheet && !source.transform.parent) end-=source.offset;
             source.formation=move.formation;
@@ -327,6 +331,7 @@ namespace Sango.Render
 
         internal void PreviewEffect(int id,float time,Camera camera)
         {
+            drawCamera=camera;
             alpha ??= new TroopBatch(512);
             add ??= new TroopBatch(512);
             Fx(id,Vector3.zero,time,camera.transform.rotation,heading);
@@ -342,7 +347,14 @@ namespace Sango.Render
         void Fx(int id,Vector3 pos,float age,Quaternion camera,Quaternion basis)
         {
             var fx=bank.Effect(id);
-            if (!fx || age<0 || age>=fx.duration || (source.Terrain && !FogIntel.IsWorldPosVisible(pos))) return;
+            if (!fx || age<0 || (source.Terrain && !FogIntel.IsWorldPosVisible(pos))) return;
+            var edit=edits.Get(id);
+            if (edit!=null)
+            {
+                edit.Draw(age,pos,basis,camera,scale,null,default,null,drawCamera,source.gameObject.layer);
+                return;
+            }
+            if (age>=fx.duration) return;
             fx.Append(alpha,add,pos,basis,camera,age,scale,bank.regions);
         }
 

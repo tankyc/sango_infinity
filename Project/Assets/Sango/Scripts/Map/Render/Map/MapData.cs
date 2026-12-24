@@ -76,6 +76,8 @@ namespace Sango.Render
         private Vector2Int _bounds;
         public int quadSize = 5;
         public VertexData[][] vertexDatas;
+        // 后台只读视图，共享顶点数组。切图时 Clear 会把原对象的 vertexDatas 置空。
+        internal MapData MeshSnapshot() => (MapData)MemberwiseClone();
         public string bin_path = "";
 
         public MapData(MapRender map) : base(map)
@@ -102,43 +104,33 @@ namespace Sango.Render
 
         internal override void OnSave(BinaryWriter writer)
         {
-            writer.Write(quadSize);
-
-            //writer.Write(_bounds.x);
-            //writer.Write(_bounds.y);
-
-            for (int x = 0; x < vertexDatas.Length; x++)
-            {
-                VertexData[] yTable = vertexDatas[x];
-                for (int y = 0; y < yTable.Length; y++)
-                {
-                    VertexData data = yTable[y];
-                    writer.Write(data.height);
-                    writer.Write(data.textureIndex);
-                    writer.Write(data.water);
-                }
-            }
+            OnSaveScale(writer, 1);
         }
 
         internal override void OnSaveScale(BinaryWriter writer, int scale)
         {
+            if (scale < 1) throw new ArgumentOutOfRangeException(nameof(scale));
             writer.Write(quadSize);
-
-            //writer.Write(_bounds.x);
-            //writer.Write(_bounds.y);
-
-            int x_scale_length = ((vertexDatas.Length - 1) * scale + 1);
-            for (int x = 0; x < x_scale_length; x++)
+            // 与 OnLoad 的行缓冲对应。放大时复用同一行，末端的边界顶点只写一次。
+            int height = vertexDatas[0].Length;
+            byte[] row = new byte[checked(((height - 1) * scale + 1) * 3)];
+            for (int x = 0; x < vertexDatas.Length; x++)
             {
-                VertexData[] yTable = vertexDatas[x / 2];
-                int y_scale_length = ((yTable.Length - 1) * scale + 1);
-                for (int y = 0; y < y_scale_length; y++)
+                VertexData[] values = vertexDatas[x];
+                int offset = 0;
+                for (int y = 0; y < height; y++)
                 {
-                    VertexData data = yTable[y / 2];
-                    writer.Write(data.height);
-                    writer.Write(data.textureIndex);
-                    writer.Write(data.water);
+                    VertexData data = values[y];
+                    int count = y == height - 1 ? 1 : scale;
+                    for (int i = 0; i < count; i++)
+                    {
+                        row[offset++] = data.height;
+                        row[offset++] = data.textureIndex;
+                        row[offset++] = data.water;
+                    }
                 }
+                int repeats = x == vertexDatas.Length - 1 ? 1 : scale;
+                for (int i = 0; i < repeats; i++) writer.Write(row);
             }
         }
 
@@ -256,27 +248,39 @@ namespace Sango.Render
                 0,0,0
                 };
 
+        internal static bool TryLayerIndex(int r, int g, int b, out byte index)
+        {
+            index = 0;
+            if (color_map == null) return false;
+            // Black remains the legacy alias for layer zero. The editor can now
+            // export custom layers beyond the original palette without losing IDs.
+            if (r == 255 && g == 0 && b >= 35 && b <= 255)
+            {
+                index = (byte)b;
+                return true;
+            }
+            for (int i = 0; i < color_map.Length / 3; i++)
+            {
+                int start = i * 3;
+                if (color_map[start] != r || color_map[start+1] != g || color_map[start+2] != b) continue;
+                index = i == 35 ? (byte)0 : (byte)i;
+                return true;
+            }
+            return false;
+        }
+
         public static byte color_is_layer(int r, int g, int b)
         {
-            if (color_map == null) return 0;
-            for (int i = 0, count = color_map.Length / 3; i < count; ++i)
-            {
-                int begin = i * 3;
-                if (color_map[begin] == r && color_map[begin + 1] == g && color_map[begin + 2] == b)
-                {
-                    if (i == 35)
-                    {
-                        return 0;
-                    }
-                    return (byte)i;
-                }
-            }
-            Sango.Log.Error(string.Format("没找到颜色索引!: r:{0}, g:{1}, b{2}", r, g, b), Sango.Log.LogType.World);
+            if (TryLayerIndex(r, g, b, out byte index)) return index;
+            Sango.Log.Error($"没找到颜色索引!: r:{r}, g:{g}, b{b}", Sango.Log.LogType.World);
             return 0;
         }
+
         public static Color32 get_layer_color(int layer)
         {
-            if (color_map == null || layer >= color_map.Length) return Color.black;
+            if (color_map == null || (uint)layer > byte.MaxValue) return Color.black;
+            if (layer >= 35) return new Color32(255, 0, (byte)layer, 255);
+            if (layer >= color_map.Length / 3) return Color.black;
             return new Color32((byte)color_map[layer * 3], (byte)color_map[layer * 3 + 1], (byte)color_map[layer * 3 + 2], 255);
         }
         public void LoadFromBMP(int w, int h, string heightFileName, string layerFileName, string waterFileName)

@@ -18,6 +18,8 @@ Shader "Sango/skybox"
     Properties
     {
         _MainTex("天空贴图", 2D) = "white" {}
+        [HideInInspector] _NextTex("下一片远景", 2D) = "white" {}
+        [HideInInspector] _SkyBlend("远景切换权重", Float) = 0
         _Color("整体色调", Color) = (1, 1, 1, 1)
 
         // ---------- 1. 深度融合（与场景深度做 alpha 混合） ----------
@@ -84,6 +86,8 @@ Shader "Sango/skybox"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _MainTex_ST;
+                float4 _MainTex_TexelSize;
+                float _SkyBlend;
                 // 【必须是 float4，不能是 half4】
                 // half 在 GLES 上是 mediump，写进 uniform block 后部分驱动（如 PowerVR/IMG）
                 // 会按 16 位对齐解释，导致后面的 _DepthFadeBegin/_HeightFadeBegin 等 float
@@ -103,6 +107,8 @@ Shader "Sango/skybox"
 
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
+            TEXTURE2D(_NextTex);
+            SAMPLER(sampler_NextTex);
 
             // URP 的场景深度（需要 URP Asset 勾选 Depth Texture）
             TEXTURE2D_X_FLOAT(_CameraDepthTexture);
@@ -135,7 +141,13 @@ Shader "Sango/skybox"
 
             half4 frag(Varyings i) : SV_Target
             {
-                half4 col = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uv) * _Color;
+                // 网格 v 为 [-1,0]。还原到 [0,1] 并在边缘采样本片，避免 Repeat 混入另一侧山峰。
+                float2 inset = abs(_MainTex_TexelSize.xy) * 0.5;
+                float2 uv = clamp(i.uv + float2(0, 1), inset, 1.0 - inset);
+                half4 col = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv);
+                if (_SkyBlend > 0.0)
+                    col = lerp(col, SAMPLE_TEXTURE2D(_NextTex, sampler_NextTex, uv), _SkyBlend);
+                col *= _Color;
 
                 // ---------- 1. 深度融合 ----------
                 // 采样场景深度并转成相机空间距离（米）。

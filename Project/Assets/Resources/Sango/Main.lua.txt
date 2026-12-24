@@ -1,0 +1,9 @@
+-- 游戏脚本入口。其他包内模块可通过 require("Sango.模块名") 加载。
+local game = CS.Sango.Core.GameLuaApi
+local main = {
+    version = game.Version,
+    platform = game.PlatformName,
+}
+
+game.Info("[xLua] " .. _VERSION .. " / " .. main.platform .. " / " .. main.version)
+return main

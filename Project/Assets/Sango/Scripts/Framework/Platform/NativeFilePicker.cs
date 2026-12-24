@@ -64,16 +64,19 @@ namespace Sango
                 }
             }
 
+            [UnityEngine.Scripting.Preserve]
             public void OnFilePicked(string path)
             {
                 Enqueue(() => DeliverSuccess(path));
             }
 
+            [UnityEngine.Scripting.Preserve]
             public void OnFilePickCancelled(string _)
             {
                 Enqueue(DeliverCancel);
             }
 
+            [UnityEngine.Scripting.Preserve]
             public void OnFilePickError(string message)
             {
                 Enqueue(() => DeliverError(string.IsNullOrEmpty(message) ? "选择文件失败" : message));
@@ -190,51 +193,61 @@ namespace Sango
 #if UNITY_ANDROID && !UNITY_EDITOR
         private sealed class AndroidPickerCallback : AndroidJavaProxy
         {
+            readonly Dispatcher queue = EnsureDispatcher();
             public AndroidPickerCallback() : base("com.sango.picker.SangoFilePicker$Callback") { }
 
+            [UnityEngine.Scripting.Preserve]
             public void onFilePicked(string path)
             {
-                EnsureDispatcher().Enqueue(() => DeliverSuccess(path));
+                queue.Enqueue(() => DeliverSuccess(path));
             }
 
+            [UnityEngine.Scripting.Preserve]
             public void onCancelled()
             {
-                EnsureDispatcher().Enqueue(DeliverCancel);
+                queue.Enqueue(DeliverCancel);
             }
 
+            [UnityEngine.Scripting.Preserve]
             public void onError(string message)
             {
-                EnsureDispatcher().Enqueue(() => DeliverError(string.IsNullOrEmpty(message) ? "从文件管理器读取文件失败" : message));
+                queue.Enqueue(() => DeliverError(string.IsNullOrEmpty(message) ? "从文件管理器读取文件失败" : message));
             }
         }
 
         private sealed class AndroidExtractCallback : AndroidJavaProxy
         {
+            readonly Dispatcher queue = EnsureDispatcher();
             public AndroidExtractCallback() : base("com.sango.picker.SangoFilePicker$ExtractCallback") { }
 
+            [UnityEngine.Scripting.Preserve]
             public void onExtractStarted()
             {
-                EnsureDispatcher().Enqueue(DeliverExtractStarted);
+                queue.Enqueue(DeliverExtractStarted);
             }
 
+            [UnityEngine.Scripting.Preserve]
             public void onProgress(float progress)
             {
-                EnsureDispatcher().Enqueue(() => DeliverExtractProgress(progress));
+                queue.Enqueue(() => DeliverExtractProgress(progress));
             }
 
+            [UnityEngine.Scripting.Preserve]
             public void onExtractComplete(string extractDir)
             {
-                EnsureDispatcher().Enqueue(() => DeliverExtractComplete(extractDir));
+                queue.Enqueue(() => DeliverExtractComplete(extractDir));
             }
 
+            [UnityEngine.Scripting.Preserve]
             public void onCancelled()
             {
-                EnsureDispatcher().Enqueue(DeliverCancel);
+                queue.Enqueue(DeliverCancel);
             }
 
+            [UnityEngine.Scripting.Preserve]
             public void onError(string message)
             {
-                EnsureDispatcher().Enqueue(() => DeliverError(string.IsNullOrEmpty(message) ? "流式解压模组失败" : message));
+                queue.Enqueue(() => DeliverError(string.IsNullOrEmpty(message) ? "流式解压模组失败" : message));
             }
         }
 #endif
@@ -242,6 +255,12 @@ namespace Sango
 #if UNITY_IOS && !UNITY_EDITOR
         [DllImport("__Internal")]
         private static extern void SangoPickZipFile(string callbackGoName);
+
+        [DllImport("__Internal")]
+        private static extern void SangoPickJsonFile(string callbackGoName);
+
+        [DllImport("__Internal")]
+        private static extern void SangoPickLogFile(string callbackGoName);
 
         [DllImport("__Internal")]
         private static extern void SangoReleasePickedFile();
@@ -258,6 +277,86 @@ namespace Sango
 #endif
         }
 
+        // 各种选择器共用回调通道，系统窗口退出前不能被第二次请求替换。
+        private static bool Busy(Action<string> error)
+        {
+            if (pendingSuccess == null && pendingExtractComplete == null) return false;
+            error?.Invoke("请先完成上一次文件选择");
+            return true;
+        }
+
+        /// <summary>路径只在 read 回调期间有效。Android 清理自己的缓存，iOS 释放访问权限。</summary>
+        public static void ReadJsonFile(Action<string> read, Action<string> error) =>
+            ReadDataFile(false, read, error);
+
+        /// <summary>选取异常日志。请在 read 回调返回前读完文件，取消选择时不调用回调。</summary>
+        public static void ReadLogFile(Action<string> read, Action<string> error) =>
+            ReadDataFile(true, read, error);
+
+        private static void ReadDataFile(bool log, Action<string> read, Action<string> error)
+        {
+            if (Busy(error)) return;
+            void ReadSelected(string path)
+            {
+                try
+                {
+                    if (log && new System.IO.FileInfo(path).Length > 16L * 1024 * 1024)
+                        throw new System.IO.InvalidDataException("日志文件不能超过 16 MiB");
+                    read(path);
+                }
+                catch (Exception e) { error?.Invoke(e.Message); }
+            }
+#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
+            var d = EnsureDispatcher();
+            try
+            {
+#if UNITY_ANDROID
+                string file = System.IO.Path.Combine(Application.temporaryCachePath,
+                    log ? $"map_log_{Guid.NewGuid():N}.txt" : $"city_import_{Guid.NewGuid():N}.json");
+                StoreCallbacks(path =>
+                {
+                    try { ReadSelected(path); }
+                    finally
+                    {
+                        try { System.IO.File.Delete(file); }
+                        catch (Exception e) { Debug.LogWarning("未能清理文件导入缓存 " + e.Message); }
+                    }
+                }, null, error);
+                using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var picker = new AndroidJavaClass("com.sango.picker.SangoFilePicker"))
+                    picker.CallStatic(log ? "pickLogFile" : "pickJsonFile", activity, file, new AndroidPickerCallback());
+#else
+                StoreCallbacks(path =>
+                {
+                    try { ReadSelected(path); }
+                    finally { ReleasePickedFile(); }
+                }, null, error);
+                if (log) SangoPickLogFile(d.gameObject.name);
+                else SangoPickJsonFile(d.gameObject.name);
+#endif
+            }
+            catch (Exception e) { DeliverError("无法打开文件选择器 " + e.Message); }
+#else
+            try
+            {
+#if UNITY_EDITOR
+                if (log)
+                {
+                    string selected = UnityEditor.EditorUtility.OpenFilePanel("导入异常日志", GetInitialDir() ?? string.Empty, "txt");
+                    if (!string.IsNullOrEmpty(selected)) ReadSelected(selected);
+                    return;
+                }
+#endif
+                var paths = log
+                    ? WindowDialog.OpenFileDialog("导入异常日志", GetInitialDir(), "异常日志 (*.txt)|*.txt", false)
+                    : WindowDialog.OpenFileDialog("导入城池数据", "城池数据文件(*.json)|*.json", false);
+                if (paths != null && paths.Length != 0 && !string.IsNullOrEmpty(paths[0])) ReadSelected(paths[0]);
+            }
+            catch (Exception e) { error?.Invoke(e.Message); }
+#endif
+        }
+
         /// <summary>
         /// Android 专用零临时副本流式直解：打开系统文件管理器，选中后直接把 zip 流式解压到 extractTargetDir。
         /// </summary>
@@ -270,6 +369,7 @@ namespace Sango
             Action<string> onError = null)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
+            if (Busy(onError)) return;
             try
             {
                 EnsureDispatcher();
@@ -300,6 +400,7 @@ namespace Sango
         /// </summary>
         public static void PickZipFile(Action<string> onSuccess, Action onCancel = null, Action<string> onError = null)
         {
+            if (Busy(onError)) return;
 #if UNITY_EDITOR
             try
             {

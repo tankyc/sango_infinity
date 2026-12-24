@@ -110,6 +110,7 @@ namespace Sango.UI
             r.anchoredPosition = new Vector2(-8, 0);
             r.sizeDelta = new Vector2(94, 46);
             deleteButton = (Button)widget.control;
+            if (Application.isMobilePlatform) EditorMobileLayout.Expand(deleteButton.targetGraphic, 2, 3);
             deleteButton.navigation = new Navigation { mode = Navigation.Mode.None };
             deleteButton.onClick.AddListener(RequestDelete);
         }

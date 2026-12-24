@@ -851,6 +851,7 @@ namespace Sango.Mod
             if (modNames == null)
                 modNames = LoadModList();
 
+            Game.Instance.Lua.UnloadMods();
             Scenario.OnModInitStart();
 
             mEnabledModList.Clear();
@@ -896,6 +897,7 @@ namespace Sango.Mod
             }
 
             Window.Instance.ReloadLayouts(mEnabledModList);
+            Game.Instance.Lua.LoadMods(mEnabledModList);
             Scenario.OnModInitEnd();
         }
 
@@ -1150,6 +1152,7 @@ namespace Sango.Mod
 
         public void RemoveMod(Mod mod)
         {
+            Game.Instance.Lua.UnloadMod(mod.Id);
             if (mEnabledModList.Contains(mod))
                 mEnabledModList.Remove(mod);
             mModMap.Remove(mod.Id);
@@ -1187,6 +1190,7 @@ namespace Sango.Mod
         /// </summary>
         public void ClearAll()
         {
+            Game.Instance.Lua.UnloadMods();
             Sango.Log.Info("开始清理市场数据和所有模组...");
 
             // 1.清理市场数据(内存 + 存档文件)

@@ -40,10 +40,10 @@ namespace Sango.Core.Telemetry
         public static bool EnableBugReport = true;
 
         /// <summary>是否采集并上报玩家部队出城时的组队信息</summary>
-        public static bool EnableTeamReport = true;
+        public static bool EnableTeamReport = false;
 
         /// <summary>是否同时在本地留一份日志文件（网络不通时也能让玩家手动提供）</summary>
-        public static bool EnableLocalLog = true;
+        public static bool EnableLocalLog = false;
 
         /// <summary>攒批间隔（秒）。错误可能连续刷屏，攒批发能显著减少请求数</summary>
         public const float FlushInterval = 8f;

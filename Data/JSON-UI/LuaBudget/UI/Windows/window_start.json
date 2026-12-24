@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "mode": "patch",
+  "nodes": [
+    { "path": "", "name": "LuaBudgetEntry", "kind": "ui.button", "min": [1,0], "max": [1,0], "pivot": [1,0], "pos": [-36,158], "size": [190,54], "text": "军需筹划", "click": "open:window_mod_lua_budget" }
+  ]
+}

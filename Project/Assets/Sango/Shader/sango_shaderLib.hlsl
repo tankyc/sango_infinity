@@ -570,6 +570,8 @@ float4 sango_frag(SangoVertexOutput i) : SV_TARGET
 		uv = uv - _BrushUV.xy;
 		uv *= size;
 		half4 col = SAMPLE_TEXTURE2D(_BrushTex, smp_point_clamp,uv);
+		// Keep the preview inside the same footprint as brush.shader, including the white fallback.
+		if (any(uv < 0) || any(uv > 1)) col.a = 0;
 		col.rgb = 1;
 		col *= _BrushColor;
 		/*float3 gammaToLinear8 = SRGBToLinear(col.rgb);
@@ -578,7 +580,7 @@ float4 sango_frag(SangoVertexOutput i) : SV_TARGET
 		diffuse = lerp(diffuse, baseColor.rgb, _BrushUV.z);
 		diffuse = lerp(diffuse, col.rgb, col.a);
 	}
-	else
+	else if (_Brush.w > 0)
 	{
 		float3 brushCenter = _Brush.xyz;
 		float3 pixsPos = i.posWorld;
