@@ -165,8 +165,12 @@ Tools/**/__pycache__/
 /Temp
 /Docs
 /Tools/*
+!/Tools/GenerateModLua.mjs
 !/Tools/San11Troops/
 !/Tools/San11Events/
+!/Tools/San11Effects/
+/Build/Content/Assets/Effect/San11Effects/
+/Build/CustomEdit/San11Effects/
 /Project/Assets/San11ResDemo2
 /Project/Assets/San11ResDemo
 /Project/Assets/Screenshots
@@ -222,3 +226,12 @@ Tools/**/__pycache__/
 /Data/部队战场对白.md
 /Data/部队战场对白预览.png
 /Data/部队特效逐项核对.md
+/Data/AIFormation/Audit.md
+/Data/AIFormation/Implementation.md
+/Data/AIFormation/V2.md
+/Data/BattleWorkshopAudit.md
+/Data/地图纠错审计.md
+/Data/地图编辑器.md
+/Data/地图编辑器审计.md
+/Data/UI
+/Data/San11Sky
