@@ -62,42 +62,40 @@ namespace Sango.Core
 
         #region 外交
 
-        // 【为什么单独抽出来】Open311 的 AI 外交（force_diplomacy）没有"全局频率"，
-        // 而是七项命令各自判概率与错峰（s11_game_ai_force_cmd_dip.cpp:5-74）。
+        // 【为什么单独抽出来】 AI 外交没有"全局频率"
+        // 而是七项命令各自判概率与错峰。
         // 本项目原先把这些数字写死在 ForceAI.cs 里，改一次热度要动 9 处代码，
         // 现统一收到这里 —— 只写要覆盖的字段即可（Data/Common/AIConfig.json）。
         //
-        // 【默认值已整体降温】相对原版（30% / %5 / %21 / %6 / 第 9 回合起手 / 第 36 回合劝降）：
         //   结盟、送礼、求援 30%→18%；破盟 30%→20%；送礼错峰 %5→%8；
         //   战争求和 %21→%24；预防性停战 %6→%9；起手回合 9→12；劝降起手 36→48。
         //   实测口径：同等局势下 AI 发起外交的次数约为原来的 4 成。
 
-        /// <summary>AI 开始外交的回合数（原版 force_diplomacy 的 get_turn() &lt; 9 不外交）</summary>
+        /// <summary>AI 开始外交的回合数（9 不外交）</summary>
         public int diplomacyStartTurn = 12;
 
-        /// <summary>AI 开始执行"劝降/吞并"的回合数（原版 force_annex 的 turn &lt; 36）</summary>
+        /// <summary>AI 开始执行"劝降/吞并"的回合数（36）</summary>
         public int diplomacyAnnexStartTurn = 48;
 
-        /// <summary>结盟 / 送礼 / 请求援军 的每回合触发概率（%，原版 rand_bool(30)）</summary>
+        /// <summary>结盟 / 送礼 / 请求援军 的每回合触发概率（%）</summary>
         public int diplomacyActionChance = 18;
 
-        /// <summary>破弃同盟的触发概率（%，原版 force_discard 的 rand_bool(30)）</summary>
+        /// <summary>破弃同盟的触发概率（%）</summary>
         public int diplomacyDiscardChance = 20;
 
-        /// <summary>送礼的错峰周期：turn % N == force.Id % N 才轮到（原版 %5）</summary>
+        /// <summary>送礼的错峰周期：turn % N == force.Id % N 才轮到</summary>
         public int diplomacyDonateStagger = 8;
 
-        /// <summary>战时求和的错峰周期（原版 turn % 21，只对"打进来的那家"求和）</summary>
+        /// <summary>战时求和的错峰周期（只对"打进来的那家"求和）</summary>
         public int diplomacyCeasefireWarStagger = 21;
 
         /// <summary>
-        /// 预防性停战的外层错峰周期（原版 `s11_game_ai_force_cmd_dip.cpp:596` 的
         /// `turn % 21 == force_id % 21`，仅在"没有在进攻任何人"时生效）。
         /// </summary>
         public int diplomacyCeasefirePeaceStagger = 21;
 
         /// <summary>
-        /// 被 ≥3 家相邻敌势力围住时，预防性停战再加一道错峰（原版 `:632` 的 `turn % 6`）。
+        /// 被 ≥3 家相邻敌势力围住时，预防性停战再加一道错峰。
         /// </summary>
         public int diplomacyCeasefireManyEnemyStagger = 6;
 
@@ -132,7 +130,6 @@ namespace Sango.Core
         /// <summary>
         /// 进攻部队"顺手歼灭城下守军"的扫描范围（格）。
         ///
-        /// 【用途】<c>Troop.UpdateAIOrder</c> 的 Attack 分支在改派攻击时，需要按原版语义
         /// 找一支目标城周边的敌军；找不到就退化为占领。
         ///
         /// 【为什么不能放大】<see cref="MissionType.TroopDestroyTroop"/> 会让部队
@@ -161,9 +158,7 @@ namespace Sango.Core
         /// 不进城、不并兵，目标城连续 <see cref="garrisonIdleTurns"/> 回合无战事后回所属城。
         /// 关：恢复旧行为（TroopMovetoCity → 抵达后 EnterCity 把兵力并入目标城）。
         ///
-        /// 【原版无对应实现】原版支援抵达即并兵（s11_game_ai_kyoten_cmd_mil_support.cpp:189-191），
         /// 兵权永久转给目标城；本项目按玩家反馈新增驻防口径 —— 跨军团的兵不该被抽走。
-        /// 同军团支援不受本开关影响，仍沿用原版并兵口径（属军团内部调度）。
         /// </summary>
         public bool supportCrossCorpsAsGarrison = true;
 
@@ -191,8 +186,6 @@ namespace Sango.Core
         /// <summary>
         /// 【已停用】进攻他城的基础出兵上限（支部队）。
         ///
-        /// 原版没有"支数"这个概念：<c>kyoten_attack</c> 用"在外累计兵力 &gt; 所需兵力"决定停不停
-        /// （s11_game_ai_kyoten_cmd_mil_attack.cpp:266-270），
         /// 支数上限另由 min(行动力/单次出阵成本, 可下令人数, 据点人数−最少留守人数) 与
         /// DeployInfo::MaxUnitCount(16) 钳制。该字段仅为兼容旧配置保留，不再参与任何判定。
         /// </summary>
@@ -274,7 +267,6 @@ namespace Sango.Core
         /// 正值让 AI 更倾向进攻玩家，负值则回避玩家（可用于做"AI 不打玩家"的休战档）。
         /// 只影响城级 AI 的选目标（<c>CityAI.DecideAttackTarget</c>），不影响部队级评分。
         ///
-        /// 【原版无对应实现】Open311 的据点进攻目标排序（<c>ai_table_get_attack_dest_building_list</c>）
         /// 只按距离与战力给候选，不区分玩家 / AI。此项是本项目自创的"针对玩家施压"调节项。
         /// </summary>
         public int attackTargetPlayerBonus = 3500;
@@ -289,7 +281,6 @@ namespace Sango.Core
         /// 统一走 <see cref="GetAttackActionPointCost"/>，不要各自取值。
         ///
         /// 配成 &lt;= 0 时退回命令表成本（<c>City.GetJobCostAP(MakeTroop)</c>，含军事府减半），
-        /// 可用于对照原版手感。
         /// </summary>
         public int aiAttackActionPointCost = 5;
 
@@ -322,21 +313,15 @@ namespace Sango.Core
         /// <summary>
         /// 【已停用】建筑**升级**的最低据点可用金下限，现仅保留字段以兼容旧配置，AI 逻辑不再读取。
         ///
-        /// 原版 <c>kyoten_merge</c>（s11_game_ai_kyoten_cmd_dev_merge.cpp:19-21）确实有
-        /// <code>
-        /// // 금 여유 없음
-        /// if (gold_ &lt; 500)
-        ///     return true;
-        /// </code>
         /// 但那是**合成**（多座同类设施合成一座高级设施）的费用余量，本项目没有合成这一步
         /// （见 <c>CityAIOutpostCommand.AIMerge</c> 注释），升级的真实支出是 <c>nextBuildingType.cost</c>。
         /// 照搬 500 金门槛的实际效果是"城池资金 0~499 时永远不升级"，
-        /// 叠加 <c>OutpostRuntime.gold</c> 的负收入折抵（s11_game_ai_kyoten.cpp:30-32）后门槛更高，
+        /// 叠加 <c>OutpostRuntime.gold</c> 的负收入折抵后门槛更高
         /// 故升级路径改为**逐座**判断买不买得起（<c>CityAI.UpgradeOneBuilding</c>），
         /// 扣款前由 <c>City.JobUpgradeBuilding</c>（City.cs:3217）最终复核。
         /// <para>
-        /// 新建内政建筑同样没有最低金门槛 —— 原版 <c>kyoten_develop</c>
-        /// （s11_game_ai_kyoten_cmd.cpp:96-98）只要求据点可用金非负（<c>gold_ &lt; 0</c>）。
+        /// 新建内政建筑同样没有最低金门槛
+        /// 只要求据点可用金非负（<c>gold_ &lt; 0</c>）。
         /// </para>
         /// </summary>
         [System.Obsolete("已停用：升级改由 CityAI.UpgradeOneBuilding 逐座按造价判断，本字段不再生效")]
@@ -687,9 +672,8 @@ namespace Sango.Core
         public int scoreFinalDivisor = 100;
 
         /// <summary>
-        /// 【严格对齐原版】是否用"真实伤害预演"决定这一击值不值得打。
+        /// 是否用"真实伤害预演"决定这一击值不值得打。
         ///
-        /// 对应原版 get_attack_damage_score（D:\open311\s11\s11_sys_unit_action.cpp:1780-1834）：
         ///   · 对部队：伤害打不掉敌兵力一半 → 分值 0（直接放弃该目标）；
         ///   · 对据点（城/关/港）：既不能一击破守军、也不能一击破耐久，
         ///     且兵力伤害不足守军 1/3、耐久伤害不足剩余耐久 1/3 → 0；
@@ -702,18 +686,11 @@ namespace Sango.Core
         public bool useRealDamageScore = true;
 
         /// <summary>
-        /// 【严格对齐原版】攻击目标时，若目标周围 1~2 格内有**本方建筑**，额外加的分值。
+        /// 攻击目标时，若目标周围 1~2 格内有**本方建筑**，额外加的分值。
         ///
-        /// 对应原版 get_target_score（D:\open311\s11\s11_sys_unit_action.cpp:1742-1754）：
-        /// 原版固定 <c>score += 1375</c>，语义是"在自家设施火力/补给覆盖下作战更有利"。
-        ///
-        /// 【为什么默认是 4950 而不是 1375——原版公式逐项比对】
-        ///
-        /// 原版一次攻击动作的总分（add_attack_action，s11_sys_unit_action.cpp:404-425）：
         ///     param.attack_score（统率+武力）        ≈ 160
         ///   + target_score  敌对目标                + 5000
         ///   + 攻击动作常量                          + 1000
-        ///   + get_attack_damage_score（默认档）     + 2000
         ///   + 伤害分命中常量                        + 1000
         ///   ─────────────────────────────────────────────
         ///   基线合计（不含本项）                    ≈ 9160
@@ -725,21 +702,16 @@ namespace Sango.Core
         ///   → 要取得同样的 15.0% 相对提升，需要 33000 × 0.150 ≈ 4950
         ///
         /// 所以这里取等效值 4950（**结果对齐**），而不是照抄 1375（**数值对齐但结果偏弱**）。
-        /// 若要严格照抄原版数值，把它改成 1375 即可。
         ///
         /// 【注意】33000 只是典型值。实际 baseScore 随兵种/技能/攻防差在 2.7 万~8 万波动，
         /// 因此固定分值无法在所有场景都保持 15% 的权重；若要做成"恒定百分比"，
-        /// 应改为乘性系数（如 score × 115 / 100），但那已不是原版的加法语义。
         /// </summary>
         public int scoreNearFriendlyBuildingBonus = 4950;
 
-        // ---------- Open311 原版评分体系（严格对齐用，全部可配） ----------
 
         /// <summary>
-        /// 是否启用 **Open311 原版评分体系**（离散加项制）替代本项目的连续分制。
+        /// 是否启用离散加项制评分体系替代本项目的连续分制。
         ///
-        /// true（默认）= 完全按原版 get_target_score / get_attack_damage_score /
-        ///               add_attack_action 的分值结构算分，下表中所有 o311* 项生效；
         /// false = 回到本项目的 (skill.atk + bonus) × 系数 连续分制。
         ///
         /// 两者不可混用：一旦启用，<see cref="scoreSkillBaseFactor"/> /
@@ -747,9 +719,9 @@ namespace Sango.Core
         /// </summary>
         public bool useOpen311ScoreFormula = true;
 
-        /// <summary>敌方目标加分 —— 原版 get_target_score:1694-1695</summary>
+        /// <summary>敌方目标加分</summary>
         public int o311TargetHostile = 5000;
-        /// <summary>友方目标加分 —— 原版 get_target_score:1696-1697</summary>
+        /// <summary>友方目标加分</summary>
         public int o311TargetFriendly = 1500;
 
         /// <summary>
@@ -763,15 +735,12 @@ namespace Sango.Core
         /// </code>
         /// 这是给**玩家手动施法**准备的取舍（范围技的代价），但 AI 也会照打 ——
         /// 挑"以自家市场 / 农田为中心"的落点放妖术，一次扣 5 点耐久。
-        /// 原版 can_attack 对友军建筑 / 部队一律 false（s11_scen_obj_unit.cpp:329-354），
         /// AI 根本拿不到这种落点，所以本项目必须用分值把它压下去。
         ///
-        /// 【取值依据】原版的收益结构里，一个普通敌人目标约
         /// o311TargetHostile(5000) + o311NormalOnUnit(2000) = 7000；
         /// 若目标还是任务主目标再 +o311TargetMain(10000)。要让"打敌人顺带砸自家"不划算，
         /// 扣分必须大于单敌人收益，默认取 12000。
         ///
-        /// 【区别于 -1】原版 get_target_score 用 -1 表示"该目标无效"，
         /// 聚合时会被直接跳过（不参与累加）。本项是**真实惩罚**，
         /// 在 TroopAIUtility.PriorityAction 的聚合里按
         /// <c>p &lt;= o311InvalidTargetMark</c> 与 -1 区分开、照常累加。
@@ -779,7 +748,7 @@ namespace Sango.Core
         public int o311SelfDamagePenalty = 12000;
 
         /// <summary>
-        /// "该目标无效"的标记值（原版 get_target_score 的 -1）。
+        /// "该目标无效"的标记值。
         ///
         /// 聚合多个命中格时，<c>p</c> 落在这个区间内的按"无效目标"处理、直接跳过，
         /// 不做负分累加 —— 否则几十个无效目标会把整条候选拖到负分，
@@ -787,76 +756,73 @@ namespace Sango.Core
         /// <see cref="o311SelfDamagePenalty"/>（它的绝对值远大于本阈值）。
         /// </summary>
         public int o311InvalidTargetMark = -100;
-        /// <summary>攻城兵器（冲车~木兽）打建筑加分 —— 原版 :1701-1707</summary>
+        /// <summary>攻城兵器（冲车~木兽）打建筑加分</summary>
         public int o311SiegeOnBuilding = 2000;
-        /// <summary>普通兵装打部队加分 —— 原版 :1719-1720</summary>
+        /// <summary>普通兵装打部队加分</summary>
         public int o311NormalOnUnit = 2000;
-        /// <summary>命中任务主目标加分 —— 原版 :1724-1727</summary>
+        /// <summary>命中任务主目标加分</summary>
         public int o311TargetMain = 10000;
-        /// <summary>目标周围 1~2 格有本方建筑加分 —— 原版 :1742-1754</summary>
+        /// <summary>目标周围 1~2 格有本方建筑加分</summary>
         public int o311NearFriendlyBuilding = 1375;
-        /// <summary>异族 / 贼根城（FacilityId_Base/Den，本项目 kind=15/16）加分 —— 原版 :1770-1773</summary>
+        /// <summary>异族 / 贼根城（FacilityId_Base/Den，本项目 kind=15/16）加分</summary>
         public int o311BaseDenBonus = 200;
 
-        /// <summary>攻击动作常量 —— 原版 add_attack_action:410</summary>
+        /// <summary>攻击动作常量</summary>
         public int o311AttackActionBonus = 1000;
-        /// <summary>可被反击惩罚 —— 原版 add_attack_action:411-412</summary>
+        /// <summary>可被反击惩罚</summary>
         public int o311CounterPenalty = 150;
-        /// <summary>伤害分命中常量 —— 原版 add_attack_action:415</summary>
+        /// <summary>伤害分命中常量</summary>
         public int o311DamageHitBonus = 1000;
 
-        /// <summary>伤害分：打掉敌兵力一半以上（未击破）—— 原版 get_attack_damage_score:1795-1796</summary>
+        /// <summary>伤害分：打掉敌兵力一半以上（未击破）</summary>
         public int o311DamagePartial = 1000;
-        /// <summary>伤害分：默认档（击破 / 建筑伤害足够）—— 原版 :1833</summary>
+        /// <summary>伤害分：默认档（击破 / 建筑伤害足够）</summary>
         public int o311DamageDefault = 2000;
-        /// <summary>伤害分：一击破据点（近战）—— 原版 :1806-1807</summary>
+        /// <summary>伤害分：一击破据点（近战）</summary>
         public int o311DamageKillMelee = 10000;
-        /// <summary>伤害分：一击破据点（远程）—— 原版 :1806-1807</summary>
+        /// <summary>伤害分：一击破据点（远程）</summary>
         public int o311DamageKillRanged = 2000;
 
-        /// <summary>战法动作常量 —— 原版 add_tactic_action（撞飞/乱射/二段突/熊手等各不同，取基准 949）</summary>
+        /// <summary>战法动作常量</summary>
         public int o311TacticActionBonus = 949;
-        /// <summary>计略基础常量 —— 原版 add_strategy_action:894 的 <c>base_score += ... + 500</c></summary>
+        /// <summary>计略基础常量</summary>
         public int o311StrategyBaseBonus = 500;
 
-        /// <summary>计略成功率门槛（%）：低于该值不评估目标相关加减（原版 `chance >= 35`）</summary>
+        /// <summary>计略成功率门槛（%）：低于该值不评估目标相关加减</summary>
         public int o311StrategyChanceThreshold = 65;
-        /// <summary>消火：自己脚下（无「火神」）时的分值 —— 原版 :909-912</summary>
+        /// <summary>消火：自己脚下（无「火神」）时的分值</summary>
         public int o311StrategyShoukaSelf = 20000;
-        /// <summary>消火：友方据点 / 已行动部队 —— 原版 :927 / :950</summary>
+        /// <summary>消火：友方据点 / 已行动部队</summary>
         public int o311StrategyShoukaKyoten = 375;
-        /// <summary>消火：友方阵类 —— 原版 :932</summary>
+        /// <summary>消火：友方阵类</summary>
         public int o311StrategyShoukaCamp = 250;
-        /// <summary>消火：友方其它设施 —— 原版 :935</summary>
+        /// <summary>消火：友方其它设施</summary>
         public int o311StrategyShoukaOther = 125;
         /// <summary>
-        /// 伏兵动作常量 —— 原版 :1165。
+        /// 伏兵动作常量
         /// 注意：TroopAIUtility 的伏兵分支会按成功率折算该加成（失败会白费一次行动），
         /// 因此这里视为"成功率 100% 时的满额收益"。
         /// </summary>
         public int o311StrategyFukuheiBonus = 474;
-        /// <summary>同讨动作常量 —— 原版 :1181</summary>
+        /// <summary>同讨动作常量</summary>
         public int o311StrategyDoushiuchiBonus = 250;
-        /// <summary>同讨 + 「神算」/「深谋」加成 —— 原版 :1183-1184</summary>
+        /// <summary>同讨 + 「神算」/「深谋」加成</summary>
         public int o311StrategyDoushiuchiSkillBonus = 750;
-        /// <summary>计略动作常量 —— 原版 add_strategy_action 各分支基准值（消火 20000 / 建筑 375·250·125 …）</summary>
+        /// <summary>计略动作常量</summary>
         public int o311StrategyActionBonus = 849;
 
         /// <summary>
-        /// 陷阱"炸不到人"时的罚分 —— 原版 add_tactic_action / add_strategy_action 里的硬编码 10000
-        /// （s11_sys_unit_action.cpp:636 / :848 / :868 / :1022）。
+        /// 陷阱"炸不到人"时的罚分
         ///
         /// 用于战法与火计：<c>get_trap_score</c> ≤ 0（爆炸范围内没有敌人 / 只炸到友军 /
         /// 自伤，或陷阱尚未建成）时从候选分数里扣掉这么多，使其基本不可能被选中。
-        /// 普攻 / 包围不用这个罚分 —— 原版对已建成陷阱是**直接不生成候选**（:389 / :408）。
+        /// 普攻 / 包围不用这个罚分
         /// </summary>
         public int o311TrapScorePenalty = 10000;
 
         /// <summary>
-        /// Open311 模式下的行动择优池大小。
-        ///
-        /// **1（默认）= 总是取评分最高的动作**，等价于原版
-        /// action_list_remove_by_chance（s11_sys_unit_action.cpp:1355-1386）的效果 ——
+        /// **1（默认）= 总是取评分最高的动作**
+        /// action_list_remove_by_chance的效果
         /// 该函数只从第 2 名开始按动作类型概率移除，第一名永远保留。
         ///
         /// **&gt;1 = 从评分最高的前 N 个里加权随机**（本项目自创的"动态择优池"，
@@ -867,42 +833,42 @@ namespace Sango.Core
         /// </summary>
         public int o311BestN = 1;
 
-        // ---------- 位置分（get_pos_score，s11_sys_unit_action.cpp:1452-1588） ----------
+        // 位置分（get_pos_score）
 
-        /// <summary>砂地位置分（原版 TerrainId_Sand）</summary>
+        /// <summary>砂地位置分</summary>
         public int o311PosTerrainSand = 40;
-        /// <summary>湿地位置分（原版 TerrainId_Wetland）</summary>
+        /// <summary>湿地位置分</summary>
         public int o311PosTerrainWetland = 30;
-        /// <summary>毒泉位置分（原版 TerrainId_Poison）</summary>
+        /// <summary>毒泉位置分</summary>
         public int o311PosTerrainPoison = -10000;
-        /// <summary>毒泉 + 「解毒」特技的位置分（原版 SkillId_Gedoku）</summary>
+        /// <summary>毒泉 + 「解毒」特技的位置分</summary>
         public int o311PosTerrainPoisonWithFeat = 150;
-        /// <summary>森林位置分（原版 TerrainId_Forest）</summary>
+        /// <summary>森林位置分</summary>
         public int o311PosTerrainForest = 80;
-        /// <summary>栈道位置分（原版 TerrainId_Cliffroad）</summary>
+        /// <summary>栈道位置分</summary>
         public int o311PosTerrainCliffroad = -250;
         /// <summary>栈道 + 「难所行军」科技 / 「藤甲」特技的位置分</summary>
         public int o311PosTerrainCliffroadWithFeat = 70;
-        /// <summary>每有一个相邻友军部队的惩罚（原版 -100/个）</summary>
+        /// <summary>每有一个相邻友军部队的惩罚</summary>
         public int o311PosNeighborOwnUnitPenalty = 100;
-        /// <summary>所在格着火时的惩罚（原版 -750）</summary>
+        /// <summary>所在格着火时的惩罚</summary>
         public int o311PosFirePenalty = 750;
 
-        // ---------- 设施分（get_pos_around_facilities_score，s11_sys_unit_action.cpp:1473-1565） ----------
+        // 设施分（get_pos_around_facilities_score）
 
-        /// <summary>周围有己方据点的基础分（原版 +550）</summary>
+        /// <summary>周围有己方据点的基础分</summary>
         public int o311PosOwnKyotenBase = 550;
-        /// <summary>每个己方据点的额外分（原版 +20/个）</summary>
+        /// <summary>每个己方据点的额外分</summary>
         public int o311PosOwnKyotenPerCount = 20;
-        /// <summary>太鼓台 / 军乐台系数（原版 100 × (太鼓台×3 + 军乐台×1)）</summary>
+        /// <summary>太鼓台 / 军乐台系数</summary>
         public int o311PosDrumBandFactor = 100;
-        /// <summary>阵 / 箭楼系数（原版 350 × (阵×4 + 箭楼×1)）</summary>
+        /// <summary>阵 / 箭楼系数</summary>
         public int o311PosCampTowerFactor = 350;
-        /// <summary>投石台系数（原版 450 × 投石台数）</summary>
+        /// <summary>投石台系数</summary>
         public int o311PosCatapultFactor = 450;
-        /// <summary>敌方据点的额外基础分（原版 +4 × 275）</summary>
+        /// <summary>敌方据点的额外基础分</summary>
         public int o311PosEnemyKyotenExtraBase = 275;
-        /// <summary>敌方据点额外分随数量增长（原版 +4 × (5/个)）</summary>
+        /// <summary>敌方据点额外分随数量增长</summary>
         public int o311PosEnemyKyotenExtraPerCount = 5;
 
         // ---------- 任务权重（倍率，%）：替代原先 500000 / 5 / 1000000 / 30000 / 50000 等硬编码 ----------
@@ -1072,7 +1038,6 @@ namespace Sango.Core
         /// <summary>
         /// 【已停用】作战部队出征携款上限。
         ///
-        /// 出征携款已改为严格对齐原版（s11_game_ai_kyoten_cmd_mil_attack.cpp:296-334）：
         /// 敌势力据点且非攻城兵器时，据点可用金 &gt;= 10000 → 75% 带 1500~2000；
         /// &gt;= 2000 → 50% 带 1000；空关隘/港口必带"随军俸禄 × 8"。
         /// 该字段仅为兼容旧配置保留，不再参与计算。
@@ -1081,7 +1046,6 @@ namespace Sango.Core
         /// <summary>
         /// 【已停用】旧公式按"占总兵力比例(%)"设计，但除数误用 10000（应为 100），
         /// 导致 8000 兵只带 4 金，随军增筑 / 前线建陷阱整条链路失效。
-        /// 现由原版概率携款取代，见 <see cref="troopCarryGold"/>。
         /// </summary>
         public int troopCarryGoldPerTroops = 5;
 
@@ -1095,9 +1059,6 @@ namespace Sango.Core
         #region 城池命令优先级（动态排序）
 
         /// <summary>
-        /// 是否启用原版据点状态调度（OutpostState 四态 + 军团行动力预算）。
-        ///
-        /// 对齐出处：Open311 的 district_ai / 据点主流程 三层调度。
         /// true（默认）：Force 先采集据点态势 → 军团按优先级切分行动力 → 每个据点按状态
         ///               查固定命令表逐条执行（见 ForceAIOutpost.cs / CorpsAIDistrict.cs / CityAIOutpost.cs）。
         /// false：回退到旧实现（CorpsAI.AICities 直接遍历自己的城逐个 DoAI，
@@ -1109,38 +1070,29 @@ namespace Sango.Core
         /// <summary>
         /// 是否输出据点 AI 调度日志（默认关闭）。
         /// 打开后在 Console 里能看到每个军团的行动力分配、每个据点的状态与命令队列，
-        /// 对齐原版 s11_game_ai_kyoten_cmd.cpp:15-70 的 debug 日志（原版由 s11_log 宏控制）。
         /// 仅在排查"某座城为什么不出兵 / 不打仗"时临时打开。
         /// </summary>
         [JsonIgnore]
         public bool logOutpostAI = false;
 
         /// <summary>
-        /// 是否允许 AI 自动拆分 / 重编军团（对齐原版 force_districts）。
+        /// 是否允许 AI 自动拆分 / 重编军团。
         /// 关闭后 AI 势力只保留玩家设定的军团结构；开启后 AI 会在"某个军团城数明显偏多"时
         /// 把它的城拆一半出去，新建一个军团（新都督取新军团里功绩最高的太守）。
-        /// 默认开启以对齐原版行为，出现异常时可用一行配置关掉。
         /// </summary>
         public bool useAutoCorpsSplit = true;
 
         /// <summary>
-        /// 是否让 AI 按 Open311 的据点内政权重表决定"下一个建什么"。
+        /// 是否让 AI 按据点内政权重表决定"下一个建什么"。
         ///
-        /// 对齐出处：s11_game_ai_kyoten_cmd_dev_ai.cpp:372-653 dev_ai_select_facility_id。
         /// true（默认）：按"城特产 + 据点四态 + 硬上限 + 金"加权随机，
-        ///               原版判"不该建"时不建（不再回退到缺口驱动）。
         /// false：回退到 <c>BuildingPlanner.FindBestType</c> 的粮 / 金缺口驱动。
         /// </summary>
         public bool useOutpostBuildRule = true;
 
         /// <summary>
-        /// 是否在<span>原版权重表</span>之上叠加"需求缺口修正"（仅作用于市场 / 农场）。
-        ///
-        /// 融合思路：原版权重表负责**硬约束**（max 上限、特产加权、后方 / 港口 / 前线禁建），
+        /// 融合思路
         /// 缺口驱动负责**软偏好**（缺粮时农场加权、缺金时市场加权、富余时降权）。
-        /// 因为原版市场 / 农场无数量上限、权重恒为 10，是整张表里最粗的一处，
-        /// 用缺口去细分它不会破坏原版的结构性设计。
-        /// 关闭后回到"原版权重表原样"（市场 / 农场永远等权）。
         /// </summary>
         public bool useDemandCorrection = true;
 
@@ -1156,8 +1108,6 @@ namespace Sango.Core
 
         // 【已删除】人才部署（deployment / DeploymentWeights）与资源调度（resourceDispatch /
         // ResourceDispatchWeights）两组配置字段随各自系统一并移除。
-        // 人员调动与物资运输回到原版命令：移动命令 / 召唤命令 / district_move /
-        // 运输命令 / 支援命令，其判定参数读原版同源的数据（据点状态、最小人数、
         // 收支储备线），不再有独立的"部署权重"表。
 
         #region 内政建筑规划（动态目标构成）
@@ -1425,7 +1375,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 是否启用 AI 自动换装（<see cref="ForceAI.AIForceReward"/> 的通用评分阶段）。
-        /// false 时只保留原有"性格喜好授宝"并退回原版季度全局节拍，便于与旧行为做 A/B 对比。
         /// </summary>
         public bool useAutoEquip = true;
 

@@ -42,7 +42,6 @@ namespace Sango.Render.Terrain314
     /// <summary>
     /// 314 式地形 LOD 选择与视锥剔除。
     ///
-    /// 对齐依据（314 TerrainLodSelectionMath / TerrainLodDrawPlan）：
     ///   1. 四叉树按"水平距离"递归分裂，与视锥无关；
     ///      距离强制取 Y = 0，即只比平面距离。
     ///      分裂阈值 = distanceScale * sqrt(2) * (nodeSize / 2)。
@@ -98,15 +97,12 @@ namespace Sango.Render.Terrain314
                 visitStack.RemoveAt(visitStack.Count - 1);
 
                 Terrain314SpatialNode node = source.Nodes[index];
-                // 对齐 314 TerrainLodSelectionMath.PlanarDistance：到矩形（AABB）的距离，
                 // 相机落在矩形内时距离为 0，不是到中心的距离。
                 float planarDistance = DistanceToRectangle(node, eye);
 
-                // 对齐 314 SplitThreshold：distanceScale * sqrt(2) * (nodeSize / 2)
                 float splitThreshold = DistanceScale * 1.41421356f * (node.Size * 0.5f);
                 IReadOnlyList<int> children = source.ChildrenOf(index);
 
-                // 对齐 314 SelectCore：叶层无条件终止；否则"距离 > 阈值"时停止细分并选中，
                 // 距离越近才继续向下细分（此前方向写反，导致整图只选出一个粗 patch）。
                 bool terminal = node.Level == 0;
                 bool stop = terminal || planarDistance > splitThreshold ||
@@ -208,9 +204,6 @@ namespace Sango.Render.Terrain314
             return plan;
         }
 
-        /// <summary>
-        /// 选中 patch 的容量上限，对齐 314 TerrainLodSelectionMath.DefaultPrimaryCapacity。
-        /// </summary>
         public const int SelectionCapacity = 1024;
 
         /// <summary>
@@ -245,7 +238,6 @@ namespace Sango.Render.Terrain314
         }
 
         /// <summary>
-        /// 点到节点矩形的水平距离，对齐 314 PlanarDistance：
         /// 先把点钳到矩形范围内再求差，因此点在矩形内时距离为 0。
         /// Y 分量恒为 0，即只在平面上比较。
         /// </summary>

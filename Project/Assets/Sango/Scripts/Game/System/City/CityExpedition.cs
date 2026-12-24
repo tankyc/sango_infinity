@@ -82,7 +82,6 @@ namespace Sango.Core.Player
             get
             {
                 // 出阵位已满（周边没有空地站部队）则不可出征 ——
-                // 对齐原版 can_deploy_command 的 has_empty_place（s11_sys_person_order_military.cpp:210-219）
                 if (!TargetCity.HasEmptyCellForTroop())
                     return false;
                 return TargetCity.troops > 0 && TargetCity.food > 0 && TargetCity.freePersons.Count > 0 &&
@@ -305,7 +304,7 @@ namespace Sango.Core.Player
                 TargetCity.freePersons.Remove(person);
             });
             TargetCity.Render?.UpdateRender();
-            // 走本城口径：军事府可让出阵 AP 减半（与 IsValid :89 同源）
+            // 走本城口径：军事府可让出阵 AP 减半（与 IsValid 同源）
             // BelongCorps 由主将实时推导，主将脱离编制/数据不全时可能为 null，
             // 直接调用会抛空引用把出征流程打断（实战崩栈：CityExpedition.DoJob）。
             if (TargetTroop.BelongCorps != null)
@@ -343,7 +342,7 @@ namespace Sango.Core.Player
 
 
 
-                // 回滚金额必须与 :199 的扣减同源，否则回滚会多退/少退
+                // 回滚金额必须与 的扣减同源，否则回滚会多退/少退
                 if (TargetTroop.BelongCorps != null)
                     TargetTroop.BelongCorps.ReduceActionPoint(-TargetCity.GetJobCostAP(CityJobType.MakeTroop));
                 // 取消组建的回滚：部队尚未出发，直接收回

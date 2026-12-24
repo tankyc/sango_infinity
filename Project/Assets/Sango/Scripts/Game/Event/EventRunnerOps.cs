@@ -976,7 +976,7 @@ namespace Sango.Core.Event
 
         /// <summary>
         /// 播放一次音效（不等待播放结束）。
-        /// 音源选 Audio、原版 SeId、原版脚本 EveSeId 或游戏 MediaId。音量默认 1。
+        /// 音量默认 1。
         /// </summary>
         /// <param name="stage">指令</param>
         void OpSe(EventStage stage)

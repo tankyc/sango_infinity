@@ -13,8 +13,8 @@ namespace Sango.Core
     /// 1. **一回合只补给一支部队**：优先选择相邻部队中"最需要补给"的一支（缺粮优先，其次兵力缺口）；
     /// 2. 不与友军相邻时，向最需要补给的友军安全移动（规避敌方威胁区域）；
     /// 3. 移动 / 站位优先选择友军背向敌人一侧，借助友军作为屏障规避被攻击；
-    /// 4. **补给完成即返城**：对齐原版 `supply_target` 末尾的 `unit_set_order(Retreat, NullPos)`
-    ///    （s11_sys_unit_order.cpp:809-810）—— 每支补给队出门只服务一支友军，补完就回所属据点，
+    /// 4. **补给完成即返城**
+    /// 每支补给队出门只服务一支友军，补完就回所属据点
     ///    需要再次补给要由城池重新组建；
     /// 5. **资源维持**：兵装 / 兵力 / 粮草任一低于阈值时，返回最近己方据点补充；
     /// 6. **保持距离**：与最近敌方部队过近（不足约一个回合的行程）时，向己方据点后撤；
@@ -25,13 +25,11 @@ namespace Sango.Core
     {
         /// <summary>
         /// 资金补给目标额：目标低于该值时补到该值。
-        /// 原版硬编码 10000（s11_sys_unit_order.cpp:829 `if (gold < 10000)`）。
         /// </summary>
         const int SupplyGoldTarget = 10000;
 
         /// <summary>
         /// 军粮补给目标额：目标低于该值时补到该值。
-        /// 原版硬编码 50000（s11_sys_unit_order.cpp:835 `if (food < 50000)`）。
         /// </summary>
         const int SupplyFoodTarget = 50000;
 
@@ -118,8 +116,8 @@ namespace Sango.Core
             // 1) 与友军相邻 → 本回合只补给其中"最需要"的一支（一回合一支）
             if (SupplyOneAdjacentAlly(troop))
             {
-                // 【对齐原版】supply_target 补给完成后立刻 unit_set_order(Retreat, NullPos)
-                // （s11_sys_unit_order.cpp:809-810）—— 补给队随即返城，不在前线连续补给。
+                // supply_target 补给完成后立刻 unit_set_order(Retreat, NullPos)
+                // 补给队随即返城，不在前线连续补给。
                 ReturnToNearestCity(troop, scenario);
                 return true;
             }
@@ -251,8 +249,8 @@ namespace Sango.Core
         /// <param name="scenario">场景对象</param>
         void ReturnToNearestCity(Troop troop, Scenario scenario)
         {
-            // 【对齐原版】unit_retreat 的撤退目标是**所属据点** service
-            // （s11_game_ai_unit.cpp:378-399），不是"地理上最近的己方据点"。
+            // unit_retreat 的撤退目标是**所属据点** service
+            // 不是"地理上最近的己方据点"。
             // 因此优先取 BelongCity，取不到（户口失效 / 城已易主）才退化为最近己方据点。
             City back = troop.BelongCity;
             if (back == null || back.BelongForce != troop.BelongForce)
@@ -364,14 +362,11 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 向单支友军补给。数值完全按原版 <c>get_supply_data</c> 结算
-        /// （s11_sys_unit_order.cpp:814-842）：
+        /// 向单支友军补给
         ///   · 兵力补到目标满编，补给队自身保留 1 兵；
         ///   · 一兵一装的兵种（枪/戟/弩/马）另受补给队携带装备数限制，并按同量移交装备；
         ///   · 资金目标低于 10000 时补到 10000；
         ///   · 军粮目标低于 50000 时补到 50000，补给队保留 max((自身兵力-给出兵力)/2, 1) 口粮。
-        /// 士气由 <see cref="Troop.SupplyTroop"/> 按原版 supply_anim 的兵力加权平均结算
-        /// （s11_sys_anim_unit.cpp:1449-1450、1466）。
         /// 供补给队的自动行为与友军的「求援」指令共用。
         /// </summary>
         /// <param name="supplier">补给队</param>
@@ -382,9 +377,8 @@ namespace Sango.Core
             if (supplier == null || ally == null || !supplier.IsAlive || !ally.IsAlive)
                 return false;
 
-            // ===== 以下数值逐项照抄原版 get_supply_data（s11_sys_unit_order.cpp:814-842）=====
 
-            // 兵力：补到目标满编，补给队自身保留 1 兵（原版 :817）
+            // 兵力：补到目标满编，补给队自身保留 1 兵
             int troopGive = 0;
             if (ally.MaxTroops > 0)
             {
@@ -393,20 +387,20 @@ namespace Sango.Core
                     troopGive = 0;
             }
 
-            // 一兵一装的兵种（枪 / 戟 / 弩 / 马）：补给量还受补给队携带该装备的数量限制（原版 :820-825）
+            // 一兵一装的兵种（枪 / 戟 / 弩 / 马）：补给量还受补给队携带该装备的数量限制
             int[] costItems = ally.TroopType != null ? ally.TroopType.costItems : null;
             bool individualWeapon = costItems != null && costItems.Length > 0;
             if (individualWeapon && troopGive > 0)
                 troopGive = supplier.itemStore.CheckCostMin(costItems, troopGive);
 
-            // 资金：目标不足 1 万时补到 1 万（原版 :828-833）
+            // 资金：目标不足 1 万时补到 1 万
             int goldGive = 0;
             if (ally.gold < SupplyGoldTarget)
                 goldGive = System.Math.Min(SupplyGoldTarget - ally.gold, supplier.gold);
             if (goldGive < 0)
                 goldGive = 0;
 
-            // 军粮：目标不足 5 万时补到 5 万；补给队保底口粮 = max((自身兵力 - 给出兵力) / 2, 1)（原版 :834-840）
+            // 军粮：目标不足 5 万时补到 5 万；补给队保底口粮 = max((自身兵力 - 给出兵力) / 2, 1)
             int foodGive = 0;
             if (ally.food < SupplyFoodTarget)
             {
@@ -416,7 +410,7 @@ namespace Sango.Core
                     foodGive = 0;
             }
 
-            // 一兵一装兵种：随兵移交装备（原版 add_stock(equipment, -troops_change) + sync_equipment_quantity）
+            // 一兵一装兵种：随兵移交装备并同步装备数量
             ItemStore itemGive = null;
             if (individualWeapon && troopGive > 0)
             {
@@ -426,18 +420,16 @@ namespace Sango.Core
                     itemGive = null;
             }
 
-            // 原版 get_supply_data 的返回口径：只看兵 / 金 / 粮，三者皆 0 视为"无可补给"
             if (troopGive <= 0 && goldGive <= 0 && foodGive <= 0)
                 return false;
 
             supplier.SupplyTroop(ally, itemGive, goldGive, foodGive, troopGive);
 
-            // 【原版对齐】补给成功给补给队结算 Exp_Supply 行：
-            //   s11_sys_anim_unit.cpp:1473-1474
+            // 补给成功给补给队结算 Exp_Supply 行：
             //     `int tech_point = unit_add_exp_with_kouseki(self, Exp_Supply, self->get_equipment_id(), 1, off_screen);`
             //     `force_add_tech_point(get_force(self->get_force_id()), self->get_pos(), tech_point, off_screen);`
             // Exp_Supply（CombatExpEvent.Supply，表 0x60）的实际数值：功绩 100、统率经验 2、
-            // 兵种适性 0、技巧点 0 —— 原版补给**不给技巧点**，旧的 SupplyTechniquePoint=1 是错的。
+            // 兵种适性 0、技巧点 0
             supplier.GainEP(CombatExpEvent.Supply);
 
             Sango.Log.Info($"{supplier.BelongForce?.Name}的补给队[{supplier.Name}]为[{ally.Name}]补充 粮草{foodGive} 兵力{troopGive} 资金{goldGive}!");

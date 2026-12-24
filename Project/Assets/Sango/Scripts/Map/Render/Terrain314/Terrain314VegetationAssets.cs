@@ -10,16 +10,14 @@ namespace Sango.Render.Terrain314
     /// 314 植被模板资源（贴图 + 真实包围盒）。
     ///
     /// 【数据来源】
-    ///   由 San14 侧工具 `San14.TerrainExport` 从原版 CE 版导出，产出在
     ///   StreamingAssets/Terrain314/vegetation/gpu-templates/ 下：
     ///     templates-index.json                      index ↔ NameHash ↔ 模板真实包围盒
     ///     template-{index}-{hash}/draw-0/textures-native.txt   register 格式 相对 .tex 路径
     ///     textures/{资源哈希}-{层}-{格式}.tex        贴图编码块（原始 BC/未压缩 mip）
     ///
     /// 【为什么要这份数据】
-    ///   1) 314 的 Parameters[1]/[2] 是"原版模板原始尺寸"上的倍率。模板真实高度从
+    /// 模板真实高度从
     ///      63 到 2124 单位不等，用统一的 200 基准对不上，必须按 element 的模板各自换算。
-    ///   2) 原版植被是有贴图的（Tree2 着色器采样 t0），换成纯色会丢掉全部形态细节。
     ///
     /// 【.tex 格式】
     ///   D3D11ModelResourceWriter.EncodeTexture 的原样输出：

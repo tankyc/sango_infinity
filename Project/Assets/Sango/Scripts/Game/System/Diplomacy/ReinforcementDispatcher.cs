@@ -3,12 +3,10 @@ using System.Collections.Generic;
 namespace Sango.Core
 {
     /// <summary>
-    /// 援军派发 —— 逐行对齐 Open311：
-    ///   · `create_reinforcement_unit`（`s11_sys_scen_unit.cpp:156-172`）
-    ///   · `create_reinforce_deploy_param`（`s11_game_ai_kyoten_cmd_mil.cpp:195-256`）
-    ///   · `unit_reinforce`（`s11_sys_scen_unit.cpp:1355-1370`）
+    /// · `create_reinforcement_unit`
+    /// · `create_reinforce_deploy_param`
+    /// · `unit_reinforce`
     ///
-    /// 【原版口径】
     ///   1. 出兵据点须与攻击目标直接相邻，优先同盟首都；
     ///   2. 主将 = 据点空闲武将里「统率+武力+智力」均值最接近据点平均值的那个，
     ///      排除君主、排除守将（guard）；
@@ -16,20 +14,20 @@ namespace Sango.Core
     ///      `troops <= 0` 直接失败；
     ///   4. 粮草 `n/1000 * 3000`，夹在据点存粮之间，为 0 也失败；
     ///   5. **`dest` 是"要攻击的敌方据点"**，不是"要守的城"——
-    ///      `unit_reinforce` 下的是 `UnitOrderId_Attack`（`s11_sys_scen_unit.cpp:1362`）。
+    /// `unit_reinforce` 下的是 `UnitOrderId_Attack`。
     ///
     /// 【本项目差异】没有"武器库存"这一维之外的部分已全部对齐；部队不下发 `UpdateCell`
-    /// 瞬移，而是**留在出兵城、由任务系统带它出城**（与原版 `unit_set_order + run_order` 同构）。
+    /// 瞬移，而是**留在出兵城、由任务系统带它出城**。
     /// </summary>
     public static class ReinforcementDispatcher
     {
-        /// <summary>出兵门槛：守军一半再减 5000，低于此数不出兵（原版 `:240`）</summary>
+        /// <summary>出兵门槛：守军一半再减 5000，低于此数不出兵</summary>
         const int TroopsReserve = 5000;
 
-        /// <summary>兵力按千取整（原版 `:241`）</summary>
+        /// <summary>兵力按千取整</summary>
         const int TroopsUnit = 1000;
 
-        /// <summary>每千兵消耗粮草（原版 `:242`）</summary>
+        /// <summary>每千兵消耗粮草</summary>
         const int FoodPerThousand = 3000;
 
         /// <summary>
@@ -48,7 +46,7 @@ namespace Sango.Core
             if (scenario == null)
                 return false;
 
-            // 攻击目标：原版由请求方在提案时指定（`self->dest`）；未指定则挑一个相邻敌城
+            // 攻击目标
             City dest = attackTarget != null ? attackTarget : FindAttackTarget(requester, ally);
             if (!IsSharedEnemy(dest, requester, ally))
             {
@@ -72,18 +70,15 @@ namespace Sango.Core
             troop.deployType = (int)TroopDeployType.Attack;
             troop.deployTarget = dest.Id;
 
-            // 【下令】原版 `unit_reinforce`：记 request_force_id + `UnitOrderId_Attack` + run_order。
             // 部队在出兵城组建后**自己行军**过去 —— 不能用 UpdateCell 瞬移到目标城，
-            // 那等于"空降"，与原版"从 src 行军过去"完全不同。
+            // 那等于"空降"
             troop.SetMission(MissionType.TroopOccupyCity, dest.Id);
 
-            // 打上"响应谁"的标记（原版 `set_request_force_id(force_id)`，`:1361`）：
+            // 打上"响应谁"的标记
             // 请求方灭亡时据此把这支援军撤回（见 CancelByRuinedForce）。
             troop.requestForceId = requester.Id;
 
-            // 【立即出城】原版的 `unit_reinforce` 是 `unit_set_order + run_order`：
-            // 下令当刻就跑一次，部队不会停在城头等下一个回合
-            // （s11_sys_scen_unit.cpp:1355-1370）。本项目移动是异步渲染，等价于推一次 DoAI。
+            // 下令当刻就跑一次，部队不会停在城头等下一个回合；本项目移动是异步渲染，等价于推一次 DoAI。
             if (!CityTroopFactory.DriveOutOfCity(troop, scenario))
             {
                 Sango.Log.Warning($"@外交@{ally.Name} 在 {src.Name} 组建的援军无法出城（城头无可停留格或寻路失败），本次履约取消");
@@ -149,12 +144,11 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 请求方灭亡时撤回援军 —— 对应原版 `unit_cancel_request_ruin`
-        /// （`s11_sys_scen_unit.cpp:1329-1353`）：
+        /// 请求方灭亡时撤回援军
         /// 清掉 `request_force_id`、取消当前命令、让部队退回自己的城。
         ///
         /// 【为什么需要】援军是"欠请求方的人情"才出动的，请求方一灭亡，
-        /// 这支部队就没有继续在外作战的理由；原版会把它撤回老家，
+        /// 这支部队就没有继续在外作战的理由
         /// 而不是留在原地继续打（可能正在打的是自己盟友的敌人）。
         /// </summary>
         /// <param name="ruinedForceId">灭亡的势力 Id</param>
@@ -249,7 +243,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 选主将 —— 原版 `create_reinforce_deploy_param`（`:200-225`）：
+        /// 选主将
         /// 先算据点内所有武将（君主/都督/太守/一般）的「统率+武力+智力」均值，
         /// 再从**空闲武将**里挑与该均值最接近的一个；排除君主与守将，平局比 Id。
         /// </summary>
@@ -276,11 +270,10 @@ namespace Sango.Core
                 Person p = src.freePersons[i];
                 if (p == null || !p.IsAlive) continue;
 
-                // 原版 `can_receive_order`：带兵 / 在途任务 / 被俘 都不能接令
                 if (!p.IsFree || p.BelongCity != src || p.BelongForce != ally) continue;
 
                 if (ally != null && p == ally.mGovernor) continue;   // 君主不外出
-                if (p.Id == src.guardId) continue;                   // 守将不抽走（原版 :214-217）
+                if (p.Id == src.guardId) continue;                   // 守将不抽走
 
                 int stat = (p.Command + p.Strength + p.Intelligence) / 3;
                 int diff = stat > avg ? stat - avg : avg - stat;

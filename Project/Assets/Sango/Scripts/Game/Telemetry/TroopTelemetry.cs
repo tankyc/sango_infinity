@@ -8,7 +8,6 @@
  *   抓一份快照送到后台，排障时可以直接按玩家名 / 城池 / 主将检索。
  *
  * 【挂在哪一步】
- *   原版"出城"没有单独函数，本项目对应的是"部队离开出兵城的中心格"：
  *   City.EnsureTroop 会先把部队临时放到 CenterCell（City.cs:5710-5713），
  *   之后部队第一次移动触发 Troop.UpdateCell → GameEvent.OnTroopLeaveCell
  *   （Troop.cs:2509-2513）。此时 Init 已经跑完（Name、TroopType、士气都已就绪），
@@ -23,7 +22,7 @@
  *   1. 非玩家势力（AI 部队量大，不收）；
  *   2. 不是在出兵城中心格出发（中途路过别的城不重复记）；
  *   3. 未配置上报地址 / 口令，或 EnableTeamReport 关闭。
- */
+*/
 
 using System;
 using System.Collections;

@@ -105,7 +105,6 @@ namespace Sango.Render.TerrainSango
     /// 本模块用到的常量。
     ///
     /// 【为什么 patch 固定 65×65 顶点】
-    /// 与 314 的 TerrainPatchInputMath 一致：一个 patch 恒为 64 格 × 64 格，
     /// LOD 通过"选哪一层节点"实现（层级越高覆盖面积越大、世界精度越低），
     /// 而不是减少顶点数。这样所有 patch 可以共用同一张网格、用实例化一次画完。
     /// </summary>

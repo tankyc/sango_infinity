@@ -28,8 +28,7 @@
     /// 每次都遍历 Buff 列表代价太高。这里把"状态是否成立"折叠成一个整数位域，
     /// 由 BuffManager 在增删 Buff 时重算一次，热路径只读一个 bit。
     ///
-    /// 【与原版对应】Open311 的 <c>Unit::state_</c>（s11_enum_scen.h:926-938），
-    /// 原版同样是一个整数，不是逐帧遍历状态表。
+    /// <c>Unit::state_</c>
     ///
     /// 【写入 / 移除为什么是"重算"而不是逐个 set / clear】
     /// 位域里的每一位都是**派生值**，唯一真相是 <see cref="BuffManager"/> 里的 Buff 列表。
@@ -49,9 +48,9 @@
         None = 0,
 
         /// <summary>
-        /// 混乱（原版 <c>UnitState_Konran</c>）。
-        /// 副作用：该部队**不向周围施加 ZOC** —— 原版 <c>is_zoc_pos</c> 的部队分支
-        /// 要求 <c>unit->get_state() != UnitState_Konran</c>（s11_sys_unit_path.cpp:361-363）。
+        /// 混乱。
+        /// 副作用：该部队**不向周围施加 ZOC**
+        /// 要求 <c>unit->get_state != UnitState_Konran</c>。
         /// </summary>
         Chaos = 1 << 0,
 
@@ -62,19 +61,19 @@
         Stun = 1 << 1,
 
         /// <summary>
-        /// 伪报（原版 <c>UnitState_Gihou</c>）：回合开始被强制送回自己的据点。
+        /// 伪报：回合开始被强制送回自己的据点。
         /// 由 <see cref="Escape"/> 效果写入。
         /// </summary>
         Escape = 1 << 2,
 
         /// <summary>
-        /// 足止（原版 <c>UnitState_Ashidome</c>）：移动力系数归零，能打不能走。
+        /// 足止：移动力系数归零，能打不能走。
         /// 行为由 <see cref="Buff.troopMoveCoef"/> 表达，这一位只作为统一的状态查询入口。
         /// </summary>
         MoveSeal = 1 << 3,
 
         /// <summary>
-        /// 暴走（原版 <c>UnitState_Bousou</c>）：回合开始被强制改派为"攻击最近敌军"。
+        /// 暴走：回合开始被强制改派为"攻击最近敌军"。
         /// 由 <see cref="Berserk"/> 效果写入。
         /// </summary>
         Berserk = 1 << 4,
@@ -134,8 +133,7 @@
         /// <summary>
         /// **不产生 ZOC** 的状态并集：混乱 + 全部"无法行动"的控制态。
         ///
-        /// 【原版】<c>System::is_zoc_pos</c> 只排除 <c>UnitState_Konran</c>
-        /// （s11_sys_unit_path.cpp:359-364）。
+        /// <c>System::is_zoc_pos</c> 只排除 <c>UnitState_Konran</c>
         ///
         /// 【为什么本项目要扩展】玩家反馈"部队被控制了，却还在挡路（产生 ZOC）"。
         /// 原因有两层：
@@ -147,7 +145,6 @@
         /// 不再依赖数据配置，且覆盖全部"被控制"的形态。
         ///
         /// 足止 / 暴走**不在**此列：它们仍然能行动（原地攻击 / 主动出击），
-        /// 按原版语义继续产生 ZOC。
         /// </summary>
         public const int ZocSuppressMask =
             (int)(TroopStateFlag.Chaos | TroopStateFlag.Stun | TroopStateFlag.Escape | TroopStateFlag.Freeze);

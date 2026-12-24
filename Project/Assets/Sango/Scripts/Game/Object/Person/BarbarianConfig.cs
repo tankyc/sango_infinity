@@ -3,11 +3,9 @@ namespace Sango.Core
     /// <summary>
     /// 异族武将配置（当前阶段的临时方案，等 ForceType_Iminzoku 落地后再并入势力层）。
     ///
-    /// 【背景】原版（Open311）把异民族建模成 **4 个 Id 固定的普通 Force**：
     ///   ForceId_Kyou = 0x2a（羌）/ ForceId_Sanetsu = 0x2b（山越）/
-    ///   ForceId_Ugan = 0x2c（乌丸）/ ForceId_Nanban = 0x2d（南蛮），见 s11_enum_preset.h。
+    /// ForceId_Ugan = 0x2c（乌丸）/ ForceId_Nanban = 0x2d（南蛮），见
     /// 异族武将则是从 PersonId_*_Bushou 模板克隆出来的临时武将
-    /// （s11_sys_scen_unit.cpp:84-153 的 create_bandit_unit + create_bandit_person）。
     ///
     /// 本项目暂时既没有 Force.ForceType，也没有根城（mainCamp）刷怪流程，
     /// 所以先退一步：用「武将 Id + 名字」双重校验，把数据里那 8 个异族模板武将标出来，
@@ -33,20 +31,20 @@ namespace Sango.Core
     public static class BarbarianConfig
     {
         /// <summary>
-        /// 异民族阵营。取值刻意与 Open311 的 ForceId 段对应，
+        /// 异民族阵营。取值刻意与 ForceId 段对应
         /// 后续接入势力层时可以直接映射成 0x2a~0x2d。
         /// </summary>
         public enum Tribe : int
         {
             /// <summary>不是异族</summary>
             None = 0,
-            /// <summary>羌族（原版 ForceId_Kyou = 0x2a）</summary>
+            /// <summary>羌族</summary>
             Qiang = 1,
-            /// <summary>山越（原版 ForceId_Sanetsu = 0x2b）</summary>
+            /// <summary>山越</summary>
             Shanyue = 2,
-            /// <summary>乌丸（原版 ForceId_Ugan = 0x2c）</summary>
+            /// <summary>乌丸</summary>
             Wuhuan = 3,
-            /// <summary>南蛮（原版 ForceId_Nanban = 0x2d）</summary>
+            /// <summary>南蛮</summary>
             Nanman = 4,
         }
 
@@ -65,7 +63,7 @@ namespace Sango.Core
 
         /// <summary>
         /// 异族武将表：乌丸 / 羌族 / 山越 / 南蛮，各一个头目 + 一个武将。
-        /// 顺序与 Open311 的 ForceId 段一致（Kyou → Sanetsu → Ugan → Nanban）。
+        /// 顺序与 ForceId 段一致（Kyou → Sanetsu → Ugan → Nanban）。
         /// </summary>
         /// <summary>一条"异族范围城"配置：城 Id 与城名必须**同时**匹配</summary>
         public struct CityEntry
@@ -81,14 +79,13 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 异族范围城 —— 对应原版 `SuppressedSkillCity`（`s11_db.cpp:243-248`）：
+        /// 异族范围城
         ///   · 乌丸：襄平、北平、蓟
         ///   · 羌：安定、天水、武威
         ///   · 山越：吴、会稽、柴桑
         ///   · 南蛮：江州、建宁、云南
         ///
         /// 这些城的领内会孕育对应异族的根城，并需要「亲×」特技的守将压制
-        /// （原版 `GameAI::set_guard` 的第一轮）。
         /// </summary>
         public static readonly CityEntry[] CityEntries =
         {

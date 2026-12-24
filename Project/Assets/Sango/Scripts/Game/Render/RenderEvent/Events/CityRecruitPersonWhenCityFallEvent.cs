@@ -4,11 +4,9 @@ using System.Collections.Generic;
 namespace Sango.Render
 {
     /// <summary>
-    /// 据点陷落 / 势力灭亡时的俘虏处置演出（对应 Open311 的 `System::horyo_shoguu`）。
+    /// 据点陷落 / 势力灭亡时的俘虏处置演出。
     ///
-    /// 【原版流程】s11_sys_event_kanraku.cpp:252-263 先 `capture()` 判定谁被俘，
     /// 再把"被俘者 + 未出阵的同势力者"一起交给 `horyo_shoguu(all, captured, self, by)`：
-    ///   s11_sys_event_capture.cpp:570-689
     ///     ① 按身份排序（据点：mibun 降序，君主优先）；
     ///     ② `judgement()`：玩家走 `player_judgement`（逐个弹窗、未决者反复回到队列），
     ///        AI 走 `com_judgement`（六道闸门，见 <see cref="HoryoShoguu.AiJudge"/>）；
@@ -19,15 +17,14 @@ namespace Sango.Render
     /// （收押进 <see cref="City.AddCaptive"/>、释放则回本国据点）。
     /// 两者的裁决顺序共用 <see cref="HoryoShoguu"/>，只有落点不同。
     ///
-    /// 【为什么要逐个处置而不是一次性弹窗】原版 `player_judgement` 是一个
-    /// `while(true)` 循环，未决的俘虏会反复回到对话框，直到全部有归宿（:524-533）。
+    /// `while(true)` 循环，未决的俘虏会反复回到对话框，直到全部有归宿。
     /// 旧实现只给 `captiveList[0]` 弹一次窗就结束，第二个及以后的俘虏
     /// 既没被登用也没被收押/释放，会以"旧势力的人质"身份滞留在已易主的城里，
     /// 成为无法自愈的脏数据（既不在俘虏名单，也不在新势力名册）。
     /// </summary>
     public class CityRecruitPersonWhenCityFallEvent : RenderEventBase
     {
-        /// <summary>待处置的俘虏（原版 `CaptureContext::horyo`）</summary>
+        /// <summary>待处置的俘虏</summary>
         public List<Person> captiveList;
         /// <summary>被攻陷 / 被接收的据点</summary>
         public City targetCity;
@@ -81,7 +78,7 @@ namespace Sango.Render
         /// <summary>
         /// 构造裁决上下文：据点陷落路径的差异只在"登用落点 = 被攻陷城"、
         /// "收押去处 = 被攻陷城"、"可用资金 = 随军金 + 城库存金"这三点上。
-        /// （对应原版 `hobaku()` 的据点分支：`by_gold + target_gold &lt; pay_sum`，:214-228）
+        /// （pay_sum`）
         /// </summary>
         /// <returns>裁决上下文</returns>
         HoryoShoguuContext BuildAiContext()
@@ -106,7 +103,6 @@ namespace Sango.Render
         }
 
         /// <summary>
-        /// 处斩俘虏（对齐原版 `person_die(person, by_kunshu, by, ..., DeathType_NonNatural)`，
         /// 结算口径与 <see cref="PersonRecruit.KillTarget"/> 一致）。
         /// </summary>
         /// <param name="person">俘虏</param>
@@ -119,9 +115,6 @@ namespace Sango.Render
         }
 
         /// <summary>
-        /// 释放俘虏（对齐原版 `HoryoShoguu_Kaihou` → `person_escape`，
-        /// s11_sys_event_capture.cpp:662-675 / 487-518）。
-        ///
         /// 释放 = 送回本国据点：城陷时俘虏的户口已被迁到 <see cref="escapeCity"/>
         /// （见 City.OnFall 的迁城段），这里只需要挂返程；
         /// 势力已灭的俘虏没有户口，ReturnHome 会直接清任务（转为在野，由归属巡检安置）。
@@ -135,7 +128,6 @@ namespace Sango.Render
 
         /// <summary>
         /// 处置队列中的第一个人（对齐 `player_judgement` 的 `while(true)` 循环，
-        /// s11_sys_event_capture.cpp:521-558）。
         /// </summary>
         void Next()
         {
@@ -150,7 +142,7 @@ namespace Sango.Render
             }
 
             Person target = captiveList[0];
-            // 【原版对齐】登用次数不限：原版 player_judgement 里登用失败只把计数 +1，
+            // 登用次数不限
             // 该俘虏仍留在未决队列，玩家可以反复尝试，直到主动改成收押/释放/处斩。
             GameSystem.GetSystem<PersonRecruit>().Start(targetCity, atk, target, captiveList, recruitType, PersonRecruit.UnlimitedTry, x =>
             {

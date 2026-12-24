@@ -1,6 +1,7 @@
 /*
+
  * 文件名：DebateGameSystem.cs
- * 描述：舌战业务层（对应 C++ System），把舌战逻辑的外部依赖**直接落到工程真实代码**
+ * 描述：舌战业务层，把舌战逻辑的外部依赖**直接落到工程真实代码**
  *
  * 设计说明（与单挑的 Game/Duel/DuelGameSystem.cs 同构）：
  *   · 舌战逻辑（Debate / DebatePhase / DebateAI）只认这一层的 virtual 方法，不直接碰工程类型；
@@ -8,10 +9,8 @@
  *     GameMedia / ScenarioVariables），不再有虚构的存根类型；
  *   · 纯逻辑推演（无表现层、无剧本）时同样安全：Scenario.Cur 为 null 时所有世界查询返回 null。
  *
- * 与原 C++ 的对应关系：
  *   System::rand_int / rand_bool        → DebateRandom（转发 GameRandom）
  *   System::get_force                   → Scenario.forceSet.Get
- *   System::get_district                → Scenario.corpsSet.Get（C++ 的 district 在工程里是"军团 Corps"）
  *   System::get_location_object         → Scenario.troopsSet.Get（对应工程的 Troop）
  *   System::get_person_item_list        → 暂未接入（Item 预留，见 HasAllRhetoric）
  *   System::message / get_msg           → GameDialog + DebateMessageText
@@ -22,7 +21,7 @@
  *   System::person_add_kouseki          → Person.GainMerit
  *   System::force_add_tech_point        → Force.GainTechniquePoint
  *   System::is_feat_disabled            → DebateRules（读剧本参数）
- */
+*/
 
 using System;
 using System.Collections.Generic;
@@ -55,7 +54,7 @@ namespace Sango.Core.Debate
     #endregion
 
     /// <summary>
-    /// 舌战业务层。对应 C++ System（类名与工程的 Sango.Core.Player.GameSystem 冲突，故加 Debate 前缀）。
+    /// 舌战业务层。
     /// </summary>
     public class DebateGameSystem
     {
@@ -116,8 +115,8 @@ namespace Sango.Core.Debate
         }
 
         /// <summary>
-        /// 获取军团。对应 C++ System::get_district：
-        /// 工程里没有 District 类，C++ 的 district 语义（is_player + get_number()==1）由军团 Corps 承担
+        /// 获取军团
+        /// 工程里没有 District 类
         /// —— Corps.IsPlayerControl 就是 IsPlayer &amp;&amp; IsCaptainCorps（number == 1）。
         /// </summary>
         public virtual Corps GetDistrict(int districtId)
@@ -126,7 +125,7 @@ namespace Sango.Core.Debate
             return Scenario.Cur.corpsSet.Get(districtId);
         }
 
-        /// <summary>获取部队对象。对应 C++ System::get_location_object（工程里是 Troop）</summary>
+        /// <summary>获取部队对象</summary>
         public virtual Troop GetLocationObject(int locationId)
         {
             if (Scenario.Cur == null) return null;
@@ -134,7 +133,7 @@ namespace Sango.Core.Debate
         }
 
         /// <summary>
-        /// 是否持有"书籍"从而解锁全部话术。对应 C++ get_person_item_list + ItemType_Book 判定。
+        /// 是否持有"书籍"从而解锁全部话术。
         ///
         /// 宝物（Item）暂不接入：C++ 里的书籍判定先做成钩子，置空则恒为 false（只靠 wordTac 解锁话术）。
         /// 接入方式：给 OnHasAllRhetoric 赋值，或直接改写本方法用 Person.itemStore / HasItem 判断。
@@ -197,7 +196,7 @@ namespace Sango.Core.Debate
         }
 
         /// <summary>
-        /// 写入战报（历史消息）。对应 C++ System::history_log。
+        /// 写入战报（历史消息）。
         /// 使用项目的玩家消息系统，归属与坐标取自武将所在部队（颜色由势力归属体现，与单挑同做法）。
         /// </summary>
         public virtual void HistoryLog(string text, Person person, bool show)
@@ -222,7 +221,7 @@ namespace Sango.Core.Debate
         /// <summary>自定义战报输出（置空则使用 PlayerMessage）</summary>
         public static Action<string, Person> OnHistoryLog;
 
-        /// <summary>播放音效。对应 C++ System::play_se</summary>
+        /// <summary>播放音效</summary>
         public virtual void PlaySe(int seId)
         {
             San11.San11Sound.Play(seId);
@@ -264,7 +263,7 @@ namespace Sango.Core.Debate
 
         #region 武将结算
 
-        /// <summary>设置武将伤病。对应 C++ System::person_set_shoubyou（0=健康 ~ 3=重伤）</summary>
+        /// <summary>设置武将伤病</summary>
         public virtual void PersonSetInjury(Person person, int injury)
         {
             if (person == null) return;
@@ -278,7 +277,7 @@ namespace Sango.Core.Debate
         }
 
         /// <summary>
-        /// 增减武将**能力经验**。对应 C++ System::person_add_stat_exp。
+        /// 增减武将**能力经验**。
         /// 注意：单挑桥接里的 PersonAddExp 落到的是 Person.GainExp（武将等级经验），
         /// 舌战这里按 C++ 原意改属性经验（智力等），所以走 PersonAttributeValue.SetExp。
         /// </summary>
@@ -298,14 +297,14 @@ namespace Sango.Core.Debate
             attr.SetExp(attr.valueExp + gain, Scenario.Cur);
         }
 
-        /// <summary>增减武将功绩。对应 C++ System::person_add_kouseki</summary>
+        /// <summary>增减武将功绩</summary>
         public virtual void PersonAddMerit(Person person, int value)
         {
             if (person == null || value == 0) return;
             person.GainMerit(value);
         }
 
-        /// <summary>增减势力技术点。对应 C++ System::force_add_tech_point</summary>
+        /// <summary>增减势力技术点</summary>
         public virtual void ForceAddTechPoint(Force force, int value, object unit)
         {
             if (force == null || value == 0) return;

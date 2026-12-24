@@ -9,11 +9,10 @@ namespace Sango.Core
     /// 治理层（PersonStateSystem / CityStateSystem）负责"不再产生"新的脏数据，
     /// 本类负责"把已经产生的修掉"，两者缺一不可。
     ///
-    /// 【对齐 Open311】对应 Person::is_alive / CheckBelongConsistency 的语义，
     /// 但把"仅读档时校验一次"提升为"任意时机可调用的全局巡检"。
     ///
     /// 【修复原则】保守修复，只处理能确定的矛盾：
-    ///   1. 以所属城市为准（城是归属链的锚点，与 Open311 的"以 service/district 为准"一致）
+    /// 1. 以所属城市为准（城是归属链的锚点）
     ///   2. 不臆造数据：无法判断的只报错，不猜
     ///   3. 每处修复都打日志，便于追查上游是谁写坏的
     ///   4. **日志级别**：本类属于"发现即修复"的自愈流程，修复动作一律用 Warning
@@ -21,7 +20,6 @@ namespace Sango.Core
     ///      才用 Error（Error 不受宏控制、正式包也会输出，不能拿它刷屏）。
     ///      早期版本全部写成 Error，年度巡检一跑就是满屏红字 + 完整堆栈，
     ///      真正的崩溃反而被淹没 —— 这就是把级别拆开的原因。
-    ///   5. **异族 / 贼势力豁免**：这两类势力在原版里被 <c>Force::is_normal()</c> 挡在
     ///      "常规势力运营"之外（任命都督/太守、势力灭亡、军团拆分、君主归位全不适用），
     ///      本项目用"根城"（Building）而非 City 作为立足点，人员编制也由根城系统按需生成。
     ///      对它们套用常规不变式会年年刷一批永远修不掉的告警。
@@ -94,7 +92,6 @@ namespace Sango.Core
             }
 
             // 4. 地图建筑：陷阱（Explosive）/ 障碍（Obstacle）建成后必须中立。
-            //    对应 Open311 Building::set_completed 里对 trap/obstacle 的
             //    `set_owner_force_id(-1)`：这两类设施的效果对敌我一致，
             //    不能挂在某一方名下（否则敌方踩雷会算我方战果、设施归属面板也会错乱）。
             if (scenario.buildingSet != null)
@@ -112,7 +109,7 @@ namespace Sango.Core
                     if (!type.IsExplosive && !type.IsObstacle)
                         continue;
 
-                    // 堤防是陷阱类型里的例外（原版 is_trap_type 显式排除），需要保留归属
+                    // 堤防是陷阱类型里的例外，需要保留归属
                     if (type.kind == (int)BuildingKindType.Levee)
                         continue;
 
@@ -176,7 +173,6 @@ namespace Sango.Core
             }
 
             // 6. 部队成员类型：事件武将 / NPC 不应编入部队。
-            //    对应 Open311 Unit::can_set_member 的白名单判定
             //    （历史 / 古代 / 自建 / 临时才允许）。
             //    这里只报告不强行移除：摘主将会连锁触发部队解散，
             //    在巡检里做这种事风险远大于收益，交由玩家/AI 自行调整。
@@ -225,7 +221,6 @@ namespace Sango.Core
         ///   异族模板武将的 BelongCity 本来就是 0）。巡检若按常规规则去"修"，
         ///   会把人踢出城、清掉势力，直接打断剧情或把异族模板下野。
         ///   判定复用 <see cref="Person.IsSpecialPerson"/>（= 事件 + NPC + 异族，
-        ///   与原版 `is_event() or is_iminzoku() or is_bandit()` 同口径），不在这里另写黑名单。
         /// </summary>
         /// <param name="person">武将</param>
         /// <param name="repair">是否自动修复</param>
@@ -236,8 +231,7 @@ namespace Sango.Core
                 return false;
 
             // 【非法武将不参与归属巡检】state = 0（PersonStateType.Error）表示身份未初始化，
-            // 原版对应 mibun_ = -1，is_alive 的首行 `if (not is_active()) return false;`
-            // 就把它挡在门外（s11_scen_obj_person.cpp:24-36）。
+            // 就把它挡在门外。
             // 这类占位武将（剧本里 850 条中有 167 条）没有归属可言，巡检若按常规规则去"修"，
             // 会给他们凭空补上势力/城池，等于把非法数据洗成玩法数据。
             // 这里只静默跳过、不报告：数量大，逐条告警会把年度巡检日志刷满。
@@ -251,9 +245,8 @@ namespace Sango.Core
                 return false;
 
             // 【势力口径补漏】IsSpecialPerson 只认"字段已固化"的异族（barbarianTribe != 0），
-            // 但原版 is_iminzoku() / is_bandit() 是**按所属势力派生**的：
-            //     bool Person::is_iminzoku() const { return is_iminzoku_force(); }   // s11_scen_obj_person.cpp:582-585
-            //     bool Person::is_bandit()   const { return is_bandit_force();   }   // 同文件 :587-590
+            // bool Person::is_iminzoku const { return is_iminzoku_force; } //
+            //     bool Person::is_bandit const { return is_bandit_force; } //
             // 异族部队克隆体的 barbarianTribe 经常没固化，只靠字段判定会漏掉这一批人，
             // 让他们被常规规则"修"出城、清掉势力，直接打断异族系统。
             // 这里补上势力口径，与 Person.OnTurnEnd 的排除链保持一致。
@@ -264,7 +257,7 @@ namespace Sango.Core
 
             bool hasIssue = false;
 
-            // 【与原版对齐】Open311 的 is_alive 是"读 mibun 现算"的派生判定；
+            // is_alive 是"读 mibun 现算"的派生判定
             // 本项目 IsAlive 是独立的存储标记，Person.Dead() 只改 state 不改它，
             // 于是"state 是死亡、IsAlive 还是 true"，任何用 IsAlive 过滤的地方都会把死人当活人。
             // 这里以 state 为准同步一次，让两者从此刻起给出同一个答案。
@@ -325,9 +318,7 @@ namespace Sango.Core
             bool hasIssue = false;
 
             // 异族 / 贼势力的据点不参与"太守任命"这条支线：
-            // 原版 building_appoint_taishu 的候选筛选里有一条
-            //     if (not person->is_normal_force() or ...) continue;   // s11_sys_scen_building.cpp:984
-            // 异族/贼的人根本进不了候选表，因此"给异族城补选一个太守"在原版语义下永远是空转；
+            // if (not person->is_normal_force or ...) continue; //
             // 巡检若强行任命，反而会把非异族武将塞进异族据点、写坏它的身份状态。
             // 注意：无效太守（已死亡 / 户口已迁走）仍然要清掉，只跳过"重选"这一步。
             bool outlander = IsOutlander(city.BelongForce);
@@ -391,11 +382,9 @@ namespace Sango.Core
 
             // 4. 有在籍武将却没有太守：补一次任命。
             //    空城（无势力）不参与，否则会给无主城凭空造出一个太守。
-            //    异族 / 贼据点同样不参与：它们的太守不由常规任命产生（见方法开头的原版出处），
-            //    强行补选会得到一个原版永远不会出现的状态。
+            // 异族 / 贼据点同样不参与：它们的太守不由常规任命产生
             //
             //    补任命后仍为空 → 说明在籍武将全都不在城里（出征 / 在途 / 死亡），
-            //    这是**合法状态**（原版 can_be_taishu 要求 is_at_service，
             //    人不在城就不该被任命）。早期版本会对这种城反复报错 + 反复尝试任命，
             //    日志刷屏但永远补不上。
             if (!outlander && city.Leader == null && city.allPersons.Count > 0 && city.BelongForce != null)
@@ -472,7 +461,6 @@ namespace Sango.Core
         /// <summary>
         /// 已播报过"没有直辖城市"的支军团 Id。
         ///
-        /// 只辖关港的支军团是原版合法中间态，且每年巡检都会重新命中，
         /// 若不去重就会在年度日志里反复刷同一条。换剧本 / 读档时由 <see cref="ValidateAll"/> 清空。
         /// </summary>
         static readonly System.Collections.Generic.HashSet<int> reportedEmptyCorps = new System.Collections.Generic.HashSet<int>();
@@ -504,16 +492,16 @@ namespace Sango.Core
             // 异族 / 贼势力到此为止：下面四条（军团长任命、势力灭亡判定、支军团编制、君主归位）
             // 全部以"普通势力的常规运营"为前提，对这两类势力不成立。
             //
-            // 【原版依据】district_appoint_totoku 首行就把非普通势力挡在门外：
+            // district_appoint_totoku 首行就把非普通势力挡在门外：
             //     void System::district_appoint_totoku(District* self, Force* by)
             //     {
             //         if (not utils::is_alive(self) or not self->is_normal_force())
-            //             return;                                   // s11_sys_scen_district.cpp:147-150
+            // return; //
             //         if (not force_is_not_empty(force)) force_ruin(force, false, by);
             //         ...
             // 即"任命都督 + 势力无人则灭亡"这一整条链只对 is_normal_force() 成立；
             // 配套的 force_is_ruin_target 也显式放过非普通势力：
-            //     if (not force->is_normal()) return true;          // s11_sys_scen_force.cpp:813-814
+            // if (not force->is_normal) return true; //
             //
             // 【本项目现状】异族/贼用"根城"（Building，见 BanditCampSystem）而不是 City 作为立足点，
             // 触发月度增援时也可能短暂没有在籍武将 —— 若照常规规则报 Error 要求灭亡，
@@ -552,8 +540,7 @@ namespace Sango.Core
                 CityStateSystem.AppointTotoku(corps);
             }
 
-            // 势力无任何存活武将（对应 Open311 district_appoint_totoku 的 A 分支：
-            // force_is_not_empty 为假时直接 force_ruin）。
+            // 势力无任何存活武将时直接灭亡。
             //
             // 这里只报告、不自动灭亡：Force.Ruin 会连锁触发 OnForceFall 演出链路，
             // 而该事件目前假定"有一座陷落的城"作为上下文，凭空灭亡会拿到 null。
@@ -566,16 +553,13 @@ namespace Sango.Core
 
             // 支军团（第 2 军团及以后）是否"没有直辖城市"。
             //
-            // 【原版口径】这里的"城"指**城市**，不含关隘与港口：
-            //   - district_sep_init 遍历的是 city_pool（s11_game_ai_district_sep.cpp:8-17）
-            //   - district_create 取的是 get_district_city_list()（同文件 :80）
-            //   关港在原版是 kyoten / building，只在 district_dissolve 时随军团整体移交，
+            // 这里的"城"指**城市**，不含关隘与港口：
+            // district_sep_init 遍历的是 city_pool
+            //   district_create 取的是 get_district_city_list
             //   既不参与 city_count 统计，也不会被拆给新军团。
             // 所以这里（以及 ForceAI 的拆分统计）都只能用 ForEachCity（IsCity()）。
             //
-            // 【只报不动手】"只辖关港、没有城市"的支军团在原版是合法中间态：
-            // city_count = 0，不参与拆分，由 force_districts 的解散段
-            // （s11_game_ai_force_cmd.cpp:323-333，无条件解散 2 号以后的军团）在下次重排时
+            // （无条件解散 2 号以后的军团）在下次重排时
             // 并回第 1 军团。巡检若抢先 DeleteCorps，就会和 AI 重排互相覆盖 ——
             // 之前反复刷"第2军团解散 / 湖阳港 第二军团 -> 第一军团"正是这样形成的。
             //
@@ -593,9 +577,8 @@ namespace Sango.Core
 
             // 君主必须挂在第 1 军团。
             //
-            // 【原版不变量】Open311 用 `district->get_number() == 1` 定义第一军团
-            //（s11_scen_obj_force.cpp:542-556），并在君主换据点时把新据点所在军团整体
-            // 并入君主军团（s11_sys_scen_unit.cpp:826-841 unit_reset_service），
+            //并在君主换据点时把新据点所在军团整体
+            // 并入君主军团
             // 因此"君主所在军团 == 1 号军团"恒成立。本项目没有这条合并逻辑，
             // 君主所在城被编入支军团后，君主会随 City.UpdateCorps 一起被挂到支军团。
             //
@@ -854,7 +837,7 @@ namespace Sango.Core
         /// 俘虏：只能关押在**城市**或**部队**中，且必须在对应的俘虏名册里；
         /// 户口为空、保留原势力（登用判定需要）。
         ///
-        /// 两种合法形态（对应 Open311：俘虏必然挂在某个 location 上）：
+        /// 两种合法形态
         ///   · 城内俘虏：mBelongTroop == null，登记在 city.captiveList；
         ///   · 随军俘虏：mBelongTroop == troop，登记在 troop.captiveList。
         ///
@@ -922,11 +905,11 @@ namespace Sango.Core
 
             // 3. 军团（＝原势力参照）**必须保留**，不能当脏数据清掉。
             //
-            // 【原版依据】System::capture 收押时不摘 district，只清官职/军师/太守：
-            //     person_set_district_id(self, force->get_sub_district_id(1));  // s11_sys_scen_person.cpp:2062 / 2123
-            //     self->set_former_force_id(force_id);                          // 同文件 :2129
+            // System::capture 收押时不摘 district，只清官职/军师/太守：
+            // person_set_district_id(self, force->get_sub_district_id(1)); //
+            //     self->set_former_force_id(force_id); //
             // 释放时 System::person_release 正是靠 former_force 决定"回家还是落野"
-            //（:2168-2180：former_force 存活 → 回原势力君主据点；否则 person_set_zaiya）。
+            //（former_force 存活 → 回原势力君主据点，否则 person_set_zaiya）。
             //
             // 【为什么本项目绝对不能清】本项目没有独立的 former_force_id 字段，
             // Person.BelongForce 由 BelongCorps 派生（Person.cs:48）。
@@ -963,7 +946,7 @@ namespace Sango.Core
 
             if (person.BelongCity == null)
             {
-                // 在籍却无城：合法解释只有"还没落城"，直接下野（Open311 同样以 service 为空判定离籍）
+                // 在籍却无城：合法解释只有"还没落城"，直接下野
                 Sango.Log.Warning($"*[归属巡检] 在籍武将 {person.Name}({(PersonStateType)person.state}) 没有所属城");
                 hasIssue = true;
                 if (repair)
@@ -973,7 +956,7 @@ namespace Sango.Core
 
             City city = person.BelongCity;
 
-            // 【锚点修正】Open311 里 Person::get_force_id() 是 `district_->force_` 派生，
+            // 【锚点修正】里 Person::get_force_id 是 `district_->force_` 派生
             // 与 service_（所属城）无关：
             //     force_id_t MilitaryObject::get_force_id() {
             //         const District* d = get_district(get_district_id());   // ← 军团
@@ -983,7 +966,7 @@ namespace Sango.Core
             // 所属城只在"同势力换军团"时参与。
             //
             // 【为什么不能无条件用城做锚点】在途武将的 BelongCity 会继续指向出发城，
-            // 而出发城可能已被敌方攻陷 —— Open311 城陷时用 BuildingDistrictChangeReason_0
+            // 而出发城可能已被敌方攻陷
             // 跳过成员迁移，在途者的 service_ 会保持指向陷落城（见 城陷事件）。
             // 此时若用城校正，会把还在路上的己方武将瞬间改成敌方势力。
             //
@@ -1106,9 +1089,9 @@ namespace Sango.Core
         /// <summary>
         /// 港关归属是否已损坏（军团引用悬空）。
         ///
-        /// 【重要】港关是完全独立的据点：Open311 里 Gate/Port 各自持有 district_，
+        /// 【重要】港关是完全独立的据点
         /// 可以被单独攻占，与所属都市分属不同势力是**合法状态**，
-        /// 甚至"无主（district_ = -1）"也是合法的（原版 building_neutralize 的产物）。
+        /// 甚至"无主（district_ = -1）"也是合法的。
         ///
         /// 因此这里只判定一种真正的脏数据：军团引用还在，但那个军团已经解散/势力已灭亡。
         /// 修复方式是清成无主，**不是**挂到所属都市的军团 ——
@@ -1169,13 +1152,11 @@ namespace Sango.Core
         /// <summary>
         /// 是否异族 / 贼势力。
         ///
-        /// 【为什么要单独判定】原版把这两类势力排除在"常规势力运营"之外的判定散落在各处，
-        /// 但都是同一个派生：<c>Force::is_normal()</c>（s11_scen_obj_force.cpp:74-82）：
+        /// 但都是同一个派生：<c>Force::is_normal</c>
         ///     bool Force::is_iminzoku() const { return type_ == ForceType_Iminzoku; }
         ///     bool Force::is_bandit()   const { return type_ == ForceType_Bandit;   }
         /// 本项目对应 <see cref="Force.IsBarbarian"/> / <see cref="Force.IsBandit"/>。
         ///
-        /// 【典型受影响的原版函数】
         ///   · <c>district_appoint_totoku</c>：非普通势力直接 return（不任命都督、不判灭亡）
         ///   · <c>building_appoint_taishu</c>：候选过滤 <c>not person->is_normal_force()</c>
         ///   · <c>force_is_ruin_target</c>：非普通势力直接视为"不该灭亡"

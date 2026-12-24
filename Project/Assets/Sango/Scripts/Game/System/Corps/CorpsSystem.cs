@@ -42,8 +42,6 @@ namespace Sango.Core.Player
         {
             get
             {
-                // 【严格对齐原版 can_district_new_command】
-                // 原版四道门槛：有空余编号 / 第 1 军团存在 / 第 1 军团 ≥2 城 /
                 // 第 1 军团里 ≥2 座城有武将。
                 // 原先只判 `CityCount > 1`，玩家能从只有 2 座城的主军团里再拆出 1 座，
                 // 让主军团只剩 0 城（无法反击、无法征兵、AI 调度也会错乱）。
@@ -116,8 +114,8 @@ namespace Sango.Core.Player
             targetCorps = new Corps();
             targetCorps.BelongForce = TargetCity.BelongForce;
             targetCorps.number = targetNumber;
-            // 默认方针取"委任"（Auto）。对齐 Open311 exec_district_new_command
-            //（s11_sys_person_order_kunshu.cpp:287-303）：新建命令的参数默认落在 Auto 分支，
+            // 默认方针取"委任"（Auto）
+            //新建命令的参数默认落在 Auto 分支
             // 即"委任 AI 自行发展"，而不是 None（无方针）。
             targetCorps.appoint = (int)Corps.AppointType.Auto;
             targetCorps.appoint_target = 0;
@@ -150,8 +148,7 @@ namespace Sango.Core.Player
                     // 【必须整份复制委任相关字段】重编走的是
                     // ResetCorps → DeleteCorps(旧) + CreateCorps(副本)，副本没带上的字段
                     // 会在重建后变成默认值 —— 玩家设好的运输目的地就是这么丢的。
-                    // 对齐 Open311 exec_district_reform_command
-                    //（s11_sys_person_order_kunshu.cpp:432-436）：命令会把 policy /
+                    //命令会把 policy /
                     // mid_objective / setting[] / transport_target 全部写回新军团。
                     targetCorps.mid_objective = exsist.mid_objective;
                     targetCorps.mid_objective_target = exsist.mid_objective_target;

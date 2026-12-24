@@ -266,13 +266,12 @@ namespace Sango.Core
         /// <summary>
         /// 检查目标格是否处于 ZOC（敌方控制区域）内。
         ///
-        /// 【对齐原版】Open311 `System::is_zoc_pos`（s11_sys_unit_path.cpp:345-367）：
         ///   只看目标格的 6 个邻格，**先判建筑、没有再判部队**；
         ///   建筑条件为 `building->is_completed() and self->is_enemy(building)`，
         ///   部队条件为 `self->is_enemy(unit)`。
         ///   而 `is_enemy` 对**无主对象**恒为 false：
-        ///     · `System::is_enemy(a, b)`（s11_sys_scen_force.cpp:881-892）：任一 force 不存在 → false；
-        ///     · `Force::is_enemy(force_id)`（s11_scen_obj_force.cpp:571-581）：`force_id < 0`（中立）→ false。
+        /// · `System::is_enemy(a, b)`：任一 force 不存在 → false
+        /// · `Force::is_enemy(force_id)`：`force_id < 0`（中立）→ false。
         ///   所以**中立建筑、中立部队都不产生 ZOC**。
         ///
         /// 【本项目曾经的偏差】此前用 `troops.BelongForce != next.building.BelongForce` 判"势力不同"，
@@ -281,8 +280,6 @@ namespace Sango.Core
         ///   也会造成 ZOC —— 表现为移动范围一进到它旁边就被一次吃光移动力。
         ///   注意不能改用 `SangoObject.IsEnemy`：它在任一方为 null 时返回 **true**
         ///   （SangoObject.cs:304-309，为"中立建筑可被攻击"而设），同样会把中立当敌人。
-        ///
-        /// 【未对齐】原版还要求建筑 `is_completed()`（建造中不产生 ZOC），本项目未加该判断。
         /// </summary>
         /// <param name="troops">部队</param>
         /// <param name="cell">单元格</param>
@@ -315,7 +312,6 @@ namespace Sango.Core
                 if (next == null)
                     continue;
 
-                // 与原版同序：建筑优先，其次部队
                 if (next.building != null)
                 {
                     if ((!respectFog || FogIntel.CanSeeBuilding(next.building))
@@ -324,9 +320,8 @@ namespace Sango.Core
                 }
                 else if (next.troop != null && next.troop.IsAlive)
                 {
-                    // 被控制的部队不产生 ZOC —— 原版 `is_zoc_pos` 只排除混乱
+                    // 被控制的部队不产生 ZOC
                     //   `if (unit->get_state() != UnitState_Konran and self->is_enemy(unit))`
-                    //   （s11_sys_unit_path.cpp:359-364）。
                     // 本项目扩展为"混乱 + 全部无法行动的控制态（扰乱/伪报/冰冻）"，
                     // 原因见 TroopStateFlags.ZocSuppressMask 的说明：
                     //   · 旧实现只看 Chaos 位，而该位依赖 Buff 数据的 noZoc 配置，
@@ -347,12 +342,10 @@ namespace Sango.Core
         ///
         /// 【为什么不能直接用 SangoObject.IsEnemy】
         ///   `IsEnemy(Force, Force)`（SangoObject.cs:304-309）在任一势力为 null 时返回 true，
-        ///   这是为"中立建筑可被攻击"（原版 `Unit::can_attack`：`force_id &lt; 0 or is_enemy`，
-        ///   s11_scen_obj_unit.cpp:342-354）而设的语义；直接拿来做 ZOC 会把中立建筑算成敌人。
         ///
-        /// 【这里对齐的是】`Force::is_enemy(force_id)`（s11_scen_obj_force.cpp:571-581）：
+        /// 【这里对齐的是】`Force::is_enemy(force_id)`
         ///   `force_id >= 0`（有主）且不是自己、非同盟、非停战，才算敌对。
-        ///   同盟 / 停战不产生 ZOC 也来自同一处（原版 `is_enemy` 内含 `is_ally` 与 `ceasefire` 检查）。
+        /// 同盟 / 停战不产生 ZOC 也来自同一处。
         /// </summary>
         /// <param name="self">部队所属势力</param>
         /// <param name="other">邻格上的部队 / 建筑所属势力</param>
@@ -581,10 +574,7 @@ namespace Sango.Core
         /// 已有建筑就中断扩散。拿它取建筑攻击范围会有两个后果：
         ///   1. 显示不全 —— 旁边一条河或一片山就能把圈切成几段；
         ///   2. 形状不对 —— 得到的是"可通行区域的波前"，不是射程圈。
-        /// 原版建筑范围判定走 MapRangeIterator(center, min_radius, max_radius)，
         /// 是纯 hex 距离的环，与地形可通行性无关
-        /// （s11_scen_map.cpp:212-231 range_contains 内部即 MapRangeIterator(this, center, 1, radius)；
-        ///   s11_scen_map_iter.cpp:64-106 MapRingIterator 只按方向走环、只过滤地形类型位）。
         /// 因此这里按 Hex.Ring 逐环取，只按地图边界过滤。
         /// </summary>
         /// <param name="start">起始单元格</param>
@@ -654,9 +644,8 @@ namespace Sango.Core
                     continue;
 
                 // 【深度上限】性能保底：移动范围是逐层展开，深度越大格子越多。
-                // 设 20 跳（原版是 10）。取 20 的理由：
+                // 设 20 跳。取 20 的理由
                 //   · 项目的高机动部队（骑兵+加成）移动力常超过 10，硬限 10 会让它"走不远"，
-                //     而原版没有这个问题（它的移动力本身就只有几格）；
                 //   · 20 跳足以覆盖正常作战范围，同时挡住"移动力异常大"时的爆炸式展开。
                 if (current._depth >= MaxMoveRangeDepth)
                     continue;
@@ -677,14 +666,13 @@ namespace Sango.Core
                             int new_cost;
                             if (isZoc)
                             {
-                                // ZOC 格：一次性吃掉该地形（水/陆）的全部剩余移动力 —— 原版行为
+                                // ZOC 格：一次性吃掉该地形（水/陆）的全部剩余移动力
                                 new_cost = moveAttr;
                             }
                             else
                             {
-                                // 【代价口径对齐原版 get_range】原版移动范围只算地形消耗
-                                // （get_terrain_cost，s11_sys_unit_path.cpp:231），友方建筑格
-                                // 不额外 +16 —— 那个 +16 只在 get_path（寻路）里用（同文件 :146-147）。
+                                // （get_terrain_cost），友方建筑格
+                                // 不额外 +16 —— 那个 +16 只在 get_path（寻路）里用。
                                 // 之前误用了 PathAlignment.GetStepCost（含友方建筑 +16 / 敌军 +32 / ZOC），
                                 // 导致部队出城经过自己的城格被 +16 吃掉移动力而卡在城头。
                                 // 敌军阻挡由展开条件里的 CanPassThrough 把关，无需在移动范围再加代价。

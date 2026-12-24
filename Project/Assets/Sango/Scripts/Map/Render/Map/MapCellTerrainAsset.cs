@@ -24,8 +24,6 @@ namespace Sango.Render
     ///   · 水面：VertexWaterPosition 的 water * 0.5f → 同上；
     ///   · 图层：textureIndex 原始字节 → R8，着色器 floor(raw*255+0.5) 反解（与 TerrainSango 同口径）；
     ///   · 每层 tiling：LayerData.textureScale 原样进 _LayerParams。
-    ///
-    /// 【原版无对应实现】Open311 无 Texture2DArray / 控制贴图烘焙，此为渲染层自主设计。
     /// </summary>
     public sealed class MapCellTerrainAsset : IDisposable
     {

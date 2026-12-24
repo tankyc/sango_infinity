@@ -10,7 +10,6 @@ namespace Sango.UI
     /// <para>
     /// 【编码】种类下标与 <see cref="AbilityStatKind"/> 一致：
     /// 0 武力（洋红 <c>_8</c>）/ 1 统率（紫 <c>_6</c>）/ 2 政治（绿 <c>_7</c>）/ 3 智力（黄 <c>_9</c>）。
-    /// 四张图取自原版研究界面隐藏位的底色调。
     /// </para>
     ///
     /// <para>
@@ -40,7 +39,7 @@ namespace Sango.UI
         /// 取能力的显示种类（决定 type 底图）。
         ///
         /// <para>
-        /// 首选数据字段 <see cref="Ability.displayKind"/>（按原版节点底色逐条录入）；
+        /// 首选数据字段 <see cref="Ability.displayKind"/>
         /// 未配置（-1）时兜底：隐藏槽按槽位种类，其余按 <see cref="Ability.statKind"/>（同一套编码）。
         /// </para>
         /// </summary>

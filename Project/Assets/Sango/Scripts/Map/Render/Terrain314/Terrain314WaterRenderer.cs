@@ -8,21 +8,16 @@ namespace Sango.Render.Terrain314
     /// <summary>
     /// 314 式海面渲染器（Terrain314 独立体系）。
     ///
-    /// 【对齐依据】
     ///   - 水面是世界常数高度，不是"高度场 ≤ 阈值即水"：
-    ///     src/San14.Data/Rendering/Environment/State/OceanSurfaceSettings.cs:7（WaterHeight）
     ///     本项目高度场里 13.6% 的采样精确为 0，即海平面 = 0，默认值取 0。
     ///   - 可见域 = 视锥与水面平面求交后的 XZ 包围盒，按 tile 平铺：
-    ///     native/.../Ocean/WaterGeometry.h:107-136
     ///   - LOD 阈值为"距离分段"，近处密、远处疏：
-    ///     native/.../Ocean/OceanGrid.h:176,180-182
     ///   - 远处用 4 顶点远海四边形收尾，不参与波动：
-    ///     native/.../Ocean/WaterGeometry.h:139-140
     ///
     /// 【与 314 的差异（明确记录，不假装已完全对齐）】
-    ///   1) 314 是 deferred 不透明 + 写深度 + 6 MRT（OceanRenderer.h:192-224）；
+    /// 1) 314 是 deferred 不透明 + 写深度 + 6 MRT
     ///      本项目走 URP Forward + 透明混合，靠深度测试被陆地遮挡。
-    ///   2) 314 的顶点位移来自 CPU 端 FFT（OceanFft.h:195-245）；
+    /// 2) 314 的顶点位移来自 CPU 端 FFT
     ///      这里改用 4 层 Gerstner 在顶点着色器里解析求解，省掉每帧回写 VB。
     ///   3) 314 的 6 级 LOD + skirt 缝合降为 3 档（近/中/远），不做 skirt：
     ///      水面位移幅度远小于地形高差，远档接缝在实际视角下不可见。
@@ -269,7 +264,6 @@ namespace Sango.Render.Terrain314
                         System.IO.Path.Combine(directory, textures.normal3d.file));
                     // Unity 2021.3 的 TextureFormat 没有 RG8（2022.2 才加入），
                     // 用等价的 GraphicsFormat.R8G8_UNorm 表达同样的 2 字节/像素布局：
-                    // 数据零转换直传，显存与 314 原版一致，shader 采样 .rg 语义不变。
                     normalVolume = new Texture3D(textures.normal3d.width, textures.normal3d.height,
                         textures.normal3d.depth, GraphicsFormat.R8G8_UNorm, TextureCreationFlags.None)
                     {
@@ -443,7 +437,7 @@ namespace Sango.Render.Terrain314
         /// <summary>
         /// 按相机位置平铺 tile。
         ///
-        /// 314 的做法是把视锥 8 角与水面平面求交得到 XZ 包围盒（WaterGeometry.h:107-136）；
+        /// 314 的做法是把视锥 8 角与水面平面求交得到 XZ 包围盒
         /// 这里用"相机 XZ + 半径 CutoffDistance"的方形代替，两者在俯视相机下等价，
         /// 但方形平铺的 tile 数量固定，不会因为视锥朝向变化导致每帧增删实例。
         /// </summary>
@@ -505,7 +499,7 @@ namespace Sango.Render.Terrain314
 
         /// <summary>
         /// 远海四边形：314 用 4 顶点 far quad 覆盖 cutoff 之外的海面
-        /// （WaterGeometry.h:139-140），并把波浪系数清零。
+        /// 并把波浪系数清零。
         /// 这里用同一份材质 + MaterialPropertyBlock 把 _WaveScale 置 0，避免额外材质。
         /// </summary>
         /// <param name="camera">绘制相机。</param>
@@ -651,7 +645,6 @@ namespace Sango.Render.Terrain314
             public WaterSurfaceData surface;
         }
 
-        /// <summary>OceanSurfaceSettings 的导出子集。</summary>
         [System.Serializable]
         private sealed class WaterSurfaceData
         {

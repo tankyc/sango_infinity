@@ -11,7 +11,7 @@ namespace Sango.MapGen.Mcp
     /// 使用方式(无需写 C#)：
     ///   1. 通过 MCP 工具 sango_map 调用，参数为 MapApi 指令 JSON；
     ///   2. 例如：
-    ///      { "command": "{\"op\":\"generateWorld\",\"args\":{\"landRatio\":0.6,\"cityCount\":30}}" }
+    ///      { "command": "{\"op\":\"generateWorld\",\"args\":{\"landRatio\".6,\"cityCount\"}}" }
     ///      或 { "op": "generateWorld", "args": { "landRatio": 0.6, "cityCount": 30 } }
     ///
     /// 该文件位于 Editor 目录，随 Assembly-CSharp-Editor 编译，仅在编辑器下生效。

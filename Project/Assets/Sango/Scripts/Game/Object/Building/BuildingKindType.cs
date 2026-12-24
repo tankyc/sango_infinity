@@ -96,17 +96,15 @@ namespace Sango.Core
         /// </summary>
         Wall = 9,
 
-        // ==================== 障碍 / 陷阱（对齐原版 FacilityId） ====================
+        // ==================== 障碍 / 陷阱 ====================
         //
-        // 原版这一段是 FacilityId_Fire(0x10) ~ FacilityId_PheasantTower(0x1e)，
-        // 本项目按"原版 facility_id + 1"的既有规律落到 17~30。
         // 数据来源：Data/Export/Common/BuildingType_建筑类型.xlsx
         //   障碍 = majorType 2（Obstacle）
-        //   陷阱 = majorType 3（Explosive，原版叫 Trap）
+        // 陷阱 = majorType 3（Explosive）
         //
         // 【归属规则】这两类建成后立刻中立（清 BelongForce / BelongCorps），
         // 见 Building.OnCompleted 与 GovernanceValidator。
-        // 唯一例外是堤防（Levee）：原版 is_trap_type() 显式排除它，不参与中立化。
+        // 唯一例外是堤防（Levee）
 
         /// <summary>火种</summary>
         Fire = 17,
@@ -256,22 +254,22 @@ namespace Sango.Core
         // BuildingTypes.json 里这些建筑的 kind 值早已在用（11~16、31），
         // 但枚举没有对应成员，只能靠魔法数字比较。此处补齐，值必须与 json 保持一致。
 
-        /// <summary>投石台（原版 FacilityId_CatapultTower）</summary>
+        /// <summary>投石台</summary>
         CatapultTower = 11,
 
-        /// <summary>太鼓台（原版 FacilityId_DrumTower）</summary>
+        /// <summary>太鼓台</summary>
         DrumTower = 12,
 
-        /// <summary>军乐台（原版 FacilityId_BandTower）</summary>
+        /// <summary>军乐台</summary>
         BandTower = 13,
 
-        /// <summary>石兵八阵（原版 FacilityId_Golems）</summary>
+        /// <summary>石兵八阵</summary>
         Golems = 14,
 
-        /// <summary>异族根城（原版 FacilityId_Base；耐久 5000）</summary>
+        /// <summary>异族根城（耐久 5000）</summary>
         Base = 15,
 
-        /// <summary>贼根城（原版 FacilityId_Den；耐久 2000）</summary>
+        /// <summary>贼根城（耐久 2000）</summary>
         Base2 = 16,
 
         /// <summary>太庙（内政设施）</summary>

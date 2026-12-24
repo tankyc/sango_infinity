@@ -182,7 +182,7 @@ Shader "Sango/TerrainSangoWater"
                 half4 tex = SAMPLE_TEXTURE2D_ARRAY(_LayerAlbedo, sampler_LayerAlbedo, atlasUV, _WaterLayerIndex);
 
                 // ---- 光照 ----
-                // 旧管线（sango_shaderLib.hlsl:344-356 + :487-489）是：
+                // 旧管线（sango_shaderLib.hlsl:344-356 + ）是
                 //   NdotL = saturate(dot(normalWS, mainLight.direction));
                 //   directDiffuse = lerp(shadowColor, mainLight.color, NdotL * shadow) + ambient * saturate(shadow + 0.5);
                 //   diffuse = directDiffuse * tex.rgb;  →  SANGO_COLOR 分支再乘 _Color.rgb

@@ -572,7 +572,6 @@ namespace Sango.Core
         /// <summary>
         /// 每回合城池耐久自然回复量修正（技巧「培训工兵」用）
         /// City, OverrideData
-        /// 【原版出处】s11_game_week.cpp:943-953：持有 TechId_Kouheiikusei 时，
         /// 据点周回复量由 60~180 提升为 150~450（同一公式 ×2.5），受攻击中不回复。
         /// </summary>
         public static EventDelegate<City, OverrideData<int>> OnCityCalculateDurabilityRecover;
@@ -860,7 +859,6 @@ namespace Sango.Core
         /// 监听者可以追加座数；置为 <c>int.MaxValue</c> 表示全部保留。
         /// </para>
         /// <para>
-        /// 【为什么不做成"是否全保留"的布尔】原版的存留本来就是"按名额"的连续量，
         /// 用座数语义可以同时表达"多保留 3 座"和"全部保留"，也不破坏既有的魅力公式。
         /// </para>
         /// </summary>
@@ -1150,17 +1148,17 @@ namespace Sango.Core
         public static EventDelegate<Force, Force, int, bool> OnDiplomacyRansom;
 
         /// <summary>
-        /// 执行劝降（原版 Annex）
+        /// 执行劝降
         /// </summary>
         public static EventDelegate<Force, Force, bool> OnDiplomacyAnnex;
 
         /// <summary>
-        /// 执行俘虏交换（原版 Exchange）
+        /// 执行俘虏交换
         /// </summary>
         public static EventDelegate<Force, Force, int, bool> OnDiplomacyExchange;
 
         /// <summary>
-        /// 执行请求援军（原版 Reinforce）
+        /// 执行请求援军
         /// </summary>
         public static EventDelegate<Force, Force, int, bool> OnDiplomacyReinforce;
         #endregion Diplomacy

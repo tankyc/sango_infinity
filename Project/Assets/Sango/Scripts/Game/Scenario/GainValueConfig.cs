@@ -39,13 +39,12 @@ namespace Sango.Core
         CombatDestroyBuilding = 6,
 
         /// <summary>
-        /// 击破敌方部队：势力技巧点（原版 s11_sys_scen_unit.cpp:481
         /// `force_add_tech_point(by_force, 50 * (seimyou ? 2 : 1), nullptr)`）。
         /// 填 50 是"未减半值"，入口 <see cref="Sango.Core.Force.GainTechniquePoint"/> 再统一除 2 ⇒ 实际 +25；
         /// 持有「名声」特技时由 OnTroopCalculateTechniquePoint 事件翻倍 ⇒ 实际 +50。
         ///
         /// 【注意】普攻 / 战法 / 计略 / 援助 / 陷阱的技巧点**不在**这里，
-        /// 它们由 <see cref="CombatExpTable"/> 的 tech_point 字段按事件行给出（原版同一张 Exp 表）。
+        /// 它们由 <see cref="CombatExpTable"/> 的 tech_point 字段按事件行给出。
         /// 只有"击破部队"这条是 unit_destroy 里的独立硬编码，Exp 表里没有对应行。
         /// </summary>
         TechniquePointDestroyTroop = 18,
@@ -231,60 +230,55 @@ namespace Sango.Core
         //   调参口径（金钱 / 行动力消耗 + 单次提升点数 + 触发概率 + 培育上限）与内政经验完全不同，
         //   独立成表，剧本设置界面单开一个"能力研究与培育"分区（见 AbilityStudySystem）。
         //
-        // 原版出处（s11_sys_person_order.h:1364-1372 的 PersonOrderManager 成员默认值）：
         //   research_ability_action_point_cost_ = 20、research_ability_gold_cost_ = 300、
-        //   learn_action_point_cost_ = 20、learn_gold_cost_ = 0（原版培育不花钱）。
-        //   培育经验上限 max_person_learning_stat_exp_ = 2000（= 20 点，s11_db.h:183），
-        //   单次提升 n = min(maxStat - pure, 5)（s11_sys_person_order_kunshu.cpp:1749）。
+        // learn_action_point_cost_ = 20、learn_gold_cost_ = 0。
+        // 培育经验上限 max_person_learning_stat_exp_ = 2000（= 20 点）
+        // 单次提升 n = min(maxStat - pure, 5)。
         //
         // 节奏口径（回合制：一年 36 回合）：
         //   培育一次最多 +StatGain 点（走能力经验通道：每点 = AttributeExpLevelNeed 经验），
         //   终身受 AbilityStudyLearnExpCap（默认 20 点）闸门 —— 即"快速通道但有限额"，
         //   与规则 30 的"内政约 1 点属性/年"曲线并行不冲突。
 
-        /// <summary>研究一条能力的金钱消耗（原版 research_ability_gold_cost_ = 300，s11_sys_person_order.h:1369）</summary>
+        /// <summary>研究一条能力的金钱消耗</summary>
         AbilityStudyResearchGoldCost = 91,
-        /// <summary>培育一次的金钱消耗（原版 learn_gold_cost_ = 0，s11_sys_person_order.h:1371 —— 默认不扣钱，收费模式由 Mod/剧本开启）</summary>
+        /// <summary>培育一次的金钱消耗（收费模式由 Mod/剧本开启）</summary>
         AbilityStudyLearnGoldCost = 92,
-        /// <summary>培育一次最多提升的能力点数（原版单次 n 上限 5，s11_sys_person_order_kunshu.cpp:1749；还受 maxStat 与培育上限约束）</summary>
+        /// <summary>培育一次最多提升的能力点数（还受 maxStat 与培育上限约束）</summary>
         AbilityStudyStatGain = 93,
-        /// <summary>培育触发概率（百分比；原版 rand_bool(50)，s11_game_ai_force_cmd_learn.cpp:77）</summary>
+        /// <summary>培育触发概率（百分比）</summary>
         AbilityStudyLearnChance = 94,
-        /// <summary>研究一条能力的行动力消耗（原版 research_ability_action_point_cost_ = 20，s11_sys_person_order.h:1368；AI 预检门槛为该值 ×2）</summary>
+        /// <summary>研究一条能力的行动力消耗（AI 预检门槛为该值 ×2）</summary>
         AbilityStudyResearchActionPointCost = 95,
-        /// <summary>培育一次的行动力消耗（原版 learn_action_point_cost_ = 20，s11_sys_person_order.h:1370）</summary>
+        /// <summary>培育一次的行动力消耗</summary>
         AbilityStudyLearnActionPointCost = 96,
         /// <summary>
         /// 培育累计经验上限，口径 = **点数 × 每人所需经验**（默认 20 点 × 250 = 5000）。
-        /// 原版 max_person_learning_stat_exp_ = 2000（s11_db.h:183），原版 exp_per_stat = 100，
         /// 即"培育通道最多给一条属性 20 点"；本项目 AttributeExpLevelNeed 默认 250，
         /// 直接照抄 2000 只有 8 点，会在武将工作几年后把培育彻底堵死。
-        /// 达到该上限后该属性不可再培育（s11_sys_scen_ability.cpp:51 的 can_learn）。
+        /// 达到该上限后该属性不可再培育。
         /// </summary>
         AbilityStudyLearnExpCap = 97,
-        /// <summary>培育任务的占用回合数（原版 person_set_order_timer(actor, 3)，s11_sys_person_order_kunshu.cpp:1715/1859/2001 —— 武将闭关 3 旬）</summary>
+        /// <summary>培育任务的占用回合数（默认 3）</summary>
         AbilityStudyMissionTurns = 98,
         #endregion
 
         #region 战场补给（走 武将经验表 / 技巧点表）
         //
-        // 原版出处：补给动作结算 `supply_anim` 里给补给队加经验与势力技巧点
-        // （s11_sys_anim_unit.cpp:1473-1474：
         //   `unit_add_exp_with_kouseki(self, Exp_Supply, ..., 1, ...)` +
         //   `force_add_tech_point(...)`）。
         // 本项目没有"部队经验"这一层，最接近的等价物是主将的武将经验，因此 Exp 键归 expGain 表、
         // 技巧点键归 techniquePointGain 表，可在剧本设置界面统一调整。
 
-        /// <summary>补给成功：主将获得的武将经验（原版 Exp_Supply）</summary>
+        /// <summary>补给成功：主将获得的武将经验</summary>
         SupplyExp = 100,
-        /// <summary>补给成功：势力获得的技巧点（原版 force_add_tech_point）</summary>
+        /// <summary>补给成功：势力获得的技巧点</summary>
         SupplyTechniquePoint = 101,
         #endregion
 
         #region 外交劝降（走功绩表）
         /// <summary>
         /// 外交命令「劝降」成功：出使武将获得的功绩
-        /// （s11_sys_person_order_diplomacy.cpp:1476 `person_add_kouseki(self->actor, 4000)`）。
         /// 注意是给**使者本人**，不是全势力。
         /// </summary>
         AnnexSuccessMerit = 105,
@@ -470,15 +464,14 @@ namespace Sango.Core
 
         public static readonly GainPlace[] MeritPlaces =
         {
-            // 战斗功绩已整体迁移到 CombatExpTable（原版 Exp 表的 kouseki 字段），
-            // 只剩"击破部队"这一条独立硬编码还在这里（s11_sys_scen_unit.cpp:340-350 的 300）。
+            // 战斗功绩已整体迁移到 CombatExpTable
+            // 只剩"击破部队"这一条独立硬编码还在这里。
             GainPlace.CombatDestroyTroop,
             GainPlace.DuelDraw, GainPlace.DuelWin, GainPlace.DuelCapture, GainPlace.DuelLose,
             GainPlace.DebateWin, GainPlace.DebateWinKind, GainPlace.DebateLose,
             GainPlace.AnnexSuccessMerit,
             // 已废弃但保留编号：CombatTroopDamage / CombatDestroyCity / CombatDestroyGate /
             // CombatDestroyPort / CombatDestroyBuilding / MeritLeaderFactor / MeritMemberFactor。
-            // 原版没有"按伤害折算功绩""攻破城额外功绩""主副将折扣"这些概念。
         };
 
         public static readonly GainPlace[] TechniquePointPlaces =
@@ -488,7 +481,7 @@ namespace Sango.Core
             // 单挑 / 舌战
             GainPlace.DuelWinTechniquePoint,
             GainPlace.DebateWinTechniquePoint,
-            // 补给已改走 CombatExpTable 的 Supply 行（原版 tech_point = 0，补给本就不给技巧点），
+            // 补给已改走 CombatExpTable 的 Supply 行（补给本就不给技巧点）
             // SupplyTechniquePoint 保留编号但不再参与计算。
             // 普攻 / 战法 / 计略 / 援助 / 陷阱的技巧点由 CombatExpTable 的 tech_point 字段给出，
             // 不在这里开键 —— 那张表是二维的（属性经验 + 适性经验 + 功绩 + 技巧点同行），
@@ -506,14 +499,14 @@ namespace Sango.Core
 
         public static readonly GainPlace[] AbilityExpPlaces =
         {
-            // 兵种适性经验已整体迁移到 CombatExpTable（原版 Exp 表的 heishu_exp 字段，按兵种取一格）。
+            // 兵种适性经验已整体迁移到 CombatExpTable（按兵种取一格）。
             // AbilityExpAttack / AbilityExpDestroyTroop / AbilityExpDestroyCity 保留编号，不再参与计算。
         };
 
         public static readonly GainPlace[] AttributeExpPlaces =
         {
             // 内政工作的能力经验已改为 Person.GetJobAttributeExp 的固定常量
-            // （逐条对齐 Open311 的 person_add_stat_exp），不再走 GainValueConfig 区间。
+            // 不再走 GainValueConfig 区间。
             GainPlace.DebateAttributeExp, GainPlace.DebateAttributeExpKind, GainPlace.DebateAttributeExpLose,
         };
 
@@ -669,12 +662,12 @@ namespace Sango.Core
             return BuiltinDefaultOf(place);
         }
 
-        /// <summary>内置默认值（JSON 缺失时的兜底，数值即 Open311 对齐结果）。</summary>
+        /// <summary>内置默认值（JSON 缺失时的兜底）。</summary>
         static int BuiltinDefaultOf(GainPlace place)
         {
             switch (place)
             {
-                // 击破敌方部队的功绩：原版 s11_sys_scen_unit.cpp:340-350 对每个存活武将各加 300
+                // 击破敌方部队的功绩
                 case GainPlace.CombatDestroyTroop: return 300;
                 // 以下已废弃（保留默认值仅供老存档读取，不参与任何计算）
                 case GainPlace.CombatTroopDamage: return 10;
@@ -683,7 +676,7 @@ namespace Sango.Core
                 case GainPlace.CombatDestroyPort: return 300;
                 case GainPlace.CombatDestroyBuilding: return 200;
                 // 击破敌方部队的技巧点（未减半值，入口再除 2）
-                case GainPlace.TechniquePointDestroyTroop: return 50;   // s11_sys_scen_unit.cpp:481
+                case GainPlace.TechniquePointDestroyTroop: return 50;
                 // 战斗后的分配比例
                 case GainPlace.MeritLeaderFactor: return 100;
                 case GainPlace.MeritMemberFactor: return 60;
@@ -695,12 +688,12 @@ namespace Sango.Core
                 case GainPlace.DuelCapture: return 200;
                 case GainPlace.DuelLose: return 10;
                 case GainPlace.DuelWinTechniquePoint: return 50;
-                // 外交劝降成功：使者本人功绩（原版 s11_sys_person_order_diplomacy.cpp:1476 的 4000）
+                // 外交劝降成功：使者本人功绩
                 case GainPlace.AnnexSuccessMerit: return 4000;
                 case GainPlace.DuelDrawExp: return 3;
                 case GainPlace.DuelWinExp: return 10;
                 case GainPlace.DuelLoseExp: return 1;
-                // 战场补给（原版 Exp_Supply 为 1，技巧点同量）
+                // 战场补给（技巧点同量）
                 case GainPlace.SupplyExp: return 1;
                 case GainPlace.SupplyTechniquePoint: return 1;
                 // 舌战（能力经验已按"低频成长"收紧到 1~3，原来是 10 / 30）
@@ -751,7 +744,7 @@ namespace Sango.Core
                 case GainPlace.ItemDiscoverMaxPerCity: return 3;
                 // 全局搜索加成：默认关闭，只有测试 / Mod 才会去动它
                 case GainPlace.ItemDiscoverGlobalBonus: return 0;
-                // 能力研究 / 培育（原版默认值见 GainPlace.AbilityStudy* 段注释）
+                // 能力研究 / 培育
                 case GainPlace.AbilityStudyResearchGoldCost: return 300;
                 case GainPlace.AbilityStudyLearnGoldCost: return 0;
                 case GainPlace.AbilityStudyStatGain: return 5;

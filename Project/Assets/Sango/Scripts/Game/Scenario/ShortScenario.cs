@@ -14,9 +14,9 @@ namespace Sango.Core
         [JsonProperty] public int Governor;
         [JsonProperty] public int Counsellor;
         [JsonProperty] public int Flag;
-        /// <summary>国号 Id（对齐 Open311 `nation_id`；0 表示未定国号）</summary>
+        /// <summary>国号 Id（0 表示未定国号）</summary>
         [JsonProperty] public int Nation;
-        /// <summary>爵位 Id（对齐 Open311 `title_id`；0 表示未设置，运行时解析为「无」）。JSON 键沿用运行时 Force 的 "Title"。</summary>
+        /// <summary>爵位 Id（0 表示未设置，运行时解析为「无」）。JSON 键沿用运行时 Force 的 "Title"。</summary>
         [JsonProperty("Title")] public int TitleId;
         [JsonProperty] public string desc;
         public bool IsPlayer;
@@ -387,10 +387,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 不读任何文件的构造：**仅用于原版（.s11）剧本**。
-        ///
-        /// 原版剧本没有 Sango 的 JSON，若走 ShortScenario(string) 会触发 LoadInfo 的
-        /// JSON 解析并刷一条"存档信息读取失败"错误日志。Info 由 AddFromOpen311 填充。
+        /// JSON 解析并刷一条"存档信息读取失败"错误日志。Info 由 AddFrom填充。
         /// </summary>
         ShortScenario(bool skipLoad)
         {
@@ -429,29 +426,21 @@ namespace Sango.Core
             return scenario;
         }
 
-        // ==================== 原版（三国志11 PK）剧本 ====================
         //
-        // 原版剧本没有 Sango 的 JSON，只有 .s11 二进制。这里为其生成一个"摘要"
         // 挂进 all_scenario_info_list，剧本选择界面即可与普通剧本并列显示。
-        // 真正开局时由 Scenario.StartOpen311Scenario 加载骨架 JSON 再覆盖数值。
+        // 真正开局时由 Scenario.StartScenario 加载骨架 JSON 再覆盖数值。
 
-        /// <summary>原版剧本文本（ScenXXX.S11）；null = 不是原版剧本</summary>
         public string Open311ScenPath { get; private set; }
 
-        /// <summary>原版静态表（Scenario.s11），提供城市名/设施/地形等</summary>
         public string Open311ScenarioPath { get; private set; }
 
-        /// <summary>是否是原版剧本</summary>
         public bool IsOpen311 { get { return !string.IsNullOrEmpty(Open311ScenPath); } }
 
         /// <summary>
-        /// 用原版数据填 <see cref="forceSet"/> / <see cref="citySet"/> 摘要。
-        ///
         /// 【为什么需要】选剧本界面（UIScenarioSelect.ShowScenario → UpdateMap）会遍历
         /// citySet 画城市点位，并按 city.BelongForceId 查 forceSet 取势力配色。
-        /// 原版剧本若不填，这两个集合为空 → 地图上不显示任何城市。
         ///
-        /// 【对应原版】ScenSummary 提供 剧本名/说明/城市颜色与坐标/势力难度与说明；
+        /// ScenSummary 提供 剧本名/说明/城市颜色与坐标/势力难度与说明
         /// 这里的归属（district → force）与坐标来自 Scenario 段与 Building 段。
         /// </summary>
         void BuildOpen311Summary()
@@ -565,9 +554,6 @@ namespace Sango.Core
             personSet.Add(p);
         }
 
-        /// <summary>
-        /// 从原版 .s11 生成剧本摘要（不读 JSON、不解析全部对象，只取 ScenSummary 段）。
-        /// </summary>
         /// <param name="scenS11Path">ScenXXX.S11 完整路径</param>
         /// <param name="scenarioS11Path">同一版本目录下的 Scenario.s11 完整路径（可为 null）</param>
         public static ShortScenario AddFromOpen311(string scenS11Path, string scenarioS11Path)
@@ -582,7 +568,7 @@ namespace Sango.Core
                 return null;
             }
 
-            // 不读 JSON（原版文件不是 JSON），Info 直接用 ScenSummary 重建
+            // 不读 JSON，Info 直接用 ScenSummary 重建
             ShortScenario sc = new ShortScenario(true);
             sc.FilePath = scenS11Path;
             sc.Open311ScenPath = scenS11Path;
@@ -660,10 +646,8 @@ namespace Sango.Core
         {
             if (loadOK) return;
 
-            // ---------------- 原版（.s11）剧本 ----------------
-            // 原版剧本不是 Sango 的 JSON，不能走下面的流式反序列化。
             // 这里只准备"剧本列表预览"需要的最小内容（通用数据 + 地图信息），
-            // 真正的势力/城池/武将数值在开局时由 Scenario.CreateFromOpen311 解析 .s11 得到。
+            // 真正的势力/城池/武将数值在开局时由 Scenario.CreateFrom解析 .s11 得到。
             if (IsOpen311)
             {
                 Cur = this;
@@ -676,7 +660,7 @@ namespace Sango.Core
                 Map = new ShortMap();
                 Map.Init(this);
 
-                // 摘要：对应原版 ScenSummary（剧本名/说明/城市颜色与坐标/势力难度与说明）。
+                // 摘要
                 // 这里直接从 .s11 解析出来，供"选剧本"界面预览地图上的城市点位与势力配色。
                 BuildOpen311Summary();
 

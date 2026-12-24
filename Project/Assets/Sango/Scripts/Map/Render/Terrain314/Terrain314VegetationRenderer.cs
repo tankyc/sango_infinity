@@ -7,13 +7,10 @@ namespace Sango.Render.Terrain314
     /// <summary>
     /// 314 程序化植被（GroundDetail）渲染器。
     ///
-    /// 【数据来源】StreamingAssets/Terrain314/vegetation/ 由 San14TerrainExport 导出：
     ///   vegetation.json  声明（field/cell/block 尺寸、biome→component→element 三层目录）
     ///   density.bin      每格 float32 密度
     ///   biome.bin        每格 uint8 biome 索引（255 = 无植被）
     ///
-    /// 【算法对齐】逐行照抄 314 的 MapProceduralPlacementProducer.GenerateBlock
-    ///   （D:/San14/src/San14.Data/Rendering/Terrain/MapProceduralPlacementProducer.cs:94-182）：
     ///     - 每块每 biome 一条 LCG 流，种子 = biome.RandomSeed * 0x35C + 0x1534FF
     ///       + blockX * 0x47 + ((blockZ * 0x6A836) >> 3)，再预推进 (blockZ*3 + blockX*2) % 13 步
     ///     - 逐格消耗一次随机数（无论是否命中该 biome），保证跨 biome 的随机流不错位
@@ -72,7 +69,6 @@ namespace Sango.Render.Terrain314
         /// <summary>
         /// 替代模型的尺寸基准（世界单位）。
         ///
-        /// 314 的 Parameters[1]/[2] 是在"原版模板原始尺寸"上的倍率，本项目换成工程模型后
         /// 必须先统一到同一基准高度，倍率才有意义。默认 200 与一格地格宽度同量级，
         /// 调大整体变大、调小整体变小。
         /// </summary>
@@ -438,9 +434,7 @@ namespace Sango.Render.Terrain314
             // 锚点补偿与尺寸归一化按 element 预计算（每个 element 固定一个模型 + 一份 314 模板尺寸）。
             //
             // 锚点：314 的落位要减掉"缩放后的包围盒中心"，
-            // 出处 San14.Data/Rendering/Terrain/MapProceduralPlacementProducer.cs:137-138,154-156。
             //
-            // 尺寸：314 的 Parameters[1]/[2] 是"原版模板原始尺寸"上的倍率，
             // 模板真实高度由 templates-index.json 给出（导出实测 63 ~ 2124 单位，差异几十倍），
             // 所以必须逐个 element 用自己模板的高度做基准，不能用统一常数。
             var anchorXs = new float[elementCount];
@@ -542,7 +536,6 @@ namespace Sango.Render.Terrain314
                             float scale = Mathf.Lerp(element.parameters[1], element.parameters[2],
                                 Unit(random));
                             scale = Mathf.Max(scale, 1.1920929e-5f);
-                            // 再乘模型基准归一化，把"原版模板原始尺寸"折算成统一基准高度
                             scale *= sizeNormalize;
 
                             random = Step(random);
@@ -556,7 +549,7 @@ namespace Sango.Render.Terrain314
                             float positionZ314 = (Unit(random) + z) * cellSize +
                                                  document.fieldOffset[1];
 
-                            // 锚点补偿 + 边界夹取，对齐原版 154-161 行：
+                            // 锚点补偿 + 边界夹取
                             // 先减掉缩放后的包围盒中心，再夹到「场地范围 ± cellSize*0.001」内，
                             // 避免边缘格子的实例被推出地形边界。
                             positionX314 -= scale * anchorX;

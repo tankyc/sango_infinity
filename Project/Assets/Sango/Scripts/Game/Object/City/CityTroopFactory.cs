@@ -139,7 +139,7 @@ namespace Sango.Core
                 // 行动已结束却仍停在城格：DoAI 正常收尾（不是命令失败），
                 // 说明本回合没能挪出去（寻路为空 / 移动力耗尽）。
                 // 此时**不能**回退进城解散 —— 那是 run_order 失败才做的处理
-                // （s11_sys_person_order_military.cpp:337-352）；这里只需让它出队，
+                // 这里只需让它出队
                 // 部队留到下一回合由任务行为自己继续出城。
                 if (troop.ActionOver)
                 {
@@ -166,18 +166,6 @@ namespace Sango.Core
         /// （据点 AI / 外交履约等），这支部队会整整停留一个回合，玩家看到的就是
         /// "部队杵在城头不动"。
         ///
-        /// 【原版依据】Open311 的 com_deploy 在 unit_set_order 之后立刻跑一次该命令：
-        /// <code>
-        /// s11_sys_person_order_military.cpp:331-353
-        ///     system_->unit_set_order(unit, self->order, self->target_pos, self->target);
-        ///     if (not system_->run_order(unit))
-        ///     {
-        ///         district_add_action_point(district, action_point_cost);  // 退回行动力
-        ///         unit_enter(unit, self->building);                        // 部队回城解散
-        ///         person->set_action_done(false);                          // 恢复武将行动
-        ///         return -1;
-        ///     }
-        /// </code>
         /// 本方法与 <see cref="RevokeEmit"/> 合起来等价于上面这段。
         ///
         /// 【谁推 DoAI】本方法入队后立刻就地推进一次队列
@@ -230,7 +218,7 @@ namespace Sango.Core
         /// 撤销一次已登记但未能出发的组建：部队进城解散，兵力 / 钱粮 / 兵装原样退回，
         /// 成员放回空闲名单并恢复行动。
         ///
-        /// 对应 <c>s11_sys_person_order_military.cpp:337-352</c> 的失败回退分支
+        /// 对应 <c>
         /// （<c>run_order</c> 失败 → 退行动力 / <c>unit_enter</c> / <c>set_action_done(false)</c>）。
         /// 行动力由调用方负责退回（本方法不持有据点行动力上下文）。
         /// </summary>

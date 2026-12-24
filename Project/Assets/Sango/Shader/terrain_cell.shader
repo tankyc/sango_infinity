@@ -14,8 +14,8 @@
 //   该口径与 TerrainSango.shader 的 SampleLayerAlbedo 完全一致。
 //
 // 【其余视觉段完整复刻 sango_shaderLib.hlsl 的 SANGO_TERRAIN 路径】
-//   光照(:339-368) / 底图(:372-379) / 编辑器地格(:405-428) / 地格(:430-451) /
-//   势力图(:453-465) / 笔刷(:467-494) / 雾(:527-536)，全局参数
+//   光照 / 底图 / 编辑器地格 / 地格 /
+//   势力图 / 笔刷 / 雾，全局参数
 //   （_MapWidth/_MapHeight/_GridSize/_FactionMap/_Brush...）仍由 C# 侧 Shader.SetGlobalXXX 设置。
 Shader "Sango/terrain_cell"
 {

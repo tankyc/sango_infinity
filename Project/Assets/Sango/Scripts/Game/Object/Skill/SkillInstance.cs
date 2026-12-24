@@ -602,7 +602,7 @@ namespace Sango.Core
         /// <summary>
         /// 计算「概率递减波及」（<see cref="SkillAttackOffsetType.DecaySpread"/>）的命中格。
         ///
-        /// 【流程】（对应原版连环 s11_sys_anim_unit.cpp:1221-1283）
+        /// 【流程】
         /// <list type="number">
         /// <item>中心格（主目标）恒命中 —— 它已过 CheckSuccess 的 CanSpellToHere 校验。</item>
         /// <item>按圈层由内向外，收集该圈的**有效目标**（见 <see cref="IsValidSpellTarget"/>）。</item>
@@ -624,7 +624,6 @@ namespace Sango.Core
 
             // 【上限钳制】圈数来自配置（下标 1），一旦把概率值错填到这个位置就会变成
             // 数百上千圈的空遍历 —— 每圈都要跑一次 Cell.Ring + CanSpellToHere。
-            // 原版连环只波及 1 圈，10 圈已远超合理范围，超出部分直接截断。
             const int MaxDecayRing = 10;
             int ringCount = atkOffsetPoint[1];
             if (ringCount > MaxDecayRing)
@@ -668,7 +667,6 @@ namespace Sango.Core
                 }
 
                 // 本圈目标顺序打乱后再逐个判定
-                // （与原版 shuffle(ring, ring_count, 1) 后取 ring[0] 同源）
                 for (int i = decayRingBuffer.Count - 1; i > 0; i--)
                 {
                     int j = GameRandom.Range(0, i + 1);
@@ -699,9 +697,8 @@ namespace Sango.Core
         /// 【判定口径】两条同时成立：
         /// <list type="number">
         /// <item>格子上存在可作用的活体对象（部队或建筑）。
-        ///   原版连环的四个分支都从 <c>hex.get_hex_object()</c> 取对象并判 <c>utils::is_alive</c>
-        ///   （s11_sys_anim_unit.cpp:1232 / :1243 / :1253 / :1264），空格不参与波及。</item>
-        /// <item>该格通过 <see cref="CanSpellToHere"/>。它已经把原版各分支的过滤条件
+        /// 空格不参与波及。</item>
+        /// <item>该格通过 <see cref="CanSpellToHere"/>
         ///   表达成了技能数据，不需要在这里再写一遍：
         ///   <code>
         ///   火计      hostile_target  → onlySpellToTeam=false + canDamageTeam=false
@@ -729,7 +726,6 @@ namespace Sango.Core
             if (cellTroop != null)
                 return cellTroop.IsAlive && CanSpellToHere(atker, cell);
 
-            // 无主建筑在原版 hostile_target 里属"非敌对"，由 CanSpellToHere 自己放行
             if (cell.building != null)
                 return CanSpellToHere(atker, cell);
 
@@ -802,7 +798,6 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 转发到 <see cref="Skill.GetCombatExpEvent"/>：取本次施法对应的原版 Exp 表事件行。
         /// 失败流程（<c>TroopSpellSkillFailEvent</c>）也要用它拿 miss 行，所以公开出来。
         /// </summary>
         public CombatExpEvent GetCombatExpEvent(bool hit, bool critical)
@@ -902,7 +897,7 @@ namespace Sango.Core
         ///   · 攻击型且不能误伤己方（火计等）→ 友军目标不可施放，无主建筑放行；
         ///   · <see cref="canDamageTeam"/> 的攻击型（妖术 / 落雷）保留本项目的"误伤"玩法，不拦友军。
         ///
-        /// 【原版对应】get_enabled_strategies（s11_sys_unit_target.cpp:364-389）：
+        /// get_enabled_strategies
         ///   火计看 <c>can_attack</c>（部队 = is_enemy；建筑 = force_id &lt; 0 || is_enemy）；
         ///   消火看 <c>not hostile_target</c>，敌对目标根本不开启该命令。
         ///
@@ -934,7 +929,6 @@ namespace Sango.Core
 
             if (canDamageBuilding && where.building != null)
             {
-                // 无主建筑（BelongForce == null）在原版 can_attack 里是"可攻击"、在 hostile_target
                 // 里是"非敌对"：两种口径都不算友军，因此这里只对**有主且非敌**的建筑拦截。
                 bool hasOwner = where.building.BelongForce != null;
                 bool isEnemy = hasOwner && where.building.IsEnemy(who);
@@ -961,7 +955,7 @@ namespace Sango.Core
         /// 而真正释放走的是下面 <see cref="CheckSuccess"/> 的完整链路（特性「看破 / 洞察 / 虚实」、
         /// 奇谋加倍、光环成功率 / 识破率）。两边口径不一致时，AI 会认为成功率 35% 并反复施放，
         /// 实际却因目标「洞察」等原因恒为 0%，表现为"一直用某个计略、一直失败"。
-        /// AI 侧的 <c>TroopAIUtility.CalcOpen311SuccessChance</c> 必须复用本方法。
+        /// AI 侧的 <c>TroopAIUtility.CalcSuccessChance</c> 必须复用本方法。
         /// </summary>
         public int CalculateSuccessRate(Troop troop, Cell spellCell)
         {
@@ -1270,11 +1264,10 @@ namespace Sango.Core
         /// <summary>
         /// 强制指定本次结算使用的 Exp 事件行（-1 = 不强制）。
         ///
-        /// 【用途】战法命中率判定失败时，原版仍按普攻打一次，但功绩 / 经验取的是该战法的
+        /// 【用途】战法命中率判定失败时
         /// **未命中行**：<c>get_exp(tactic-&gt;get_exp() + 1 - tactic_hit - critical)</c>，
-        /// <c>tactic_hit = 0</c> ⇒ 组首 + 2（s11_sys_anim_unit.cpp:1090）。
+        /// <c>tactic_hit = 0</c> ⇒ 组首 + 2。
         /// 项目失败流程用 <c>replaceSkill</c>（普攻实例）代为出手，若不覆盖就会拿到 Exp_Attack 的 20 功绩，
-        /// 而原版只给 Exp_*Miss 的 10。
         ///
         /// 只在 <c>TroopSpellSkillFailEvent.Action()</c> 里成对设置 / 复位，切勿跨帧保留 ——
         /// 普攻实例是部队共享的，残留会让之后的普攻全部套用战法 miss 行。
@@ -1286,7 +1279,6 @@ namespace Sango.Core
         ///
         /// 【为什么需要】同一份技能实例可能被两处调用 <see cref="Action"/>：
         /// 渲染事件（TroopSpellSkillEvent.Action）与时间轴（SkillTimelineEvent_ExecuteDamage）。
-        /// 原版 <c>add_strategy_exp</c> 只在结算流程里走一次，这里用一次性标记对齐，
         /// 由 <see cref="Troop"/> 在下一次施法前通过 <see cref="ResetStrategyTechniquePointFlag"/> 复位。
         /// </summary>
         bool strategyTechniquePointGiven;
@@ -1323,13 +1315,11 @@ namespace Sango.Core
             Tools.OverrideData<int> overrideData;
 
             List<SangoObject> activedTargetList = new List<SangoObject>();
-            // 本次结算对应的原版 Exp 表事件行：功绩 / 能力经验 / 适性经验 / 技巧点全部由它决定。
             // 正常情况下走到这里说明命中判定已通过（Action 由 CheckSuccess 之后的事件触发），hit = true；
             // 战法命中率失败、由 TroopSpellSkillFailEvent 用普攻代为出手时，forcedExpEvent 会指向 miss 行。
             CombatExpEvent expEvent = forcedExpEvent >= 0
                 ? (CombatExpEvent)forcedExpEvent
                 : skill.GetCombatExpEvent(true, criticalFactor > 100);
-            // 援助攻击在原版走独立的一格 Exp_Assist，见 s11_sys_anim_unit.cpp:818-822。
             if (isAssistAttack)
                 expEvent = CombatExpEvent.Assist;
             //TODO: 释放技能
@@ -1339,7 +1329,7 @@ namespace Sango.Core
             GetAttackCells(troop, spellCell, tempCellList, true);
             int targetDamage = 0;
             // 本次施法实际造成伤害的目标数（部队 + 建筑）。
-            // 计略技巧点要按命中数放大（原版 add_strategy_exp 的 mul），
+            // 计略技巧点要按命中数放大
             // 但像落雷这种纯伤害计略没有 SkillEffect，不能只靠 DoEffect 的返回计数。
             int damagedTargetCount = 0;
             for (int i = 0; i < tempCellList.Count; i++)
@@ -1419,11 +1409,10 @@ namespace Sango.Core
                         CombatContext.Return(combat);
                     }
 
-                    // 【原版对齐】受击方经验（功绩 0 / 技巧点 0，只给能力与适性经验）：
-                    //   普攻命中 → Exp_Attacked（s11_sys_anim_unit.cpp:1140）
-                    //   战法命中 → Exp_TacticAttacked（:1112）
+                    // 受击方经验（功绩 0 / 技巧点 0，只给能力与适性经验）：
+                    // 普攻命中 → Exp_Attacked
+                    //   战法命中 → Exp_TacticAttacked
                     //   计略不走这两行（计略的结算在 add_strategy_exp，受方无经验）。
-                    // 原版写的是 `if (utils::is_alive(target_unit))`，所以阵亡的部队不给。
                     if (beAtkTroop.IsAlive && !IsStrategy())
                     {
                         beAtkTroop.GainEP(IsNormal() ? CombatExpEvent.Attacked : CombatExpEvent.TacticAttacked);
@@ -1435,7 +1424,7 @@ namespace Sango.Core
                     }
 
                     // 传入击破结果，使名声仅在击破敌方部队的本次结算中生效。
-                    // 功绩 / 能力经验 / 适性经验 / 技巧点全部由 expEvent 行给出（原版 Exp 表）。
+                    // 功绩 / 能力经验 / 适性经验 / 技巧点全部由 expEvent 行给出。
                     GainBattleExp(troop, expEvent, !beAtkTroop.IsAlive);
                     // 反击
                     if (beAtkTroop.IsAlive && targetTroop == beAtkTroop && !beAtkTroop.HasControlBuff())
@@ -1458,10 +1447,9 @@ namespace Sango.Core
                                 int hitBackDmg = hitBack * Troop.CalculateSkillDamage(beAtkTroop, troop, beAtkTroop.NormalRangeSkill) / 100;
                                 Sango.Log.Info($"{troop.BelongForce?.Name}的[{troop.Name} - {troop.TroopType?.Name}] 受到 {beAtkTroop.BelongForce?.Name}的[{beAtkTroop.Name} - {beAtkTroop.TroopType?.Name}]反击伤害:{hitBackDmg}, 目标剩余兵力: {troop.GetTroopsNum()}");
                                 troop.ChangeTroops(-hitBackDmg, beAtkTroop.NormalRangeSkill, AttackBackInfo.TroopAttackBack(hitBack));
-                                // 反击在原版走普攻的 Exp 行（Exp_Attack），不带本战法的 tech_point。
                                 // 反击方仅在实际击破进攻部队时触发名声。
                                 beAtkTroop.GainEP(CombatExpEvent.Attack, !troop.IsAlive);
-                                // 被反击的进攻方拿 Exp_Attacked（原版受击方经验，:1140）。
+                                // 被反击的进攻方拿 Exp_Attacked。
                                 if (troop.IsAlive)
                                     troop.GainEP(CombatExpEvent.Attacked);
                             }
@@ -1474,10 +1462,9 @@ namespace Sango.Core
                                 {
                                     beAtkTroop.GainTargetResource(troop);
                                 }
-                                // 反击在原版走普攻的 Exp 行（Exp_Attack），不带本战法的 tech_point。
                                 // 反击方仅在实际击破进攻部队时触发名声。
                                 beAtkTroop.GainEP(CombatExpEvent.Attack, !troop.IsAlive);
-                                // 被反击的进攻方拿 Exp_Attacked（原版受击方经验，:1140）。
+                                // 被反击的进攻方拿 Exp_Attacked。
                                 if (troop.IsAlive)
                                     troop.GainEP(CombatExpEvent.Attacked);
                             }
@@ -1520,8 +1507,7 @@ namespace Sango.Core
                         damage_troops = overrideData.ValueAndRecycle;
                         if (!city.IsSameForce(troop) && !city.ChangeTroops(-damage_troops, troop, city.BelongForce != null))
                         {
-                            // 原版攻破城池不给额外功绩：功绩只来自本次战法 / 普攻的 Exp 行
-                            // （s11_sys_anim_unit.cpp:1136 的 attack_exp），城内部队溃散才另算击破。
+                            // 城内部队溃散才另算击破。
                             GainBattleExp(troop, expEvent);
                             Sango.Log.Info($"{troop.BelongForce?.Name}的[{troop.Name} - {troop.TroopType?.Name}] 攻破城池: <{beAtkBuildingBase.Name}>");
                             // 城破会提前 return，计略结算必须在这里补一次，否则"计略烧城"这条路径永远拿不到。
@@ -1595,8 +1581,7 @@ namespace Sango.Core
 
             int effectTargetCount = DoEffect(troop, spellCell, tempCellList);
 
-            // 【原版对齐】计略施放成功给施法方势力技巧点：
-            //   s11_sys_anim_unit_strategy.cpp:1323-1329 `add_strategy_exp`：
+            // 计略施放成功给施法方势力技巧点：
             //     `int tech_point = unit_add_exp_with_kouseki(unit,
             //          get_exp(Exp_KakeiMiss + 3 * strategy_id - hit - critical), -1, mul, off_screen);`
             //     `if (tech_point > 0) force_add_tech_point(force, pos, tech_point, off_screen);`
@@ -1653,12 +1638,6 @@ namespace Sango.Core
         /// <summary>
         /// 结算计略施放成功的功绩 / 能力经验 / 势力技巧点。
         ///
-        /// 【原版对齐】s11_sys_anim_unit_strategy.cpp:1323-1329 <c>add_strategy_exp</c>：
-        /// <code>
-        /// int tech_point = unit_add_exp_with_kouseki(unit,
-        ///     get_exp(Exp_KakeiMiss + 3 * strategy_id - hit - critical), -1, mul, off_screen);
-        /// if (tech_point &gt; 0) force_add_tech_point(force, pos, tech_point, off_screen);
-        /// </code>
         /// 即：功绩 / 能力经验按 Exp 行原值给全队每人一份；技巧点乘 <c>mul</c>（命中目标数）。
         /// 本项目 Action 只在 CheckSuccess 通过后才执行，因此这里等价于"命中才给"（miss 行全 0）。
         ///
@@ -1692,7 +1671,7 @@ namespace Sango.Core
         /// 战斗（普攻 / 战法 / 反击）的 Exp 结算入口。
         ///
         /// 计略**不**从这里走：计略的功绩、能力经验、技巧点统一在 Action 末尾由
-        /// <see cref="ApplyStrategyExp"/> 按命中目标数结算一次（原版 add_strategy_exp 的 mul）。
+        /// <see cref="ApplyStrategyExp"/> 按命中目标数结算一次。
         /// 若这里也放行，火计这种"既有伤害又有 buff"的计略会走伤害分支再算一次，变成双倍。
         /// </summary>
         void GainBattleExp(Troop troop, CombatExpEvent expEvent, bool isDestroyEnemyTroop = false)
@@ -1788,7 +1767,6 @@ namespace Sango.Core
                                         {
                                             int blockDmg = targetDamage * this.blockFactor / 100;
                                             // 【第三个参数传 0】它是"反击强度因子"（0 = 非反击）。位移撞击的
-                                            // 连带伤害在原版不属于反击（原版只有攻击方被目标反击才走反击分支），
                                             // 传 -blockFactor 会让 isAttackBack 误判为 true，
                                             // 使配了 atkBack = 0（仅非反击）的特技错误地作用于撞击伤害。
                                             blockTroop.ChangeTroops(-blockDmg, this, 0);
@@ -1826,7 +1804,6 @@ namespace Sango.Core
                                         {
                                             int blockDmg = targetDamage * this.blockFactor / 100;
                                             // 【第三个参数传 0】它是"反击强度因子"（0 = 非反击）。位移撞击的
-                                            // 连带伤害在原版不属于反击（原版只有攻击方被目标反击才走反击分支），
                                             // 传 -blockFactor 会让 isAttackBack 误判为 true，
                                             // 使配了 atkBack = 0（仅非反击）的特技错误地作用于撞击伤害。
                                             blockTroop.ChangeTroops(-blockDmg, this, 0);
@@ -1974,7 +1951,7 @@ namespace Sango.Core
         /// </summary>
         /// <returns>
         /// 实际施放了效果的目标格数量。计略技巧点要按命中数放大
-        /// （原版 s11_sys_anim_unit_strategy.cpp:1326 的 <c>mul</c> 参数），所以这里回传计数。
+        /// 所以这里回传计数。
         /// </returns>
         public int DoEffect(Troop troop, Cell spellCell, List<Cell> atkCellList)
         {
@@ -1993,8 +1970,6 @@ namespace Sango.Core
                         // 【波及 · 有效目标兜底】主目标格由 CanSpellToHere 把关，不必再判；
                         // 被概率递减波及扩出来的邻格必须再过一次同一套判定 —— 否则
                         // 火计会烧到友军、灭火会去灭敌方的火。
-                        //   原版连环·火计分支：`self->hostile_target(target)`（s11_sys_anim_unit.cpp:1233）
-                        //   原版连环·灭火分支：`self->friendly_target(target)`（s11_sys_anim_unit.cpp:1244）
                         if (atkCell != spellCell && !IsValidSpellTarget(troop, atkCell))
                             continue;
 

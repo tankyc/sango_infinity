@@ -8,7 +8,7 @@ using System.Collections.Generic;
 namespace Sango.UI
 {
     /// <summary>
-    /// 官职任命界面（原版"官职"对话框）。
+    /// 官职任命界面。
     ///
     /// 布局（window_official_set_org.prefab）：
     /// <list type="bullet">
@@ -258,7 +258,6 @@ namespace Sango.UI
 
         /// <summary>
         /// 把界面右上角图例（root/ferld）的三张图标注入到每一行，作为"可晋升 / 晋升 / 降格"状态图。
-        /// 图例本身是原版界面的操作说明，图标就是同一份美术资源；取它的好处是不用在代码里
         /// 硬编码图集里的 sprite 名（sprite 名是 4846-4_39 这类内部编号，美术换图后必然失效）。
         /// </summary>
         void BindStateIcons()

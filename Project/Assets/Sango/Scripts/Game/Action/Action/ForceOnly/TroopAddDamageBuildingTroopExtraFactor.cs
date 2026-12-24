@@ -14,7 +14,6 @@ namespace Sango.Core.Action
     /// 【与 TroopAddDamageBuildingExtraFactor 的区别】
     ///   那个改的是打建筑的**耐久**伤害（calc_hp_damage），
     ///   这个改的是打据点（城 / 关 / 港）**守军兵力**的伤害（calc_troops_damage 的据点分支）。
-    ///   原版「云梯」两段都 ×1.4（s11_sys_damage.cpp calc_attack_damage 的 target_building 分支），
     ///   所以 Techniques.json #20 同时配了这两个 Action。
     /// </summary>
     public class TroopAddDamageBuildingTroopExtraFactor : ForceTroopActionBase

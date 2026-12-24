@@ -172,8 +172,6 @@ namespace Sango.Core
         /// <summary>
         /// 当前皇帝武将 Id（汉室）。
         ///
-        /// 对齐 Open311 的 `Scenario::emperor_`（s11_scen.h:4123，`person_id_t emperor_`，注释「황제 皇帝」）：
-        /// 原版直接用该字段存皇帝武将的 person_id（灵帝/少帝/献帝），`get_emperor_id() &gt;= 0` 即「汉室尚存」，
         /// `change_emperor_id(-1)` 即皇帝退位（汉室衰微）。本项目皇帝为剧本武将「献帝」（PersonId 703，
         /// 类型为事件武将 type=2），故默认 703；-1 表示汉室已亡。对无汉室概念的自定义剧本（如金庸），
         /// personSet 中不存在 703 号武将，运行时自然判定为「汉室衰微」。
@@ -181,13 +179,12 @@ namespace Sango.Core
         [JsonProperty] public int emperorPersonId = 703;
 
         // ==================================================================
-        // 在途武将表（对应 Open311 的 Scenario::actors_）
+        // 在途武将表
         //
         // 【为什么需要】回合结束时要推进所有"有未完成任务"的武将（出征返程、出使、
         // 登用、计略、运输等）。原先的实现是每回合遍历整个 personSet（1000~2000 人），
         // 逐个进 Person.OnTurnEnd -> UpdateMission，再由 missionType 分支决定做不做
         // ——绝大多数人 missionType == 0，纯粹空转。
-        // Open311 用 actors_ 只收录任务中的武将，回合推进只遍历这张表。
         //
         // 【生命周期】运行期派生，不参与序列化：
         //   · 登记：Person.SetMission（任何任务下发时）
@@ -206,7 +203,7 @@ namespace Sango.Core
         public IReadOnlyList<Person> Actors => actors;
 
         /// <summary>
-        /// 登记一个在途武将（对应 Open311 的 set_actor）。
+        /// 登记一个在途武将。
         /// 幂等：同一武将重复登记不会产生多条记录。
         /// </summary>
         /// <param name="person">武将</param>
@@ -219,7 +216,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 移除一个在途武将（对应 Open311 在 reset_order/cancel_order 里的摘除）。
+        /// 移除一个在途武将。
         /// </summary>
         /// <param name="person">武将</param>
         public void UnregisterActor(Person person)
@@ -242,7 +239,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 清理在途表中的失效条目（对应 Open311 的 update_actors）。
+        /// 清理在途表中的失效条目。
         /// 结束的途径很多（死亡、被俘、城中止、势力灭亡），
         /// 不能保证每条都走到 UnregisterActor，所以每个回合开始推进前先扫一遍。
         /// </summary>
@@ -266,7 +263,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 全量重建在途武将表。读档/开局后调用一次即可，
-        /// 对应 Open311 里 actors_ 的"由所有人物的 order_id 派生"语义。
         /// </summary>
         public void RebuildActors()
         {
@@ -480,7 +476,7 @@ namespace Sango.Core
         public Dictionary<string, List<Cell>> cityDirectPath = new Dictionary<string, List<Cell>>();
 
         /// <summary>
-        /// 据点距离双表（对应原版 kyoten_distance / kyoten_short_distance）。
+        /// 据点距离双表。
         /// 开局算一次，运行期只读；AI 取城距请优先走它，不要每次 BFS。
         /// </summary>
         public CityDistanceTable cityDistanceTable;
@@ -985,7 +981,7 @@ namespace Sango.Core
         /// <summary>
         /// 解析剧本覆盖声明 "tag:id"。
         /// </summary>
-        /// <param name="overrides">覆盖声明字符串，例如 "汉土:1001"</param>
+        /// <param name="overrides">覆盖声明字符串，例如 "汉土"</param>
         /// <param name="tag">解析出的目标 tag</param>
         /// <param name="id">解析出的目标 id</param>
         /// <returns>格式合法返回 true；空串 / 无冒号 / id 不是整数返回 false</returns>
@@ -1497,7 +1493,6 @@ namespace Sango.Core
         /// 【只修在职】口径为 state ∈ [君主, 普通]（1~4）。在野 / 俘虏 / 未发现 / 死亡，
         /// 以及没有有效势力归属的对象都不处理。
         /// 【只修非法值】只把 loyalty &lt;= 0 视为非法：120 / 150 / 250 这类高于 100 的值
-        /// 是原版合法的"死忠"档位（亲爱 / 义兄弟 / 君主），必须保留。
         /// 【只在新开局执行】读档时保留存档里的真实值，避免覆盖玩家局面。
         /// </summary>
         void FixupInitialLoyalty()
@@ -1742,10 +1737,9 @@ namespace Sango.Core
             path = $"{Path.CustomEditRootPath}/Scenario";
             Directory.EnumFiles(path, "*.json", SearchOption.AllDirectories, CustomScenarioFiles.RegisterFromDisk);
 
-            // ---------------- 原版（三国志11 PK）剧本 ----------------
             // 约定：把 ScenXXX.S11 与同版本的 Scenario.s11 一起放进 Content/Scenario 目录，
             // 启动时自动为每个 Scen 生成一条剧本摘要，与普通剧本并列显示。
-            // 真正开局时由 StartOpen311Scenario 加载骨架 JSON 再覆盖数值。
+            // 真正开局时由 StartScenario 加载骨架 JSON 再覆盖数值。
             string open311Dir = $"{Path.ContentRootPath}/Scenario";
             string open311Table = null;
 
@@ -1862,10 +1856,8 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 原版（三国志11 PK）剧本开局。
-        ///
         /// 流程：加载骨架 Scenario.json（地图 / 坐标 / 通用数据）→ 解析 .s11 覆盖数值 → 走标准开局。
-        /// 地图固定 DefaultMap，原版坐标按 -28 偏移居中（见 Open311ScenarioImporter.MapOffset）。
+        /// 地图固定 DefaultMap
         /// </summary>
         public static void StartOpen311Scenario(ShortScenario shortScenario)
         {
@@ -1874,12 +1866,6 @@ namespace Sango.Core
                 StartScenario(scenario);
         }
 
-        /// <summary>
-        /// 由原版剧本生成一个已导入数值的 <see cref="Scenario"/>（不启动）。
-        ///
-        /// 用于"选择剧本 → 选势力 → 开局"流程：UIScenarioSelect 选中原版剧本时调用它，
-        /// 把 CurSelected 换成"骨架 + 原版数值"，后续界面与开局流程无需感知来源。
-        /// </summary>
         public static Scenario CreateFromOpen311(ShortScenario shortScenario)
         {
             if (shortScenario == null || !shortScenario.IsOpen311)
@@ -1901,7 +1887,6 @@ namespace Sango.Core
             // 没走过这一步时 SangoObjectSet 的内部数组还是默认长度，后面按下标覆盖会越界。
             scenario.LoadContent();
 
-            // 2) 原版数据
             Open311ScenarioData data = new Open311ScenarioData();
             string error;
             if (!Open311ScenarioParser.ParseScen(shortScenario.Open311ScenPath, data, out error))
@@ -2095,7 +2080,7 @@ namespace Sango.Core
         /// <summary>
         /// 自建势力找不到可同步对象时的兜底科技树入口（全系 1 级根节点）。
         ///
-        /// 与原 <c>Open311ScenarioImporter.DefaultInitTechniques</c> 同一套 Id：
+        /// 与原 <c>ScenarioImporter.DefaultInitTechniques</c> 同一套 Id
         /// 每行科技树的第一个节点，保证科技树面板非空、能正常研发。
         /// </summary>
         static readonly int[] FallbackInitTechniques = { 1, 5, 9, 13, 17, 21, 25, 29, 33 };
@@ -2310,7 +2295,6 @@ namespace Sango.Core
 
             // 据点距离双表：必须在所有对象 Init 之后（此时 City.NeighborList 才填好）。
             // 与 cityPathMap 的区别：那个是"按需 BFS + 逐对缓存"，本表是"一次算全表"，
-            // 对应原版 ai_.kyoten_distance，供 AI 每回合大量取城距使用。
             cityDistanceTable = new CityDistanceTable();
             cityDistanceTable.Build(this);
 
@@ -2323,7 +2307,7 @@ namespace Sango.Core
                     RelationMap[i] = new int[forceCount];
                 }
 
-                // 新开剧本：所有势力之间中立（原版 force_set_like(50)）
+                // 新开剧本：所有势力之间中立
                 for (int i = 0; i < forceCount; ++i)
                 {
                     for (int j = i + 1; j < forceCount; ++j)
@@ -2337,8 +2321,8 @@ namespace Sango.Core
             {
                 // 【关系值尺度迁移 —— 值域探测（方案 A）】
                 // 旧版本 RelationMap 存的是 raw(-5000~5000)，`like = 50 + raw/100`；
-                // 现在改为与 Open311 `Force::like_` 同尺度的 0~100
-                //（原版剧本文件里的 like 也是 0~100，直接加载无需转换）。
+                // 现在改为与`Force::like_` 同尺度的 0~100
+                //（直接加载无需转换）。
                 //
                 // 探测规则：
                 //   a) 任一值落在 0~100 之外 → 旧格式（raw 会有几千的绝对值）；
@@ -2346,7 +2330,6 @@ namespace Sango.Core
                 //      旧格式 raw=0 表示 like 50（中立），全表 0 时值域探测发现不了，
                 //      若直接当新格式读会变成"全员险恶 0"，外交全线崩坏；
                 //      而新格式下中立是 50，合法数据不可能出现全零表。
-                // 加载原版剧本时其值天然在 0~100 内且非全零，不会误触发迁移
                 // —— 这正是选择"值域探测"而非"版本号"的原因。
                 int rows = RelationMap.Length;
                 bool legacy = false;
@@ -2405,7 +2388,6 @@ namespace Sango.Core
                 prepareList[i].ForEach(o => { o.OnScenarioPrepare(this); });
             }
             // 【配属】自建 / 古代武将没有剧本指定归属时随机落地
-            // （对应 Open311 Game::init_person 的 person_dispatch 兜底）。
             // 必须在 OnScenarioPrepare 之后：那时对象引用才解析完成，能判断归属是否为空。
             PersonLifeCycle.EnsureSpawned(this);
 
@@ -2597,8 +2579,7 @@ namespace Sango.Core
             for (int i = 0; i < fireSnapshot.Count; i++)
                 fireSnapshot[i].OnTurnStart(this);
 
-            // 【逃兵】兵临城下的据点按 sqrt(troops) 逃兵 —— 对齐 Game::desertion
-            // （s11_game_week.cpp:905-925）。原版按周结算，本项目一回合 = 一旬 = 原版一周。
+            // 【逃兵】兵临城下的据点按 sqrt(troops) 逃兵
             CityDesertion.OnTurnStart(this);
 
             GameEvent.OnTurnStart?.Invoke(this);
@@ -2683,7 +2664,7 @@ namespace Sango.Core
         {
             if (HasTurnEnded) return true;
 
-            // 1) 全池扫描：在野 / 未发现武将的随机游荡（对应 Open311 random_move 的全池遍历）。
+            // 1) 全池扫描：在野 / 未发现武将的随机游荡。
             //    每个武将内部先做"停留回合数 + 概率"判断，绝大多数人一次比较就返回，
             //    真正的任务推进不在这里（见下面第 2 段）。
             for (int i = 1; i < personSet.Count; i++)
@@ -2694,7 +2675,6 @@ namespace Sango.Core
             }
 
             // 2) 在途武将表：只推进"有未完成任务"的武将
-            //    （对应 Open311 Game::update_person_order 只遍历 actors_）。
             //    先清理失效条目，再对快照遍历 —— 任务完成时会把武将移出表，
             //    直接遍历原表会在中途改动集合。
             UpdateActors();
@@ -2896,7 +2876,6 @@ namespace Sango.Core
                     if (!o.IsAlive)
                         return;
 
-                    // 【逐项异常隔离】原版是 C++，不存在"一次空引用打断整月"的问题；
                     // 本项目一旦某个城在 OnMonthStart 里抛出（线上实例：俘虏养不起 →
                     // SettleCaptiveFood → Person.Escape → PlayerMessage.OnPersonRelease 空引用），
                     // 整个 eventReciveList 循环就此中断，后果是：
@@ -2915,26 +2894,24 @@ namespace Sango.Core
                 });
             }
 
-            // 【关押计时】月度俘虏关押月数 +1（对应 Open311 Game::update_person_monthly_timer），
-            // 必须排在寿终结算之前 —— 原版这个顺序。
+            // 【关押计时】月度俘虏关押月数 +1
+            // 必须排在寿终结算之前
             PersonLifeCycle.MonthlyPrisonTimerUpdate(this);
 
-            // 【生命周期】月度寿终结算（对应 Open311 Game::shoubyou_death）：
+            // 【生命周期】月度寿终结算
             // 先处决上月标记的人，再按寿命模式抽样标记本轮。
             // 放在事件回调之后：让剧情/势力先行结算，避免"本月刚被事件救活的人又被寿终"。
             PersonLifeCycle.MonthlySettlement(this);
 
-            // 伤病月度更新（对应 Game::update_shoubyou）：
+            // 伤病月度更新：
             // 有伤者恢复一级，无伤者按超龄程度判定是否患病
             PersonLifeCycle.MonthlyInjuryUpdate(this);
 
             // 【灾害】月度灾害循环：自愈 → 传播 → 转正 → 感染 → 丰收（4 月抽样 / 7 月转正）。
-            // 对齐 Open311 s11_game_month.cpp:337-375。
             // 必须排在粮价刷新**之前** —— 粮价要按当月的灾害状态取值。
             CityDisasterCycle.OnMonthStart(scenario);
 
-            // 【粮价】逐城按月份预设表刷新粮价（对应 Open311 System::city_update_rate
-            // 的 use_preset 分支，在每月开始时调用；月中的随机漂移由商人 AI 消费时读取当前值）。
+            // 【粮价】逐城按月份预设表刷新粮价（每月开始时调用；月中的随机漂移由商人 AI 消费时读取当前值）。
             UpdateCityRate(scenario);
 
             return base.OnMonthStart(scenario);
@@ -2943,11 +2920,9 @@ namespace Sango.Core
         /// <summary>
         /// 逐城刷新粮价。
         ///
-        /// 对齐出处：Open311 System::city_update_rate（s11_sys_scen_city.cpp:110-179）。
         /// 月在 1~12 时走预设表（`rate = 平准 + 步长 × rand(档数)`），
         /// 得到 30~70 之间的季节价：7 月最贵（60~70），6 月最便宜（30~50）。
         /// <para>
-        /// 原版另有"月中随机漂移 + 灾害修正"的非预设分支，本项目没有灾害状态系统，
         /// 该分支未接；月内粮价视为恒定，对商人 AI 的判断影响很小。
         /// </para>
         /// </summary>
@@ -2996,7 +2971,7 @@ namespace Sango.Core
             // 这里以"城为锚点"做一次全量对齐，把已经产生的脏数据修掉。
             GovernanceValidator.ValidateAll(this, true);
 
-            // 【生命周期】关系清理（对应 Open311 Game::init_person 的关系维护段）：
+            // 【生命周期】关系清理
             // 摘掉历史武将关系列表里指向已故武将的项。
             // 必须排在归属巡检之后：巡检可能刚把一批人判成死亡状态。
             PersonLifeCycle.AnnualRelationshipCleanup(this);
@@ -3310,8 +3285,8 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 最近 N 回合内"存活势力数"的最大偏差 —— 对应原版
-        /// `ai_table_get_force_count_high_diff`（`s11_sys_scen_ai.cpp:1001-1020`）。
+        /// 最近 N 回合内"存活势力数"的最大偏差
+        /// `ai_table_get_force_count_high_diff`。
         ///
         /// 返回 0 表示期间势力数没有变化（没有势力灭亡 / 新势力登场）；
         /// 有变化时返回与历史最高或最低的相对偏差（绝对值较大的那个）。
@@ -3345,7 +3320,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 读取两势力之间的友好度（0~100，双向对称）。对应 Open311 的 `Force::get_like`。
+        /// 读取两势力之间的友好度（0~100，双向对称）
         ///
         /// 越界 / 未建表时返回中立值 50，而不是 0：
         /// 0 在 like 尺度里等于"险恶"，会让新势力一登场就被所有势力敌视。
@@ -3386,7 +3361,7 @@ namespace Sango.Core
 
             int r = RelationMap[idA][idB] + v;
 
-            // 【尺度已改为 0~100】与 Open311 的 Force::like_ 一致（原版剧本文件同样是 0~100），
+            // 【尺度已改为 0~100】与 Force::like_ 一致
             // 不再是 -5000~5000 的 raw 值。
             if (r < 0) r = 0;
             else if (r > DiplomacyRules.MaxLike) r = DiplomacyRules.MaxLike;
@@ -3401,7 +3376,6 @@ namespace Sango.Core
         /// 【为什么需要】RelationMap 只在 <see cref="Init"/> 里按当时的 forceSet.Count 建一次。
         /// 读档时若势力数比存档时多（模组追加 / 自建势力），旧表行列都不够：
         /// GetRelation 越界、AddRelation 静默失败。
-        /// 新增区域按原版新势力登场 `force_set_like(50)`（s11_sys_scen_force.cpp:358）填中立值。
         /// </summary>
         /// <param name="maxId">需要容纳的最大势力下标</param>
         void EnsureRelationMap(int maxId)

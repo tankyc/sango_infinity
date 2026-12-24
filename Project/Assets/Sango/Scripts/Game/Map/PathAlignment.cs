@@ -3,13 +3,12 @@ using System.Collections.Generic;
 namespace Sango.Core
 {
     /// <summary>
-    /// 寻路对齐层 —— 把 Open311 `s11_sys_unit_path.cpp` 里**项目缺失的那部分**补上。
+    /// 寻路附加代价与目标环计算工具。
     ///
     /// 【为什么不重写搜索本体】
     ///   · 项目的 `Map.GetMinCostDirectPath` 用**可采纳启发式**（每步消耗下界 × 格距），
-    ///     恒给出最小消耗路径；原版用曼哈顿距离，在 odd-q 六角格上会高估、只能得到近似最优。
+    /// 恒给出最小消耗路径
     ///     两者谁更严格很清楚，没必要为了"对齐"而降级。
-    ///   · 原版真正独有、而项目缺的是两样：
     ///       ① 每格的**附加代价**（敌我部队/建筑、ZOC、着火）；
     ///       ② 按"目标类型"选 ring0/1/2 目标集（进城 / 围城 / 邻接）。
     ///
@@ -18,7 +17,6 @@ namespace Sango.Core
     /// <summary>
     /// 寻路标记位（按部队生效，存在 <see cref="Troop.pathFlags"/>）。
     ///
-    /// 对应原版 `UnitPath` 里那批"有某技能/科技就无视某惩罚"的分支：
     ///   · 解毒特技 → 无需为毒泉付代价；
     ///   · 难所行军科技 / 藤甲特技 → 无需为栈道付代价；
     ///   · 飞将类 → 无视 ZOC。
@@ -29,22 +27,22 @@ namespace Sango.Core
     {
         None = 0,
 
-        /// <summary>无视毒泉代价（原版：有「解毒」特技）</summary>
+        /// <summary>无视毒泉代价</summary>
         IgnorePoison = 1 << 0,
 
-        /// <summary>无视栈道代价（原版：有「难所行军」科技或「藤甲」特技）</summary>
+        /// <summary>无视栈道代价</summary>
         IgnoreCliffroad = 1 << 1,
 
         /// <summary>
-        /// 无视**陆地** ZOC。原版 ZOC 分水陆两套（`UnitPath::ignore_land_zoc_`），
+        /// 无视**陆地** ZOC
         /// 因为水上部队与陆上部队的 ZOC 来源不同，不能合并成一个标记。
         /// </summary>
         IgnoreLandZoc = 1 << 2,
 
-        /// <summary>无视**水上** ZOC（对应原版 `ignore_water_zoc_`）</summary>
+        /// <summary>无视**水上** ZOC</summary>
         IgnoreWaterZoc = 1 << 3,
 
-        /// <summary>免疫着火格的 ×4 消耗（对应原版 `ignore_fire_`）</summary>
+        /// <summary>免疫着火格的 ×4 消耗</summary>
         IgnoreFire = 1 << 4,
 
         /// <summary>
@@ -60,10 +58,10 @@ namespace Sango.Core
 
     public static class PathAlignment
     {
-        /// <summary>走不通时的代价（原版 `UnitPath::get_cost()` 失败返回 INT_MAX）</summary>
+        /// <summary>走不通时的代价</summary>
         public const int ImpossibleCost = int.MaxValue;
 
-        // ===== 附加代价常量（原版 s11_sys_unit_path.cpp:132-150）=====
+        // ===== 附加代价常量 =====
 
         /// <summary>格上有敌军部队</summary>
         public const int CostHostileTroop = 32;
@@ -77,7 +75,7 @@ namespace Sango.Core
         /// <summary>格上有友方/中立建筑</summary>
         public const int CostFriendlyBuilding = 16;
 
-        /// <summary>毒泉 / 栈道（无对应特技或科技时 +64，原版 :149-150 两处同值）</summary>
+        /// <summary>毒泉 / 栈道（无对应特技或科技时 +64）</summary>
         public const int CostPoisonOrCliffroad = 64;
 
         // 仅用于选路。移动范围、实际扣点仍按兵种的 MoveCost 计算。
@@ -85,16 +83,14 @@ namespace Sango.Core
             => cell.TerrainType != null && cell.TerrainType.IsPoisonSpring && !troop.ignorePoison
                 ? CostPoisonOrCliffroad : 0;
 
-        // ===== ZOC 代价（原版 :32-58，只看 6 邻格、取首个命中）=====
+        // ===== ZOC 代价（只看 6 邻格、取首个命中） =====
 
         public const int CostZocTroop = 16;
         public const int CostZocBase = 64;
         public const int CostZocBuilding = 32;
 
         /// <summary>
-        /// 把一条路径换算成原版 A* 的 `g` 值（累计消耗）。
-        ///
-        /// 起点不计代价（与原版一致：起点 `acc_cost = 0`）；
+        /// 起点不计代价
         /// 路径为空表示走不通，返回 <see cref="ImpossibleCost"/>。
         /// </summary>
         /// <param name="troop">部队</param>
@@ -113,7 +109,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 单格进入代价 = 地形消耗 + 着火倍率 + 格上敌我附加 + ZOC。
-        /// 对应原版 `:127-162` 的整段计算。
         /// </summary>
         /// <param name="troop">部队</param>
         /// <param name="cell">目标格</param>
@@ -121,16 +116,16 @@ namespace Sango.Core
         {
             if (troop == null || cell == null) return 0;
 
-            // ① 地形消耗：水/陆分表由 Troop.MoveCost 决定（对应 movement_cost_[equipment][terrain]）
+            // ① 地形消耗：水/陆分表由 Troop.MoveCost 决定
             int cost = troop.MoveCost(cell);
 
-            // ② 着火格 ×4（原版 :134）；免疫火焰（原版 ignore_fire_ 或特技光环）则照常
+            // ② 着火格 ×4；免疫火焰则照常
             // 光环值读缓存字段，避免寻路逐格查光环表。
             if (cell.fire != null && (troop.pathFlags & (int)PathFlag.IgnoreFire) == 0
                 && !troop.auraIgnoreFire)
                 cost *= 4;
 
-            // ③ 格上单位 / 建筑（原版 :140-148）
+            // ③ 格上单位 / 建筑
             if (cell.troop != null && cell.troop != troop)
             {
                 if (IsHostile(troop, cell.troop.BelongForce))
@@ -146,7 +141,7 @@ namespace Sango.Core
             }
             else
             {
-                // ④ ZOC（原版 :151-152）：只在"空格"上才结算
+                // ④ ZOC：只在"空格"上才结算
                 cost += GetZocCost(troop, cell);
             }
 
@@ -158,7 +153,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// ZOC 代价（原版 `get_zoc_cost`，`:32-58`）：只看 6 邻格，取首个命中的敌对目标。
+        /// ZOC 代价：只看 6 邻格，取首个命中的敌对目标。
         /// 敌部队 16 / 敌据点 64 / 敌普通设施 32。
         /// </summary>
         public static int GetZocCost(Troop troop, Cell cell)
@@ -169,7 +164,7 @@ namespace Sango.Core
             if (troop.auraIgnoreZOC)
                 return 0;
 
-            // 无视 ZOC 分**水陆两套**（原版 `ignore_land_zoc_` / `ignore_water_zoc_`）：
+            // 无视 ZOC 分**水陆两套**
             // 水上部队与陆上部队的 ZOC 来源不同，不能用一个标记互相顶替。
             if (cell.IsWater)
             {
@@ -201,8 +196,8 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 求到目标 ring 的最优路径 —— 对应原版 `get_path_to_ring0 / ring1 / ring2`
-        /// （`s11_sys_unit_order.cpp:1199-1222`）：先生成目标点集，再逐个跑 A* 取最小代价。
+        /// 求到目标 ring 的最优路径
+        /// 先生成目标点集，再逐个跑 A* 取最小代价。
         /// </summary>
         /// <param name="troop">部队</param>
         /// <param name="target">目标格</param>
@@ -225,15 +220,14 @@ namespace Sango.Core
             if (candidates.Count == 0)
                 candidates.Add(target);
 
-            // 【改为一次搜索】原版 `UnitPath` 是**多目标逆向 A\***：
             // 把整个环放进 open，一次搜索就回答"环上哪一格最优"。
             // 旧实现是"对环上每个目标各跑一次 A\*"，k 个目标 = k 次搜索（ring2 是 19 次）；
-            // 现在统一走 `Map.GetPathReverseAStar`，与原版同构，复杂度从 O(k·n log n) 降到 O(n log n)。
+            // 现在统一走 `Map.GetPathReverseAStar`
             return map.GetPathReverseAStar(troop, candidates, cellList);
         }
 
         /// <summary>
-        /// 求到某座据点的最优路径 —— 对应原版 `get_path_to_building`（`:1173-1192`）：
+        /// 求到某座据点的最优路径
         ///   · 同势力都市 → ring1（进城）；
         ///   · 敌方都市   → ring2（围城）；
         ///   · 同势力关隘/港口 → ring0（直接走到格上）；
@@ -260,32 +254,17 @@ namespace Sango.Core
             return GetPath(troop, target, ring, cellList);
         }
 
-        /// <summary>原版 `get_range` 的递归深度硬上限（`s11_sys_unit_path.cpp:226`）</summary>
         public const int MaxMoveRangeDepth = 10;
 
         /// <summary>
-        /// 移动范围 —— 对应原版 `get_range`（`s11_sys_unit_path.cpp:224-325`）。
+        /// 移动范围
         ///
         /// 【当前状态：未接入】实际移动范围仍由 `Map.GetMoveRange` 承担 ——
-        /// 它本来就实现了原版的关键结构（ZOC 格吃掉全部移动力、水陆移动力分开、`CanPassThrough` 硬阻挡），
         /// 实际移动范围按兵种消耗计算，选路附加的风险不扣移动力。
         /// 本方法保留作参考实现：若将来要严格复刻"DFS + 深度上限 10"，
         /// 需要先补上水陆移动力（`landMoveAbility` / `waterMoveAbility`）与 `CanPassThrough`，
-        /// 否则直接替换会**丢失**这两条，比现状更远离原版。
-        ///
-        /// <code>
-        /// dfs(cell, remaining, depth):
-        ///     for 6 个邻格:
-        ///         敌对部队/建筑   → 硬阻挡（不进入，也不向外扩）
-        ///         地形不可通行     → 跳过
-        ///         cost > remaining → 剪枝
-        ///         收入范围
-        ///         进入 ZOC         → **不再向外扩展**
-        ///         dfs(next, remaining - cost, depth + 1)
-        /// </code>
         ///
         /// 【与 Map.GetMoveRange 的关系】后者是 BFS 螺旋（不区分 ZOC、没有深度上限），
-        /// 语义与原版不同。本方法是原版语义的**独立实现**，不替换现有移动范围，
         /// 供"需要严格对齐"的 AI 判定调用。
         /// </summary>
         /// <param name="troop">部队</param>
@@ -350,7 +329,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 收集环上的目标点（原版 `Map::get_ring`，`s11_scen_map.cpp:200-210`）。
+        /// 收集环上的目标点。
         /// ring0 = 该格本身；ring1 = 六邻；ring2 = 邻居的邻居（去重，排除环内已有点）。
         /// </summary>
         public static void CollectRing(Cell center, int ring, List<Cell> result)

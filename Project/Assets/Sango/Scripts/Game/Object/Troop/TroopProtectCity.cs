@@ -59,8 +59,7 @@ namespace Sango.Core
             }
 
             // ---------- 驻防协防（跨军团支援）----------
-            // 【原版无对应实现】原版支援部队走 DeployType_Transport + UnitOrderId_Move，
-            // 抵达后由 unit_enter 直接并兵（s11_game_ai_kyoten_cmd_mil_support.cpp:189-191），
+            // 抵达后由 unit_enter 直接并兵
             // 兵权永久转给目标城，没有"驻守 / 到期返程"。本项目按玩家反馈改为：
             // 不并兵、驻守目标城，连续 N 回合无战事后回所属城
             //（见 Troop.garrisonLastBattleTurn 与 AIConfig.garrisonIdleTurns）。
@@ -224,8 +223,7 @@ namespace Sango.Core
             if (score <= 0)
                 return score;
 
-            // 【严格对齐原版】Open311 评分体系下不叠加任务特有加成
-            // （"越靠近城池越优先"的线性加成原版没有）。
+            // 评分体系下不叠加任务特有加成
             if (AIConfig.Instance.useOpen311ScoreFormula)
                 return score;
 

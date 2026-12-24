@@ -45,7 +45,6 @@ namespace Sango.Core.Player
             get
             {
                 // 出阵位已满则不可组建运输队 —— 同出征，对齐 has_empty_place
-                // （s11_sys_person_order_military.cpp:272-281）
                 if (!TargetCity.HasEmptyCellForTroop())
                     return false;
                 return TargetCity.troops > 0 && TargetCity.food > 0 && TargetCity.freePersons.Count > 0 &&
@@ -179,7 +178,6 @@ namespace Sango.Core.Player
             }
 
             // 【运输携带上限】剧本配置 →"运输部队携带上限"
-            //（对齐原版 max_unit_transport_*，见 Open311 Database s11_db.h:200-206）。
             // 界面滑条与输入器已按上限取值，这里再夹一次作为权威兜底：
             // 老存档的残留数据、Mod 直接调用本入口、以及将来新增的调用方都不会超载。
             ScenarioVariables limits = Scenario.Cur != null ? Scenario.Cur.Variables : null;

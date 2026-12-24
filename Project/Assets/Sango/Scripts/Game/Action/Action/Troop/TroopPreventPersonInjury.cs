@@ -4,7 +4,7 @@ using Newtonsoft.Json.Linq;
 namespace Sango.Core.Action
 {
     /// <summary>
-    /// 特技 #53 护卫：本部队的武将不会负伤（三国志11 口径："同部队的武将不会战死、负伤"）。
+    /// 特技 #53 护卫：本部队的武将不会负伤。
     ///
     /// 【拦截点为什么放在受伤接口上】
     ///   所有"让武将负伤"的效果最终都收敛到 <see cref="PersonInjury.Injure"/>，

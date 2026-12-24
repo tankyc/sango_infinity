@@ -101,7 +101,7 @@ namespace Sango.Core
 
         /// <summary>
         /// 特色 Action 列表；建筑初始化时按顺序追加到 Building.actionList。
-        /// 例：{"class":"BuildingFeatureResourceIncome","resourceType":0,"value":300,"intervalTurns":3}
+        /// 例：{"class":"BuildingFeatureResourceIncome","resourceType","value","intervalTurns"}
         /// </summary>
         [JsonProperty] public JArray actionEntities;
 

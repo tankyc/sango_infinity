@@ -578,7 +578,7 @@ namespace Sango.UI
             //moveLaebl.text = move.ToString();
             energyLaebl.text = targetTroop.morale.ToString();
 
-            // 【战法栏】按当前陆/水页签显示可用战法（原版 311：适性 B/A/S 逐级解锁）。
+            // 【战法栏】按当前陆/水页签显示可用战法。
             // 可用性已在 CityExpedition.UpdateJobValue → Troop.CalculateAttribute 里筛完：
             // CanAddToTroop 按 LandTroopTypeLv/WaterTroopTypeLv >= needAblilityLevel 只把
             // 适性达标的战法放进 landSkills / waterSkills，本方法只做"读结果 + 画格子"。

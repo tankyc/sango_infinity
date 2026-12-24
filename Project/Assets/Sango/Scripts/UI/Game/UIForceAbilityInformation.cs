@@ -24,8 +24,6 @@ using Sango.Core; namespace Sango.UI
     /// </para>
     ///
     /// <para>
-    /// 【原版无对应实现】能力表界面在原版 exe 内（Open311 只有
-    /// `s11_sys_scen_ability.cpp` 的判定逻辑，没有界面代码），因此本窗口按项目既有的
     /// 情报窗口范式 + 研究界面控件自研；详情区的取值口径与研究界面完全一致。
     /// </para>
     /// </summary>
@@ -352,7 +350,6 @@ using Sango.Core; namespace Sango.UI
         /// <returns>「N次 / 不限」</returns>
         static string GetLearningLimitText(int learningLimit)
         {
-            // learningLimit 存的是**实际次数**，不能再按原版档位枚举解释：
             // 档位枚举里没有 5，2 又代表 Three，直接 cast 会把「5次」显示成「不限」。
             if (learningLimit <= 0)
                 return "不限";

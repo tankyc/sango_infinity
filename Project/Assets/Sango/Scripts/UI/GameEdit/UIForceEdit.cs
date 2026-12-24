@@ -282,9 +282,9 @@ namespace Sango.UI
         /// <summary>
         /// 爵位按钮 - 打开爵位选择器；选到「王 / 皇帝」后继续打开国号选择器。
         ///
-        /// 【为什么只有王 / 皇帝能设国号】对齐 Open311：国号对话框
+        /// 【为什么只有王 / 皇帝能设国号】对齐：国号对话框
         /// <c>force_select_kokugou_id</c> 只在 zenjou / kouteijishou / sandatsu 三条称爵路径上调用，
-        /// 而 s11_eve_hanran.cpp:24 用 <c>get_title_id() > TitleId_King</c> 判断，
+        /// 而
         /// 说明只有 王（本项目 Titles.json Id 9）与 皇帝（Id 10）可立国号。
         /// </summary>
         private void OnDukeButton()

@@ -23,11 +23,6 @@ namespace Sango.Render.Terrain314
     /// 不注册进 MapRender，不修改任何现有类，仅通过 Terrain314Renderer
     /// 挂到一个独立 GameObject 上工作。
     ///
-    /// 【对齐依据】
-    /// 数据结构逐字段对齐 三国志14 复刻项目（D:\San14）：
-    ///   src/San14.Data/Rendering/Terrain/TerrainPatchInputMath.cs:8-24（56 字节实例布局）
-    ///   src/San14.Data/Rendering/Terrain/TerrainPatchInputMath.cs:29,39-50（patch 参数推导）
-    ///   src/San14.Data/Formats/Terrain/SpatialTreeReader.cs:6-11（四叉树节点）
     ///
     /// 【世界坐标约定】
     /// 本体系最终使用的坐标系为：**+Z 指向东、+X 指向南、+Y 向上**（左手于南北-东西平面）。
@@ -40,7 +35,7 @@ namespace Sango.Render.Terrain314
     /// </summary>
     public static class Terrain314Constants
     {
-        /// <summary>每个 patch 的顶点边长（65 = 64 格 + 1）。对齐 314 的 65x65 采样模式。</summary>
+        /// <summary>每个 patch 的顶点边长（65 = 64 格 + 1）</summary>
         public const int PatchVertices = 65;
 
         /// <summary>每个 patch 覆盖的地形格数。</summary>
@@ -48,14 +43,13 @@ namespace Sango.Render.Terrain314
 
         /// <summary>
         /// 314 的层数除数表。
-        /// 对应 314 TerrainPatchInputMath.cs:29 的 GridDivisors，
         /// 索引 0 占位，索引 N 表示"N 层树的根 patch 顶点边长除数"。
         /// </summary>
         public static readonly int[] GridDivisors = { 0, 1, 2, 4, 8, 16, 32 };
     }
 
     /// <summary>
-    /// 空间四叉树节点，对齐 314 的 SpatialTreeNode。
+    /// 空间四叉树节点
     ///
     /// 314 的树是固定形状：6 层、1365 个节点（1 + 4 + 16 + 64 + 256 + 1024）。
     /// Minimum / Maximum 描述该节点自身 65x65 采样高度网格的极值，
@@ -85,7 +79,7 @@ namespace Sango.Render.Terrain314
     /// <summary>
     /// 单个地形 patch 的实例数据，共 56 字节。
     ///
-    /// 布局与 314 完全一致（TerrainPatchInputMath.cs:11-23）：
+    /// 布局与 314 完全一致
     ///   0  Origin.X            4  Origin.Y            8  Origin.Z
     ///  12  Extent.X           16  Extent.Y           20  Extent.Z
     ///  24  UvBounds.X         28  UvBounds.Y         32  UvBounds.Z        36  UvBounds.W
@@ -143,7 +137,7 @@ namespace Sango.Render.Terrain314
     }
 
     /// <summary>
-    /// 一个绘制批次。对齐 314 的 batches.txt 行（group / start / count / coarse）。
+    /// 一个绘制批次
     /// </summary>
     public struct Terrain314Batch
     {
@@ -158,7 +152,7 @@ namespace Sango.Render.Terrain314
     }
 
     /// <summary>
-    /// 高度场。对齐 314 的 MHK 高度场（MhkHeightFieldReader.cs）。
+    /// 高度场
     ///
     /// 314 的采样是 (CellWidth + 1) x (CellHeight + 1) 个点，
     /// 每点 24 位量化，按 Minimum + t * (Maximum - Minimum) 还原。

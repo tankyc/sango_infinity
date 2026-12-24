@@ -45,7 +45,7 @@ namespace Sango.Core.Event
         [JsonProperty] public string ForceSlot;
     }
 
-    /// <summary>事件的结果情报（对应三国志14 事件结束后的提示窗）</summary>
+    /// <summary>事件的结果情报</summary>
     [JsonObject(MemberSerialization.OptIn)]
     public class EventResultInfo
     {

@@ -256,7 +256,6 @@ namespace Sango.UI
         /// <summary>
         /// 挑一个尚未被占用的国号。
         ///
-        /// 对齐 Open311 `nation_get_available_id`：从**史实国号**（`isHistorical == 1`）里
         /// 按 `fame` 从高到低取第一个未被本剧本任何势力使用的；
         /// 若史实国号用尽，再退到备用国号（儐系列），最后返回 0（未定国号）。
         /// </summary>

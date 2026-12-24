@@ -1,9 +1,9 @@
 /*
+
  * 文件名：DebateEnum.cs
- * 描述：舌战(Debate)系统枚举定义，由 s11_enum_debate.h 翻译而来
+ * 描述：舌战(Debate)系统枚举定义
  *
  * 命名说明：
- *   原 C++ 中的日/韩罗马音标识符已统一改为英文命名，便于阅读与维护：
  *     wadai    -> Topic      （话题：故事 / 道理 / 时节）
  *     wajutsu  -> Rhetoric   （话术：大喝 / 诡辩 / 无视 / 镇静 / 激昂）
  *     性格枚举 -> Personality（性格：胆小 / 冷静 / 刚胆 / 莽撞）
@@ -15,14 +15,11 @@
  *     gyakujou -> Agitate    （激昂）
  *     kakunin  -> Confirm    （确认）
  *   其余说明：
- *     1. C++ 的 typedef int xxx_t 在 C# 中统一使用 int，保留 -1 表示无效值的语义
- *     2. 枚举成员名保留"类型_取值"的形式，便于与反编译源码对照
- *     3. 部分 C++ 中未在 s11_enum_debate.h 出现的枚举由舌战实现文件归纳补齐
- */
+*/
 
 namespace Sango.Core.Debate
 {
-    /// <summary>舌战阵营：挑战方 / 应战方。对应 C++ debate_team_t</summary>
+    /// <summary>舌战阵营：挑战方 / 应战方</summary>
     public enum DebateTeam
     {
         DebateTeam_Challenger = 0, // 挑战方（挑起舌战的一方）
@@ -30,7 +27,7 @@ namespace Sango.Core.Debate
         DebateTeam_Max = 2,
     }
 
-    /// <summary>舌战卡牌。对应 C++ debate_card_t</summary>
+    /// <summary>舌战卡牌</summary>
     public enum DebateCard
     {
         DebateCard_Rethink = 0, // 再考（重抽手牌）
@@ -60,12 +57,12 @@ namespace Sango.Core.Debate
         DebateCard_RhetoricLast = DebateCard_Agitate,
     }
 
-    /// <summary>舌战流程阶段。对应 C++ debate_phase_t</summary>
+    /// <summary>舌战流程阶段</summary>
     public enum DebatePhase
     {
         DebatePhase_Opening = 0,   // 开场
         DebatePhase_FTK = 1,       // 一击必杀（First Turn Kill）判定
-        DebatePhase_Unknown2 = 2,  // 未知阶段（原 C++ 未命名过渡阶段）
+        DebatePhase_Unknown2 = 2,  // 未知阶段
         DebatePhase_TurnStart = 3, // 回合开始
         DebatePhase_Play = 4,      // 出牌
         DebatePhase_Damage = 5,    // 伤害结算
@@ -76,7 +73,7 @@ namespace Sango.Core.Debate
         DebatePhase_Max = 0xa,
     }
 
-    /// <summary>舌战胜利方式。对应 C++ debate_win_type_t</summary>
+    /// <summary>舌战胜利方式</summary>
     public enum DebateWinType
     {
         DebateWinType_Normal = 0,    // 普通胜利
@@ -85,7 +82,7 @@ namespace Sango.Core.Debate
         DebateWinType_Max = 3,
     }
 
-    /// <summary>会心选择。对应 C++ debate_critical_t</summary>
+    /// <summary>会心选择</summary>
     public enum DebateCritical
     {
         DebateCritical_PushOn = 0,    // 追击
@@ -123,7 +120,7 @@ namespace Sango.Core.Debate
         Personality_Max = 4,
     }
 
-    /// <summary>伤病程度。对应 C++ shoubyou_t（舌战用于判断可否继续恶化）</summary>
+    /// <summary>伤病程度</summary>
     public enum Injury
     {
         Injury_Healthy = 0, // 健康
@@ -133,7 +130,7 @@ namespace Sango.Core.Debate
         Injury_Max = 4,
     }
 
-    /// <summary>宝物大类。对应 C++ ItemType（舌战仅判断是否持有书籍）</summary>
+    /// <summary>宝物大类</summary>
     public enum ItemType
     {
         ItemType_None = 0, // 无
@@ -141,14 +138,14 @@ namespace Sango.Core.Debate
         ItemType_Max = 2,
     }
 
-    /// <summary>功能开关。对应 C++ Feature（舌战会心是否启用）</summary>
+    /// <summary>功能开关</summary>
     public enum Feature
     {
         Feature_DebateCritical = 0, // 舌战会心（追击 / 留情）
         Feature_Max = 1,
     }
 
-    /// <summary>武将能力类型。对应 C++ PersonStatType（舌战仅使用智力 / 武力）</summary>
+    /// <summary>武将能力类型</summary>
     public enum PersonStatType
     {
         PersonStatType_Strength = 0,     // 武力
@@ -158,14 +155,14 @@ namespace Sango.Core.Debate
         PersonStatType_Max = 4,
     }
 
-    /// <summary>场景。对应 C++ scene_t（舌战用于记录返回场景）</summary>
+    /// <summary>场景</summary>
     public enum Scene
     {
         Scene_Max = -1,
     }
 
     /// <summary>
-    /// AI 决策行类型。对应 C++ Debate::AI::Row::func 成员函数指针。
+    /// AI 决策行类型。
     /// 舌战 AI 通过决策表逐行调用这些条件 / 查找函数，命中即返回卡牌下标。
     /// </summary>
     public enum DebateAIRow

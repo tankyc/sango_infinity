@@ -125,7 +125,7 @@ namespace Sango.UI
         #region 过滤器与多选组件
         /// <summary>
         /// 过滤条件输入框 - 条目以空格分隔,条件类型与条件值以:分隔,支持比较符
-        /// 示例: 类型:势力 统率&gt;70 姓名:曹 性别:1
+        /// 示例: 类型:势力 统率&gt;70 姓名:曹 性别
         /// </summary>
         public InputField filterInput;
 

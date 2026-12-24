@@ -1,18 +1,13 @@
 namespace Sango.Core
 {
     /// <summary>
-    /// 俘虏交换（Exchange）—— 对齐 Open311 的 `try_exchange`
-    /// （`s11_sys_person_order_diplomacy.cpp:1631-1841`）。
+    /// 俘虏交换（Exchange）
     ///
     /// 【流程】
     ///   1. 前置：至少一方有可交还的俘虏，发起方能支付约定的赎金；
     ///   2. 判定：`n = 政治 + rel_coef + 释放者价值/关系系数 - 相性/2 + 金/40`，
     ///      对比 `g = (价值²)/400 - like/2 + 100`；
     ///   3. 成功：支付赎金，双方 `PersonStateSystem.Release` 交换俘虏，技术点 +30。
-    ///
-    /// 【与原版的差异】
-    ///   · 原版支持"只索要、不带回"（`release == nullptr`），这里同样允许 `OfferCaptive == null`；
-    ///   · 原版 `get_horyo_value` 的具体权重未还原，本项目用五维均值近似（见 `DiplomacyRules.PersonValue`）。
     /// </summary>
     public class DiplomacyActionExchange : DiplomacyActionBase
     {
@@ -242,7 +237,6 @@ namespace Sango.Core
             if (Sender == null || Receiver == null || Sender == Receiver || !Sender.IsAlive || !Receiver.IsAlive)
                 return false;
 
-            // 至少要有一个方向（原版允许 release == nullptr 的"只索要"模式：
             // 不交还俘虏、只出钱把自家俘虏赎回来，AI 的赎买逻辑就复用这一种）
             if (OfferCaptive == null && RequestCaptive == null)
                 return false;
@@ -287,7 +281,6 @@ namespace Sango.Core
 
             int rate = CalculateSuccessRate();
 
-            // 原版 try_exchange 返回 Debate → 确定性进入舌战（不掷骰、不落地失败）
             if (TryHandOverToDebate()) return false;
 
             bool success = rate >= 100 || GameRandom.Chance(rate);

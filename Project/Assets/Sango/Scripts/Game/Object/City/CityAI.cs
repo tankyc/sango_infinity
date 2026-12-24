@@ -10,7 +10,6 @@ namespace Sango.Core
     /// 据点 AI 命令集合。
     /// <para>
     /// partial 拆分：CityAIOutpost.cs 承载"按据点状态生成固定命令队列"
-    /// （对齐原版 s11_game_ai_outpost*.cpp 的 据点主流程 / 据点命令表生成）。
     /// </para>
     /// </summary>
     public partial class CityAI
@@ -72,7 +71,6 @@ namespace Sango.Core
                 city.TroopMissionTargetId = city.Id;
 
                 // 【玩家反馈 · 先城内派兵，守军够用就不动前线】
-                // 原版只有"部队站在自家领地上时就地转防卫"（s11_game_ai_unit.cpp:185-198），
                 // 没有"把在外攻城的部队拉回老家"这条。此前只要城附近（6~8 格）扫到任何敌军，
                 // 就把本城所有 TroopOccupyCity 部队改派回防 —— 玩家看到的就是
                 // "明明身边有敌军、粮草也够，一群人却集体往回跑"。
@@ -148,14 +146,10 @@ namespace Sango.Core
                 return false;
 
             // ---------- 二点五、内政设施门槛：只守不攻 ----------
-            // 对齐出处：s11_game_ai_kyoten_cmd_mil_attack.cpp:77-79
             //   if (not ai_table_meets_min_gov_facility_count(city_id)) return true;
-            // 原版这条判定在 attack 的都市分支里。本项目把攻防合并进本方法，
             // 因此放在"选新进攻目标"之前 —— 上面已成立的防守/回援任务不受影响。
             if (city.IsCity() && !CityFacilityRequirement.MeetsMinGovFacilityCount(city))
             {
-                // 该门槛原版就有（s11_game_ai_kyoten_cmd_mil_attack.cpp:77-79），
-                // 但原版和本项目都无日志 —— 这里补一条，避免"某城怎么都不出兵"无从排查。
                 // 日志里带上"现有/需求"逐项数量与内政地总数：
                 //   · 数量长期为 0 → 说明 AI 根本没建（先看 Develop 命令是否被执行）；
                 //   · 数量增长但永远达不到 → 说明需求超出内政地容量（判定本身不可能满足）。
@@ -177,9 +171,7 @@ namespace Sango.Core
             }
 
             // ---------- 二点六、玩家子军团：只有"出击据点"主动开战 ----------
-            // 对齐出处：Open311 update_player_sub_district_data（s11_game_ai_district.cpp:143-159）
             // 为玩家子军团算出的 outpost_（离攻略目标最近的城）。
-            // 原版只有该据点承担进攻任务，其余城只做内政与防守 —— 否则一个军团会多点开花。
             if (city.BelongForce != null && city.BelongForce.IsPlayer
                 && city.BelongCorps != null && city.BelongCorps.number != 1
                 && city.BelongCorps.districtTargetCityId > 0
@@ -209,8 +201,7 @@ namespace Sango.Core
             {
                 city.TroopMissionType = MissionType.TroopOccupyCity;
                 city.TroopMissionTargetId = prioritySubCity.Id;
-                // 【同回合出阵】原版 kyoten_attack 在 deploy_id < 0 时选完目标就**直接**进
-                // while 出阵循环（s11_game_ai_kyoten_cmd_mil_attack.cpp:114-266），
+                // while 出阵循环
                 // 不是把出阵推到下一回合。旧实现只设任务不出兵，白等一回合。
                 DispatchOccupyTroop(city, scenario);
                 return false;
@@ -219,9 +210,8 @@ namespace Sango.Core
             // 3.3 挑选进攻目标
             if (DecideAttackTarget(city, scenario))
                 return true;
-            // 选定目标的同一回合立即出阵 —— 同上（:114-266）。
+            // 选定目标的同一回合立即出阵 —— 同上。
             // 注意这里直接调 DispatchOccupyTroop 而不是 ContinueMilitaryMission：
-            // 后者在"一支都没出成"时会清掉任务，而原版此时 deploy 仍保留、下回合继续补。
             DispatchOccupyTroop(city, scenario);
             return false;
         }
@@ -268,13 +258,12 @@ namespace Sango.Core
         /// <summary>
         /// 一个据点、一个目标的一次进攻编组，最多容纳多少支部队（槽位硬上限）。
         ///
-        /// 【原版对应】<c>DeployInfo::MaxUnitCount</c>，出处 s11_game_ai.h:506
+        /// <c>DeployInfo::MaxUnitCount</c>，出处
         /// <c>static constexpr int MaxUnitCount = 16;</c>。
         ///
-        /// 【本项目调整】放宽到 50。原因：原版 16 是按"一个编组打一场战役"的规模定的，
+        /// 【本项目调整】放宽到 50。原因
         /// 本项目地图更大、单城在籍武将更多，单支兵力又受主将统率限制，
         /// 16 支会在"所需兵力"达标前提前截断堆兵。其余钳制层（行动力 / 可下令人数 /
-        /// 据点留守人数）仍按原版公式生效，这个常量只是最后一道保险。
         /// </summary>
         const int MaxAttackingTroopPerCity = 50;
 
@@ -290,19 +279,15 @@ namespace Sango.Core
         /// <summary>
         /// 进攻任务：一次命令内**反复组建部队**，直到"在外进攻兵力"达到所需兵力。
         ///
-        /// 对齐出处：Open311 s11_game_ai_kyoten_cmd_mil_attack.cpp:5-420 <c>kyoten_attack</c>。
         /// <para>
         /// 【旧实现错在哪】旧版每次只调一次 <see cref="AIMakeTroop"/>，一回合固定只出 **1 支**；
         /// 且用"在外部队**支数**"当判据（12 + 目标兵力/3000，白城 2），
-        /// 而原版用的是"在外部队**兵力总量**"（<c>troops &gt; min_troops</c> 才停，:269）。
-        /// 打大城时旧实现的堆兵速度只有原版的 1/N。
         /// </para>
         /// <para>
-        /// 【最大支数钳制 — 原版三层，全部照搬】
-        ///   ① <c>max_unit_count = min(据点行动力 / 单次出阵成本, 可下令人数)</c>（:32-37）；
-        ///   ② 再取 <c>min(, 据点人数 − 最少留守人数)</c>（:86）；
-        ///   ③ 循环尾部的弱势力随机衰减 <c>rand_bool(clamp(n*20-20,0,100))</c>（:412-417）。
-        /// 另有编组槽位硬上限（<see cref="MaxAttackingTroopPerCity"/>：原版 16，本项目放宽到 50）。
+        ///   ① <c>max_unit_count = min(据点行动力 / 单次出阵成本, 可下令人数)</c>
+        ///   ② 再取 <c>min(, 据点人数 − 最少留守人数)</c>
+        ///   ③ 循环尾部的弱势力随机衰减 <c>rand_bool(clamp(n*20-20,0,100))</c>。
+        /// 另有编组槽位硬上限（本项目放宽到 50）。
         /// </para>
         /// </summary>
         /// <param name="city">城市对象</param>
@@ -354,19 +339,19 @@ namespace Sango.Core
             // 此时不做行动力门禁与扣减，其余门槛照常；据点调度路径下 actionPoint 一定有值。
             bool hasActionPoint = OutpostRuntime.actionPoint > 0;
 
-            // 单次出阵成本门禁 —— :29-30
+            // 单次出阵成本门禁
             if (hasActionPoint && OutpostRuntime.actionPoint < actionPointCost)
             {
                 LogAttack(city, $"行动力不足（剩余 {OutpostRuntime.actionPoint}，单次出阵需要 {actionPointCost}）");
                 return;
             }
 
-            // 可下令人数 —— :35
+            // 可下令人数
             int idleCount = OutpostRuntime.idlePersonList.Count;
             if (idleCount <= 0)
                 idleCount = city.freePersons.Count;
 
-            // 本回合最多能出几支 —— :32-37
+            // 本回合最多能出几支
             // 没有据点预算上下文（旧命令链）时退回 1 支，保持旧路径行为不变；
             // 成本配成 0 属于配置缺失，同样按 1 支保守处理。
             int maxUnitCount = hasActionPoint && actionPointCost > 0
@@ -382,8 +367,7 @@ namespace Sango.Core
             if (city.troops <= 0)
                 return;
 
-            // 首次出阵门槛 —— :118-121
-            // 原版 deploy_id < 0（还没有进攻编组）时要求：据点必须是前线、且城防 >= 80。
+            // 首次出阵门槛
             // 本项目用"本城还没有任何进攻部队在外"等价于 deploy_id < 0。
             if (city.AttackingTroopsCount <= 0)
             {
@@ -399,12 +383,12 @@ namespace Sango.Core
                 //}
             }
 
-            // ---- 最少留守人数 / 兵力 / 粮 —— :43-72 ----
+            // 最少留守人数 / 兵力 / 粮
             int seikaku = GetSeikaku(city);
             int powerRank = ForceAI.GetPowerRank(city.BelongForce, scenario);
             bool weak = city.BelongForce != null && !city.BelongForce.IsPlayer && powerRank < 50;
 
-            // 周边能打过来的敌军兵力 —— :43 ai_table_get_expected_max_enemy_troops
+            // 周边能打过来的敌军兵力 —— ai_table_get_expected_max_enemy_troops
             int maxEnemyTroops = ExpectedMaxEnemyTroops(city, scenario);
 
             int minKeepPerson = 0;
@@ -412,18 +396,18 @@ namespace Sango.Core
             int minKeepFood = 0;
             if (city.IsCity())
             {
-                // 最少留守武将数 = max(2, 周边敌军兵力 / 1000) —— :45-47
+                // 最少留守武将数 = max(2, 周边敌军兵力 / 1000)
                 minKeepPerson = 2;
                 if (maxEnemyTroops > 0)
                     minKeepPerson = System.Math.Max(minKeepPerson, maxEnemyTroops / 1000);
                 if (weak)
                     minKeepPerson = System.Math.Max(GameRandom.Range(0, minKeepPerson), 1);
 
-                // 最少留守兵力 —— :57-70
+                // 最少留守兵力
                 int recKeepTroops = minKeepPerson * 1000;
                 minKeepTroops = recKeepTroops * powerRank / 100;
                 minKeepTroops = System.Math.Max(minKeepTroops, 1500 * (7 - seikaku) + GameRandom.Range(0, 1001));
-                // 【本次补上】留守兵力不能低于周边敌军的可投入兵力 —— :63
+                // 【本次补上】留守兵力不能低于周边敌军的可投入兵力
                 minKeepTroops = System.Math.Max(minKeepTroops, maxEnemyTroops);
                 minKeepTroops = System.Math.Min(minKeepTroops, 15000 + GameRandom.Range(0, 5000));
                 if (weak)
@@ -431,7 +415,7 @@ namespace Sango.Core
 
                 minKeepFood = ForceAI.CalcExpectedFoodUse(minKeepTroops, 10);
 
-                // 治安不足 —— :74-76
+                // 治安不足
                 int needSecurity = weak ? 70 : 80;
                 if (city.security < needSecurity)
                 {
@@ -440,16 +424,16 @@ namespace Sango.Core
                 }
             }
 
-            // 武将不足 —— :82-84
+            // 武将不足
             if (info.personCount <= minKeepPerson)
             {
                 LogAttack(city, $"守将不足（据点 {info.personCount} 人 <= 留守 {minKeepPerson} 人），不出兵");
                 return;
             }
-            // 再钳一次：不能把留守人数都抽空 —— :86
+            // 再钳一次：不能把留守人数都抽空
             maxUnitCount = System.Math.Min(maxUnitCount, info.personCount - minKeepPerson);
 
-            // 兵力 / 粮不足 —— :88-93
+            // 兵力 / 粮不足
             if (city.troops < minKeepTroops)
             {
                 LogAttack(city, $"留守兵力不足（{city.troops}<{minKeepTroops}），不出兵");
@@ -463,30 +447,29 @@ namespace Sango.Core
             if (maxUnitCount <= 0)
                 return;
 
-            // ---- 跨区（跨都市）进攻门槛 —— :126-211 ----
-            // 原版 same_area 比的是"据点所属都市"（get_area_city_id）：
+            // 跨区（跨都市）进攻门槛
             // 都市返回自身，关隘/港口返回其所属都市。
             bool sameArea = GetAreaCityId(city) == GetAreaCityId(targetCity);
 
             if (!sameArea && (city.BelongForce == null || !city.BelongForce.IsPlayer))
             {
-                // 跨区出征概率 —— :129-181
+                // 跨区出征概率
                 int chance = 100;
                 Person kunshu = city.BelongForce != null ? city.BelongForce.mGovernor : null;
                 if (kunshu != null)
                 {
                     int difficulty = scenario.Variables != null ? scenario.Variables.difficulty : 1;
-                    // 难度 + 性格 —— :136
+                    // 难度 + 性格
                     chance = (100 * (difficulty + 3) / 4) * (2 + seikaku) / 5;
 
-                    // 野心（0~4，Ambition_Middle = 2）—— :137-142
+                    // 野心（0~4，Ambition_Middle = 2）
                     int ambition = kunshu.ambition;
                     if (ambition < 2)
                         chance = chance / (3 - ambition);
                     else
                         chance = chance * (3 + ambition) / 5;
 
-                    // 战略倾向 —— :143-158
+                    // 战略倾向
                     // 0 UnifyChina / 1 UnifyRegion / 2 UnifyProvince / 3 MaintainStatus
                     switch (kunshu.strategic_tendency)
                     {
@@ -503,7 +486,7 @@ namespace Sango.Core
                             break;
                     }
 
-                    // 久未用兵则更想打，超级强国反而收敛 —— :159-172
+                    // 久未用兵则更想打，超级强国反而收敛
                     //if (!weak)
                     //{
                     //    int turns = System.Math.Min(city.BelongForce.GetTurnsSinceLastAttack(scenario), 100);
@@ -519,14 +502,13 @@ namespace Sango.Core
                     return;
                 }
 
-                // 跨区的支数 / 兵力 / 粮草门槛 —— :203-211
+                // 跨区的支数 / 兵力 / 粮草门槛
                 int minUnitCount = 1 + (weak ? 0 : 2);
                 if (maxUnitCount < minUnitCount)
                 {
                     LogAttack(city, $"跨区可出阵支数不足（{maxUnitCount}<{minUnitCount}），不出兵");
                     return;
                 }
-                // 注意原版这里是 min()：取"支数×7500"与"前 N 名统率之和"的较小者
                 int minDeployTroops = System.Math.Min(minUnitCount * 7500, MaxCommandSum(city, minUnitCount));
                 if (city.troops - minKeepTroops < minDeployTroops
                     || (OutpostRuntime.food - minKeepFood) / 2 < minDeployTroops)
@@ -535,7 +517,7 @@ namespace Sango.Core
                     return;
                 }
 
-                // 兵装不足（仅都市）—— :204-211，按千件向下取整后累加枪/戟/弩/马
+                // 兵装不足（仅都市）——，按千件向下取整后累加枪/戟/弩/马
                 if (city.IsCity())
                 {
                     int arms = 0;
@@ -552,9 +534,9 @@ namespace Sango.Core
                 }
             }
 
-            // ---- 所需兵力：目标兵力 ×(1 + r%)，r 由君主性格与势力排名决定 —— :245-264 ----
+            // 所需兵力：目标兵力 ×(1 + r%)，r 由君主性格与势力排名决定
             // target_troops 取 ai_table_get_max_troops(target)
-            // （= min(守将统率总和, 城内兵力) + 区域内本势力部队兵力，s11_sys_scen_ai.cpp:1428-1446），
+            // （= min(守将统率总和，城内兵力) + 区域内本势力部队兵力）
             // 见 CityAIOutpost.MaxTroops。
             int targetTroops = MaxTroops(targetCity, scenario);
             int r = (3 - seikaku) * 15 + powerRank / 2;
@@ -562,7 +544,7 @@ namespace Sango.Core
             // 放宽到需要对面1/2的兵力
             needTroops = System.Math.Max(needTroops, targetCity.troops);
 
-            // 已在外的进攻兵力（同一目标的编组）—— :250-261
+            // 已在外的进攻兵力（同一目标的编组）
             int attackingTroops = 0;
             int attackingUnitCount = 0;
             for (int i = 0; i < city.allAttackTroops.Count; i++)
@@ -581,17 +563,16 @@ namespace Sango.Core
             List<Cell> path = scenario.GetCityDirectPathToOther(city, targetCity);
             int turnCount = System.Math.Max(20, 16 + path.Count / 4);
 
-            // ---- 出阵循环 —— :266-418 ----
+            // 出阵循环
             int createdCount = 0;
             while (createdCount < maxUnitCount)
             {
-                // 兵力已够 —— :268-270
+                // 兵力已够
                 if (attackingTroops > needTroops)
                     break;
-                // 编组槽位硬上限（原版 s11_game_ai.h:506 为 16，本项目放宽到 50）
+                // 编组槽位硬上限（本项目放宽到 50）
                 if (attackingUnitCount >= MaxAttackingTroopPerCity)
                     break;
-                // 原版在"组建下一支之前"判这三项（:375-377 / :291-294 / :406-410）。
                 // 本项目 AIMakeTroop 组建时就把兵/粮扣掉了，只能放在循环开头判，语义等价
                 // 且不会把城市掏空。
                 if (city.troops <= minKeepTroops)
@@ -611,7 +592,7 @@ namespace Sango.Core
                 if (troop == null)
                     break;                              // 城池被围困,无法出城,本次出征已取消
 
-                // 【立即出城】不能停在城头等下一回合（对齐 com_deploy 里的 run_order）
+                // 【立即出城】不能停在城头等下一回合
                 if (!CityTroopFactory.DriveOutOfCity(troop, scenario))
                 {
                     Sango.Log.Warning($"{city.BelongForce?.Name}在{city.Name}组建的进攻部队无法出城（城头无可停留格或寻路失败），本次出征取消");
@@ -619,7 +600,7 @@ namespace Sango.Core
                     break;
                 }
 
-                // 每支单独扣据点行动力 —— :383
+                // 每支单独扣据点行动力
                 if (hasActionPoint && actionPointCost > 0)
                 {
                     OutpostRuntime.actionPoint -= actionPointCost;
@@ -632,14 +613,14 @@ namespace Sango.Core
                 attackingUnitCount++;
                 attackingTroops += troop.troops;
 
-                // 记录"本势力刚出征" —— :403 ai_table_update_last_attack_turn
+                // 记录"本势力刚出征" —— ai_table_update_last_attack_turn
                 city.BelongForce?.MarkAttackTurn(scenario);
                 Sango.Log.Info($"{scenario.GetDateStr()}{city.BelongForce.Name}势力在{city.Name}由{troop.Leader.Name}率领{troop.TroopType.Name}军队出城 进攻{targetCity.BelongForce?.Name}的{targetCity.Name}!");
 
-                // ---- 循环尾部再判一次 —— :404-417 ----
+                // 循环尾部再判一次
                 if (OutpostRuntime.idlePersonList.Count > 0)
                 {
-                    // 把本队成员从可下令池里摘掉（原版 :386-391），保证同一武将不被复用
+                    // 把本队成员从可下令池里摘掉，保证同一武将不被复用
                     troop.ForEachPerson(p => OutpostRuntime.idlePersonList.Remove(p));
                     if (OutpostRuntime.idlePersonList.Count <= 0)
                         break;
@@ -652,7 +633,7 @@ namespace Sango.Core
                     break;
                 if (city.troops <= minKeepTroops)
                     break;
-                // 弱势力随机衰减 —— :412-417
+                // 弱势力随机衰减
                 if (weak)
                 {
                     int n = System.Math.Clamp(attackingUnitCount * 20 - 20, 0, 100);
@@ -668,18 +649,12 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 出征用性格编号（0~3），对应原版 <c>seikaku_t</c>：
-        /// 0 胆小(Shoushin) / 1 冷静(Reisei) / 2 刚胆(Goutan) / 3 莽撞(Chototsu)
-        /// （s11_enum_scen.h:387-402）。**数值越大越冲动、越敢带少量兵出击。**
+        /// 出征用性格编号（0~3）
+        /// 0 胆小(Shoushin) / 1 冷静(Reisei) / 2 刚胆(Goutan) / 3 莽撞(Chototsu)。
+        /// **数值越大越冲动、越敢带少量兵出击。**
         ///
-        /// 对齐出处：s11_game_ai_kyoten_cmd_mil_attack.cpp:38-40
-        /// <code>
-        /// seikaku_t seikaku = Seikaku_Reisei;
-        /// if (kunshu_id >= 0 and not building->is_player())
-        ///     seikaku = game_->get_person(kunshu_id)->get_seikaku();
-        /// </code>
-        /// 用途：:262 <c>r = (3 - seikaku) * 15 + power_rank / 2</c>（所需兵力膨胀率）、
-        /// :63 <c>1500 * (7 - seikaku)</c>（留守兵力下限）、:136 跨区进攻概率。
+        /// 用途：<c>r = (3 - seikaku) * 15 + power_rank / 2</c>（所需兵力膨胀率）
+        /// <c>1500 * (7 - seikaku)</c>（留守兵力下限） 跨区进攻概率。
         /// </summary>
         /// <param name="city">据点</param>
         /// <returns>0~3</returns>
@@ -753,7 +728,6 @@ namespace Sango.Core
                 // 硬上限：防剑兵兜底（不进 allAttackTroops）时计数值不增长导致同一帧无限出兵
                 if (createdCount >= MaxEmitTroopPerDispatch)
                     break;
-                // 【门槛对齐】原版 kyoten_defense（s11_game_ai_kyoten_cmd_mil_defense.cpp:26-28）
                 // 只要求"有可下令人或守将"（≥1 人）就允许出城，留守人数由 com_deploy /
                 // AIMakeTroop 内部再判。原先这里要求 freePersons ≥ 2 —— 都督带兵出城后
                 // 城里只剩 1 人时直接放弃出兵，玩家看到的就是"都督不在城里就没人抵抗"。
@@ -775,7 +749,7 @@ namespace Sango.Core
                 troop = CityTroopFactory.EmitTroop(city, troop, scenario);
                 if (troop == null)
                     break;                          // 城池被围困,无法出城,本次出征已取消
-                // 【立即出城】不能停在城头等下一回合（对齐 com_deploy 里的 run_order）
+                // 【立即出城】不能停在城头等下一回合
                 if (!CityTroopFactory.DriveOutOfCity(troop, scenario))
                 {
                     Sango.Log.Warning($"{city.BelongForce?.Name}在{city.Name}组建的防守部队无法出城（城头无可停留格或寻路失败），本次出征取消");
@@ -784,7 +758,7 @@ namespace Sango.Core
                 }
 
                 createdCount++;
-                // 防御出阵同样计入"最后出征回合" —— 对齐 s11_game_ai_kyoten_cmd_mil_defense.cpp:263
+                // 防御出阵同样计入"最后出征回合"
                 city.BelongForce?.MarkAttackTurn(scenario);
                 Sango.Log.Info($"{city.BelongForce.Name}势力在{city.Name}由{troop.Leader.Name}率领军队出城防守!");
             }
@@ -810,8 +784,7 @@ namespace Sango.Core
         /// 城内兵力恢复后自然会再进来），避免以卵击石。
         /// </para>
         /// <para>
-        /// 【原版无对应实现】原版没有"据点派兵驱逐侵入领地敌军"这条命令，
-        /// 由部队级 AI 自行迎击（s11_game_ai_unit.cpp:185-198），
+        /// 由部队级 AI 自行迎击
         /// 因此"动态支数 + 兵力比门槛"为本项目自定的设计，不是对齐项。
         /// </para>
         /// </summary>
@@ -890,7 +863,7 @@ namespace Sango.Core
                 troop = CityTroopFactory.EmitTroop(city, troop, scenario);
                 if (troop == null)
                     break;                          // 城池被围困,无法出城,本次出征已取消
-                // 【立即出城】不能停在城头等下一回合（对齐 com_deploy 里的 run_order）
+                // 【立即出城】不能停在城头等下一回合
                 if (!CityTroopFactory.DriveOutOfCity(troop, scenario))
                 {
                     Sango.Log.Warning($"{city.BelongForce?.Name}在{city.Name}组建的驱逐部队无法出城（城头无可停留格或寻路失败），本次出征取消");
@@ -1123,9 +1096,7 @@ namespace Sango.Core
                 if (x.BelongForce.IsPlayer)
                     weight += AIConfig.Instance.attackTargetPlayerBonus;
 
-                // 【距离因子】原版 `ai_table_get_attack_dest_building_list` 是按
-                // `kyoten_distance` 由近及远给出的候选，近的据点优先。
-                // 这里用 `CityDistanceTable`（FW 双表，与原版同构）折算权重：
+                // 这里用 `CityDistanceTable`（FW 双表）折算权重
                 //   距离 1 → ×0.9，距离 6 及以上 → ×0.4（留下限，避免远方目标被完全排除）；
                 //   不可达（-1，被地形或势力隔断）→ 权重降一个量级，基本不选。
                 //
@@ -1283,8 +1254,7 @@ namespace Sango.Core
         /// <see cref="AIConfig.driveOutMaxTroopPerCity"/> 的名额占满，本城明明有敌人拆内政地
         /// 也一支驱逐兵都不派 —— 与 <see cref="GetDefenseTroopInfo"/> 修掉的是同一个口径错误。
         ///
-        /// 【原版无对应实现】原版没有"据点派兵驱逐侵入领地敌军"这条命令，
-        /// 由部队级 AI 自行迎击（s11_game_ai_unit.cpp:185-198），
+        /// 由部队级 AI 自行迎击
         /// 因此名额口径（只数同一目标的驱逐部队）为本项目自定。
         /// </summary>
         /// <param name="city">本城</param>
@@ -1855,7 +1825,6 @@ namespace Sango.Core
             // 【援军请求】追加"向我方求援的同盟"里正被围攻的城
             //   约定：Force.requestForceId = 我向谁求援（见 Force.requestForceId 注释）。
             //   所以"谁向我方求援"= 遍历势力表找 requestForceId == 我方 Id。
-            //   原版对应 try_reinforce 成功后同盟需在约定回合内出兵（s11_game_week.cpp:292-311）。
             if (scenario.forceSet != null)
             {
                 for (int fi = 0; fi < scenario.forceSet.Count; fi++)
@@ -1915,7 +1884,6 @@ namespace Sango.Core
                 // 【同盟城池 · 威胁值减半】候选分两类：自家城与"向我方求援的同盟城"。
                 // 自家城丢了是直接损失；盟友的城丢了只是战略缓冲，同分时应先救自己人。
                 // 因此同盟城的威胁等级按 50% 计入评分（守军减分项不动，仍按实际兵力算）。
-                // 原版 try_reinforce 对同盟也只是"按约定回合出兵"，没有把盟友的危机
                 // 当作与本土同等的紧急度。
                 bool isAllyCity = candidate.BelongForce != city.BelongForce;
                 float threatScore = isAllyCity ? threat.threatLevel * 0.5f : threat.threatLevel;
@@ -1939,7 +1907,7 @@ namespace Sango.Core
             int turnCount = Math.Max(20, 16 + path.Count / 4);
 
             // 跨势力支援 = 援军：记录"响应谁的求援"，供 Troop.UpdateAIOrder 的援军分支
-            // 与 CorpsAI 的"援军优先行动"排序使用（原版 unit.set_request_force_id）。
+            // 与 CorpsAI 的"援军优先行动"排序使用。
             int requestForce = target.BelongForce != null && target.BelongForce != city.BelongForce
                 ? target.BelongForce.Id
                 : -1;
@@ -1969,7 +1937,7 @@ namespace Sango.Core
                     break;                              // 城池被围困,无法出城,本次出征已取消
 
                 troop.requestForceId = requestForce;    // EmitTroop 后再次确保（登记阶段可能重建对象）
-                // 【立即出城】援军不能停在城头等下一回合（对齐 com_deploy 里的 run_order）
+                // 【立即出城】援军不能停在城头等下一回合
                 if (!CityTroopFactory.DriveOutOfCity(troop, scenario))
                 {
                     Sango.Log.Warning($"{city.BelongForce?.Name}在{city.Name}组建的援军无法出城（城头无可停留格或寻路失败），本次出征取消");
@@ -2155,9 +2123,8 @@ namespace Sango.Core
         /// <returns>是否真的派人去登用</returns>
         public static bool AIRecruitPerson(City city, Scenario scenario)
         {
-            // 【委任钳制】"人才"被禁止时不去招募/登用在野武将 —— 对齐 Open311 kyoten_employ 开头的
+            // 【委任钳制】"人才"被禁止时不去招募/登用在野武将
             // `if (force_->is_player() and ai_table_not_player_district_settings(building, DistrictSetting_Personnel)) return true;`
-            // （s11_game_ai_kyoten_cmd_personnel.cpp:439-441）。
             // 此前这一项只在 AISearching 检查过，登用链路的 4 个入口（AIRecruitPerson /
             // AIEmployMax / AIEmployEnemy / AIEmployEnemyMax）全部漏掉了。
             if (city.BelongCorps != null
@@ -2194,7 +2161,6 @@ namespace Sango.Core
 
             // 【前期优先】开局前 N 回合再放宽 1 个名额
             // （原来读 DevploymentState.currentForceTurn，该状态随人才部署系统一并移除，
-            //   改用剧本回合数 —— 与原版"开局抢人才"的时点判断同源）
             int forceTurn = scenario != null ? scenario.TurnCount : 0;
             if (forceTurn > 0 && forceTurn <= AIConfig.Instance.cityOrder.recruitPersonEarlyTurns)
                 maxPerTurn++;
@@ -2285,9 +2251,8 @@ namespace Sango.Core
             }
 
             // 【一回合可建多座，但每座各扣一次 AP】
-            // 原版 `kyoten_develop`（s11_game_ai_kyoten_cmd.cpp:100-147）单次调用只建一座，
             // 但**同一回合会被多次调用**：`exec_develop_command` 会给每个参与者
-            // `person_set_action_done(person, true)`（s11_sys_person_order_city.cpp:108），
+            // `person_set_action_done(person, true)`
             // 用掉 1~3 名武将；只要队列里还有 Develop、还有空闲武将、AP 还够，就会继续建。
             // 真正的限制是"武将行动力 + AP 余额"，不是"一回合一座"。
             // <para>
@@ -2365,7 +2330,6 @@ namespace Sango.Core
                 return true;
 
             // 【委任钳制 · 攻击】禁止向外用兵时，前线军事建筑（箭楼 / 阵 / 军事府等）也不建。
-            // 原版 `kyoten_build`（s11_game_ai_kyoten_cmd_mil_build.cpp:14-18）：
             //   if (force_->is_player() and not_player_district_settings(Attack)) return true;
             // 此前该入口只判了"建筑控制"（Build），漏了"攻击"这一层 ——
             // 玩家勾了禁止攻击，AI 仍会往前线堆箭楼。
@@ -2526,8 +2490,7 @@ namespace Sango.Core
             if (!best.isValid || best.cell == null)
                 return false;
 
-            // 【陷阱选型对齐原版】原版陷阱由「部队（self）」在行动时自主建造（add_build_action :1253-1267），
-            // 城池派建造部队（kyoten_build → DeployType_Build）只负责派出、不选型，选型发生在部队到达后。
+            // 城池派建造部队只负责派出、不选型，选型发生在部队到达后。
             // 故此处（派队前尚无 self）builder 传 null 跳过陷阱选型，陷阱改由
             // 「工程队连建」（TroopBuildBuilding.TryFindNextSite）在部队到达后触发。
             BuildingType buildingType = BattleSituation.SelectFrontBuildingType(best, null, force, scenario);
@@ -2582,7 +2545,6 @@ namespace Sango.Core
             int food = (int)(maxTroopNum * scenario.Variables.baseFoodCostInTroop * 20);
 
             // 【军事府：领地内建军事设施 8 折】
-            // 对齐原版 get_facility_gold_cost（s11_sys_scen_unit.cpp:1607-1614）：
             // 部队所属势力在本城领地里建军事设施时，造价 × 8/10。
             int effectiveCost = buildingType.cost;
             if (CityFacilityRequirement.HasGovFacility(city, InteriorFacilityKind.MilitaryOffice))
@@ -2623,8 +2585,7 @@ namespace Sango.Core
             troop.gold = carrayGold;
             troop.missionType = (int)MissionType.TroopBuildBuilding;
             troop.missionTargetCell = dest;
-            // 【意图层】工程队对应原版 DeployType_Build（kyoten_cmd_mil_build.cpp:112-114），
-            // deploy_target 是出发据点（原版同样传 building_id）。
+            // deploy_target 是出发据点。
             troop.deployType = (int)TroopDeployType.Build;
             troop.deployTarget = city.Id;
             // 【角色】显式标记为工兵：EmitTroop 只在 role == Auto 时才自动推导，
@@ -2638,7 +2599,7 @@ namespace Sango.Core
                 return true;                        // 城池被围困,无法出城,本次出征已取消
             city.CurActiveTroop = troop;
             troop.SetMission(MissionType.TroopBuildBuilding, buildingType.Id);
-            // 【立即出城】工程队不能停在城头等下一回合（对齐 com_deploy 里的 run_order）
+            // 【立即出城】工程队不能停在城头等下一回合
             if (!CityTroopFactory.DriveOutOfCity(troop, scenario))
             {
                 Sango.Log.Warning($"{city.BelongForce?.Name}在{city.Name}组建的工程队无法出城（城头无可停留格或寻路失败），本次出征取消");
@@ -2813,15 +2774,13 @@ namespace Sango.Core
             if (city.freePersons.Count < 1) // 至少需要1个武将进行建设
                 return false;
 
-            // 【金门槛 · 严格对齐】原版 s11_game_ai_kyoten_cmd.cpp:96-98：
             // <code>
             // // 금 부족
             // if (gold_ &lt; 0)
             //     return true;
             // </code>
-            // gold_ 是**据点可用金**（库存 + 负收入按储备回合折抵，可为负），原版只要求它"非负"，
+            // gold_ 是**据点可用金**（库存 + 负收入按储备回合折抵，可为负）
             // 并没有"够某个最低值才建"的门槛。
-            // 【旧实现】用 city.gold &lt; buildMinGold(500) 作门槛，比原版严：钱在 0~499 时原版会建、本项目不建。
             // 买不起的具体类型由选型阶段的 check_gold_cost 剔除
             //（本项目 = BuildingPlanner.ClearUnaffordable + BuildOne 的造价检查），无需在此一刀切。
             int availableGold = OutpostRuntime.gold != 0 ? OutpostRuntime.gold : city.gold;
@@ -2830,7 +2789,6 @@ namespace Sango.Core
 
             // 【"建址 3 格内有敌"的判定落在 BuildOne，本方法不再重复判】
             //
-            // 原版 kyoten_develop（s11_game_ai_kyoten_cmd.cpp:83-121）的完整顺序是：
             //   ① 无闲人 → 不建；② gold_ < 0 → 不建；③ 行动力不足 → 不建；
             //   ④ 内政地已满 → 不建；⑤ 有防守部队出阵 → 30% 不建；
             //   ⑥ 选类型 → 选位置 → 位置非法 → 不建；
@@ -2841,9 +2799,7 @@ namespace Sango.Core
             // 且模板路径与规划器路径共用同一份代码，不会漏判。
             //
             // 【此前上层那道"Battle 态禁建"已删除】它把判据从"建址"放宽成"整城"，
-            // 比原版严格得多：前线城长期 Battle，内政地会永久空置。
             //
-            // 仅保留原版确实存在的 ⑤：有防守部队已出阵时 30% 概率不建 —— :105-107
             int defenseTroops = 0;
             for (int i = 0; i < city.allTroops.Count; i++)
             {
@@ -2883,19 +2839,15 @@ namespace Sango.Core
             }
 
             // ---------- 二、内政地已建满 ----------
-            // 【对齐原版：建满时**不在建造流程里拆任何东西**】
             //
-            // 原版是两条**独立命令**，靠"空地"这个中间状态解耦（s11_game_ai_kyoten_cmd.cpp:891-971）：
-            //   · `kyoten_destroy`：建满时只拆"废设施" —— 铸币厂周边无市场、谷仓周边无农田，
             //     或内政未达最低配置时按固定优先级表挑一座；**拆完立即结束，不在同一函数里建新的**。
             //   · `dev_ai`：下一次执行时**发现有平地**才按需求权重建一座。
             //
             // 本项目原先走 `TryReplaceBuilding`：规划器一次算出"拆 A 建 B"、同函数内先拆后建。
-            // 这条路径是自创的（原版没有），且与 `BuildingPlan` 的需求模型耦合，
-            // 会绕开原版"只拆废设施"的判定 —— 表现为"城里建筑凭空少一座"。
+            // 这条路径是自创的，且与 `BuildingPlan` 的需求模型耦合
             //
-            // 现在改为直接返回 false，把拆除完全交回 `AIOrderId.Destroy`（其判定已对齐原版），
-            // 建满且无废设施时就是**什么都不做**，与原版一致。
+            // 现在改为直接返回 false，把拆除完全交回 `AIOrderId.Destroy`
+            // 建满且无废设施时就是**什么都不做**
             return false;
         }
 
@@ -2966,7 +2918,7 @@ namespace Sango.Core
         public static bool AIBuildingTemplate(int templateId, City city, Scenario scenario)
         {
             // 新建路径无最低金门槛，只要求据点可用金非负 ——
-            // 同 AIBuildIntriore，对齐原版 kyoten_develop:96-98 `if (gold_ < 0) return true;`
+            // 同 AIBuildIntriore
             int availableGold = OutpostRuntime.gold != 0 ? OutpostRuntime.gold : city.gold;
             if (availableGold < 0)
                 return false;
@@ -3068,10 +3020,8 @@ namespace Sango.Core
                 return false;
 
             // 【建造合法性兜底】这是 AI 建造的唯一下沉点，规划器（BuildingPlanner）、
-            // 原版权重表（PickNextBuildingByOutpostRule）与旧固定模板三条路都汇到这里，
             // 但只有规划器的候选扫描调过 CanBuildInteriorAt —— 权重表与旧模板都可能
             // 交进"本城不该建"的类型（典型：内陆城的鱼市）。
-            // 原版每次落地都要过 can_build_facility（s11_sys_scen_city.cpp:276-280，
             // 鱼市要求 `city->has_port()`），这里补上同一道闸。
             if (!buildingType.CanBuildInteriorAt(city))
                 return false;
@@ -3083,7 +3033,6 @@ namespace Sango.Core
             if (bestPlace == null)
                 return false;
 
-            // 【对齐原版 kyoten_develop（s11_game_ai_kyoten_cmd.cpp:119-121）】
             // 建设位周边 3 格有敌人 → 50% 概率放弃本次建设（map_has_enemy(pos, 3) && rand_bool(50)）。
             // 命令层 CityBuildBuilding.IsValid 还会用 HasEnemyNearby 硬拦截，两层各自独立。
             if (city.HasEnemyInRange(bestPlace, 3) && GameRandom.Chance(50))
@@ -3112,7 +3061,6 @@ namespace Sango.Core
         public static bool AIBuildingLevelUp(City city, Scenario scenario)
         {
             // 【升级不设资金闸门】
-            // 原版 `kyoten_merge`（s11_game_ai_kyoten_cmd_dev_merge.cpp:19-21）确有一道
             // <code>
             // // 금 여유 없음
             // if (gold_ &lt; 500)
@@ -3122,14 +3070,12 @@ namespace Sango.Core
             // 本项目没有合成这一步（见 <see cref="CityAIOutpostCommand.AIMerge"/> 注释），
             // 升级的真实支出是 `nextBuildingType.cost`。
             // 此前照搬这道 500 金闸门，效果是"城池资金 0~499 时永远不升级"，
-            // 加上 `OutpostRuntime.gold` 还会按负收入折抵（s11_game_ai_kyoten.cpp:30-32），
+            // 加上 `OutpostRuntime.gold` 还会按负收入折抵
             // 等于门槛实际更高 —— 故移除，改为**逐座**判断买不买得起（见 <see cref="UpgradeOneBuilding"/>）。
             // 扣款前的最终复核仍由 `City.JobUpgradeBuilding`（City.cs:3217）兜底。
             if (city.freePersons.Count < 1)
                 return false;
 
-            // 【内政地占用达 4/5 即可升级 —— 对齐原版 kyoten_merge:34-50】
-            // 原版（s11_game_ai_kyoten_cmd_dev_merge.cpp）：
             // <code>
             // // 遍历可合并目标时，兵营 / 铁匠铺 / 马厩（含 Lv2）会置 always = true
             // if (not always and city->get_facility_count() &lt; city->get_dev_count() * 4 / 5)
@@ -3137,7 +3083,6 @@ namespace Sango.Core
             // </code>
             // 即：候选里存在可升 3 级的军事内政设施时**不受**这条限制；
             // 否则内政地占用率达到 dev 数的 4/5 即可。
-            // 【此前用 IsInteriorBuildFull()（= 100%）】比原版严：本项目没有吸收合并，
             // 内政地只要有一格因敌人阻挡 / 地形限制建不上，升级就永久停摆 —— 属误卡。
             if (!HasMilitaryUpgradeTarget(city))
             {
@@ -3147,9 +3092,8 @@ namespace Sango.Core
             }
 
             // 【一回合可升多座，但每座各扣一次 AP】—— 与建造 <see cref="AIBuilding"/> 对齐。
-            // 原版 `kyoten_merge`（s11_game_ai_kyoten_cmd_dev_merge.cpp:5-98）单次调用只合并一座，
             // 但**同一回合会被多次调用**：每合并一座就 `action_point_ -= get_merge_action_point_cost()`
-            // 并 `std::erase(idle_person_list_, actor)`（:94-96），只要队列里还有 Merge、还有空闲武将、
+            // 并 `std::erase(idle_person_list_, actor)`，只要队列里还有 Merge、还有空闲武将
             // AP 还够，就会继续合并。真正的限制是"武将行动力 + AP 余额"，不是"一回合一座"。
             // <para>
             // 本项目队列里 `Merge` 只登记一次（见 <see cref="UpdateOutpostData"/>），
@@ -3188,13 +3132,12 @@ namespace Sango.Core
         /// <summary>
         /// 判断是否存在"军事内政设施"的可升级目标（兵营 / 铁匠铺 / 马厩）。
         ///
-        /// 对齐出处：s11_game_ai_kyoten_cmd_dev_merge.cpp:34-44 —— 原版遍历可合并目标时，
         /// 只要命中 <c>FacilityId_Barracks / Smith / Stable</c>（以及三者 Lv2）就置
-        /// <c>always = true</c>，随后的 <c>:49-50</c>
+        /// <c>always = true</c>，随后的 <c></c>
         /// 「内政地占用不足 4/5 就放弃」这条判据会被跳过。
         /// <para>
         /// 本项目把三种设施合并为单一 kind（等级靠 <c>BuildingType.level</c> 区分），
-        /// 已升到顶级的 <c>nextId == 0</c>，天然被排除，等价于原版"Lv1/Lv2 才算"。
+        /// 已升到顶级的 <c>nextId == 0</c>，天然被排除
         /// </para>
         /// </summary>
         /// <param name="city">据点</param>
@@ -3477,7 +3420,6 @@ namespace Sango.Core
         ///   · 敌军踩在别的军团 / 别的势力的领地格上 → 与本城无关，不出兵。
         /// 非玩家势力、以及未开启禁援的军团一律返回 true，行为完全不变。
         ///
-        /// 【原版对照】Open311 没有跨军团支援这一层（district 即出兵据点所属军团），
         /// 也就不存在"替别的 district 出兵防守"的场景，本方法是补充该边界。
         /// </summary>
         /// <param name="city">本城</param>
@@ -3980,9 +3922,8 @@ namespace Sango.Core
                     ? capacityItem.TransformLimit(city.StoreLimit)
                     : city.StoreLimit;
 
-                // 【对齐原版】达到容量上限就不再生产 —— 见 s11_game_ai_kyoten_cmd.cpp:290-294：
+                // 达到容量上限就不再生产
                 //   if (city->get_equipment_quantity(i) >= city->get_max_equipment_quantity(i)) weight[i] = 0;
-                // 原版没有"满了继续造、靠运输消化"的概念，满了就是权重清零。
                 if (itemCapacity > 0 && itemNum >= itemCapacity)
                     continue;
 
@@ -4591,14 +4532,12 @@ namespace Sango.Core
             troop.troops = maxTroopNum;
             troop.food = food;
 
-            // 【出征携款 · 严格对齐原版】s11_game_ai_kyoten_cmd_mil_attack.cpp:296-334
             //
-            // 原版三类分支：
             //   ① 目标是**敌势力据点**且主兵种不是攻城兵器：
             //       据点可用金 >= 10000 → 75% 概率带 100*(15+rand(6)) = 1500~2000
             //       据点可用金 >= 2000  → 50% 概率带 1000
             //       否则                → 不带
-            //   ② 目标是**无主关隘/港口**：必带"随军成员俸禄 × 8"（金不够时原版直接不出阵）
+            // ② 目标是**无主关隘/港口**：必带"随军成员俸禄 × 8"
             //   ③ 其余（无主都市等）→ 不带
             //
             // 【旧实现错在哪】旧公式 `maxTroopNum * troopCarryGoldPerTroops / 10000`，
@@ -4613,7 +4552,7 @@ namespace Sango.Core
             {
                 if (carryTarget.BelongForce != null)
                 {
-                    // ① 敌势力据点 —— :298-313
+                    // ① 敌势力据点
                     bool isSiege = troop.LandTroopType != null && troop.LandTroopType.siegeRole != 0;
                     if (isSiege)
                     {
@@ -4644,7 +4583,7 @@ namespace Sango.Core
                 }
                 else if (!carryTarget.IsCity())
                 {
-                    // ② 无主关隘/港口：俸禄 × 8 —— :316-333
+                    // ② 无主关隘/港口：俸禄 × 8
                     List<Person> members = new List<Person>(3);
                     if (troop.Leader != null) members.Add(troop.Leader);
                     if (troop.Member1 != null) members.Add(troop.Member1);
@@ -4662,7 +4601,7 @@ namespace Sango.Core
                 carryReason = "无进攻目标";
             }
 
-            // 城池余额兜底：原版由据点 gold_ 记账保证，本项目直接卡在城库上
+            // 城池余额兜底
             if (carryGold > city.gold)
                 carryGold = city.gold;
 
@@ -4678,9 +4617,7 @@ namespace Sango.Core
                 Sango.Log.Info($"{city.BelongForce?.Name}在{city.Name}出征的[{troop.Name}]未带资金：{carryReason}（城池余 {city.gold}）");
             }
 
-            // 【意图层】对齐原版：出征时就定下 deploy_type / deploy_target
-            // （s11_game_ai_kyoten_cmd_mil_attack.cpp:396-398 等据点 AI 出征命令写入），
-            // 部队层只读它做改派（s11_game_ai_unit.cpp:124-130）。
+            // 部队层只读它做改派。
             // 注意必须在 SetMission 之前写：SetMission 可能触发 Prepare 级联，那里会读意图。
             troop.deployType = Troop.ToDeployType((int)city.TroopMissionType);
             // 【意图目标换算】deployTarget 只接受**据点** Id。驱逐 / 破坏建筑这类
@@ -4956,7 +4893,6 @@ namespace Sango.Core
             city.CurActiveTroop = troop;
 
             // 【立即出城】补给队同样不能停在城头等下一个回合。
-            // 对齐 s11_sys_person_order_military.cpp:331-353（unit_set_order 后立刻 run_order）。
             if (!CityTroopFactory.DriveOutOfCity(troop, scenario))
             {
                 Sango.Log.Warning($"{scenario.GetDateStr()}{city.BelongForce.Name}在{city.Name}组建的补给队无法出城（城头无可停留格或寻路失败），本次支援取消，物资已退回");
@@ -5219,8 +5155,6 @@ namespace Sango.Core
                 return null;
             }
 
-            // 【运输携带上限】剧本配置 →"运输部队携带上限"（对齐原版 max_unit_transport_*，
-            // s11_db.h:200-206）。资源调度 / 港关回收 / 占位部队等多个调用方各自算运量，
             // 部分支线并没有自行夹取，统一在这里夹到剧本配置上限 + 城内库存，避免漏夹超载。
             ScenarioVariables limits = scenario.Variables;
             if (limits != null)
@@ -5286,8 +5220,6 @@ namespace Sango.Core
             // 缺了它，`Troop.TroopType` 在水上取值为 null（IsInWater ? WaterTroopType : LandTroopType），
             // 表现为"运输队一下水就走不动 / 寻路失败"。
             troop.WaterTroopType = ResolveTransportWaterType(scenario, city.BelongForce);
-            // 【意图层】运输队对应原版 DeployType_Transport
-            // （s11_game_ai_kyoten_cmd_mil_transport.cpp:181-186 的 param.deploy_type / deploy_target）。
             // 写了它，Troop.UpdateAIOrder 的输送分支才能在目标失效时把任务纠正回"运到目标城"；
             // 必须在 SetMission 之前写，避免 Prepare 级联读到 None 意图。
             troop.deployType = (int)TroopDeployType.Transport;
@@ -5310,8 +5242,6 @@ namespace Sango.Core
             // 【关键修复】原实现在此直接 return 一个只存在于内存的 Troop：
             // 它没有 cell、没有 Render、不在 scenario.troopsSet 里 —— 地图上永远看不到，
             // 但调用方已经扣了行动力 / 粮 / 金并 MarkExecuted()，表现为"物资凭空蒸发、没有运输队"。
-            // 对齐原版 s11_game_ai_kyoten_cmd_mil_transport.cpp:188 的 `commander_->com_deploy(&param)`：
-            // 原版 com_deploy 会真正 unit_create + unit_init + 放到地图上；本项目的等价入口是
             // CityTroopFactory.EmitTroop（EnsureTroop 完成初始化 + 出城可行性校验 + 失败自动退回）。
             Troop emitted = CityTroopFactory.EmitTroop(city, troop, scenario);
             if (emitted == null)
@@ -5326,7 +5256,6 @@ namespace Sango.Core
 
             // 【立即出城】项目硬规则：部队不允许停留在城市格。组建常常发生在部队行动阶段之后，
             // 不在这里推一次，运输队会杵在城头整整一个回合。
-            // 对齐 s11_sys_person_order_military.cpp:331-353（unit_set_order 后立刻 run_order）。
             if (!CityTroopFactory.DriveOutOfCity(emitted, scenario))
             {
                 Sango.Log.Warning($"*[运输AI]{city.Name} 运输队组建后无法出城（城头无可停留格或寻路失败），本次运输取消，物资已退回");
@@ -5344,8 +5273,6 @@ namespace Sango.Core
         /// <summary>
         /// 运输队的水上兵种 —— 走舸兜底。
         ///
-        /// 【原版依据】原版运输队只有一个单位类型 <c>UnitType_Transport</c>，水陆通用
-        /// （s11_game_ai_kyoten_cmd_mil_transport.cpp:181 `param.type = UnitType_Transport`）。
         /// 本项目把"陆上运输 / 水上运输"拆成两个兵种字段，陆上取运输（kind=7），
         /// 水上必须另配船只，否则 <see cref="Troop.TroopType"/> 在水上会取到 null。
         ///

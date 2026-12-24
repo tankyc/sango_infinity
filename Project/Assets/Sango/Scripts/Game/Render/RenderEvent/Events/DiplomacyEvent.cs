@@ -20,8 +20,7 @@ namespace Sango.Render
         /// 本次到达是否已完成外交结算（幂等保护）。
         ///
         /// 【结算为什么放在事件里而不是台词回调里】
-        /// 原版使者到达的结算是同步的：先 try_ceasefire 拿结果，演出只是把结果播出来，
-        /// 最后统一落账（s11_sys_person_order_diplomacy.cpp:1052, 1132-1165）。
+        /// 最后统一落账（1132-1165）。
         /// 本项目演出被对话收尾回调驱动，回调一旦被 GameDialog 丢弃，结算跟着丢。
         /// 改成"Enter 判定 + 立即结算，回调只负责播台词与 IsDone"后，
         /// 即使演出链断掉，数据侧也不缺账。
@@ -162,7 +161,7 @@ namespace Sango.Render
 
                             if (receiverForce.IsPlayer)
                             {
-                                // 玩家选择结果。结算在玩家点下按钮的那一刻立即落地（原版 :1073-1076
+                                // 玩家选择结果
                                 // ceasefire_dialog 同步选择后结算），第二段台词只负责演出
                                 Talk(talkDatas, () =>
                                 {
@@ -333,7 +332,6 @@ namespace Sango.Render
                         }
                         break;
                     // 请求技术 / 请求兵力 / 通商 / 和亲 / 请求结盟 / 请求停战 / 赎回俘虏：
-                    // 原版没有这些命令（7 个使者命令见 s11_sys_person_order_diplomacy.cpp），
                     // 对应枚举项与演出分支已删除。
                     default:
                         break;
@@ -450,7 +448,7 @@ namespace Sango.Render
             };
 
             // 目标是玩家：交给玩家决定。结算在玩家点下按钮的那一刻立即落地
-            //（原版 target 为玩家时走 ceasefire_dialog 同步选择，:1073-1076），台词只负责演出
+            //台词只负责演出
             if (receiverForce.IsPlayer)
             {
                 Talk(talkDatas, () =>
@@ -479,7 +477,6 @@ namespace Sango.Render
                 return;
             }
 
-            // 目标是 AI：Enter 时立即按原版三态判定并结算（见 ResolveCutsceneResult），
             // 台词只播结果。旧实现在这里 GameRandom.Chance 掷骰且把结算压进收尾回调，
             // 是"拒绝后回合卡死"的两个根因之一
             DiplomacyActionBase action = exchange ?? CreateMissionAction();

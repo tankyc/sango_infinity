@@ -11,8 +11,7 @@ namespace Sango.Core
     /// 放在 AI 回合而不是计略结算帧，是为了不在 Person.UpdateMission 的循环里改同盟结构
     /// （同外交事件的取舍，见 CityStrategyManager 类注释）。
     ///
-    /// 【为什么没有"主动施计"】Open311 的计略只由**据点命令**触发
-    /// （`s11_game_ai.h:31`：AIOrderId_Strategy = 二虎竞食 / 驱虎吞狼 / 流言），
+    /// 【为什么没有"主动施计"】计略只由**据点命令**触发
     /// 势力级没有独立的主动施计环节。
     /// 本项目曾在这里另有一套"记仇报复 + 主动流言 + 主动二虎竞食"的势力级实现，
     /// 与据点级 CityAIOutpostCommand.AIStrategy 叠加后同一势力每回合可能施计 2 次以上，

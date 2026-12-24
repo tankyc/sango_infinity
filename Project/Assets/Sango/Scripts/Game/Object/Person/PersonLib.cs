@@ -4,7 +4,6 @@ using System.Runtime.Serialization;
 
 namespace Sango.Core
 {
-    /// <summary>原版剧本武将记录 +0x87 开始的 12 个字节。-1 表示未指定。</summary>
     [JsonObject(MemberSerialization.OptIn)]
     public sealed class San11Model
     {

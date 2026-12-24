@@ -24,7 +24,6 @@ namespace Sango.Render.TerrainSango
     /// 【回退】把 <see cref="Enabled"/> 置 false 后重新加载地图：MapTerrain.Init 会重新创建旧地形块，
     ///   本类不再接管，渲染与点击都回到旧管线。<see cref="Uninstall"/> 只销毁新地形对象。
     ///
-    /// 【原版无对应实现】Open311 只有一套分块静态地形，没有"地形后端切换"的概念。
     ///   本类是给新管线做的接入层，不承担业务语义，只负责装配与回退。
     /// </summary>
     public static class TerrainSangoBootstrap

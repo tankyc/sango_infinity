@@ -1,12 +1,10 @@
 /*
  * 文件名：DuelAI.cs
- * 描述：单挑 AI 决策模块，由 s11_sys_duel_ai.cpp 翻译而来
+ * 描述：单挑 AI 决策模块
  *
  * 说明：
  *   1. 决策表以 AI::Row 数组表示，末尾追加一个默认 Row（id = DuelAIRow_Max）作为终止标记，
- *      对应 C++ 中数组末尾的 AI::Row() 哨兵
- *   2. C++ 中通过指针递增遍历表，C# 中改为索引遍历
- */
+*/
 
 using System;
 

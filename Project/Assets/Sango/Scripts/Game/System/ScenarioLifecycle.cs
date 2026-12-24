@@ -107,8 +107,6 @@ namespace Sango.Core
             GameEventBaseline.Restore();
 
             // 9.5) 据点 AI 的回合级缓存（据点态势表 + 当前势力/军团指针）。
-            // 人才部署（Deployment*）与资源调度（ResourceDispatcher）两套自建系统已按"对齐原版"的要求移除，
-            // 其职责分别回到原版的 移动命令 / 召唤命令 与 运输命令 / 支援命令。
             OutpostRuntime.Reset();
 
             // 9.6) 内政建筑规划的运行期状态（势力资源水位快照 + 更换冷却），同样跨剧本复位

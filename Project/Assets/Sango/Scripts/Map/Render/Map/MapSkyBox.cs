@@ -284,7 +284,6 @@ namespace Sango.Render
             {
                 var view = San11Sky.Read(file, map);
                 SkyTable = view;
-                // 复用地图已载入的四季 PNG，旧地图的区域序号和原版图层号顺序不同。
                 for (int layer = 0; layer < layers.Length; ++layer)
                 {
                     string name = $"{San11Sky.SeasonEntries[0]}山_{layer}";

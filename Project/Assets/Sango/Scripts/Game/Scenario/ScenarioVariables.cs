@@ -30,7 +30,7 @@ namespace Sango.Core
         /// </summary>
         [JsonProperty] public float ActionPointFactor = 1;
 
-        /// <summary>AI 行动力基础值的缺省值（原版写死 40）</summary>
+        /// <summary>AI 行动力基础值的缺省值</summary>
         public const int DefaultAIActionPointBase = 40;
 
         /// <summary>
@@ -38,7 +38,6 @@ namespace Sango.Core
         ///
         /// 语义：AI 军团每回合起始行动力 = max(当前行动力, 本军团城数 × 本值)，
         /// 见 <see cref="CorpsAI.AIDistrictPrepare"/>。
-        /// 对齐 Open311 s11_game_ai_district.cpp:52-62 的 `city_count * 2 * 20`（原版写死 40 / 城）；
         /// 本项目提到剧本配置（剧本参数 → AI参数 → AI行动力基础值），便于按剧本规模调 AI 节奏：
         /// 值越小，AI 每回合能做的事越少。
         /// 配 0 或负数时回落到 <see cref="DefaultAIActionPointBase"/>。
@@ -105,8 +104,6 @@ namespace Sango.Core
         /// 【为什么放剧本参数】队伍库本身跨存档保留（见 <c>CustomTroopTeams</c>），
         /// 但"这个剧本允许多少支"属于玩法节奏，与 <see cref="maxActiveFeatureCount"/> 同理，
         /// 应当由剧本决定而不是写死在代码里。配 0 或负数表示不限制。
-        ///
-        /// 【原版无对应实现】Open311 没有"玩家自建编队库"这个概念，本参数为自主设计。
         /// </summary>
         [JsonProperty] public int maxCustomTroopTeamCount = DefaultMaxCustomTroopTeamCount;
 
@@ -129,11 +126,9 @@ namespace Sango.Core
         /// 【编辑格动态扩展】剧本设置界面的编辑格数量跟随 <see cref="Person.GetMaxActiveFeatureCount"/>
         /// 变化（见 UIScenarioVariables），因此数组长度可以配得比当前上限短，多出的槽位共用末位值。
         ///
-        /// 【原版无对应实现】Open311 的特技学习只判"这个人有没有这个特技"
-        /// （<c>person->has_skill(skill_id)</c>，s11_sys_scen_ability.cpp:60-64），
+        /// （<c>person->has_skill(skill_id)</c>）
         /// 既没有数量上限、也没有"槽位解锁等级"的概念，学到就是永久生效。
         /// 本项目把"名额（maxActiveFeatureCount）"与"解锁（本参数）"拆成两层，
-        /// 是为了在不改写原版能力表的前提下，让特技成长有可调的节奏。
         /// </summary>
         /// 【为什么用 new int[] { 0 } 而不是共享静态常量】数组是引用类型，
         /// 若默认值指向同一个静态实例，任何一次 SetSkillSlotUnlockLevel 都会改到"缺省值"本身，
@@ -225,9 +220,7 @@ namespace Sango.Core
         [JsonProperty] public bool aiInfiniteActionPoint = false;
 
         // 【已移除】AI 登用阈值 / AI 探索阈值两组参数（aiEmploy* / aiSearch* 共 11 项）：
-        // 这些值在原版里都是写死的特殊分子（3 + 难度×2、92 + 难度×2、10、3），
         // 做成剧本参数后容易被当成"可调平衡杠杆"，实际只会把 AI 的触发节奏调歪。
-        // 现在全部回到 CityAIOutpostCommand 里的常量 + 原版出处注释。
 
         /// <summary>
         /// 功绩获取配置（键 = GainPlace，缺省回落到内置默认值）
@@ -303,8 +296,7 @@ namespace Sango.Core
         [JsonProperty] public int itemChangeTechniqueCost = 50;
 
         /// <summary>
-        /// 势力技巧点上限。对齐原版 <c>Database::max_force_tech_point_</c>
-        /// （s11_db.h:173 默认 10000，读取处 s11_sys_scen_force.cpp:674）。
+        /// 势力技巧点上限
         /// 所有技巧点增减都会 clamp 到 [0, 该值]；配 0 表示不设上限。
         /// </summary>
         [JsonProperty] public int maxForceTechniquePoint = 100000;
@@ -313,7 +305,6 @@ namespace Sango.Core
         /// 技巧点获取倍率。
         ///
         /// 作用点只有一个：<see cref="Sango.Core.Force.GainTechniquePoint"/> 的正数分支 ——
-        /// 即原版减半（value / 2，最少 1）之后、写入势力技巧点之前，再乘本倍率。
         /// 这样内政（征兵 / 巡查 / 训练…）、战斗（<see cref="CombatExpTable"/> 的 tech_point、
         /// 击破部队）、单挑 / 舌战、外交、剧本事件等**所有**获取点统一生效，
         /// 不需要逐个调用点去改，也不会漏掉将来新加的获取点。
@@ -324,7 +315,7 @@ namespace Sango.Core
         ///     那些改的是进 <see cref="Sango.Core.Force.GainTechniquePoint"/> 之前的原始值；
         ///   · 配 0 = 完全不获得技巧点；负数按 0 处理。
         ///
-        /// 默认 1（保持原版节奏）。界面入口：剧本参数 → 成长资源获取 → 技巧点获取倍率。
+        /// 默认 1。界面入口：剧本参数 → 成长资源获取 → 技巧点获取倍率。
         /// </summary>
         [JsonProperty] public float techniquePointGainFactor = 1f;
 
@@ -347,7 +338,7 @@ namespace Sango.Core
         ///   · 配 0 = 完全不获得能力经验；负数按 0 处理；
         ///   · 与武将等级经验（<see cref="Sango.Core.Person.GainExp"/>）无关，后者另有通道。
         ///
-        /// 默认 1（保持原版节奏）。界面入口：剧本参数 → 成长资源获取 → 能力经验获取倍率。
+        /// 默认 1。界面入口：剧本参数 → 成长资源获取 → 能力经验获取倍率。
         /// </summary>
         [JsonProperty] public float attributeExpGainFactor = 1f;
 
@@ -387,18 +378,17 @@ namespace Sango.Core
 
         /// <summary>
         /// 部队→部队 兵力伤害公式（逻辑库名，见 TroopDamageMethod）。
-        /// 默认 Open311 = 逐行对齐原版 calc_troops_damage；
-        /// 留空或写错都会自动回落到 Open311，不会导致战斗中断。
+        /// 留空或写错都会自动回落到，不会导致战斗中断。
         /// </summary>
         [JsonProperty] public string troopDamageMethod = "Open311";
 
         /// <summary>
-        /// 部队→据点守军 兵力伤害公式（逻辑库名，见 GarrisonDamageMethod）。默认 Open311。
+        /// 部队→据点守军 兵力伤害公式（逻辑库名，见 GarrisonDamageMethod）。默认。
         /// </summary>
         [JsonProperty] public string garrisonDamageMethod = "Open311";
 
         /// <summary>
-        /// 部队→建筑 耐久伤害公式（逻辑库名，见 DurabilityDamageMethod）。默认 Open311。
+        /// 部队→建筑 耐久伤害公式（逻辑库名，见 DurabilityDamageMethod）。默认。
         /// </summary>
         [JsonProperty] public string durabilityDamageMethod = "Open311";
 
@@ -435,7 +425,6 @@ namespace Sango.Core
         /// <summary>
         /// 可招募的忠诚度：忠诚 + 义理(giri，0~4) 大于或等于此数值时不可招募。
         ///
-        /// 对齐原版 `target->get_loyalty() + giri >= 96`（s11_sys_scen_person.cpp:2325-2326）。
         /// 旧默认值 95 是按"忠诚 + loyaltyAdd(1~5)"的错位量纲定的，换算成 giri 后应回到 96。
         /// </summary>
         [JsonProperty] public float recruitableLine = 96;
@@ -511,8 +500,7 @@ namespace Sango.Core
         ///
         /// 【取值】100 = 原样；150 = 移动力 +50%；50 = 减半；0 = 完全无法移动（等价全局足止）。
         ///
-        /// 【原版无对应实现】Open311 的移动力直接取装备（兵种）的 move 值再叠特技，
-        /// 移动范围 <c>get_range</c>（s11_sys_unit_path.cpp:198）的 points 由调用方传入，
+        /// 移动范围 <c>get_range</c>的 points 由调用方传入
         /// 全局没有"移动力倍率"这一档参数。本项是本项目新增的剧本级调参项，
         /// 目的是让不同尺度的地图（大地图 / 小地图）能统一调节整体机动节奏，
         /// 而不必逐个改兵种表里的 move 值（那会连带影响 AI 评估与平衡表）。
@@ -534,7 +522,6 @@ namespace Sango.Core
         /// 部队用 <see cref="fogTroopSight"/>，城池用 <see cref="fogCitySight"/>，其它建筑用 <see cref="fogDefaultSight"/>。
         /// AI 势力按项目惯例保持全知（见 AI/StratagemSelector 的既有注释）。
         ///
-        /// 【原版无对应实现】Open311 为全图可见，没有战争迷雾；本项是本项目新增功能，
         /// 以《文明6》双层迷雾为参考，仅影响表现与玩家侧信息获取，不改任何战斗/内政数值。
         /// </summary>
         [JsonProperty] public bool fogOfWarEnabled = false;
@@ -720,8 +707,7 @@ namespace Sango.Core
         /// 【空置】最后一城时候的抓捕率(百分比)。
         ///
         /// 保留字段只为兼容旧剧本/旧存档（JSON 里可能已有这个键，删字段会让反序列化报警），
-        /// **没有任何生效点**：原版势力最后一城被攻陷时是全员必俘、不掷骰
-        /// （s11_sys_event_capture.cpp:452-456 的 `not node.remaining` 分支），
+        /// **没有任何生效点**
         /// 本项目城陷流程的最后一城分支同样无条件进待俘列表（见 City.OnFall）。
         /// 界面上对应的调节项已移除，不要再接入新逻辑。
         /// </summary>
@@ -747,9 +733,7 @@ namespace Sango.Core
         /// <summary>
         /// 进攻时候留守最低的兵力。
         ///
-        /// 对齐原版 s11_game_ai_kyoten_cmd_mil_attack.cpp:68
         ///   min_kyoten_troops = min(min_kyoten_troops, 15000 + rand_int(5000))
-        /// 原版留守兵力上限约 15000~20000，这里取固定下限 15000。
         ///
         /// 【注意】此值必须与 <c>CityAI.AICanAttack</c> 的兵力门槛（按个性 8000~12000）配合。
         /// 旧值 30000 远高于 AICanAttack 门槛，会卡住"兵力够决定进攻、却组不成部队"的城市
@@ -805,9 +789,8 @@ namespace Sango.Core
         /// <summary>
         /// 暴击倍率(百分比)。
         ///
-        /// 【原版】attack_critical_result 命中后统一 <c>damage *= 1.15f</c>
-        /// （s11_sys_damage.cpp:359-363），即 115。
-        /// 本项目旧默认值是 150（×1.5），后按原版改为 115。
+        /// attack_critical_result 命中后统一 <c>damage *= 1.15f</c>
+        /// 即 115。
         ///
         /// 【汉土剧本基准 120】武将属性光环的暴击伤害按"直接加百分点"结算
         /// （例如武力 102 的武力光环 +11 点，实际倍率 = 基础 + 11），
@@ -852,7 +835,6 @@ namespace Sango.Core
         /// <summary>
         /// 舌战：禁用"会心"（禁用后舌战不再进入会心阶段，
         /// 胜方不会做出追击 / 留情的抉择，胜利方式固定为普通）。
-        /// 对应 C++ 的 Feature_DebateCritical。
         /// </summary>
         [JsonProperty] public bool debateDisableCritical = false;
 
@@ -921,7 +903,7 @@ namespace Sango.Core
         [JsonProperty] public int pathfindingSafeCount = 10000000;
 
         /// <summary>
-        /// 寿命模式（对应 Open311 的 LifeModeEnum）。
+        /// 寿命模式。
         ///
         /// 0 = 史实：按武将的死亡年推算，能力值越高越晚寿终，会正常老死；
         /// 1 = 长寿：在史实基础上整体延后 <see cref="PersonLifeCycle.LongevityLife"/> 年，
@@ -942,8 +924,8 @@ namespace Sango.Core
         /// <summary>
         /// 战死频率：0 = 无，1 = 普通(2%)，2 = 高(5%)。
         ///
-        /// 【全局唯一口径】单挑的落败战死、俘虏处斩判定（原版 shodan2 的战死系数）
-        /// 都读这一个值，对应 Open311 的 <c>get_battle_death_mode()</c>。
+        /// 【全局唯一口径】单挑的落败战死、俘虏处斩判定
+        /// 都读这一个值
         /// 单挑不再有独立开关（原 duelDeathMode 已空置）。
         /// 单挑侧读取入口：<see cref="Sango.Core.Duel.DuelRules.GetBattleDeathMode"/>。
         /// </summary>
@@ -1090,25 +1072,23 @@ namespace Sango.Core
         /// <summary>
         /// 城市计略成功率主项系数（百分比）。
         /// 成功率 = 本系数 × 使者智力² / (使者智力² + 抵抗者智力²) + 智力差修正，再钳到上下限。
-        /// 形状取自原版脚本 206 计略成功率.cpp 的平方和归一化（其原值为 35，对应"对等智力约 17%"，
         /// 那是部队伪报的强度）；城市计略按"对等智力 50%"标定，故取 100。数值自定，待平衡。
         /// </summary>
         [JsonProperty] public int cityStrategyRateCoefficient = 100;
 
         /// <summary>
         /// 城市计略智力差修正系数：领先时按 (差值/本系数) 加分，落后时按 (差值×本系数) 减分。
-        /// 原版为"领先 10 点以上 +(差/2)、否则 +(差-10)*2"，城市计略照抄会形成"落后 20 点即 1%"的悬崖，
         /// 故统一为线性修正，仍保留"落后比领先变化更快"的非对称方向。
         /// </summary>
         [JsonProperty] public int cityStrategyIntelligenceFactor = 2;
 
         /// <summary>
-        /// 城市计略最低成功率（百分比）。对齐原版脚本 206 的"计略成功率下限 = 1"
+        /// 城市计略最低成功率（百分比）
         /// </summary>
         [JsonProperty] public int cityStrategyRateMin = 1;
 
         /// <summary>
-        /// 城市计略最高成功率（百分比）。原版脚本 206 的上限是 99，这里抬到 100 是为了让
+        /// 城市计略最高成功率（百分比）
         /// "军师智力即承诺门槛"能真正兑现：推荐口径只推荐预估成功率 ≥ 军师智力的人，
         /// 上限留在 99 会让智力 100 的军师永远无人可荐。`GameRandom.Chance` 对 chance >= 100 直接返回 true，
         /// 所以 100 就是必成。注意本值随存档序列化，改默认值只对新开局生效，老存档仍沿用各自的旧值
@@ -1117,7 +1097,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 计略"暴露线"（百分比）：成功率低于此值仍成功的，视为险胜露馅，按 detectedPenalty 反噬关系。
-        /// 依据原版流言结果码 721:46 的 wisdom_diff &lt; 60 → "成功被发现"，此处用成功率作等价判据。
         /// 配成 0 表示成功一律不露馅。
         /// </summary>
         [JsonProperty] public int cityStrategyDetectedRateLine = 50;
@@ -1125,25 +1104,21 @@ namespace Sango.Core
         /// <summary>
         /// 计略成功但露馅（险胜）时，对"发起方与各目标方"关系的反噬值。
         /// 比彻底失败的代价轻，用于表达"事未成但人已露头"。
-        /// 原版量级：离间 / 流言 / 教唆"被察觉"分支 -4（`s11_sys_person_order_strategy.cpp:365-369`）。
         /// 关系值已改为 0~100 尺度，故直接取 4。
         /// </summary>
         [JsonProperty] public int cityStrategyDetectedPenalty = 4;
 
         /// <summary>
         /// 二虎竞食成功后两个目标势力的交情恶化值（固定值，不随成功率缩放）。
-        /// 原版关系区间 0..100，破盟 / 停战破裂的事件量级是 -30 ~ -50。
-        /// 本工程关系值已改为与 Open311 同尺度的 0~100，故直接取 30
+        /// 本工程关系值已改为与同尺度的 0~100，故直接取 30
         ///（旧值 3000 是 ±5000 时代的 raw 刻度，迁移时会由值域探测自动折算）。
         /// </summary>
         [JsonProperty] public int cityStrategyTwoTigersRelationDecrease = 30;
 
         /// <summary>
         /// 势力关系恶化到该值（含）以下时，AI 会放弃与对方的同盟并转向敌对。
-        /// 对应原版脚本 808 新外交战争.cpp 的"relations &lt;= 0 即破盟"。
         ///
-        /// 【尺度】关系表现已与 Open311 同为 0~100（50 中立、钳制下限 0）。
-        /// 原版脚本的 0 在 raw(±5000) 时代被写成 -3000，换算回 like 恰为 20
+        /// 【尺度】关系表现已与同为 0~100（50 中立、钳制下限 0）。
         ///（`DiplomacyRules.GetYookouLevel` 的"险恶"分界），故取 20。
         /// 若配成负数，判定会永不成立，二虎竞食后的破盟宣战将彻底失效。
         /// </summary>
@@ -1151,8 +1126,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 城市计略彻底失败（被识破）时对"发起方与各目标方"关系的反噬值（0 表示不反噬）。
-        /// 原版量级：离间 / 流言 / 教唆"失败"分支 -8 ~ -10
-        ///（`s11_sys_person_order_strategy.cpp:395-396`、`:427-428`、`:1268`、`:1294`、`:1325`）。
         /// 关系值已改为 0~100 尺度，故取 8。
         /// </summary>
         [JsonProperty] public int cityStrategyFailedPenalty = 8;
@@ -1160,7 +1133,7 @@ namespace Sango.Core
         /// <summary>
         /// 【已不再使用】旧流言的"整城同一基准降幅"下限。
         ///
-        /// 现口径已对齐 Open311 <c>person_rumor_damage</c>（s11_sys_person_order_strategy.cpp:1343-1384）：
+        /// 现口径已对齐<c>person_rumor_damage</c>
         /// 逐人抵抗判定 + 单人降幅 <c>giri − rand(max((使者智力−40)/9, 2)) − 5</c>（约 −1~−10）。
         /// 字段保留只为兼容旧存档 / 旧配置的 JSON，不再参与结算。
         /// </summary>
@@ -1173,13 +1146,11 @@ namespace Sango.Core
 
         /// <summary>
         /// 【已不再使用】旧流言的义理加权分母（保留原因见 <see cref="cityStrategyRumorLoyaltyDropMin"/>）。
-        /// 义理现在直接参与原版降幅公式，不再作为额外加权项。
         /// </summary>
         [JsonProperty] public int cityStrategyRumorGiriDivisor = 2;
 
         /// <summary>
         /// 流言对都市成功后治安下降区间下限（港/关不受治安影响）。
-        /// 原版量级参照：每季自然下降 0~5（154）、瘟疫单次 2~4（160）、巡查单次约 +3~11（104）。
         /// </summary>
         [JsonProperty] public int cityStrategyRumorSecurityDropMin = 6;
 
@@ -1189,7 +1160,7 @@ namespace Sango.Core
         [JsonProperty] public int cityStrategyRumorSecurityDropMax = 12;
 
         /// <summary>
-        /// 流言失败时使者被捕的基准概率（百分比）。原版的"失败被捕"判据方向自相矛盾
+        /// 流言失败时使者被捕的基准概率（百分比）
         /// （721:49 是抵抗值越高越易被捕），故本实现改为"按使者自身智力做只降不增的减免"。
         /// </summary>
         [JsonProperty] public int cityStrategyRumorCaptureBaseRate = 30;
@@ -1253,7 +1224,7 @@ namespace Sango.Core
         /// 配 0 表示不扣。用途：让"看戏等 AI 互喷把忠诚打低再去登庸"付出真实的外交代价，而不是零成本白捡。
         /// 只对在职敌将生效：在野武将、无势力俘虏、破城/俘虏招降一律不受影响。
         /// </summary>
-        /// <remarks>like 尺度 0~100（关系表已改为与 Open311 同尺度）；旧档的 300 会在运行时按 /100 折算。</remarks>
+        /// <remarks>like 尺度 0~100；旧档的 300 会在运行时按 /100 折算。</remarks>
         [JsonProperty] public int recruitForeignRelationPenalty = 3;
 
         /// <summary>
@@ -1270,7 +1241,6 @@ namespace Sango.Core
 
         // ==================== 运输队 / 单队上限 ====================
         //
-        // 对齐出处：Open311 `Database`（s11_db.h:200-206）的剧本级默认值。
         // 这些是"单支部队"的容量上限，与据点存储上限、势力库存都不同：
         // 运输命令据此对装载量做 clamp，兵装裁剪也据此判断目标还能收多少。
         //
@@ -1278,35 +1248,35 @@ namespace Sango.Core
         // 【0 的语义】配 0（或负数）表示**不设上限**，由下面的 Transport*Limit 属性折算成 int.MaxValue，
         // 调用方直接 Math.Min 即可，不要用原始字段做上限判断。
 
-        /// <summary>单支运输队携带兵力上限的缺省值（原版 60000，剧本配置里的"最大带兵数量"）</summary>
+        /// <summary>单支运输队携带兵力上限的缺省值（剧本配置里的"最大带兵数量"）</summary>
         public const int DefaultMaxUnitTransportTroops = 60000;
 
-        /// <summary>单支运输队携带粮食上限的缺省值（原版 500000，剧本配置里的"最大粮食数量"）</summary>
+        /// <summary>单支运输队携带粮食上限的缺省值（剧本配置里的"最大粮食数量"）</summary>
         public const int DefaultMaxUnitTransportFood = 500000;
 
-        /// <summary>单支运输队携带资金上限的缺省值（原版 100000，剧本配置里的"最大金钱数量"）</summary>
+        /// <summary>单支运输队携带资金上限的缺省值（剧本配置里的"最大金钱数量"）</summary>
         public const int DefaultMaxUnitTransportGold = 100000;
 
-        /// <summary>单支运输队每种兵装上限的缺省值（原版 100000，剧本配置里的"最大兵装数量"）</summary>
+        /// <summary>单支运输队每种兵装上限的缺省值（剧本配置里的"最大兵装数量"）</summary>
         public const int DefaultMaxUnitEquipmentQuantity = 100000;
 
-        /// <summary>单支运输队最多携带的兵力 —— 原版 60000</summary>
+        /// <summary>单支运输队最多携带的兵力</summary>
         [JsonProperty] public int maxUnitTransportTroops = DefaultMaxUnitTransportTroops;
 
-        /// <summary>单支运输队最多携带的粮食 —— 原版 500000</summary>
+        /// <summary>单支运输队最多携带的粮食</summary>
         [JsonProperty] public int maxUnitTransportFood = DefaultMaxUnitTransportFood;
 
-        /// <summary>单支运输队最多携带的资金 —— 原版 100000</summary>
+        /// <summary>单支运输队最多携带的资金</summary>
         [JsonProperty] public int maxUnitTransportGold = DefaultMaxUnitTransportGold;
 
         /// <summary>
-        /// 单支运输队单类"兵装"上限 —— 原版 100000。
+        /// 单支运输队单类"兵装"上限
         /// 注意：这是**转换前的基准值**，实际可携带量必须再走
         /// <see cref="GetTransportItemLimit"/>（内部调用 <see cref="ItemType.TransformLimit"/>）。
         /// </summary>
         [JsonProperty] public int maxUnitEquipmentQuantity = DefaultMaxUnitEquipmentQuantity;
 
-        /// <summary>单支部队攻城器械 / 舰船上限 —— 原版 100</summary>
+        /// <summary>单支部队攻城器械 / 舰船上限</summary>
         [JsonProperty] public int maxUnitCrewEquipmentQuantity = 100;
 
         /// <summary>运输携带上限：兵力（配置 &lt;= 0 视为不限，返回 int.MaxValue）</summary>
@@ -1340,7 +1310,6 @@ namespace Sango.Core
         /// <summary>
         /// 招募系统 - 在野 / 灭国俘虏的等效忠诚基准。
         ///
-        /// 对齐原版（s11_sys_scen_person.cpp:2209-2210）：在野或已灭势力的俘虏，
         /// 忠诚按固定值参与计算 —— 简单难度 60，其它难度 70。
         /// </summary>
         [JsonProperty] public int recruitWildLoyaltyBase = 70;
@@ -1358,8 +1327,7 @@ namespace Sango.Core
         /// <summary>
         /// 招募系统 - 相性影响系数分子。
         ///
-        /// 对齐原版登用公式的 `(相性差) / 5`，因此取 1/5。
-        /// 原默认值是 3/2（相性影响被放大 7.5 倍），与 Open311 不符，已修正。
+        /// 原默认值是 3/2（相性影响被放大 7.5 倍）
         /// </summary>
         [JsonProperty] public int recruitCompatibilityFactorNumerator = 1;
 
@@ -1443,30 +1411,29 @@ namespace Sango.Core
         [JsonProperty] public int hantuRefugeeTribalVariation = 40;
         /// <summary>流民归附浮动上限（百人）</summary>
         [JsonProperty] public int hantuRefugeeNormalVariation = 20;
-        /// <summary>季度 roll 的除数（原版固定 6）</summary>
+        /// <summary>季度 roll 的除数</summary>
         [JsonProperty] public int hantuRefugeeRollDivisor = 6;
-        /// <summary>汉土军功特技偏移（原版 47000，0 = 不启用该来源）</summary>
+        /// <summary>汉土军功特技偏移（0 = 不启用该来源）</summary>
         [JsonProperty] public int hantuRefugeeFeatureOffset = 47000;
-        /// <summary>宝物版威压特技 Id（原版 32025，0 = 不启用该来源）</summary>
+        /// <summary>宝物版威压特技 Id（0 = 不启用该来源）</summary>
         [JsonProperty] public int hantuWeiyaTreasureFeatureId = 32025;
 
         // ==================================================================
         // 外交公式常量（原写死 110 / 100 / 80 / 70）
         // ==================================================================
 
-        /// <summary>同盟成功线基数（原版 110）</summary>
+        /// <summary>同盟成功线基数</summary>
         [JsonProperty] public int diplomacyAllianceSuccessBase = 110;
-        /// <summary>同盟舌战线基数（原版 100）</summary>
+        /// <summary>同盟舌战线基数</summary>
         [JsonProperty] public int diplomacyAllianceDebateBase = 100;
-        /// <summary>停战成功线基数（原版 80）</summary>
+        /// <summary>停战成功线基数</summary>
         [JsonProperty] public int diplomacyCeasefireSuccessBase = 80;
-        /// <summary>停战舌战线基数（原版 70）</summary>
+        /// <summary>停战舌战线基数</summary>
         [JsonProperty] public int diplomacyCeasefireDebateBase = 70;
 
         /// <summary>
         /// 招募系统 - 随机影响最大值。
         ///
-        /// 对齐原版 `rand_int(Giri_Max - giri)`（s11_sys_scen_person.cpp:2222）：
         /// 上限是义理最大值 5，减去目标的义理档位（0~4），实际取值范围是 [0, 5−giri)，即 0..(4−giri)。
         /// 公式侧已写成 `Range(0, recruitRandomMax - giri)`，因此这里取 5。
         /// </summary>

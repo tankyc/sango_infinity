@@ -72,7 +72,7 @@ namespace Sango.Core
         [JsonProperty("BelongForce")]
         public int BelongForceId;
         /// <summary>
-        /// 所属势力（派生：读所属军团势力，对齐原版 Person::get_force_id() = district_->force_）。
+        /// 所属势力（派生：读所属军团势力）。
         /// 运行期不存储；BelongForceId 仅作存档冗余，权威在 BelongCorps。
         /// </summary>
         public Force BelongForce => BelongCorps?.BelongForce;
@@ -147,7 +147,6 @@ namespace Sango.Core
         /// </summary>
         [JsonProperty] public int headIconID;
 
-        // 原版模型配置可由剧本或自建武将覆盖。旧存档缺省时按 Id 查武将库。
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public San11Model san11Model;
 
@@ -208,7 +207,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 相性上限（闭区间 <c>0 ~ MaxCompatibility</c>）。
-        /// 对齐 Open311 <c>MaxAishou = 149</c>（s11_scen_obj_person.h / s11_scen_obj_person.cpp:395-403），
         /// 相性是首尾相接的环，<see cref="CompatibilityDistance"/> 依赖该值折算环形距离。
         /// </summary>
         public const int MaxCompatibility = 149;
@@ -292,15 +290,12 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 性格编号（0 胆小 / 1 冷静 / 2 刚胆 / 3 莽撞），对应原版 <c>Person::seikaku_</c>
-        /// （s11_scen.h:1763，枚举 s11_enum_scen.h:387-402）。
+        /// 性格编号（0 胆小 / 1 冷静 / 2 刚胆 / 3 莽撞）
         ///
         /// 【取值优先级】① 性格表里显式配置的 <see cref="Personality.seikaku"/>（&gt;= 0 时直接采用）；
         /// ② 未配置(-1) 时按 <see cref="Personality.kind"/> 折算（kind 1~4 → seikaku 0~3，两者同序）；
-        /// ③ 无性格数据时取原版默认值冷静(1)（对应 kyoten_attack:38 的 <c>Seikaku_Reisei</c>）。
         ///
         /// 【谁在用】据点进攻 AI：留守人数/兵力下限、所需兵力系数、跨区进攻概率
-        /// （s11_game_ai_kyoten_cmd_mil_attack.cpp:38-70、:136）。
         /// </summary>
         public int Seikaku
         {
@@ -327,20 +322,20 @@ namespace Sango.Core
         public int ambition;
 
         /// <summary>
-        /// 血缘世代（原版 `generation_`）：0 = 家主/始祖，越大越晚辈。
+        /// 血缘世代：0 = 家主/始祖，越大越晚辈。
         /// 剧本 `Scenario.json` 里本来就带 `"generation": N`，此前无对应成员被丢弃。
         /// </summary>
         [JsonProperty("generation")]
         public int generation;
 
         /// <summary>
-        /// 战略倾向（原版 `strategic_tendency_`）：0~4，决定势力/军团的扩张取向。
+        /// 战略倾向：0~4，决定势力/军团的扩张取向。
         /// </summary>
         [JsonProperty("strategic_tendency")]
         public int strategic_tendency;
 
         /// <summary>
-        /// 晋升意向（原版 `promotion_`）：影响武将主动求官/升迁的意愿。
+        /// 晋升意向：影响武将主动求官/升迁的意愿。
         /// </summary>
         [JsonProperty("promotion")]
         public int promotion;
@@ -400,11 +395,10 @@ namespace Sango.Core
         /// <summary>
         /// 本回合是否已被褒奖过。
         ///
-        /// 对齐出处：Open311 `PersonStatus_BonusDone`（`s11_scen_obj_person.cpp:1231-1239`
         /// 的 `is_bonus_done` / `set_bonus_done`）。
         /// 语义：褒赏时置 true，`can_bonus` 里据此拒绝同一人本回合再次被褒奖；
-        /// 每回合开始由 `reset_command_flags()` 统一清零（`s11_game_week.cpp:171`），
-        /// 换势力时也会清零（`s11_sys_scen_person.cpp:751`）。
+        /// 每回合开始由 `reset_command_flags` 统一清零
+        /// 换势力时也会清零。
         /// </summary>
         [JsonProperty] public bool bonusDone;
 
@@ -421,7 +415,6 @@ namespace Sango.Core
         /// <summary>
         /// 本武将已学会的能力条目 Id 集合（**仅记账 / 展示**）。
         ///
-        /// 【不是可学判据】原版 <c>System::can_learn</c>（s11_sys_scen_ability.cpp:37-67）
         /// 对基础能力只判"属性经验达上限 / pure &gt;= maxStat"，对特技只判 <c>has_skill</c>，
         /// **没有** person 级"已学过这条 ability"的门槛 —— 同一人可以对同一条能力反复培育，
         /// 直到数值或培育经验触及上限。故本项目保留本集合只作记账，判定侧不再读它。
@@ -456,19 +449,17 @@ namespace Sango.Core
         /// <summary>
         /// 俘虏关押月数（0~100）。
         ///
-        /// 对齐出处：Open311 `s11_scen.h:1786` 的 <c>prison_timer_</c> 与
-        /// `s11_game_month.cpp:140-149` 的 <c>update_person_monthly_timer</c>
         /// （每月对所有俘虏 +1，上限取 `max_person_prison_timer_` = 100）。
         /// 入狱时置 0，释放 / 登用后清零。
-        /// 消费者：势力 AI 的流放俘虏（原版 force_banish 用它判断"关得够久了"）。
+        /// 消费者：势力 AI 的流放俘虏。
         /// </summary>
         [JsonProperty] public int prisonTimer;
 
-        /// <summary>俘虏关押月数上限 —— 对齐 Open311 max_person_prison_timer_</summary>
+        /// <summary>俘虏关押月数上限</summary>
         public const int MaxPrisonTimer = 100;
 
         /// <summary>
-        /// 武将种类（对应 Open311 的 person_type_t type_）。
+        /// 武将种类。
         ///
         /// 与 <see cref="state"/> 正交：state 是"当前身份/生存状态"（会变），
         /// 本字段是"数据来源分类"（运行期不变）。默认 -1 = 未分类，
@@ -492,16 +483,15 @@ namespace Sango.Core
         [JsonProperty] public int barbarianTribe = 0;
 
         /// <summary>
-        /// 是否已被判定寿终（对应 Open311 的 PersonStatus_EstimatedDeath）。
+        /// 是否已被判定寿终。
         ///
-        /// 原版寿终是两段式：先按月抽样"标记"，下一次结算才真正死亡。
         /// 这样做的目的是让死亡分批发生（不会同一个月里所有人一起没），
         /// 也给玩家留出一回合的缓冲去应对（任命新太守、调整军队）。
         /// </summary>
         [JsonProperty] public bool estimatedDeath;
 
         /// <summary>
-        /// 死亡类型（对应 Open311 的 DeathType_Natural / DeathType_NonNatural）。
+        /// 死亡类型。
         ///
         /// 影响寿终概率：非自然死亡（战死、处决未遂等）的武将寿命按能力值再扣，
         /// 且抽样系数从 4 降到 1 ——  equivalente 于"重伤在身、更容易早逝"。
@@ -509,7 +499,7 @@ namespace Sango.Core
         [JsonProperty] public int deathType = (int)PersonDeathType.Natural;
 
         /// <summary>
-        /// 禁止仕官的势力君主 Id（对应 Open311 的 banned_kunshu_id）。
+        /// 禁止仕官的势力君主 Id。
         ///
         /// 语义：换势力 / 被俘后的一段时间内，不能重新投效这个君主。
         /// -1 表示无限制。老存档没有该字段，反序列化后为 0（= 无限制），
@@ -518,7 +508,7 @@ namespace Sango.Core
         [JsonProperty] public int BannedKunshuId = -1;
 
         /// <summary>
-        /// 禁止仕官剩余回合数（对应 Open311 的 ban_timer，单位为月）。
+        /// 禁止仕官剩余回合数（单位为月）。
         /// 本项目一个月 = 一个回合，故 6 即半年。
         /// </summary>
         [JsonProperty] public int BanTimer;
@@ -599,9 +589,8 @@ namespace Sango.Core
         /// 伤病等级（0=健康 / 1=轻伤 / 2=中伤 / 3=重伤）。写入时联动所属部队重算能力。
         ///
         /// 【为什么从字段改成属性】
-        /// 原版 Person::set_shoubyou（D:\open311\s11\s11_scen_obj_person.cpp:1403-1409）写完
         /// shoubyou_ 后立刻 update_stat()，而 Person::update_stat 末尾会把"本人所在部队"一起重算：
-        ///     文件:1559-1561
+        ///     文件
         ///     Unit* unit = scenario_->get_unit(get_unit_id());
         ///     if (utils::is_alive(unit)) unit->update_stat();
         ///
@@ -629,8 +618,7 @@ namespace Sango.Core
 
         /// <summary>
         /// 伤病变化后的联动：重算本人所在部队的能力。
-        /// 对应原版 Person::update_stat 末尾的 unit->update_stat()（s11_scen_obj_person.cpp:1559-1561）。
-        /// 不在部队里（mBelongTroop 为空）时什么都不做——原版同样是 get_unit_id() 找不到 Unit 就跳过。
+        /// 不在部队里（mBelongTroop 为空）时什么都不做
         /// </summary>
         void OnInjuryChanged()
         {
@@ -1004,8 +992,8 @@ namespace Sango.Core
         /// <summary>
         /// 是否免疫俘虏 —— 由标记位 <see cref="PersonMarkType.IgnoreCapture"/> 决定。
         ///
-        /// 【原版出处】部队溃灭的武将收押判定只看"逃跑系数 vs 抓捕系数"，
-        /// 名马在城池陷落路径（s11_sys_event_capture.cpp:457-461）被单独判为免俘；
+        /// 部队溃灭的武将收押判定只看"逃跑系数 vs 抓捕系数"，
+        /// 名马在城池陷落路径被单独判为免俘
         /// 本属性把同一口径收敛到一处，供城池陷落（City）、部队溃灭（Troop.OnDestroy）、
         /// 单挑（Duel.CalcCaptureChance）三条路径共用。
         /// 【为什么读标记位而不是实时推导】装备 / 宝物将来要能"启用"这类能力，
@@ -1039,8 +1027,7 @@ namespace Sango.Core
         /// </summary>
         public bool IsActiveGovernor => IsGovernor && BelongForce != null && BelongForce.IsAlive;
 
-        // ==================== 武将种类（对应 Open311 Person::is_xxx） ====================
-        // 这些判定的语义与原版一一对应，注意 is_event 覆盖 NPC 两种取值。
+        // ==================== 武将种类 ====================
 
         /// <summary>是否历史武将</summary>
         public bool IsHistorical => type == (int)PersonType.Historical;
@@ -1059,7 +1046,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 是否事件类武将（事件 + NPC）。
-        /// 原版 Person::is_event 就是这个双值判定，用于把这类人排除在
         /// 寿命结算、自然死亡、婚姻等常规流程之外。
         /// </summary>
         public bool IsEventPerson => type == (int)PersonType.Event || type == (int)PersonType.Npc;
@@ -1112,7 +1098,6 @@ namespace Sango.Core
         /// <summary>
         /// 是否"特殊武将"（事件 / NPC / 异族 / 贼将）。
         ///
-        /// 原版对应 `is_event() or is_iminzoku() or is_bandit()` 这条三连表达式：
         /// 凡是"只该由常规武将参与"的流程（归属巡检、寿命结算、登用、军团编成、流言…）
         /// 都要先排除这批人。本项目没有 Force.ForceType，异族用 Id+名字配置兜底。
         ///
@@ -1120,26 +1105,22 @@ namespace Sango.Core
         /// 贼势力（黄巾 / 山贼）的武将会被当成常规武将进入登用候选、归属巡检、
         /// 官职晋升与军团编成 —— 玩家能在招募列表里看到"贼将"、甚至把他登庸进正规军，
         /// 归属巡检那边则会反复报贼将"户口异常"。
-        /// 原版这类流程统一以 `is_bandit()` 先行排除，这里补齐。
         /// </summary>
         public bool IsSpecialPerson => IsEventPerson || IsBarbarian || IsBandit;
 
         /// <summary>
         /// 是否可参与常规人生周期（寿命/死亡/婚姻/血缘维护）。
-        /// 对应原版各处 `not is_event() and not is_temporary()` 的组合条件；
         /// 异族与事件同类，同样不参与——它们由异族系统按需生成/回收，
-        /// 不该被自然死亡淘汰（原版异族武将是 PersonType_Temporary）。
+        /// 不该被自然死亡淘汰。
         ///
         /// 【为什么带 <see cref="HasValidState"/>】寿终 / 患病 / 关系维护都从这里过滤，
-        /// 而 state = 0 的占位武将（原版 mibun_ = -1）在原版连 is_active() 都不是，
         /// 不该被寿终骰子挑中、更不该在死亡后往关系表里写一条"某某卒"的记录。
         /// </summary>
         public bool HasLifeCycle => HasValidState && !IsSpecialPerson && !IsTemporary;
 
         /// <summary>
-        /// 推算寿命终止年（对应 Open311 的 Person::get_estimated_death）。
+        /// 推算寿命终止年。
         ///
-        /// 原版 = 基础死亡年（death_）+ 长寿特技加成，再钳到数据库最大年。
         /// 本项目没有"长寿"特技，直接用 yearDead；
         /// yearDead <= 0 视为"无限寿命"（自建武将常见），返回 int.MaxValue 让寿终结算跳过。
         /// </summary>
@@ -1158,7 +1139,6 @@ namespace Sango.Core
         /// <summary>
         /// 是否可编入部队。
         ///
-        /// 原版 Unit::can_set_member 是白名单（历史/古代/自建/临时），
         /// 这里改成"排除事件与 NPC"的黑名单：老存档与剧本内嵌武将的 type 是 -1（None），
         /// 用白名单会把整批未分类武将挡在编队之外，属于功能性倒退。
         ///
@@ -1231,12 +1211,10 @@ namespace Sango.Core
         /// <summary>
         /// 是否健康（无伤病）。
         ///
-        /// 对齐出处：Open311 `Person::get_shoubyou()` 与 `ShoubyouEnum`
-        /// （s11_enum_scen.h:453-462）：`Shoubyou_Kenkou = 0` 健康 / 1 轻症 / 2 重症 / 3 濒死。
+        /// `Shoubyou_Kenkou = 0` 健康 / 1 轻症 / 2 重症 / 3 濒死。
         /// 本项目用 <see cref="injury"/> 承载同一语义（0 = 健康 / 1 轻伤 / 2 中伤 / 3 重伤）。
         /// <para>
-        /// 消费者：能力培育的 `can_learn_order`（s11_sys_person_order_kunshu.cpp:1634-1635：
-        /// `if (person->get_shoubyou() != Shoubyou_Kenkou) return false;`）——
+        /// 消费者：能力培育的健康状态校验（`if (person->get_shoubyou() != Shoubyou_Kenkou) return false;`）——
         /// 轻伤及以上的人不能闭门研习。
         /// </para>
         /// </summary>
@@ -1248,7 +1226,7 @@ namespace Sango.Core
         /// <summary>
         /// 各等级伤病的能力系数（百分点，下标 = 伤病等级）。
         ///
-        /// 采用**三国志11 原版数值**：健康 100% / 轻伤 80% / 重伤 50% / 濒危 30%
+        /// 采用**数值**：健康 100% / 轻伤 80% / 重伤 50% / 濒危 30%
         /// （即 轻伤 -20%、重伤 -50%、濒危 -70%）。
         /// 本项目四档的命名是 健康 / 轻伤 / 中伤 / 重伤，按**档位序号**与 11 的四档一一对应
         /// （第 3 档就是 InjuryLevel.NearDeath，即"濒死/濒危"）。
@@ -1422,10 +1400,7 @@ namespace Sango.Core
 
         /// <summary>
         /// 带兵上限（指挥）。
-        /// <para>对齐原版 System.person_get_base_command / person_get_command
-        /// （s11_sys_scen_person.cpp:1126-1170）：
-        /// ① 君主按所属势力的**爵位**（Title.troopsLimit）取基础值，普通武将才按**官职**（Official.troopsLimit）；
-        ///    原版是二选一，不再用 Math.Max 把两者混在一起；
+        /// <para>① 君主按所属势力的**爵位**（Title.troopsLimit）取基础值，普通武将才按**官职**（Official.troopsLimit）；
         /// ② 军制改革等势力兵力加成由 Force.Bonus.TroopsLimit 以加算方式接入，
         ///    与"守军指挥力 = min(守军兵力, 太守.TroopsLimit)"等读取点自动一致。</para>
         /// 等级带兵（Level.troops）与道具等额外加成（troopsLimitExtra）沿用本项目既有规则。
@@ -1579,8 +1554,8 @@ namespace Sango.Core
         /// <summary>
         /// 是否空闲（无部队 / 无任务 / 非俘虏 / 未死亡）。
         ///
-        /// 【同时是原版 `can_learn_order` 的对齐锚点】Open311 的 can_learn_order
-        /// （s11_sys_person_order_kunshu.cpp:1602-1637）判了七八条：势力归属 / 身分 /
+        /// can_learn_order
+        /// 判了七八条：势力归属 / 身分 /
         /// 未行动 / 无 order timer / 在城内待命 / 未编成部队 / 健康。本项目统一收敛为
         /// 「<see cref="IsFree"/>（= 无部队 + 无任务 + 非俘虏 + 存活）+ <see cref="IsHealthy"/>（无伤病）」
         /// 两条，能力培育（AbilityStudySystem）全部只判这两条，不再另写 is_action_done / is_at_service 分支。
@@ -1609,18 +1584,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 身份是否合法（<see cref="PersonStateType.Error"/> = 0 表示未初始化 / 数据非法）。
-        ///
-        /// 【原版出处】Open311 的 <c>mibun_</c> 值域是 0~8（Mibun_Kunshu~Mibun_Shibou，
-        /// s11_enum_scen.h:466-478），用 -1 表示"未初始化"，并在所有活性判定里**先行拦截**：
-        /// <code>
-        /// bool Person::is_active() const { return _17c or (mibun_ >= 0); }   // s11_scen_obj_person.cpp:24-29
-        /// bool Person::is_alive()  const {
-        ///     if (not is_active()) return false;                             // 同文件 :31-36
-        ///     return _17c or (mibun_ >= 0 and mibun_ != Mibun_Mitoujou and mibun_ != Mibun_Shibou);
-        /// }
-        /// </code>
-        /// 本项目把 0 用作 Error、把原版的 0~8 整体偏移成 1~9，
-        /// 所以**原版的 `mibun_ >= 0` 等价于本项目的 `state > 0`**。
         ///
         /// 【为什么必须有这条】此前这条前置校验完全缺失：state = 0 的武将 IsAlive 仍为 true，
         /// 会被回合结算 / AI / 登用 / 编成 / 成长 按常规武将处理。
@@ -1720,7 +1683,7 @@ namespace Sango.Core
 
             ResolveReferenceObjects(scenario);      // 官职/等级/装备/工作建筑：只存 id，在这里解析
             BelongCorps = scenario.Id2Object(scenario.corpsSet, BelongCorpsId);
-            // BelongForce 派生自 BelongCorps（对齐原版 get_force_id = district_->force_），不单独反序列化。
+            // BelongForce 派生自 BelongCorps，不单独反序列化。
             BelongCity = scenario.Id2Object(scenario.citySet, BelongCityId);
             CurrentCity = scenario.Id2Object(scenario.citySet, CurrentCityId);
             if (CurrentCity == null && BelongCity != null)
@@ -1755,8 +1718,6 @@ namespace Sango.Core
             //   · HasFeature / ActiveFeatureCount / IsFeatureFull / 特技排序 / 详情展示 —— 均已判 null；
             //   · 培育与事件授予（AbilityStudySystem.ApplySkill / EventEffectsPersonExt）——
             //     在真正要加第一个特技时才调 EnsureFeatureList() 惰性建表，之后不再是 null。
-            // 任何新代码都不要把 null 当成"数据无效"（原版 person->has_skill() 对空列表就是返回 false，
-            // 见 s11_sys_scen_ability.cpp:60-64）。
             // 读档只解析出**自带**特技（FeatureListId 只含 FeatureList）；
             // 装备 / 官职附加的特技在紧接着的 InitPersonActions → SyncExtraFeatures 里按当前状态重建。
             FeatureList = scenario.Array2ObjectList(scenario.CommonData.Features, FeatureListId);
@@ -1802,9 +1763,8 @@ namespace Sango.Core
             }
 
             // 【身份未初始化的占位武将（state = 0）不重建任何归属】
-            // 原版 is_alive 的首行就是 `if (not is_active()) return false;`
-            // （s11_scen_obj_person.cpp:31-36，is_active 读 mibun_ >= 0），
-            // 本项目 state = 0 对应原版的 mibun_ = -1，应视为"不存在"。
+            // （is_active 读 mibun_ >= 0）
+            // 本项目 state = 0
             // 这里若不拦，state = 0 会落到 switch 的 default 分支（不匹配任何 case），
             // 行为上碰巧也没事，但后面的 Actor 注册与"修正所属城市"仍会执行 ——
             // 那是把非法武将当正常武将处理的入口，必须显式挡住。
@@ -1841,7 +1801,6 @@ namespace Sango.Core
 
                             // 【身份纠错：以 forceSet 的 Governor 字段为权威锚点】
                             //
-                            // 【原版依据】Open311 的 mibun_ 是存档字段，读档时原样恢复，
                             // **不会**用"户口所属district"反推身份（Person::get_force_id 反向派生）。
                             // 本项目把 BelongCorps/BelongForce 按 BelongCity 重算后再据此降级，
                             // 一旦户口被污染成别的势力的城，读档就会把真君主静默降级成一般武将 ——
@@ -1933,7 +1892,6 @@ namespace Sango.Core
 
                             // 【身份自愈：存量存档修复】
                             // 身份曾被误降成一般武将的君主，forceSet 里 Governor 仍指向他。
-                            // 原版 mibun_ 是存档字段、不会凭户口反推身份，所以这里以
                             // forceSet.Governor 为权威锚点把他恢复成君主；
                             // 户口若也已被污染（BelongForce 不是本势力），不要 AddPerson
                             // （那会把他的军团改成敌城的），交给运行期归属自愈修正。
@@ -1944,7 +1902,6 @@ namespace Sango.Core
                             // 没清掉的残留。此时本人已归顺户口所在势力（state 才是一般武将），
                             // 若仍按" Governor 指向他"恢复成君主，就会造出
                             // "户口在别家、身份却是君主"的分裂态，且该势力已无城可安置他。
-                            // 原版 mibun_ 会随势力灭亡一起改，不会留下这种组合，这里按残留清掉。
                             if (governorForce != null && !HasAnyCityOfForce(scenario, governorForce))
                             {
                                 Sango.Log.Warning($"*[身份]{Name} 存档身份为一般武将，"
@@ -2121,7 +2078,7 @@ namespace Sango.Core
             if (Level == null)
                 Level = scenario.CommonData.PersonLevels[0];
 
-            // 【在途武将表】读档后按任务重建（对应 Open311 actors_ 的派生重建）。
+            // 【在途武将表】读档后按任务重建。
             // 这张表不参与序列化 —— 它是"从每个人的 missionType 派生"的运行期索引，
             // 存盘再读回来只需重扫一遍即可，避免存档里多一份需要维护的冗余数据。
             // 非法武将（state = 0）不进在途表：它有 missionType 也只是脏数据，
@@ -2150,7 +2107,7 @@ namespace Sango.Core
             Sango.Log.Error($"[{Id}]{Name}归属force:{BelongForce?.Name} corps:{BelongCorps?.Name}, 但在city[{BelongCity?.Name}] force:{BelongCity.BelongForce?.Name} corps:{BelongCity.BelongCorps?.Name}");
             // 【修复】放开自动修正：读档 / 运行期发现归属与所属城不一致时以城为准校正，
             // 避免脏数据随随机移动 / 登庸 / 内政链路继续传播（原先只报错不修）。
-            // 势力由军团派生（Open311: Person::get_force_id = district_->force_），只改军团即可。
+            // 势力由军团派生，只改军团即可。
             BelongCorps = BelongCity.BelongCorps;
         }
 
@@ -2295,10 +2252,9 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 沿城市邻接图走一站（对应 Open311 的 get_next_city_id + person_set_location_building_id）。
+        /// 沿城市邻接图走一站。
         ///
         /// 每回合只推进一个领接城，抵达终点才返回 true。移动耗时因此等于城间邻接步数，
-        /// 与原版"一站 = 一回合"的口径一致。
         /// </summary>
         /// <param name="dest">最终目的地（可以是港口/关隘，内部归一到所属都市）</param>
         /// <param name="scenario">当前剧本</param>
@@ -2375,7 +2331,6 @@ namespace Sango.Core
                         City dest = scenario.citySet.Get(missionTarget);
 
                         // 目的地失效（被攻陷 / Id 越界 / 无势力）：改回出发城，没有出发城则取消任务。
-                        // 原版对应 get_next_city_id 返回 -1 时的 person_reset_order。
                         if (dest == null || !this.IsSameForce(dest))
                         {
                             if (BelongCity != null && BelongCity != dest)
@@ -2534,8 +2489,8 @@ namespace Sango.Core
                     break;
                 case (int)MissionType.PersonTransform:
                     {
-                        // 据点间调动：走"有行程的移动"，对齐 Open311 的
-                        // exec_move_command（s11_sys_person_order_personnel.cpp:66-96）：
+                        // 据点间调动：走"有行程的移动"
+                        // exec_move_command
                         //   time_cost = 两城距离，person_set_order_timer(time_cost)，
                         //   计时归零后由 on_move_timer_finished 落位。
                         City dest = scenario.citySet.Get(missionTarget);
@@ -2560,7 +2515,6 @@ namespace Sango.Core
                 case (int)MissionType.PersonStudyAbility:
                     {
                         // 能力培育：闭关 StudyTurns 旬，到期结算。
-                        // 对齐 Open311 的三个 Learn* person order（person_set_order_timer(actor, 3)）。
                         // missionParams1 = 能力 Id；missionParams2 = 发起时算好的提升点数（基础能力用）。
                         missionCounter--;
                         if (missionCounter > 0)
@@ -2731,7 +2685,6 @@ namespace Sango.Core
         /// <summary>
         /// 任务下发的唯一实现：写字段 -> 同步"在途武将表"。
         ///
-        /// 对应 Open311 的 person_change_order（末尾 set_actor）。
         /// 收口到一处是为了保证"有任务 = 在在途表里"这条不变式不会被某个重载漏掉。
         /// </summary>
         private void SetMissionInternal(MissionType missionType, SangoObject missionTarget, int missionCounter, int p1, int p2, int p3, int p4, int p5 = 0)
@@ -2764,7 +2717,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 任务变更后同步"在途武将表"（对应 Open311 的 set_actor / 摘除）。
+        /// 任务变更后同步"在途武将表"。
         /// 有任务就登记、无任务就移除；Scenario 未就绪时静默跳过
         /// （编辑器/单测里会直接改任务，没有全局剧本上下文）。
         /// </summary>
@@ -2969,7 +2922,7 @@ namespace Sango.Core
 
             // 【户口污染修正】户口挂在非本势力城时，光挂返程任务是不够的：
             // 到达 dest 后 Enter 才会迁移户口，而这一路上他随时可能被别的流程处置。
-            // 这里先本势力据点迁一次户口（原版 person_change_district 的口径），
+            // 这里先本势力据点迁一次户口
             // 再由下面的返程任务把人走回来。
             if (BelongCity == null || BelongCity.BelongForce != BelongForce)
             {
@@ -3001,7 +2954,7 @@ namespace Sango.Core
         ///
         /// 【为什么不用 Person.BelongForce】身份降级的根因就是"BelongForce 派生自 BelongCity"，
         /// 户口一旦被污染，BelongForce 也跟着错。Force.Governor 是存档里的原始 int 字段
-        /// （对应 Open311 的 force.governor_id_），不受户口影响，因此可以作为纠错基准。
+        /// 不受户口影响，因此可以作为纠错基准。
         /// </summary>
         /// <param name="scenario">当前剧本</param>
         /// <param name="governorId">待查的君主 Id</param>
@@ -3065,7 +3018,7 @@ namespace Sango.Core
         /// 于是"归属自愈"算出的目标还是那座敌城，形成自锁。
         /// 这里改为遍历 citySet、按<b>城的势力归属</b>筛，不依赖 mGovernor。
         ///
-        /// 优先级：指定军团下的都市 → 本势力任意都市 → 本势力任意关港（原版 service 允许关港）。
+        /// 优先级：指定军团下的都市 → 本势力任意都市 → 本势力任意关港。
         /// </summary>
         /// <param name="force">目标势力</param>
         /// <param name="preferCorps">优先取该军团下的城（君主迁都时用它保住"君主 ∈ 第1军团"）</param>
@@ -3217,18 +3170,17 @@ namespace Sango.Core
         }
         public override bool OnForceTurnStart(Scenario scenario)
         {
-            // 【褒赏标记复位】对齐 Open311 `reset_command_flags()`（s11_game_week.cpp:166-172）
+            // 【褒赏标记复位】对齐`reset_command_flags`
             // 对**全武将**执行 `set_bonus_done(false)`。
             // <para>
             // 原先放在 `City.OnForceTurnStart` 里遍历 `city.allPersons`，
             // 只能覆盖"当前挂在某座城"的武将 —— 被编入部队、城破后尚未落位、
             // 或 `BelongCity` 为 null 的武将永远不会被清零，褒赏标记会一直挂着。
             // 这里由 `Force.OnForceTurnStart` 逐武将调用（Force.cs:1441-1449 已遍历全部存活武将），
-            // 覆盖面与原版一致。
             // </para>
             SetBonusDone(false);
 
-            // 【禁止仕官】每回合递减（对应 Open311 的 ban_timer 月度衰减）。
+            // 【禁止仕官】每回合递减。
             // 归零时清掉君主 Id，避免残留值永久挡住重新投效。
             if (BanTimer > 0)
             {
@@ -3264,7 +3216,7 @@ namespace Sango.Core
                         continue;
                     if (x.Age < 16 || PersonLifeCycle.ShouldDeferCustomAppearance(scenario, x))
                         continue;
-                    // 【归属治理】成年出仕 = 入城（对应 Open311 的 person_debut -> person_enter）。
+                    // 【归属治理】成年出仕 = 入城。
                     // 原先这里手写"赋三字段 + 裸 AddPerson + 裸 freePersons.Add + 手改 state"，
                     // 漏掉了在野/未发现名册的摘除，且把刚登场的人直接塞进空闲名单
                     // （他本回合还没行动过，本该等回合刷新后再入名单）。
@@ -3283,10 +3235,7 @@ namespace Sango.Core
                         continue;
                     }
 
-                    // 【原版对齐】成人出仕是"先改身份、再入城"两步，顺序不能颠倒：
-                    //   s11_sys_scen_person.cpp:1796  self->set_mibun(Mibun_Ippan);
-                    //   s11_sys_scen_person.cpp:1809  person_enter(self, service, false, 1);
-                    // 原版 person_enter（同文件 :998-1028）全程只改 service / location / district，
+                    // 成人出仕是"先改身份、再入城"两步，顺序不能颠倒：
                     // **不碰 mibun**，所以"未登场 → 一般武将"必须在这里显式转。
                     //
                     // 【漏掉的后果】Enter 内部只在 IsWild / Invisible 时转正
@@ -3359,7 +3308,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 成年出仕的落城解析（对应 Open311 person_debut → person_enter 的 service 选择）。
+        /// 成年出仕的落城解析。
         ///
         /// 每一级都必须校验"该城属于父亲所在势力"，因为父亲的户口 / 势力都城都可能
         /// 因城陷、迁城、旧档残留而指向已易主的城（线上案例：马超的户口在曹操的洛阳，
@@ -3466,8 +3415,6 @@ namespace Sango.Core
         public override bool OnTurnEnd(Scenario scenario)
         {
             // 【身份未初始化的占位武将（state = 0）不参与任何回合结算】
-            // 对齐原版 is_active / is_alive 的首行前置拦截（s11_scen_obj_person.cpp:24-36）：
-            // 原版 mibun_ = -1 的对象连 is_active() 都是 false，不会进入任何 update 流程。
             // 本项目此前缺少这条，state = 0 的占位武将会照常走"在野移动 + 无城自动分配"，
             // 被随机丢进某座城并写进在野名单 —— 这就是"史实０１"这类占位武将
             // 莫名出现在人才列表里的来源。
@@ -3477,7 +3424,6 @@ namespace Sango.Core
             // 异族 / 贼 / 事件 / NPC 武将不参与"在野移动 + 无城市自动分配"的纠正：
             // 这几类由异族系统 / 事件系统管理，所在城市（CurrentCity / BelongCity）本来就允许为空，
             // 若照常规规则随机分配城市，会把异族武将拉到普通城、污染在野/隐身名单并刷 Error 日志。
-            // 对齐原版 `is_event() or is_iminzoku() or is_bandit()`：
             //   · is_iminzoku / is_bandit 按**所属势力**判断（BelongForce.IsBarbarian / IsBandit），
             //     而非 Person.barbarianTribe 字段——异族部队克隆体的 barbarianTribe 可能未固化，
             //     但所属势力的类型（forceType）在根城系统补正后是权威的；
@@ -3620,7 +3566,7 @@ namespace Sango.Core
             }
 
             // 【性能】任务推进（UpdateMission）不在这里做：
-            // 改由 Scenario.TurnEnd 遍历"在途武将表"驱动（对应 Open311 的 actors_）。
+            // 改由 Scenario.TurnEnd 遍历"在途武将表"驱动。
             // 本方法保留的是"在野/未发现武将随机游荡"这类与任务无关、必须全池扫描的逻辑。
             return base.OnTurnEnd(scenario);
         }
@@ -3690,9 +3636,9 @@ namespace Sango.Core
                 return false;
             }
 
-            // 【原版对齐】出发只做"职务让渡"，**不改目标城的军团**。
+            // 出发只做"职务让渡"，**不改目标城的军团**。
             //
-            // 依据：Open311 person_leave 里那段"君主 → 目标城改挂君主军团"，
+            // 依据
             // 前置条件是 move == true，而所有调用点（Move / Summon / 外交 / 计略 / 录用 /
             // 部队解散回城）传入的都是 false —— 该分支实际是死代码。
             // 目标城改挂只发生在**到达时**的 person_enter（见 PersonStateSystem.Enter）。
@@ -3776,7 +3722,7 @@ namespace Sango.Core
             // 召唤候选池不变 —— 同一个人可以被无限次召唤，反复扣行动力、反复弹窗。
             lastCity?.freePersons.Remove(this);
 
-            // 【原版对齐】出发只记"离城"，不改所属城（对应 Open311 的 person_leave）。
+            // 出发只记"离城"，不改所属城。
             // 户口（BelongCity）与在籍名册要等真正走到目的地后，
             // 由 City.OnPersonReturnCity -> PersonStateSystem.Enter 统一迁移。
             // 原先出发即改户口，会导致武将人还在路上却已经算目标城的在籍成员，
@@ -3795,7 +3741,7 @@ namespace Sango.Core
                 last = BelongCorps;
                 BelongCorps = corps;
 
-                // 【锚点】势力由军团派生（Open311: Person::get_force_id = district_->force_），
+                // 【锚点】势力由军团派生
                 // 运行期不存储，故只改军团即可，势力自动跟随。
             }
             return last;
@@ -3847,7 +3793,7 @@ namespace Sango.Core
                     BelongCity = city;
                     if (BelongCorps != city.BelongCorps)
                         BelongCorps = city.BelongCorps;
-                    // 【锚点】势力由军团派生（Open311: Person::get_force_id = district_->force_），
+                    // 【锚点】势力由军团派生
                     // 运行期不存储，故只改军团即可，势力自动跟随。
                     city.AddPerson(this);
                 }
@@ -3873,8 +3819,7 @@ namespace Sango.Core
                 //   NeedUpdateLeader 只在 City.OnForceTurnEnd 被消费，而年末巡检
                 //   （Scenario.OnYearStart → GovernanceValidator）跑在"迁移"与"城市回合结束"之间，
                 //   只打标记的话，先被巡检抓到一条"太守已失效"，白报一次。
-                //   原版也是迁移后立刻 building_appoint_taishu(old_service, false)
-                //   （s11_sys_scen_person.cpp:1025-1026），这里对齐。
+                // 这里对齐。
                 if (last != null && last != city)
                 {
                     if (last.Leader == this)
@@ -3917,8 +3862,7 @@ namespace Sango.Core
             if (person == null)
                 return false;
 
-            // 【君主不可登用】原版候选身份不含 Mibun_Kunshu
-            // （get_employable_person_list，s11_sys_person_order_personnel.cpp:904-954）。
+            // （get_employable_person_list）。
             // 候选列表 / 事件入口都可能漏筛，这里在结算前再拦一次，避免白扣行动力与概率。
             if (person.IsActiveGovernor)
             {
@@ -3934,7 +3878,7 @@ namespace Sango.Core
             //   而人还好端端留在在野名册里，下一回合人材府又会继续登用他。
             // 玩家看到的就是"一会成功一会失败，人一直在野"。
             //
-            // 语义上"半年内禁止仕官本势力"的人本来就不该进入掷骰（原版是候选阶段就过滤掉的），
+            // 语义上"半年内禁止仕官本势力"的人本来就不该进入掷骰
             // 所以这里直接按无效处理：不掷骰、不计成败、不再重复挂禁仕官。
             Force targetForce = targetCity != null ? targetCity.BelongForce : null;
             // 禁仕官只约束普通登庸：俘虏处置（OnCityFall / OnForceFall）本就是把关在自家
@@ -3997,21 +3941,19 @@ namespace Sango.Core
                     return false;
 
                 // 【失败禁仕官】确认没有舌战接管后，才给目标挂"半年内拒绝仕官本势力"
-                // （对齐原版 person_set_banned_kunshu(..., 6)）。必须放在舌战入口之后：
+                // 必须放在舌战入口之后
                 // 舌战辩胜时 DebateConsequence 会再走 BeRecruit，而 BeRecruit 会校验禁止仕官，
                 // 提前挂 ban 会把辩胜的改判也挡掉。
                 ApplyRecruitFailureBan(person, type);
             }
             ScenarioVariables variables = Scenario.Cur.Variables;
             int jobId = (int)CityJobType.RecruitPerson;
-            // 【原版对齐】登用只有成功才给技巧点，值为**被登用者**的魅力/3 + 20
-            //（s11_sys_person_order_personnel.cpp:1052-1055 on_employ_result：
+            // 登用只有成功才给技巧点，值为**被登用者**的魅力/3 + 20
             //  `if (success) force_add_tech_point(actor_force, target->get_stat(PersonStatType_Charisma) / 3 + 20, actor)`）。
             // 原实现取数据表固定 tpGain，成败同酬且与目标魅力无关。
             int techniquePointGain = success ? (person.Glamour / 3 + 20) : 0;
-            // 功绩按成败分档 —— 对齐原版 on_employ_result 的 `success ? 200 : 10`
-            // （s11_sys_person_order_personnel.cpp:756 / 805）。
-            // 原先是数据表统一 50，成功与失败同酬，与原版差异很大。
+            // 功绩按成败分档
+            // 原先是数据表统一 50，成功与失败同酬
             merit += success ? 200 : 10;
             GainJobAttributeExp(jobId);                     // 登用 → 魅力经验
             BelongForce?.GainTechniquePoint(techniquePointGain);
@@ -4095,7 +4037,6 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 登庸失败后给目标挂"禁止仕官"：半年内拒绝本势力登用（对应原版
         /// person_set_banned_kunshu(kunshu_id, 6)），压制靠反复登庸堆概率。
         /// 仅普通登庸生效；破城招降 / 灭亡势力招降是俘虏处置，不在此列。
         /// </summary>
@@ -4187,10 +4128,9 @@ namespace Sango.Core
             // （Force.Name / CapitalCity / IsAlive 全部派生自它），紧接着触发势力灭亡、
             // 君主继承、军团归属重算等一串连锁流程 —— 必然错乱。
             //
-            // 【原版依据】Open311 `get_employable_person_list`（s11_sys_person_order_personnel.cpp:904-954）
             // 只把 Mibun_Zaiya / Mibun_Horyo / Mibun_Totoku / Mibun_Taishu / Mibun_Ippan
             // 放进候选，`Mibun_Kunshu` 落到末尾的 `else continue`，**压根不是登用对象**；
-            // `horyo_shoguu` 也把 is_kunshu 排在 hobaku 之前直接释放（s11_sys_event_capture.cpp）。
+            // `horyo_shoguu` 也把 is_kunshu 排在 hobaku 之前直接释放。
             //
             // 这里是最后一道闸：候选列表已经过滤过，防的是剧本事件 / AI 直调 /
             // 旧存档残留等在途绕过 UI 的接入点。
@@ -4279,7 +4219,7 @@ namespace Sango.Core
 
             bool isSameCity = CurrentCity == city;
 
-            // 【归属治理】加入势力统一走 PersonStateSystem.Recruit（对应 Open311 的 person_change_force）。
+            // 【归属治理】加入势力统一走 PersonStateSystem.Recruit。
             PersonStateSystem.Recruit(this, city, PersonChangeReason.Employed, keepTroop);
 
             // 若归顺被拦截（如在位君主保护），不得篡改官职或功绩
@@ -4335,7 +4275,7 @@ namespace Sango.Core
             }
 
             // 【归属治理】登场 = 落到指定城并转为在野，
-            // 统一走 PersonStateSystem.LeaveToWild（对应 Open311 的 person_appear -> person_set_zaiya）。
+            // 统一走 PersonStateSystem.LeaveToWild。
             // 内部负责：摘除残留势力/军团/部队、清命令、改身份、登记 wildPersons；
             // 原先这里手写"先落城再改 state"的顺序，容易被后续调用者改坏。
             PersonStateSystem.LeaveToWild(this, city, PersonChangeReason.Appeared);
@@ -4370,8 +4310,7 @@ namespace Sango.Core
                 return this;
             }
 
-            // 【与原版对齐】逃脱 / 释放 / 部队溃灭统一走 System::person_release
-            //（s11_sys_scen_person.cpp:2162-2191）：
+            // 逃脱 / 释放 / 部队溃灭统一走 System::person_release
             //   原势力存活 → 送回原势力君主据点、身份转一般武将；
             //   原势力已亡 → person_set_zaiya 就地落野。
             // 关押位置（随军 / 城内俘虏名册）、势力俘虏名录的摘除也在 Release 内完成，
@@ -4420,9 +4359,7 @@ namespace Sango.Core
         /// <param name="add"></param>
         public void GainExp(int add)
         {
-            // 【原版对齐】s11_sys_scen_person.cpp:1566-1569 person_add_exp 入口第一句：
             //     if (not utils::is_alive(self)) return;
-            // 即原版任何"加武将经验"的路径都先拦死死亡武将，不会走到升级分支、
             // 更不会触发 person level up 提示。
             // 本项目 utils::is_alive 对武将读 state（DuelExternal.cs:76），故等价于 IsDead。
             if (IsDead)
@@ -4486,14 +4423,12 @@ namespace Sango.Core
         /// 执行内政工作时，按"工作类型 → 对应属性"给能力经验
         /// （例：训练给武力、农业给政治，见 <see cref="GetJobAttribute"/>）。
         /// 每次的获取量由 <see cref="GetJobAttributeExp"/> 给出的**固定值**决定
-        /// （对齐 Open311 的 person_add_stat_exp 常量，不再走 <c>GainValueConfig</c> 的随机区间）。
+        /// （不再走 <c>GainValueConfig</c> 的随机区间）。
         /// 上限仍由 ScenarioVariables.MaxAttributeGet 统一控制（在 PersonAttributeValue.SetExp 里封顶）。
         /// </summary>
         public void GainJobAttributeExp(int jobId)
         {
-            // 【原版对齐】s11_sys_scen_person.cpp:1566-1569 person_add_exp 入口：
             //     if (not utils::is_alive(self)) return;
-            // 能力经验（person_add_stat_exp）在原版同样被这个总守卫拦住，
             // 死亡武将不会因为"工作结算晚一拍"再涨属性。
             if (IsDead)
                 return;
@@ -4515,18 +4450,17 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 每项工作给出的属性经验值（**固定值**，对齐 Open311 的 person_add_stat_exp）。
+        /// 每项工作给出的属性经验值（**固定值**）。
         ///
         /// 原实现取 <c>GainValueConfig</c> 的区间随机值（该 GainPlace 项已删除），
-        /// 而原版每个命令都是写死的常量，逐条对照如下：
         /// <list type="table">
-        /// <item><term>训练 drill</term><description>武力 +2（s11_sys_person_order_military.cpp:91）</description></item>
-        /// <item><term>巡查 patrol</term><description>魅力 +2（s11_sys_person_order_city.cpp:501）</description></item>
-        /// <item><term>商人 merchant</term><description>政治 +5（s11_sys_person_order_city.cpp:1466）</description></item>
-        /// <item><term>生产兵装 produce</term><description>智力 +4（s11_sys_person_order_city.cpp:885）</description></item>
-        /// <item><term>交易 trade</term><description>智力 +2（s11_sys_person_order_city.cpp:764）</description></item>
+        /// <item><term>训练 drill</term><description>武力 +2</description></item>
+        /// <item><term>巡查 patrol</term><description>魅力 +2</description></item>
+        /// <item><term>商人 merchant</term><description>政治 +5</description></item>
+        /// <item><term>生产兵装 produce</term><description>智力 +4</description></item>
+        /// <item><term>交易 trade</term><description>智力 +2</description></item>
         /// <item><term>开发 develop</term><description>政治 +exp（设施相关，本项目无设施，取 2 近似）</description></item>
-        /// <item><term>搜索 search</term><description>政治 +1（s11_sys_person_order_personnel.cpp:582）</description></item>
+        /// <item><term>搜索 search</term><description>政治 +1</description></item>
         /// </list>
         /// </summary>
         /// <param name="jobId">工作类型 Id</param>
@@ -4535,19 +4469,19 @@ namespace Sango.Core
         {
             switch ((CityJobType)jobId)
             {
-                // 武力 +2 —— military.cpp:91
+                // 武力 +2
                 case CityJobType.TrainTroops:
                     return 2;
 
-                // 魅力 +2 —— city.cpp:501
+                // 魅力 +2
                 case CityJobType.Inspection:
                     return 2;
 
-                // 政治 +5 —— city.cpp:1466
+                // 政治 +5
                 case CityJobType.TradeFood:
                     return 5;
 
-                // 智力 +4 —— city.cpp:885
+                // 智力 +4
                 case CityJobType.CreateItems:
                 case CityJobType.CreateMachine:
                 case CityJobType.CreateBoat:
@@ -4557,7 +4491,7 @@ namespace Sango.Core
                 case CityJobType.CreateHorse:
                     return 2;
 
-                // 政治 +1 —— personnel.cpp:582
+                // 政治 +1
                 case CityJobType.Searching:
                     return 1;
 
@@ -4568,13 +4502,13 @@ namespace Sango.Core
                 case CityJobType.UpgradeBuilding:
                     return 2;
 
-                // 统率 +2（征兵 / 编队属军事调度，原版对应段未单列常量，取训练档位）
+                // 统率 +2（征兵 / 编队属军事调度，取训练档位）
                 case CityJobType.RecruitTroops:
                 case CityJobType.MakeTroop:
                 case CityJobType.MakeTansport:
                     return 2;
 
-                // 魅力 +2（登用走人事，原版 employ 段未单列常量，取巡查档位）
+                // 魅力 +2（登用走人事，取巡查档位）
                 case CityJobType.RecruitPerson:
                     return 2;
 
@@ -4604,7 +4538,6 @@ namespace Sango.Core
                     return command;
 
                 // 智力：生产兵器 / 造船 / 生产兵装 / 研究
-                // —— 原版 produce 给智力 +4（city.cpp:885）
                 case CityJobType.CreateMachine:
                 case CityJobType.CreateBoat:
                 case CityJobType.CreateItems:
@@ -4612,10 +4545,9 @@ namespace Sango.Core
                     return intelligence;
 
                 // 政治：农业 / 商业 / 交易 / 建造 / 升级建筑 / 派遣 / **搜索**
-                // 原版：
-                //   · develop 给政治（city.cpp:232）
-                //   · merchant 给政治 +5（city.cpp:1466）
-                //   · search 给政治 +1（personnel.cpp:582）
+                // · develop 给政治
+                // · merchant 给政治 +5
+                // · search 给政治 +1
                 // 搜索原先被错划到智力，本次修正。
                 case CityJobType.Farming:
                 case CityJobType.Develop:
@@ -4639,18 +4571,10 @@ namespace Sango.Core
         /// <summary>
         /// 给某一项能力加经验（武力 / 智力 / 统率 / 政治 / 魅力）。
         ///
-        /// 【原版对齐】s11_sys_scen_unit.cpp:1380-1389 <c>unit_add_exp</c>：
-        /// <code>
-        /// for (int i = 0; i &lt; PersonStatType_Max; i++)
-        /// {
-        ///     int value = exp->stat_exp[i];
-        ///     if (value &gt; 0) person_add_stat_exp(person, i, value, false);
-        /// }
-        /// </code>
         /// 数值直接取 Exp 表（<see cref="CombatExpTable"/>）对应事件行的 stat_exp 字段。
         /// </summary>
         /// <param name="statType">
-        /// 原版 PersonStatType 顺序：0 统率 / 1 武力 / 2 智力 / 3 政治 / 4 魅力。
+        /// PersonStatType 顺序：0 统率 / 1 武力 / 2 智力 / 3 政治 / 4 魅力。
         /// **不要**用 Duel / Debate 命名空间下的同名枚举，它们顺序不同（0 武力 / 1 智力 / 2 统率 / 3 政治）。
         /// </param>
         /// <param name="exp">本次增加的能力经验，&lt;= 0 直接返回</param>
@@ -4673,7 +4597,7 @@ namespace Sango.Core
             attribute.SetExp((ushort)next, Scenario.Cur);
         }
 
-        /// <summary>原版 PersonStatType 索引 → 能力数据（越界返回 null）</summary>
+        /// <summary>PersonStatType 索引 → 能力数据（越界返回 null）</summary>
         PersonAttributeValue GetStatAttributeValue(int statType)
         {
             switch (statType)
@@ -4924,9 +4848,7 @@ namespace Sango.Core
         ///
         /// 【额外附加不受影响】<see cref="extra_feature_list"/>（装备 / 官职）不占槽位、不参与解锁判定。
         ///
-        /// 【原版无对应实现】Open311 判定能否学特技只看 <c>!person->has_skill(skill_id)</c>
-        /// （s11_sys_scen_ability.cpp:60-64），没有槽位与解锁等级；本项目的"名额 + 解锁"两层
-        /// 限制属于自创，因此这里不引用原版出处，只保证与原版的"学到即永久拥有"不冲突 ——
+        /// 没有槽位与解锁等级；本项目的"名额 + 解锁"两层
         /// 解锁后特技数据一直都在（FeatureList 不删），升级即恢复生效，无需重新学习。
         /// </summary>
         /// <param name="slot">槽位下标（0 起）</param>
@@ -5123,7 +5045,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 忠诚的内部上限（原版 max_person_loyalty_ = 255，s11_db.h:178）。
+        /// 忠诚的内部上限。
         /// 注意这是**内部值**上限，不是玩家看到的上限：显示层统一用
         /// <see cref="PersonSortFunction.SortByLoyalty"/> 的 Math.Min(100, …) 截断。
         /// </summary>
@@ -5132,13 +5054,11 @@ namespace Sango.Core
         /// <summary>
         /// 增减忠诚并把结果钳制在 0..<see cref="MaxLoyalty"/>，返回钳制后的新值。
         ///
-        /// 【对齐原版 System::person_add_loyalty（s11_sys_scen_person.cpp:1182-1190）】
-        /// 原版是 <c>clamp(n + value, 0, max_person_loyalty_)</c>，上限 255 而不是 100 ——
         /// 配偶 / 义兄弟（person_reset_loyalty 设 >=150）、亲爱（>=120）、君主（>=250）
         /// 这些"死忠"在内部本来就是**超过 100** 的，玩家看到的 100 只是显示层截断。
         /// 旧实现钳在 0..100，会让上述三档无法表达，也让"死忠被打到 100 以下再拉回"
         /// 这类判定失去缓冲（忠臣与刚好 100 的人在被离间后没有区别）。
-        /// 下限仍为 0，与原版一致。
+        /// 下限仍为 0
         /// </summary>
         /// <param name="v">忠诚变化量，可为负</param>
         /// <returns>钳制后的最新忠诚值</returns>
@@ -5226,7 +5146,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 是否被指定势力"禁止仕官"（对应 Open311 的 banned_kunshu_id 读侧）。
+        /// 是否被指定势力"禁止仕官"。
         ///
         /// 语义：刚从该势力离开的人，半年内不能被重新登用回去。
         /// 判定以 <see cref="BanTimer"/> 为准：归零后君主 Id 会被清成 -1，
@@ -5569,16 +5489,13 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 相性差（0~75），对齐 Open311 <c>Person::get_aishou_distance</c>
-        /// （s11_scen_obj_person.cpp:395-403）。
+        /// 相性差（0~75）
         ///
         /// 【为什么是环形】相性 <see cref="compatibility"/> 是 0~<see cref="MaxCompatibility"/> 的闭环，
-        /// 原版取 <c>min(|d|, MaxAishou + 1 - |d|)</c>，即 0 与 149 只差 1、0 与 130 只差 20。
         /// 旧实现直接返回 <c>|d|</c>（0~149），会把"相性极近"误判成"相性极远"：
         ///   · 换季掉忠的"相性差 ≤ 25 免掉忠"失效，君相近的武将反而每季被扣忠诚；
         ///   · 褒赏公式的 <c>(75 - 相性差) / 15</c> 变成负数，奖励只剩 0~4 点。
         /// 本方法被求仕 / 登用 / 外交 / 单挑 / 忠诚 / 褒赏共同使用，只在这里修正口径，
-        /// 所有调用方一并回到原版的 0~75 语义。
         /// </summary>
         /// <param name="other">对比武将</param>
         /// <returns>环形相性差，取值 0~75</returns>
@@ -5586,7 +5503,7 @@ namespace Sango.Core
         {
             if (other == null) return 0;
 
-            // 【先钳到原版合法域 0~MaxCompatibility】相性表本身是 0~149，但编辑器
+            // 相性表本身是 0~149，但编辑器
             // （UIPersonEdit 的输入上限是 255）与旧存档可能写入越界值。
             // 越界后 `MaxCompatibility + 1 - diff` 会变成负数，环形距离返回负值，
             // 褒赏公式的 `(75 - 相性差) / 15` 反而被放大，故读取时统一钳制。
@@ -5842,7 +5759,7 @@ namespace Sango.Core
             Force dyingForce = IsGovernor ? BelongForce : null;
             Corps dyingCorps = IsGovernor ? BelongCorps : null;
 
-            // 【归属治理】身份切换走统一入口（对应 Open311 person_die 的 set_mibun(Shibou)）。
+            // 【归属治理】身份切换走统一入口。
             // 内部会按"在籍 -> 死亡"自动把本人从所属城的在籍名册摘掉；
             // 下面再手工兜一遍所属城与所在城，覆盖两者不同的情况。
             PersonStateSystem.SetState(this, PersonStateType.Dead, PersonChangeReason.Died);
@@ -5934,7 +5851,7 @@ namespace Sango.Core
             }
 
             // 【君主继承】收尾之后再处理：此时本人已彻底脱离势力，
-            // SelectSuccessor 不会把他算进候选。对应 Open311 person_die -> force_succeed。
+            // SelectSuccessor 不会把他算进候选
             //
             // 没有这一步会出现：君主一死 mGovernor 悬空 → Force.IsAlive 返回 false
             // → 势力从 UI 与 AI 循环里消失，但城、军团、武将都还在，无法自愈。
@@ -5948,7 +5865,6 @@ namespace Sango.Core
                 }
                 else
                 {
-                    // 原版 force_succeed 在无继任者时直接 force_ruin
                     Sango.Log.Warning($"*[势力]{dyingForce.Name} 主公 {Name} 死亡且无继任者，势力灭亡");
                     dyingForce.Ruin(null, dyingForce.FirstCity(), null);
                 }
@@ -5974,7 +5890,7 @@ namespace Sango.Core
             // IsAlive 这个序列化标记不会被改写（Utils.IsAlive 对武将同样是读 state）。
             if (state == (int)PersonStateType.Dead) return false;
 
-            // 【特技 33 强运】本人不会战死（原版 SkillId_Unsei：不会战死 / 被俘 / 负伤）。
+            // 【特技 33 强运】本人不会战死。
             // 按"人"判定而不是按部队 Action：强运只管自己，同部队其他武将不受影响。
             if (HasFeature(33)) return false;
 
@@ -6191,14 +6107,12 @@ namespace Sango.Core
         /// <summary>
         /// 设置官职：卸下旧官职的属性/特技加成 → 挂上新官职的加成 → 触发事件。
         ///
-        /// 【对齐】Open311 <c>System::person_set_rank_id</c>（s11_sys_scen_person.cpp:1120-1124）
-        /// → <c>Person::set_rank_id</c>（s11_scen_obj_person.cpp:831-837）：
+        /// → <c>Person::set_rank_id</c>
         /// 只做 <c>rank_ = rank_id; update_stat();</c>，**不消耗功绩**。
-        /// 原版的功绩（kouseki）是任职门槛而不是货币
-        /// （门槛见 <c>Database::get_rank_required_kouseki</c>，s11_db.cpp:787-793）。
+        /// （门槛见 <c>Database::get_rank_required_kouseki</c>）。
         ///
         /// 【为什么删掉原来的 `merit -= need`】
-        /// 官职界面上"任命 / 免职 / 改任"是自由操作，原版反复操作不会掉功绩；
+        /// 官职界面上"任命 / 免职 / 改任"是自由操作
         /// 若按旧实现每次都扣，一名武将改任两次就会把功绩扣成 0，之后连保底官职都当不了。
         /// </summary>
         /// <param name="official">目标官职</param>
@@ -6221,7 +6135,6 @@ namespace Sango.Core
             if (silent)
             {
                 // 批量重排（官职界面提交、AI 封官）时既不打日志也不抛事件：
-                // 原版 person_set_rank_id 只做赋值 + update_stat，没有任何事件/消息；
                 // 若这里逐人抛 PersonUpgradeOfficial，一次提交会把剧本事件系统触发几十遍。
                 return;
             }

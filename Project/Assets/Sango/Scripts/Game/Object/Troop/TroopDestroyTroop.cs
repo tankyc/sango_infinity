@@ -77,8 +77,6 @@ namespace Sango.Core
 
                 if (priorityActionData == null)
                 {
-                    // 【严格对齐原版】原版总是取评分最高的动作（第一名永不移除），
-                    // Open311 模式下不使用"按档位动态择优池"，池大小由 AIConfig.o311BestN 控制。
                     priorityActionData = AIConfig.Instance.useOpen311ScoreFormula
                         ? wightList.RandomGetTop(AIConfig.Instance.o311BestN)
                         : wightList.RandomGetTop(policy.bestN);
@@ -89,7 +87,6 @@ namespace Sango.Core
         /// <summary>
         /// 找与这支部队相关的敌方根城（异族 Base / 贼 Den）。
         ///
-        /// 查的是城维护的 <see cref="City.raiderCampCells"/>（地图标记的"贼格"，即原版
         /// <c>hex.is_nejiro()</c> 的候选位），再判断格上是否真的立着敌方根城：
         ///   ① 先查部队**当前所在格**的领地城 —— 交战点就在那片领地里；
         ///   ② 再查部队归属城 —— 贼军跑到别的城去烧杀时，营地可能挂在老家那边；
@@ -141,8 +138,7 @@ namespace Sango.Core
             if (score <= 0)
                 return score;
 
-            // 【严格对齐原版】Open311 评分体系下不叠加任务特有加成（主目标倍率 / 原地 / 贴脸）。
-            // 原版只有 get_target_score 里的 +10000，已在 CalcOpen311TargetScore 内实现。
+            // 评分体系下不叠加任务特有加成（主目标倍率 / 原地 / 贴脸）。
             if (AIConfig.Instance.useOpen311ScoreFormula)
                 return score;
 

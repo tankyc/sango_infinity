@@ -4,20 +4,12 @@ using System.Collections.Generic;
 namespace Sango.Core
 {
     /// <summary>
-    /// 把原版剧本数据灌进 Sango 的内存 <see cref="Scenario"/>。
-    ///
     /// 【用法】
-    ///   var data = new Open311ScenarioData();
-    ///   Open311ScenarioParser.ParseScen(scenPath, data, out err);
-    ///   Open311ScenarioParser.ParseScenario(scenarioPath, data, out err);
-    ///   Open311ScenarioImporter.Apply(data, scenario, out err);
+    /// var data = newScenarioData
     ///   Scenario.StartScenario(scenario);      // 走现有开局流程
     ///
     /// 【前提】scenario 已由 Scenario.json 反序列化（地图 / 坐标 / 通用数据沿用骨架），
     /// 本类只覆盖"数值与归属"。
-    ///
-    /// 【Id 偏移】原版 0 起，Sango 1 起，统一 +1。
-    /// 【坐标偏移】Sango 地图 256×256、原版 200×200，原版坐标 -28 后居中落位。
     ///
     /// 【字段对应关系（已核对 Person 的 96 个字段）】
     ///   ketsuen_            → consanguinity
@@ -37,11 +29,8 @@ namespace Sango.Core
     public static class Open311ScenarioImporter
     {
         /// <summary>
-        /// 坐标偏移：Sango 坐标 = 原版坐标 + MapOffset。
-        ///
-        /// 原版地图 200×200，Sango 用 DefaultMap 256×256，居中放置 →
         /// 四周各留 (256-200)/2 = 28 的边距，所以是 **+28**。
-        /// （原版坐标取值范围 0~199，+28 后 28~227，完整落在 0~255 内。）
+        /// （+28 后 28~227，完整落在 0~255 内。）
         /// </summary>
         public const int MapOffset = 28;
 
@@ -67,7 +56,6 @@ namespace Sango.Core
         public static int MapX(int x) { return x + MapOffset; }
         public static int MapY(int y) { return y + MapOffset; }
 
-        /// <summary>把原版数据写入 scenario（势力 → 军团 → 城池 → 武将）</summary>
         public static bool Apply(Open311ScenarioData data, Scenario scenario, out string error)
         {
             error = null;
@@ -98,9 +86,7 @@ namespace Sango.Core
                 }
             }
 
-            // 原版 District（0 起）→ Sango Corps Id（1 起）；-1 = 该军团无效
             int[] districtToCorps = BuildDistrictToCorps(data);
-            // 原版 District → 所属势力（0 起；-1 = 无）
             int[] districtToForce = BuildDistrictToForce(data);
 
             ApplyInfo(data, scenario);
@@ -117,12 +103,8 @@ namespace Sango.Core
         // 宝物
         // =================================================================================
         /// <summary>
-        /// 原版 Item Id → Sango ItemTypes Id 的偏移。
-        ///
         /// Sango 的 ItemTypes.json 前 24 条是兵装（1~12 剑/枪/戟/弓/军马/冲车/木兽/井阑/投石/走舸/楼船/斗舰）
-        /// 与兵符（13~24），第 25 条起才是宝物，且顺序与原版 Item 完全一致：
         ///   25 赤兔马、26 的卢、27 爪黄飞电、28 绝影、29~31 大宛马、32 七星宝刀、33 倚天剑 …
-        /// 原版 0 赤兔馬 / 1 的盧 / 2 爪黃飛電 / 3 絕影 / 4~6 大宛馬 / 7 七星寶刀 —— 逐项吻合。
         /// </summary>
         const int ItemIdOffset = 25;
 
@@ -187,19 +169,16 @@ namespace Sango.Core
                 dst.Governor = SangoId(src.Kunshu);
                 dst.Counsellor = src.Gunshi >= 0 ? SangoId(src.Gunshi) : -1;
                 dst.Flag = src.Color;
-                dst.TitleId = src.Title >= 0 ? src.Title + 1 : 0;   // 原版 TitleId_None = 9
-                // 国号：Sango Nations.json 共 84 条，Id 1~84，名称与原版 Kokugou 表逐一对应
+                dst.TitleId = src.Title >= 0 ? src.Title + 1 : 0;
                 // （1 魏 / 2 吴 / 3 蜀 / 4 晋 / 5 成 / 6 黄巾 / 7 汉 …）
                 dst.NationId = src.Kokugou >= 0 ? src.Kokugou + 1 : 0;
 
-                // 科技树：**不导原版位图**（原版 tech_[2] 是 64 位 bitset，Id 空间与 Sango 的
                 // Techniques 不保证一一对应）；改用与自建势力完全一致的默认根节点，
                 // 否则 InitTechniques 为空 → Force.InitTechniquesTree 生成空科技树 → 无法研发。
                 if (dst.InitTechniques_list == null || dst.InitTechniques_list.Length == 0)
                     dst.InitTechniques_list = DefaultInitTechniques;
 
-                // 同盟：同样不导原版 ally_[2] 位图（forceSet 存在空洞 Id，会解析出 null
-                // 并触发 "不能添加null元素"）。开局无同盟是原版剧本一的正确状态。
+                // 避免触发 "不能添加null元素"。
             }
         }
 
@@ -209,7 +188,6 @@ namespace Sango.Core
         /// 【为什么不能只做上限截断】Sango 的表 Id **不连续** ——
         /// 本地骨架 `Scenario.json` 的 forceSet 是
         /// `1~21, 23~30, 32~35, 39~47`（缺 22/31/36/37/38）。
-        /// 原版位图一旦命中空洞 Id，`Database.FromArray` 会解析出 null，
         /// 触发 `SangoObjectList.Add(null)` 的 "不能添加null元素" 错误并中断 Prepare。
         ///
         /// 所以这里要求调用方给出 `exists` 判定，逐个过滤。
@@ -235,7 +213,7 @@ namespace Sango.Core
         }
 
         // =================================================================================
-        // 军团（原版 District）
+        // 军团
         // =================================================================================
         static int[] BuildDistrictToCorps(Open311ScenarioData data)
         {
@@ -312,7 +290,7 @@ namespace Sango.Core
                 Open311BuildingData b = data.Buildings[i];
                 dst.x = MapX(b.PosX);
                 dst.y = MapY(b.PosY);
-                // 注意：原版 dir_ 是 0~5 的六向索引，Sango 的 rot 是弧度，**不能直接赋值**。
+                // 注意
                 // 城的朝向沿用骨架 JSON 里的值；关所 / 港口稍后由 FixGatePortRotation 按地形精修。
                 dst.durability = b.Hp;
                 dst.isComplate = b.Completed != 0;
@@ -348,7 +326,7 @@ namespace Sango.Core
             if (energy > 0) dst.morale = energy;
             if (publicOrder > 0) dst.security = publicOrder;
             if (troopsLimit > 0) dst.troopsLimit = (int)troopsLimit;
-            if (rate > 0) dst.rate = rate;                       // 原版 City.rate_（规模/等级系数）
+            if (rate > 0) dst.rate = rate;
 
             if (districtId >= 0 && districtId < districtToCorps.Length)
             {
@@ -377,7 +355,6 @@ namespace Sango.Core
         /// 按地形自动修正关所 / 港口的朝向（<see cref="City.rot"/>，绕 Y 轴弧度）。
         ///
         /// 【为什么必须修正】
-        ///   原版 `Building.dir_` 是 0~5 的**六向索引**，而 Sango 的 `rot` 是**弧度**，
         ///   直接 `rot = dir` 会让模型几乎不旋转（0~5 弧度 ≈ 0°~286°，但方向完全对不上）。
         ///
         /// 【规则】
@@ -496,29 +473,29 @@ namespace Sango.Core
 
                 // ---- 基本属性（只映射 Sango 运行时类上真实存在的字段）----
                 dst.compatibility = src.Aishou;
-                dst.consanguinity = src.Ketsuen;          // 原版 ketsuen_（血缘组）
+                dst.consanguinity = src.Ketsuen;
                 dst.ambition = src.Ambition;
                 dst.wadai = src.Wadai;
                 dst.birthplace = src.Birthplace;
                 dst.merit = src.Kouseki;
                 dst.loyalty = src.Loyalty;
-                // 身分：原版 MibunEnum 与 Sango PersonStateType **编号不同**，必须逐项映射
-                // （原版 0=君主, 1=都督, 2=太守, 3=一般, 4=在野, 5=俘虏, 6/7=未登场/未发现, 8=死亡）
+                // 身分
+                // （1=都督，2=太守，3=一般，4=在野，5=俘虏，6/7=未登场/未发现，8=死亡）
                 dst.state = ToPersonState(src.Mibun);
-                dst.OfficialId = src.Rank >= 0 ? src.Rank + 1 : -1;   // 原版 rank_（官职）
+                dst.OfficialId = src.Rank >= 0 ? src.Rank + 1 : -1;
                 dst.yearBorn = src.Birth;
                 dst.yearDead = src.Death;
                 dst.appearance = src.Appearance;
                 dst.deathType = src.DeathType;
                 dst.sex = src.Gender;
 
-                // 汉室态度（原版 kanshitsu_）
+                // 汉室态度
                 dst.kanshitsu = src.Kanshitsu;
 
-                // 理想（原版 giri_ 义理 0~4 → Sango「霸道/王道/我道/割據/義俠」五档，取值域一致）
+                // 理想（取值域一致）
                 dst.ideal = src.Giri;
 
-                // 异民族（原版 local_affiliation_ 地方情缘 → Sango 的异族标记/归属）
+                // 异民族
                 dst.barbarianTribe = src.LocalAffiliation;
 
                 // 血缘世代 / 战略倾向 / 晋升意向（Person 已补齐这三个字段）
@@ -526,17 +503,17 @@ namespace Sango.Core
                 dst.strategic_tendency = src.StrategicTendency;
                 dst.promotion = src.Promotion;
 
-                // 语音 / 语气（原版 voice_ / tone_ 与 Sango 同名字段语义一致，直接对应）
+                // 语音 / 语气（直接对应）
                 dst.voice = src.Voice;
                 dst.tone = src.Tone;
 
                 // ---- 图像 ----
                 dst.headIconID = src.Portrait;
 
-                // ---- 性格（原版 0~3 → Sango 性格 Id 1~4）----
+                // 性格
                 if (src.Seikaku >= 0) dst.PersonalityId = src.Seikaku + 1;
 
-                // ---- 亲爱 / 厌恶（原版 personId，Sango 也是 personId +1）----
+                // 亲爱 / 厌恶（Sango 也是 personId +1）
                 dst.LikePersonListId = ToSangoIds(src.Like);
                 dst.HatePersonListId = ToSangoIds(src.Hate);
 
@@ -579,9 +556,6 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 原版 MibunEnum → Sango PersonStateType。
-        ///
-        /// | 原版 | 值 | Sango | 值 |
         /// |---|---|---|---|
         /// | Kunshu 君主 | 0 | Governor | 1 |
         /// | Totoku 都督 | 1 | Commander | 2 |
@@ -593,7 +567,7 @@ namespace Sango.Core
         /// | Mihakken 未发现 | 7 | Invisible | 8 |
         /// | Shibou 死亡 | 8 | Dead | 9 |
         ///
-        /// 【为什么必须映射】两边编号错位（原版 1=都督，Sango 1=君主），
+        /// 【为什么必须映射】两边编号错位（Sango 1=君主）
         /// 直接赋值会让大量普通武将误走 Governor 分支而空引用。
         /// </summary>
         static int ToPersonState(int mibun)
@@ -606,7 +580,6 @@ namespace Sango.Core
                 case 3: return 4;    // 一般
                 case 4: return 5;    // 在野
                 case 5: return 6;    // 俘虏
-                // 【原版 6 = 未登场，必须落 Invalid(7)，不能并到 Invisible】
                 // Person.OnTurnStart 的登场入口是 `state == PersonStateType.Invalid`
                 // （见 Person.cs 登场分支），靠 appearance 年份分批把人放出来。
                 // 早先这里和 case 7 共用 `return 8`，等于把"未登场"直接标成"未发现"：
@@ -620,9 +593,6 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 原版 personId 数组 → Sango Id 数组（+1），并**去重**。
-        ///
-        /// 【必须去重】原版 like_[5] / hate_[5] 是固定 5 槽，未填满时会出现重复值；
         /// `Person.OnScenarioPrepare` 会用 `FromArray` 逐个 Add，而
         /// `SangoObjectList.Add` 对重复项会报 "不能重复添加" 并中断 Prepare。
         /// </summary>

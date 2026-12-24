@@ -112,18 +112,17 @@ namespace Sango.Render
         /// <summary>
         /// 建设战果结算（功绩 30 / 政治经验 1 / 技巧点 5）。
         ///
-        /// 【原版对齐】s11_sys_anim_unit.cpp 的 build_anim / repair_anim：
         /// <list type="bullet">
-        /// <item>新建（<c>build_anim</c>，:1520-1521）：
+        /// <item>新建（<c>build_anim</c>）
         ///   <c>unit_add_exp_with_kouseki(self, building->is_trap_type() ? Exp_BuildTrap : Exp_Build, ...)</c></item>
-        /// <item>修补（<c>repair_anim</c>，:1552-1558）：
+        /// <item>修补（<c>repair_anim</c>）
         ///   <c>repaired_anim(...)</c> 返回 true（本次修完）用 Exp_Complete，否则用 Exp_Repair；
         ///   陷阱类型走对应的 *Trap 行。</item>
         /// </list>
         /// 两行数值相同（30 功绩 / 政治 1 / 技巧点 5），但分开登记才能在剧本设置里单独调。
         /// </summary>
         /// <param name="wasComplete">本次动作前该格建筑是否已完工</param>
-        /// <param name="isNewBuild">本次是否为"新建"（原版 build_anim）</param>
+        /// <param name="isNewBuild">本次是否为"新建"</param>
         void GainBuildExp(bool wasComplete, bool isNewBuild)
         {
             if (troop == null || !troop.IsAlive)
@@ -131,7 +130,6 @@ namespace Sango.Render
 
             BuildingBase after = targetCell.building;
             BuildingType type = buildingType != null ? buildingType : (after != null ? after.BuildingType : null);
-            // 等价原版 building->is_trap_type()：只有陷阱类设施才走 *Trap 那三行。
             bool isTrap = type != null && type.IsExplosive;
 
             CombatExpEvent expEvent;

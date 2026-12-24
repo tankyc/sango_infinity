@@ -59,7 +59,7 @@ using Sango.Core; namespace Sango.UI
                         //（先注册 false 后注册 true → 项变成可点，而原因还留着，二者不同源）。
                         // 叶子是"一个按钮"，最后一次注册的判定才代表它当前的真实状态。
                         // 另外补上 action / CustomData：节点可能先前是作为父级创建的
-                        //（那种情况下 `:43-47` 不会赋 action），不补的话点击只会打开空子菜单。
+                        //（那种情况下 不会赋 action），不补的话点击只会打开空子菜单。
                         checkItem.valid = valide;
                         checkItem.disabledReason = disabledReason;
                         if (action != null)

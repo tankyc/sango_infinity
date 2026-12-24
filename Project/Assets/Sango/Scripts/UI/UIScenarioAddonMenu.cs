@@ -10,7 +10,7 @@ using UnityEngine.UI;
 namespace Sango.UI
 {
     /// <summary>
-    /// 剧本前"新武将登场"设置界面(三国志11风格)。
+    /// 剧本前"新武将登场"设置界面。
     /// 流程: 登场武将 → 建立新势力 → 配属新武将 → 初始化。
     /// 数据仅来自 ShortScenario.CurSelected 与 GameData.Instance.ScenarioCommonData,
     /// 不涉及任何 Scenario.Cur 相关数据; UI 关联全部在代码中手动处理,不读取任何 prefab。

@@ -10,7 +10,7 @@ namespace Sango.Render
         internal const int FileSize = DistanceBytes + Size * Size;
         internal const int NoTarget = 16;
         const int SourceMapSize = 1024;
-        // MapRender.SeasonNames 的顺序为秋、春、夏、冬。原版 74E9E4 是春、夏、秋、冬。
+        // MapRender.SeasonNames 的顺序为秋、春、夏、冬
         internal static readonly int[] SeasonEntries = { 4794, 4796, 4797, 4798 };
 
         readonly byte[] bytes;
@@ -85,8 +85,6 @@ namespace Sango.Render
             CellSize = 20 * scale;
         }
 
-        // 403680 从原版 +X 画到 +Z，403E70 按 Y 轴逐次转 90 度。
-        // Unity 地图把原版 (X,Z) 放到 (Z,X)，所以顺时针四片对应源表 0、3、2、1。
         internal int Layer(int region, int sector) => bytes[40 + region * 4 + ((4 - sector) & 3)];
 
         // 561930 / 5A107D。这里按顶点截断，不能换成最近六边形或向下取整。

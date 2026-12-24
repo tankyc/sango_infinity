@@ -451,8 +451,7 @@ namespace Sango.UI
             {
                 if (manager != null) return;
                 ShortScenario.CurSelected = scenario;
-                // 原版剧本没有 Sango 的 JSON：先用骨架 Scenario.json 加载，
-                // 再把 .s11 的数值覆盖进去（CreateFromOpen311 内部完成）。
+                // 再把 .s11 的数值覆盖进去。
                 Scenario.CurSelected = scenario.IsOpen311
                     ? Scenario.CreateFromOpen311(scenario)
                     : null;

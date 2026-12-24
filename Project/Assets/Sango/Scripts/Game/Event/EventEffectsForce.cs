@@ -227,7 +227,6 @@ namespace Sango.Core.Event
     /// <summary>
     /// 变更势力爵位（称号）。
     ///
-    /// 对齐 Open311 的 <c>force_set_title_id</c>（title_event_change 内部）：
     /// 把势力爵位设为指定 Id（Title 参数：1=无 … 9=王 10=皇帝）。
     /// </summary>
     [EventEffectMeta("变更爵位", "把指定势力的爵位设为指定 Id（Title 参数：8=公 9=王 10=皇帝）", "ForceSlot", "Title")]
@@ -298,7 +297,6 @@ namespace Sango.Core.Event
     /// <summary>
     /// 势力称帝：爵位设为皇帝、宣告汉室衰微，可选同时设定国号。
     ///
-    /// 对齐 Open311 的 <c>title_event</c> 皇帝分支（s11_sys_event_title.cpp:465-501）：
     /// ① 爵位 = 皇帝；② <c>change_emperor_id(-1)</c>（汉室衰微）；③ 可选国号（<c>force_select_kokugou_id</c>）。
     /// </summary>
     [EventEffectMeta("称帝", "势力称帝：爵位设为皇帝并宣告汉室衰微（可选 Nation 参数设定国号）", "ForceSlot", "Nation")]
@@ -318,7 +316,7 @@ namespace Sango.Core.Event
 
             Scenario scenario = Scenario.Cur;
 
-            // ① 爵位设为皇帝（对齐原版 new_title_id = TitleId_Emperor）
+            // ① 爵位设为皇帝
             Title emperor = scenario != null && scenario.CommonData != null && scenario.CommonData.Titles != null
                 ? scenario.CommonData.Titles.Get(10) : null;
             if (emperor != null)
@@ -326,7 +324,7 @@ namespace Sango.Core.Event
             else
                 force.TitleId = 10;
 
-            // ② 汉室衰微（对齐原版 change_emperor_id(-1)）
+            // ② 汉室衰微
             if (scenario != null)
                 scenario.emperorPersonId = -1;
 

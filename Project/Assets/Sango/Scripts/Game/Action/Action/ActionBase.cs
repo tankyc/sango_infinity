@@ -81,7 +81,7 @@ namespace Sango.Core.Action
             // 强化城墙：拥有该研究的势力，城池、关卡和港口的耐久上限各增加 3000。
             Register("CityDurabilityLimit", CraeteHandle<CityDurabilityLimit>);
             // 培训工兵：拥有该研究的势力，城池/关/港每回合的耐久自然回复量按配置百分比提高
-            // （原版 s11_game_week.cpp:943-953，回复量 ×2.5）。
+            // （回复量 ×2.5）。
             Register("CityDurabilityRecover", CraeteHandle<CityDurabilityRecover>);
             // 据点即时修复：研究或效果刚生效时，立即为所属城池、关卡和港口补充配置数值的耐久。
             Register("CityAddDurability", CraeteHandle<CityAddDurability>);
@@ -120,7 +120,7 @@ namespace Sango.Core.Action
             // 攻城强化：计算部队战法对据点、设施和建筑的**耐久**伤害时，按配置百分比提高符合兵种的破坏力。
             Register("TroopAddDamageBuildingExtraFactor", CraeteHandle<TroopAddDamageBuildingExtraFactor>);
             // 攻城强化（守军）：计算部队对据点（城/关/港）**守军兵力**的伤害时，按配置百分比提高。
-            // 云梯 = 耐久与守军两段同时 ×1.4（原版 calc_attack_damage 的 target_building 分支）。
+            // 云梯 = 耐久与守军两段同时 ×1.4。
             Register("TroopAddDamageBuildingTroopExtraFactor", CraeteHandle<TroopAddDamageBuildingTroopExtraFactor>);
             // 对军强化：计算部队战法对敌军的伤害时，按配置百分比提高符合兵种的战法威力。
             Register("TroopAddDamageTroopExtraFactor", CraeteHandle<TroopAddDamageTroopExtraFactor>);
@@ -542,10 +542,9 @@ namespace Sango.Core.Action
             Register("TroopDestroyedEffect", CraeteHandle<TroopDestroyedEffect>);
             // 造成位移触发：概率附加状态（混乱）、掠夺目标气力。
             Register("TroopOffsetEffect", CraeteHandle<TroopOffsetEffect>);
-            // 回合开始落雷：按原版落雷固定伤害口径，对范围内敌军逐格降下伤害。
-            // 原版落雷是主动计略，本项目按需求挂到回合开始钩子，属自行设计。
+            // 回合开始落雷
             Register("TroopTurnThunderbolt", CraeteHandle<TroopTurnThunderbolt>);
-            // 魅惑：让目标敌军立刻攻击它自己身边的友军（原版无对应，按需求自行设计）。
+            // 魅惑：让目标敌军立刻攻击它自己身边的友军（按需求自行设计）。
             Register("TroopCharmEffect", CraeteHandle<TroopCharmEffect>);
 
         }

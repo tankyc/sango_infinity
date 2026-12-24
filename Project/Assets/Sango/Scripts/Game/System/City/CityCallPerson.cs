@@ -49,7 +49,6 @@ namespace Sango.Core.Player
                 if (TargetCity.BelongCorps.ActionPoint < JobType.GetJobCostAP((int)CityJobType.CallPerson))
                     return false;
                 // 别处必须有可召唤的武将。
-                // 对齐原版 can_call_command（s11_sys_person_order_personnel.cpp:189-205）：
                 // 它把各据点的空闲武将合计起来，为 0 时直接不可用。
                 // 原实现只查"有两座城"，当别处全是空城时按钮仍亮，点进去是空列表。
                 return HasCallablePersonElsewhere();
@@ -88,9 +87,7 @@ namespace Sango.Core.Player
                     return;
                 if (city == TargetCity || city.BelongForce != force)
                     return;
-                // 目标城被敌军兵临则不能作为召唤来源 ——
-                // 对齐 can_call_command 的目标筛选（s11_sys_person_order_personnel.cpp:220：
-                // `system_->building_has_enemy(building)` 命中即跳过该据点）。
+                // 目标城被敌军兵临则不能作为召唤来源（命中即跳过该据点）。
                 if (city.HasEnemyNearby())
                     return;
                 if (city.FreePersonCount > 0)

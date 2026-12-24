@@ -12,7 +12,7 @@ namespace Sango.UI
     [DisallowMultipleComponent]
     internal sealed class UIControlSound : MonoBehaviour, IPointerUpHandler, IPointerClickHandler, ISubmitHandler
     {
-        // MediaData 的编号，允许模组覆盖。对应原版确认 0、取消 1、切换 14。
+        // MediaData 的编号，允许模组覆盖
         const int Confirm = 3, Cancel = 4, Switch = 1;
 
         Selectable control;

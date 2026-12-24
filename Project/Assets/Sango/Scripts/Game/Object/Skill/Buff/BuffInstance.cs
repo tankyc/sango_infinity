@@ -282,7 +282,7 @@ namespace Sango.Core
             return Buff != null && Buff.IsControlBuff();
         }
 
-        /// <summary>是否为伪报（原版 UnitState_Gihou），见 <see cref="Buff.IsEscapeBuff"/></summary>
+        /// <summary>是否为伪报，见 <see cref="Buff.IsEscapeBuff"/></summary>
         public bool IsEscapeBuff()
         {
             return Buff != null && Buff.IsEscapeBuff();

@@ -25,7 +25,7 @@ namespace Sango.Core
         public int fireRate;
 
         /// <summary>
-        /// AI 位置评分档（对应原版 get_pos_terrain_score 的地形分支，s11_sys_unit_action.cpp:1567-1588）。
+        /// AI 位置评分档。
         ///
         ///   0 = 普通（不加分）
         ///   1 = 砂地      → +40
@@ -43,20 +43,18 @@ namespace Sango.Core
         [JsonIgnore] public bool IsPoisonSpring => posKind == 3;
 
         /// <summary>
-        /// 火计火势系数（对应原版 FireTerrainCoef，s11_sys_anim_unit_strategy.cpp:8-10）。
+        /// 火计火势系数。
         ///
-        /// 原版表（TerrainId 0~19）：
         ///   草原/土/砂 40、湿地/毒泉 10、森林 **50**、小河/河/海 0、
         ///   荒地 35、大路 30、栈道 15、桥 20、渡口 10、水边/崖/城/港/关 0、小径 10
         ///
-        /// 100 = 该格已着火（原版 `if (a == 100) return {a, false}` 直接必中），
+        /// 100 = 该格已着火（false}` 直接必中）
         /// 本项目由 `cell.fire != null` 判断，不需要在此配置。
         /// </summary>
         public int fireCoef;
 
-        // ==================== 移动伤害（原版 get_movement_damage，s11_sys_damage.cpp:5-44） ====================
+        // ==================== 移动伤害 ====================
         //
-        // 原版：部队每进入一个格子，按地形结算一次兵力损失。
         //   毒泉  200 + rand(200)，有「解毒」特技免疫
         //   栈道  100 + rand(200)，有「踏破」特技 / 「南蛮」科技免疫
         //   着火   50 + rand(50)， 有「藤甲」特技则**翻倍**

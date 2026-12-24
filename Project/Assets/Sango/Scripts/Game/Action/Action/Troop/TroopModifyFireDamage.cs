@@ -17,7 +17,6 @@ namespace Sango.Core.Action
     ///     与同一条特技里 <c>TroopChangeDamage</c> 的 <c>value = -50</c>（百分比）同口径。
     ///     早前误按万分比实现，会把 200 算成 ×0.02，等于让藤甲几乎免疫火焰。
     ///
-    /// 原版出处：s11_sys_damage.cpp:15-16 —— 藤甲（SkillId_Toukou）的着火移动伤害
     /// <c>damage->troops_damage *= 2</c>，即"火以外的损伤减半、火伤翻倍"。
     /// </summary>
     public class TroopModifyFireDamage : TroopActionBase

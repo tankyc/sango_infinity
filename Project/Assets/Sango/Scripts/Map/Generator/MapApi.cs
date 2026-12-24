@@ -16,7 +16,7 @@ namespace Sango.MapGen
     ///   4. Describe() 返回完整 API 清单，AI 可先调用它自我发现能力。
     ///
     /// 调用示例(通过 Unity MCP execute_code)：
-    ///   return Sango.MapGen.MapApi.Run("{\"op\":\"generateWorld\",\"args\":{\"landRatio\":0.6,\"river\":{\"flowThreshold\":12}}}");
+    ///   return Sango.MapGen.MapApi.Run("{\"op\":\"generateWorld\"，\"args\":{\"landRatio\".6，\"river\":{\"flowThreshold\"}}}")
     /// </summary>
     public static class MapApi
     {

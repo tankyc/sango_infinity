@@ -2,19 +2,18 @@
  * 文件名：CityFacilityRequirement.cs
  * 描述：城池"最低内政设施配置"表与达标判定。
  *
- * 对齐出处：Open311（D:\open311\s11）
- *   · 最低配置表构造 —— s11_sys_scen_ai.cpp:21-44  ai_table_update
- *   · 单项取数       —— s11_sys_scen_ai.cpp:212-240 ai_table_get_gov_facility_count
- *   · Lv2/Lv3 合并   —— s11_sys_scen_ai.cpp:270-287 ai_table_sum_gov_facility_count
- *   · 势力级工坊     —— s11_sys_scen_ai.cpp:670-693 ai_table_get_min_gov_facility_count
- *   · 达标判定       —— s11_sys_scen_ai.cpp:717-767 ai_table_meets_min_gov_facility_count
+ * · 最低配置表构造
+ * · 单项取数
+ * · Lv2/Lv3 合并
+ * · 势力级工坊
+ * · 达标判定
  *
  * 语义：这座城是否已经"建设到位"。没到位的城会被 AI 判为尚未发展起来，
  * 从而禁止对外用兵、对外运粮、对外调人（见各命令体的调用注释）。
  *
  * 数据来源：Build/Content/Data/Common/BuildingTypes.json 中 majorType = 4 的条目，
  * 同 kind 的 Lv1/Lv2/Lv3 共享一个 kind 值（例如市场 = 32，Lv2 = 51、Lv3 = 52 都写 kind 32）。
- */
+*/
 
 using System.Collections.Generic;
 
@@ -22,47 +21,47 @@ namespace Sango.Core
 {
     /// <summary>
     /// 内政设施种类。数值与 <c>BuildingTypes.json</c> 的 <c>kind</c> 一致，
-    /// 也与 Open311 的 <c>FacilityId</c> 语义一一对应（Lv2/Lv3 不单列，靠 level 区分）。
+    /// 也与 <c>FacilityId</c> 语义一一对应（Lv2/Lv3 不单列，靠 level 区分）。
     /// </summary>
     public enum InteriorFacilityKind : int
     {
-        /// <summary>市场（Lv1/2/3）—— 原版 FacilityId_Market</summary>
+        /// <summary>市场（Lv1/2/3）</summary>
         Market = 32,
-        /// <summary>农场（Lv1/2/3）—— 原版 FacilityId_Farm</summary>
+        /// <summary>农场（Lv1/2/3）</summary>
         Farm = 33,
-        /// <summary>兵舍（Lv1/2/3）—— 原版 FacilityId_Barracks</summary>
+        /// <summary>兵舍（Lv1/2/3）</summary>
         Barracks = 34,
-        /// <summary>锻冶厂（Lv1/2/3）—— 原版 FacilityId_Smith</summary>
+        /// <summary>锻冶厂（Lv1/2/3）</summary>
         Smith = 35,
-        /// <summary>厩舍（Lv1/2/3）—— 原版 FacilityId_Stable</summary>
+        /// <summary>厩舍（Lv1/2/3）</summary>
         Stable = 36,
-        /// <summary>工房（Lv1/2/3）—— 原版 FacilityId_Workshop</summary>
+        /// <summary>工房（Lv1/2/3）</summary>
         Workshop = 37,
-        /// <summary>造船厂（Lv1/2/3）—— 原版 FacilityId_Shipyard</summary>
+        /// <summary>造船厂（Lv1/2/3）</summary>
         Shipyard = 38,
-        /// <summary>造币厂 —— 原版 FacilityId_Mint</summary>
+        /// <summary>造币厂</summary>
         Mint = 39,
-        /// <summary>谷仓 —— 原版 FacilityId_Garner</summary>
+        /// <summary>谷仓</summary>
         Garner = 40,
-        /// <summary>符节台 —— 原版 FacilityId_TallyOffice</summary>
+        /// <summary>符节台</summary>
         TallyOffice = 41,
-        /// <summary>军事府 —— 原版 FacilityId_MilitaryOffice</summary>
+        /// <summary>军事府</summary>
         MilitaryOffice = 42,
-        /// <summary>人材府 —— 原版 FacilityId_PersonnelOffice</summary>
+        /// <summary>人材府</summary>
         PersonnelOffice = 43,
-        /// <summary>外交府 —— 原版 FacilityId_DiplomaticOffice</summary>
+        /// <summary>外交府</summary>
         DiplomaticOffice = 44,
-        /// <summary>计略府 —— 原版 FacilityId_StrategemOffice</summary>
+        /// <summary>计略府</summary>
         StrategemOffice = 45,
-        /// <summary>炼兵所 —— 原版 FacilityId_TrainingSchool</summary>
+        /// <summary>炼兵所</summary>
         TrainingSchool = 46,
-        /// <summary>大市场 —— 原版 FacilityId_CentralMarket</summary>
+        /// <summary>大市场</summary>
         CentralMarket = 47,
-        /// <summary>鱼市 —— 原版 FacilityId_FishMarket</summary>
+        /// <summary>鱼市</summary>
         FishMarket = 48,
-        /// <summary>黑市 —— 原版 FacilityId_BlackMarket</summary>
+        /// <summary>黑市</summary>
         BlackMarket = 49,
-        /// <summary>军屯农 —— 原版 FacilityId_MilitaryFarm</summary>
+        /// <summary>军屯农</summary>
         MilitaryFarm = 50,
     }
 
@@ -77,8 +76,7 @@ namespace Sango.Core
         /// <summary>
         /// 取本城的"最低内政设施配置"。
         ///
-        /// 对齐出处：s11_sys_scen_ai.cpp:21-44（固定 4 项 + 特产 1 项）
-        /// 与 :670-693（势力级至少 1 座工房）。
+        /// 与 （势力级至少 1 座工房）。
         /// </summary>
         /// <param name="city">城池</param>
         /// <param name="min">输出数组（长度 <see cref="KindArraySize"/>，调用方负责清零）</param>
@@ -87,14 +85,14 @@ namespace Sango.Core
             if (city == null || min == null)
                 return;
 
-            // 固定 4 项 —— :28-31
+            // 固定 4 项
             min[(int)InteriorFacilityKind.Market] = 3;
             min[(int)InteriorFacilityKind.Farm] = 3;
             min[(int)InteriorFacilityKind.Barracks] = 1;
             min[(int)InteriorFacilityKind.Smith] = 1;
 
-            // 按城特产追加 1 项 —— :32-43
-            // 0 枪 / 1 戟 / 2 弩 / 6 大都市 不追加（原版同样不追加）
+            // 按城特产追加 1 项
+            // 0 枪 / 1 戟 / 2 弩 / 6 大都市 不追加
             switch (city.specialty)
             {
                 case 3:     // 马
@@ -108,7 +106,7 @@ namespace Sango.Core
                     break;
             }
 
-            // 势力级：全势力一座工房都没有 → 本城必须补一座 —— :670-693
+            // 势力级：全势力一座工房都没有 → 本城必须补一座
             if (city.BelongForce != null && !ForceHasFacility(city.BelongForce, (int)InteriorFacilityKind.Workshop))
                 min[(int)InteriorFacilityKind.Workshop] = 1;
         }
@@ -137,8 +135,7 @@ namespace Sango.Core
         /// <summary>
         /// 统计本城各类内政设施数量（Lv1/Lv2/Lv3 自动合并到同一个 kind）。
         ///
-        /// 对齐出处：s11_sys_scen_ai.cpp:227-240（逐格取 kind 累加）
-        /// 与 :270-287（把 Lv2/Lv3 的数量并回 Lv1 项）。
+        /// 与 （把 Lv2/Lv3 的数量并回 Lv1 项）。
         /// 本项目同一 kind 的 Lv2/Lv3 共用 kind 值，因此天然合并，无需额外归并。
         /// </summary>
         /// <param name="city">城池</param>
@@ -184,7 +181,6 @@ namespace Sango.Core
         /// <summary>
         /// 本城内政设施是否达到最低配置。
         ///
-        /// 对齐出处：s11_sys_scen_ai.cpp:717-767 ai_table_meets_min_gov_facility_count。
         /// <para>
         /// 玩家势力走宽松两段式：非 1 号军团只查市场 / 农场，以及与本军团委任相关的
         /// 兵舍（设了"兵充实"）与锻冶（设了枪 / 戟 / 弩生产）；
@@ -226,7 +222,7 @@ namespace Sango.Core
 
             if (!city.BelongForce.IsPlayer)
             {
-                // AI：逐项硬比对 —— :731-739
+                // AI：逐项硬比对
                 for (int i = 0; i < count.Length; i++)
                 {
                     if (count[i] < min[i])
@@ -235,7 +231,7 @@ namespace Sango.Core
                 return true;
             }
 
-            // 玩家：支军团按委任项宽松判定 —— :740-756
+            // 玩家：支军团按委任项宽松判定
             Corps corps = city.BelongCorps;
             if (corps != null && corps.number != 1)
             {
@@ -246,7 +242,7 @@ namespace Sango.Core
                 // 兵充实（军团委任 Store_Troops = 0 重视）→ 查兵舍
                 // 【方向修正】原先写成 `== 1`，与本项目 UI 的语义相反：
                 // UICorpsAppoint.appointShowType[8] = 1 → GetAppointTypeShow(1) 输出"轻视"，
-                // 即 0 = 重视、1 = 轻视。原版 dev_ai.cpp 的 ai_table_not_player_district_settings
+                // 即 0 = 重视、1 = 轻视
                 // 是"未勾选该项"，对应本项目的 `== 1`；而"未勾选 → 也要查兵舍"显然不合语义，
                 // 这里要表达的是"玩家重视兵舍 → 该设施必须达标"，故改为 `== 0`。
                 if (corps.GetAppointValue(Corps.AppointContentType.Store_Troops) == 0
@@ -262,7 +258,7 @@ namespace Sango.Core
                     return false;
             }
 
-            // 总数兜底 —— :757-765
+            // 总数兜底
             int countSum = 0;
             int minCountSum = 0;
             for (int i = 0; i < count.Length; i++)
@@ -275,7 +271,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 势力内是否存在指定种类的内政设施。
-        /// 对齐出处：s11_sys_scen_ai.cpp:674-687（遍历势力所有城找工房）。
         /// </summary>
         /// <param name="force">势力</param>
         /// <param name="kind">设施种类</param>

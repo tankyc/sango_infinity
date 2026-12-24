@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace Sango.Core
 {
     /// <summary>
-    /// 寿命模式（对应 Open311 的 LifeModeEnum）。
+    /// 寿命模式。
     /// </summary>
     public enum LifeMode : int
     {
@@ -21,7 +21,7 @@ namespace Sango.Core
     }
 
     /// <summary>
-    /// 死亡类型（对应 Open311 的 DeathTypeEnum）。
+    /// 死亡类型。
     /// </summary>
     public enum PersonDeathType : int
     {
@@ -33,9 +33,8 @@ namespace Sango.Core
     }
 
     /// <summary>
-    /// 武将生命周期结算（对应 Open311 的 Game::shoubyou_death + Game::update_shoubyou）。
+    /// 武将生命周期结算。
     ///
-    /// 【两段式寿终】原版不是"够岁数就死"，而是：
     ///   第 N 月：按月隔人抽样，命中者打上 EstimatedDeath 标记；
     ///   第 N+1 月：处决所有带标记的人。
     /// 这样死亡会分批发生，也给玩家留一回合缓冲（换太守、调整军队）。
@@ -43,7 +42,6 @@ namespace Sango.Core
     /// 【为什么隔月抽样】`id % 2 == month % 2` 让一半人在单月结算、一半人在双月，
     /// 把每月开销与死亡冲击都摊薄，同时保证每个人每两个月都会被检查一次。
     ///
-    /// 【概率公式】原版：
     ///   chance = (life_mode_bonus + (year - estimated_death))
     ///            * shoubyou_coef[伤病等级] * mul
     ///   · mul = 4（自然死亡）/ 1（非自然死亡，且寿命再减 maxStat/20+5）
@@ -52,12 +50,12 @@ namespace Sango.Core
     public static class PersonLifeCycle
     {
         /// <summary>
-        /// 长寿模式相对史实模式的延寿年数（对应 Open311 的 longevity_life_，默认 20）。
+        /// 长寿模式相对史实模式的延寿年数（默认 20）。
         /// </summary>
         public const int LongevityLife = 20;
 
         /// <summary>
-        /// 各伤病等级对应的寿终概率系数（对应 Open311 的 shoubyou_coef = {1,2,3,4,10}）。
+        /// 各伤病等级对应的寿终概率系数（2，3，4，10}）。
         /// 本项目伤病只有 4 档（健康/轻伤/中伤/重伤），取前 4 个值。
         /// </summary>
         private static readonly int[] InjuryCoef = { 1, 2, 3, 4 };
@@ -111,10 +109,9 @@ namespace Sango.Core
         /// <summary>
         /// 月度关押计时推进：所有俘虏的 prisonTimer +1（上限 100）。
         ///
-        /// 对齐出处：Open311 `s11_game_month.cpp:140-149` 的 update_person_monthly_timer
         /// （每月对所有俘虏 <c>person_add_prison_timer(+1)</c>，上限 <c>max_person_prison_timer_ = 100</c>）。
-        /// 排在 <see cref="MonthlySettlement"/> 之前 —— 原版 update_person_monthly_timer 也在 shoubyou_death 之前。
-        /// 消费者是势力 AI 的流放俘虏（原版 force_banish 按关押月数决定放不放人）。
+        /// 排在 <see cref="MonthlySettlement"/> 之前
+        /// 消费者是势力 AI 的流放俘虏。
         /// </summary>
         /// <param name="scenario">当前剧本</param>
         public static void MonthlyPrisonTimerUpdate(Scenario scenario)
@@ -134,7 +131,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 月度寿命结算：先处决上轮标记者，再抽样标记本轮。
-        /// 对应 Open311 的 Game::shoubyou_death。
         /// </summary>
         /// <param name="scenario">当前剧本</param>
         public static void MonthlySettlement(Scenario scenario)
@@ -246,13 +242,12 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 月度伤病更新（对应 Open311 的 Game::update_shoubyou）。
+        /// 月度伤病更新。
         ///
         /// 两段式，顺序不能换：
-        ///   ① 有伤病 → 恢复一级（原版 rand_bool(100) 恒真）→ **本月不再患病**
+        /// ① 有伤病 → 恢复一级→ **本月不再患病**
         ///   ② 没伤病且已超过寿命 → 按概率患病
         ///
-        /// 之所以"有病就不判患病"，是因为原版在恢复分支末尾直接 `continue`：
         /// 一个人不可能同一个月既在康复又被新病击倒。
         /// </summary>
         /// <param name="scenario">当前剧本</param>
@@ -272,11 +267,9 @@ namespace Sango.Core
                 if (person == null || !person.IsAlive || person.IsDead)
                     continue;
 
-                // 原版 is_event 排除；临时武将与事件同类，同样跳过
                 if (!person.HasLifeCycle)
                     continue;
 
-                // 原版 test_mibun({Kunshu, Totoku, Taishu, Ippan, Zaiya, Horyo})：
                 // 只有在籍 / 在野 / 俘虏会自然患病，未登场、未发现、死亡不参与
                 PersonStateType st = (PersonStateType)person.state;
                 if (st != PersonStateType.Governor
@@ -301,7 +294,7 @@ namespace Sango.Core
                 if (mode == LifeMode.Fictional || mode == LifeMode.Virtual)
                     continue;
 
-                // 寿命基准：非史实模式统一按长寿年（原版直接把 estimated_death 赋成长寿年）
+                // 寿命基准：非史实模式统一按长寿年
                 int estimatedDeath = mode == LifeMode.Longevity
                     ? LongevityLife
                     : person.GetEstimatedDeathYear();
@@ -336,7 +329,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 年度关系清理（对应 Open311 Game::init_person 里的关系维护段）。
+        /// 年度关系清理。
         ///
         /// 只处理**历史武将**：把他们的配偶 / 义兄弟 / 亲爱 / 厌恶列表里
         /// 指向"已死亡武将"的项摘掉。
@@ -382,14 +375,12 @@ namespace Sango.Core
         /// <summary>
         /// 开局配属：把"没有剧本指定归属"的自建 / 古代武将随机安置到一座城（在野状态）。
         ///
-        /// 对应 Open311 Game::init_person 里的 person_dispatch 段：
         /// 遍历 is_ancient() / is_custom() 的武将尝试配属，配不上的 `set_mibun(-1)` 退场。
         /// 本项目没有"配属失败"的概念（城池总是存在的），所以规则简化为：
         /// 归属为空且状态为 Invalid（未登场）时，除仍在等待登场年的自建武将外，随机落到一座现存都市当在野武将。
         ///
         /// 【不处理 Error（state = 0）】那是"身份未初始化"的非法武将
         /// （见 <see cref="Person.HasValidState"/> / <see cref="Person.IsInvalidPerson"/>），
-        /// 原版对应 mibun_ = -1，连 is_active() 都是 false。
         /// 早期版本把 Error 也当成"待登场"随机落地，等于给占位武将凭空造出在野身份。
         ///
         /// 只处理自建 / 古代：历史武将的归属由剧本决定，缺了属于剧本数据错误，
@@ -474,7 +465,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 五维里的最高值（原版用 max_stat 折算非自然死亡的寿命扣减）。
+        /// 五维里的最高值。
         /// </summary>
         /// <param name="person">武将</param>
         /// <returns>最高能力值</returns>

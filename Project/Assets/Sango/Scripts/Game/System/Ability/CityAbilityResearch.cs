@@ -5,9 +5,6 @@ namespace Sango.Core.Player
     /// <summary>
     /// 玩家侧"能力研究"指令：选一条可研究的能力 → 扣金与行动力 → 开始若干旬研究。
     ///
-    /// 对齐出处：Open311 `force_research_ability`（s11_game_ai_force_cmd.cpp:754-817）的**玩家分支** ——
-    /// 原版玩家通过独立的"能力研究"指令选一条 Ability 开始研究，AI 走同一套接口自动挑。
-    ///
     /// 【窗口】<c>window_city_ability_research</c>（<see cref="UICityAbilityResearch"/>）：
     /// 以能力路径图展示全部条目，区分"已研究 / 可研究 / 前置未满足"三态。
     /// 早期版本调通用列表选择器（<see cref="AbilitySelectSystem"/>），
@@ -49,8 +46,7 @@ namespace Sango.Core.Player
                 if (force.researchingAbilityId >= 0)
                     return false;
 
-                // 金与行动力前置 —— 对齐原版 can_research_ability_command
-                // （s11_sys_person_order_city.cpp:1348 / :1358）：
+                // 金与行动力前置
                 //   district->get_action_point() >= cost 且 building->get_gold() >= gold_cost。
                 // 原实现只查"有没有可研究项"，钱不够时按钮仍亮，点下去才提示失败。
                 City payCity = ResolvePayCity(force, TargetCity);
@@ -147,7 +143,7 @@ namespace Sango.Core.Player
         }
 
         /// <summary>
-        /// 出资城：优先君主所在城（与原版 <c>get_kunshu_service_id</c> 一致），
+        /// 出资城：优先君主所在城
         /// 君主不在任何城时退回当前操作的城池（须仍属于本势力）。
         /// </summary>
         /// <param name="force">势力</param>

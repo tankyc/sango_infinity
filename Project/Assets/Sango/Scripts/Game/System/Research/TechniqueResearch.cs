@@ -152,7 +152,6 @@ namespace Sango.Core
             int[] values = technique.GetCost(personList, city);
 
             // 【人才府】研究工期 -2
-            // 对齐原版 calc_research_tech_time_cost（s11_sys_person_order_city.cpp:1903-1927）：
             //   有人才府的城用 `1 + time_cost - stat`，没有则 `3 + time_cost - stat` —— 相差 2 回合。
             // 放在 isTest 之前，保证"界面预估工期"与"实际执行工期"一致。
             if (values != null && values.Length > 2
@@ -182,7 +181,6 @@ namespace Sango.Core
             city.BelongForce.GainTechniquePoint(-tpNeed);
 
             // 功绩 = 该技巧的科技点成本 / 2 —— 对齐 on_research_tech_result
-            // （s11_sys_person_order_city.cpp:1802-1810：`kouseki = tech->get_tech_point_cost() / 2`）。
             // 原实现取 Data 表里写死的 1000，与技巧贵贱无关；改为按实际消耗折算。
             int meritGain = technique.techPointCost / 2;
 
@@ -225,7 +223,6 @@ namespace Sango.Core
             get
             {
                 // 兵临城下禁止研究技巧 —— 对齐 can_research_tech_command
-                // （s11_sys_person_order_city.cpp:1580-1590 的 building_has_enemy 判定）
                 if (TargetCity.HasEnemyNearby())
                     return false;
 

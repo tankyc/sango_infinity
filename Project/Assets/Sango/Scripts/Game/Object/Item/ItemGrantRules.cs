@@ -62,21 +62,19 @@ namespace Sango.Core
         /// <summary>
         /// "特殊宝物"在本工程 ItemTypes.json 里的 Id：
         /// 66 = 玉玺（宝物 / 玉器），67 = 铜雀（宝物 / 珍玩）。
-        /// 对应 Open311 的 ItemType_ImperialSeal / ItemType_BronzePheasant
-        /// （判定见 s11_sys_scen_person.cpp:1716-1731 person_lose_special_items）。
         /// </summary>
         public static readonly int[] SpecialItemIds = { 66, 67 };
 
         /// <summary>
-        /// 剥夺并移交"特殊宝物"（玉玺 / 铜雀），对齐 Open311 的
-        /// `person_lose_special_items(self, by)`（s11_sys_scen_person.cpp:1716-1731）。
+        /// 剥夺并移交"特殊宝物"（玉玺 / 铜雀）
+        /// `person_lose_special_items(self, by)`。
         ///
-        /// 【原版语义】遍历该武将随身道具，凡类型是玉玺 / 铜雀的一律转给 <paramref name="to"/>；
-        /// <paramref name="to"/> 为空时道具直接消失（原版 `item_disappear`）。
+        /// 遍历该武将随身道具，凡类型是玉玺 / 铜雀的一律转给 <paramref name="to"/>；
+        /// <paramref name="to"/> 为空时道具直接消失。
         ///
         /// 【调用点】
         ///   · 势力投降合并：`force_ruin(self, true, by)` 末尾
-        ///     `person_lose_special_items(kunshu, dest_kunshu)`（s11_sys_scen_force.cpp:997-1000）——
+        /// `person_lose_special_items(kunshu, dest_kunshu)`
         ///     投降君主把玉玺 / 铜雀交给受降方君主；
         ///   · 势力彻底灭亡：同函数 `dest_kunshu` 为空 → 道具销毁。
         /// </summary>
@@ -92,7 +90,7 @@ namespace Sango.Core
             if (scenario == null || scenario.CommonData == null)
                 return 0;
 
-            // 接收方就是自己时没有搬运的意义（原版也不会出现）
+            // 接收方就是自己时没有搬运的意义
             if (to == from)
                 to = null;
 

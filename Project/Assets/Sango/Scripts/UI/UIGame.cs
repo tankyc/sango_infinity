@@ -764,8 +764,9 @@ namespace Sango.UI
         }
 
         /*
+
          * 
-         * 三国志11除了春夏秋冬的非战斗BGM外，
+         * 除了春夏秋冬的非战斗BGM外
             战斗BGM一共有五个：战、劣势、优势（优位）、威风、破竹。
             系统会有一套规则选择播放哪个。
             规则如下：
@@ -791,8 +792,7 @@ namespace Sango.UI
             3、小于5W，大于1W，大于敌人的两倍：优势
             4、其他情况，我方部队附近有敌人，战。
             三、城市数大于10这个限制去除，1城也可能出现破竹威风。
-         * 
-         */
+*/
 
         public int CheckBGM(int dstBgm, Force force, Scenario scenario)
         {

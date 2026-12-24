@@ -2,7 +2,6 @@ namespace Sango.Core
 {
     /// <summary>
     /// 武将归属变更原因。
-    /// 对应 Open311 的 person_district_change_reason_t，仅用于日志定位与差异化处理，
     /// 不参与存档。
     /// </summary>
     public enum PersonChangeReason
@@ -36,7 +35,7 @@ namespace Sango.Core
     /// <summary>
     /// 武将状态与归属治理系统。
     ///
-    /// 【设计来源】照搬 Open311 的 System::person_* 处理链：
+    /// 【设计来源】照搬 System::person_* 处理链
     ///   person_set_mibun       -> SetState
 
     ///   person_set_district_id -> SetCorps
@@ -44,7 +43,7 @@ namespace Sango.Core
     ///   person_change_district -> MoveToCity
     ///   person_set_zaiya       -> LeaveToWild
     ///
-    /// 【字段对应】Open311 的三字段位置模型 vs 本项目的字段：
+    /// 【字段对应】三字段位置模型 vs 本项目的字段
     ///   mibun      &lt;-&gt; state        身份（同时承载官职与生存状态，见 PersonStateType）
     ///   service_   &lt;-&gt; BelongCity   所属据点（组织归属，俸禄/兵役/任免都按它算）
     ///   location_  &lt;-&gt; CurrentCity  当前所在地点（可与 BelongCity 不同，在部队时为 null）
@@ -69,13 +68,13 @@ namespace Sango.Core
     public static class PersonStateSystem
     {
         /// <summary>
-        /// 离开势力后被旧主"禁止仕官"的月数（对应 Open311 person_change_district 里的 6）。
+        /// 离开势力后被旧主"禁止仕官"的月数。
         /// 本项目一个月 = 一个回合。
         /// </summary>
         public const int BanMonthsAfterLeavingForce = 6;
 
         /// <summary>
-        /// 设置武将身份（对应 Open311 的 person_set_mibun）。
+        /// 设置武将身份。
         ///
         /// 只负责"改身份 + 名册归位"，不负责改所属城/军团；
         /// 需要同时迁城时请用 MoveToCity / Enter。
@@ -95,7 +94,6 @@ namespace Sango.Core
 
             // 【君主保护】在职君主不能被静默降级为一般 / 太守 / 都督。
             //
-            // 【原版依据】Open311 里君主的 mibun_ 只有两种合法变更：
             //   · 继任：force_succeed 先改 force.governor_，再改旧君主的 mibun_
             //     （此时 mGovernor 已不是他，本判定自然放行）；
             //   · 灭亡 / 下野：势力 is_alive 已为 false，本判定同样放行。
@@ -111,7 +109,6 @@ namespace Sango.Core
                 && state != PersonStateType.Dead
                 && state != PersonStateType.Unemployed
                 // ForceChanged = 继任 / 劝降投降这类**显式**的君主身份变更，
-                // 原版也是先改 force.governor_id_ / 先 set_mibun 再换势力，必须放行。
                 && reason != PersonChangeReason.ForceChanged
                 && person.BelongForce != null
                 && person.BelongForce.IsAlive
@@ -157,7 +154,7 @@ namespace Sango.Core
 
             person.state = newState;
 
-            // 【与原版对齐】Open311 的 is_alive 是读身份现算的；
+            // is_alive 是读身份现算的
             // 本项目的 IsAlive 是独立存储标记，死亡时必须同步，
             // 否则会出现"state 已死亡、IsAlive 仍为 true"，用 IsAlive 过滤的地方会把死人当活人。
             if (state == PersonStateType.Dead)
@@ -171,7 +168,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 入城归位（对应 Open311 的 person_enter）。
+        /// 入城归位。
         ///
         /// 负责人：迁户口 -> 改所在地 -> 状态归位 -> 标记太守重算。
         /// 俘虏入城不走归顺逻辑，只改所在地并登记进俘虏名单。
@@ -184,7 +181,7 @@ namespace Sango.Core
             if (person == null || city == null || person.IsDead)
                 return;
 
-            // 俘虏入城：只改所在地，不归顺。对应 Open311 person_enter 对 horyo 的特判
+            // 俘虏入城：只改所在地，不归顺
             if (person.IsPrisoner)
             {
                 if (person.CurrentCity != city)
@@ -197,14 +194,13 @@ namespace Sango.Core
             Corps oldCorps = person.BelongCorps;
             Corps cityOrigCorps = city.BelongCorps;
 
-            // 目标是无主空城：入城即下野（对应 Open311 中 service 无 district 的情形）
+            // 目标是无主空城：入城即下野
             if (city.BelongForce == null)
             {
                 LeaveToWild(person, city, PersonChangeReason.LeftToWild);
                 return;
             }
 
-            // 【外势力在职武将不得入城】原版 person_enter 只处理"自己势力的据点"
             // （service_->get_force_id() == 入城据点所属势力），敌人进城要么是俘虏
             // （上面已单独处理），要么是换势力的显式事务（person_change_force → 本类 Recruit）。
             //
@@ -225,8 +221,8 @@ namespace Sango.Core
                 return;
             }
 
-            // 【原版对齐】君主进入己方势力的据点 → 该据点改挂君主所在军团。
-            // 这是 Open311 person_enter 的第一句（is_kunshu && 同势力 → building_change_district）。
+            // 君主进入己方势力的据点 → 该据点改挂君主所在军团。
+            // 这是person_enter 的第一句（is_kunshu && 同势力 → building_change_district）。
             // 语义是"君主在哪，哪就是第一军团"：若不改挂，君主带兵打下的城会留在原军团，
             // 出现"主城在 A 军团、君主本人却挂 B 军团"的分裂，
             // 进而让 CapitalCorps（= 君主所在军团）与实际主城对不上。
@@ -292,8 +288,7 @@ namespace Sango.Core
                 oldCity.NeedUpdateLeader();
             city.NeedUpdateLeader();
 
-            // 第四步：新旧军团都督重算（对应 Open311 person_enter 末尾的
-            // district_appoint_totoku(old_district) / district_appoint_totoku(new_district)）。
+            // 第四步：新旧军团都督重算。
             // 军团人员进出会改变"官职等级 -> 统率"的最优解，不重算会出现
             // "都督已经调走，军团还在用旧都督"的悬空状态。
             Corps newCorps = city.BelongCorps;
@@ -323,7 +318,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 登用归顺：把武将（俘虏 / 在野 / 未发现 / 他势力在职）收编进目标城的势力。
-        /// 对应 Open311 的 System::person_change_force。
         ///
         /// 完整事务：摘部队 -> 摘全部旧名册 -> 清命令 -> 切归属 -> 身份转一般 -> 登记新名册。
         /// 与 Enter 的区别：Enter 遇到俘虏只改所在地（不归顺），Recruit 才是"收编"的语义。
@@ -348,8 +342,8 @@ namespace Sango.Core
             City oldCurrent = person.CurrentCity;
 
             // 【君主不可被收编】在职君主只能通过"继任"或"势力灭亡（force_ruin 的投降分支）"
-            // 改变归属；原版 person_change_force 的调用方在收编君主之前都已先把 mibun_ 改掉
-            // （s11_sys_scen_force.cpp:976-982），因此走到这里仍是 Kunshu 的只有非法路径。
+            // 改变归属
+            // 因此走到这里仍是 Kunshu 的只有非法路径。
             //
             // 【为什么必须在改归属之前拦】下面第 4 步会先写 person.BelongCorps，
             // 一旦写完，person.BelongForce 就变成"目标城势力"，
@@ -432,10 +426,10 @@ namespace Sango.Core
             // 3. 清命令（在途任务不能跨势力保留）
             person.ClearMission();
 
-            // 4. 切换归属（势力由军团派生，与 Open311 person_change_force 一致）
+            // 4. 切换归属（势力由军团派生）
             person.BelongCity = city;
             person.BelongCorps = city.BelongCorps;
-            // BelongForce 派生自 BelongCorps（对齐原版 get_force_id = district_->force_），无需单独赋值
+            // BelongForce 派生自 BelongCorps，无需单独赋值
 
             // 5. 身份归位
             Force recruitForce = city.BelongForce;
@@ -516,7 +510,7 @@ namespace Sango.Core
             person.loyalty = loyalty;
 
             // 身份 / 名册 / 返程全部交给 Recruit：
-            // 人不在接收城时它会挂 PersonReturn 让武将自己走过去（与原版登用一致），不瞬移。
+            // 人不在接收城时它会挂 PersonReturn 让武将自己走过去，不瞬移。
             Recruit(person, city, PersonChangeReason.Employed);
 
             GameEvent.OnPersonSeekOfficeAccepted?.Invoke(person, force, city);
@@ -524,7 +518,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 就地掉头回所属城（对应 Open311 的 exec_return_command）。
+        /// 就地掉头回所属城。
         ///
         /// 已在所属城时只清任务；还在路上时改挂返程任务，
         /// 由 UpdateMission 逐回合走回去，到家后再由 OnPersonReturnCity 入城归位。
@@ -554,8 +548,7 @@ namespace Sango.Core
 
             City service = person.BelongCity;
 
-            // 【原版对齐】所属城可能已被敌方攻陷（城陷时在途武将不改户口，service 继续
-            // 指向陷落城）。此时"回家"会回到敌城，且到达后 Enter 会把户口落到敌城。
+            // 所属城可能已被敌方攻陷（城陷时在途武将不改户口，service 继续指向陷落城）。此时"回家"会回到敌城，且到达后 Enter 会把户口落到敌城。
             // 改去本势力都城 —— 到达后 Enter 会正常迁户口与军团。
             if (service != null && service.BelongForce != null && service.BelongForce != person.BelongForce)
             {
@@ -633,10 +626,9 @@ namespace Sango.Core
         /// <summary>
         /// 城陷时把"户口仍挂在本城"的在途/出征武将迁到同势力有效据点。
         ///
-        /// 对齐 Open311 的 unit_reset_service（s11_sys_scen_unit.cpp:751-844）：
         ///   ① 同军团都督据点 ② 君主据点（仍有效时）③ 最近己方据点，
         ///   并用"目标 == 陷落城 → 跳过"打破"君主据点即陷落城"的循环。
-        /// 在途者（非部队）额外对齐 person_escape（s11_sys_event_capture.cpp:487-518）：
+        /// 在途者（非部队）额外对齐 person_escape
         ///   改户口后重设返程任务，走到新据点再入城归位。
         ///
         /// 【为什么需要】城陷循环只处理"物理在城"者，在途/出征者的户口会留在
@@ -665,8 +657,7 @@ namespace Sango.Core
             Sango.Log.Info($"*[城陷]{person.Name} 户口自 {fallCity.Name} 迁至 {newHome.Name}（{(person.mBelongTroop != null ? "随军出征" : "在途")}）");
             person.ChangeBelongCity(newHome);
 
-            // 【原版对齐】君主跨军团迁都：对齐 unit_reset_service 的 district_dissolve
-            //（s11_sys_scen_unit.cpp:832-835 → s11_sys_scen_district.cpp:88-133）。
+            // 君主跨军团迁都：对齐 unit_reset_service 的 district_dissolve
             // 君主户口迁到别的军团城时，把目标城军团整体并入君主原军团（第1军团），
             // 保证"君主 ∈ 第1军团"不变式。
             if (person.IsGovernor && oldCorps != null && newHome.BelongCorps != null
@@ -695,16 +686,6 @@ namespace Sango.Core
         /// 漏网者的户口会一直指向已易主的城，污染 <c>Force.GovernorCity</c> /
         /// <c>Force.CapitalCity</c> 派生值，让下一座城陷的 escapeCity 选到敌城。
         ///
-        /// 【原版对齐】Open311 改旗时是按"户口指向"全量扫，而不是按"人在不在本城"：
-        ///   s11_sys_scen_building.cpp:603-608
-        ///     <code>
-        ///     for (unit_id_t i : get_active_units())
-        ///     {
-        ///         Unit* unit = get_unit(i);
-        ///         if (utils::is_alive(unit) and unit->get_service_id() == id)
-        ///             unit_reset_service(unit);
-        ///     }
-        ///     </code>
         ///   即所有 service_id（户口）指向本据点的部队都要重设据点，与部队当前站位无关。
         ///
         /// 【调用时机】必须在城池改旗之前执行：<see cref="ResolveFallReturnPoint"/> 的
@@ -756,7 +737,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 城陷后的"迁户口目标"计算，对齐 unit_reset_service 的三级优先级，
+        /// 城陷后的"迁户口目标"计算，对齐 unit_reset_service 的三级优先级
         /// 用"目标 == 陷落城 → 跳过"避免选回被攻陷的城本身。
         /// </summary>
         private static City ResolveFallReturnPoint(Person person, City fallCity)
@@ -777,11 +758,9 @@ namespace Sango.Core
             // ② 君主据点（仍有效且不等于陷落城）
             //    用 GovernorCity（无兜底）而不是 CapitalCity：后者在君主户口已易主时会
             //    自行按"都督 → 君主 → 最近"兜底选城，会把 ③ 的同军团最近据点抢掉，
-            //    破坏原版"同军团优先"的顺序。
             //
             // 【玩家委任军团边界】玩家势力的支军团成员跳过这一步，直接走 ③：
             // 回自己的军团，而不是因为"同军团都督据点不可用"被塞回第一军团（君主据点）。
-            // AI 势力以"势力"为个体单位，保留原版顺序。
             bool playerSubCorps = force != null && force.IsPlayer
                                   && corps != null && !corps.IsCaptainCorps;
             City capital = force != null ? force.GovernorCity : null;
@@ -819,12 +798,10 @@ namespace Sango.Core
         /// <summary>
         /// 某据点易主/被摧毁时，取消所有"以该据点为目的地"的在途任务。
         ///
-        /// 对应 Open311 的 cancel_all_order(BuildingForceChanged) +
         /// can_cancel_move_order 里的"目的地 == 变更据点"判定，
         /// 处置沿用 exec_return_command：就地掉头回出发城。
         ///
         /// 注意只取消"目的地是该城"的任务：路过该城、或目的地是别处的武将不受影响
-        /// —— 原版同样只按目的地匹配，不做路径重算。
         /// </summary>
         /// <param name="city">发生归属变更的据点</param>
         /// <returns>被取消的任务数</returns>
@@ -886,7 +863,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 迁城（对应 Open311 的 person_change_district）。
+        /// 迁城。
         ///
         /// <summary>
         /// 判断两个据点之间在地图路网上是否可达（子城/关隘按主城归一化，与 Person.DoMove 口径一致）。
@@ -1068,7 +1045,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 城与城之间调动归属（对应 Open311 的 person_move / 调任）。
+        /// 城与城之间调动归属。
         ///
         /// 与 Enter 的区别：迁城一定会更换所属城，并触发旧城收尾（摘名册、太守重算）。
         /// 在籍武将跨势力或迁入无主城时销毁所在部队并按 #12 规则遣返（原属城 -> 主公城 -> 原地下野）。
@@ -1109,10 +1086,10 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 下野（对应 Open311 的 person_set_zaiya）。
+        /// 下野。
         ///
         /// 完整事务：清命令 -> 摘部队 -> 清势力/军团 -> 改身份 -> 迁名册。
-        /// 顺序与 Open311 一致（先摘归属再改身份），否则状态与归属会互相打架。
+        /// 顺序与一致（先摘归属再改身份），否则状态与归属会互相打架。
         /// </summary>
         /// <param name="person">武将</param>
         /// <param name="city">下野后所在据点了，null 表示原地不动</param>
@@ -1183,7 +1160,7 @@ namespace Sango.Core
                 oldCurrentCity.RemoveCaptive(person);
             }
 
-            // 5. 清归属（对应 Open311 person_set_district_id(self, -1)）：
+            // 5. 清归属
             //    军团与户口都置空，势力由军团派生自然清空。
             if (wasPrisoner)
                 formerForce?.BeCaptiveList.Remove(person);
@@ -1219,7 +1196,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 被俘（对应 Open311 的 System::capture）。
+        /// 被俘。
         ///
         /// 保留原势力/军团（登用与释放判定要读），清部队与命令，改身份并进俘虏名册。
         /// </summary>
@@ -1247,7 +1224,7 @@ namespace Sango.Core
 
             person.OnWillBeCaptive();
             person.ClearMission();
-            // 关押计时归零 —— 对齐 Open311 的 prison_timer_（入狱即 0，每月 +1）
+            // 关押计时归零
             person.prisonTimer = 0;
 
             // 从原部队摘除必须经部队接口，直接置空会留下双向不一致。
@@ -1339,9 +1316,8 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 释放俘虏（对应 Open311 的 System::person_release，s11_sys_scen_person.cpp:2162-2191）。
+        /// 释放俘虏。
         ///
-        /// 【原版行为，两个分支】
         ///   · 原势力（former_force）仍存活 → 送回原势力的君主据点，身份转一般武将（Mibun_Ippan）；
         ///   · 原势力已灭亡 → person_set_zaiya：就地落野（在野）。
         /// 流放俘虏、逃脱、部队溃灭、城陷释放、外交交换俘虏全部走这一个入口，
@@ -1440,7 +1416,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 设置武将所属军团（对应 Open311 的 person_set_district_id）。
+        /// 设置武将所属军团。
         ///
         /// 势力由军团派生：军团变化时同步 BelongForce，不单独赋值，避免两者分裂。
         /// </summary>
@@ -1456,7 +1432,6 @@ namespace Sango.Core
 
             Corps oldCorps = person.BelongCorps;
 
-            // 原版 person_change_district：旧军团的都督若是本人，先卸任再换军团，
             // 否则会留下"都督字段指向已调离武将"的悬空引用
             if (fullTransaction && oldCorps != null && oldCorps.mComander == person)
             {
@@ -1475,7 +1450,6 @@ namespace Sango.Core
             if (!fullTransaction)
                 return;
 
-            // 原版 person_change_district：旧势力解任军师身份
             // （old_force->dismiss_gunshi_id(self->get_id())）。
             // 不解会导致势力面板的军师指向一个已经不在本势力的人。
             if (oldForce != null && oldForce != person.BelongForce && oldForce.mCounsellor == person)
@@ -1485,7 +1459,6 @@ namespace Sango.Core
                 Sango.Log.Info($"*[人事]{person.Name} 离开 {oldForce.Name}，其军师职务已解除");
             }
 
-            // 原版 person_change_district：记录"禁止仕官旧主"半年
             // （person_set_banned_kunshu(self, old_force->get_kunshu_id(), 6)）。
             // 防止"刚叛逃到敌方、下个月又被旧主登用回去"的来回横跳。
             if (oldForce != null && oldForce != person.BelongForce && oldForce.mGovernor != null)
@@ -1494,7 +1467,6 @@ namespace Sango.Core
                 person.BanTimer = BanMonthsAfterLeavingForce;
             }
 
-            // 原版 person_change_district：换军团清空官职（person_set_rank_id(RankId_None)）
             Scenario scenario = Scenario.Cur;
             if (scenario != null && scenario.CommonData != null && scenario.CommonData.Officials != null)
                 person.UpgradeOfficial(scenario.CommonData.Officials.Get(0));
@@ -1510,22 +1482,20 @@ namespace Sango.Core
                 SetState(person, PersonStateType.Normal, PersonChangeReason.DistrictChanged);
             }
 
-            // 原版 person_change_district：进入新势力后按新君主重算忠诚
             // （person_reset_loyalty(self, new_force, false)）
             if (person.BelongForce != null)
                 ResetLoyalty(person, person.BelongForce);
         }
 
         /// <summary>
-        /// 按君主重算忠诚（对应 Open311 的 person_reset_loyalty，s11_sys_scen_person.cpp:1192-1239）。
+        /// 按君主重算忠诚。
         ///
-        /// 原版分支（loyalty 内部上限 255，显示层才截断到 100）：
         ///   君主本人                → max(当前值, 250)
         ///   配偶 / 义兄弟           → max(当前值, 150)
         ///   亲爱                    → max(当前值, 120)
         ///   其余：100 + 君主魅力/14 - 相性距离*10/义理，厌恶 -20，血缘/同乡 +5，最后 min(n, 100)
         ///
-        /// 关键点：**普通武将的上限仍然是 100**（原版 :1238 就是 min(n, 100)），
+        /// 关键点：**普通武将的上限仍然是 100**
         /// 超过 100 的只有上述三类"死忠"。所以这三档必须按 250/150/120 写，
         /// 不能像旧实现那样统一按 100 制取满 —— 否则死忠与刚好 100 的普通武将在被离间后没有区别。
         ///
@@ -1543,21 +1513,21 @@ namespace Sango.Core
             if (governor == null || governor == person || governor.IsDead)
                 return;
 
-            // 君主本人：原版 max(loyalty, 250)
+            // 君主本人
             if (person.IsGovernor)
             {
                 person.loyalty = System.Math.Max(person.loyalty, 250);
                 return;
             }
 
-            // 配偶 / 义兄弟：原版 max(loyalty, 150)（:1205-1209）
+            // 配偶 / 义兄弟
             if (person.IsSpouse(governor) || person.IsBrotherGroupmate(governor))
             {
                 person.loyalty = System.Math.Max(person.loyalty, 150);
                 return;
             }
 
-            // 亲爱：原版 max(loyalty, 120)（:1210-1214），旧实现按 100 制取满，现对齐
+            // 亲爱
             if (IsLikedBy(person, governor.Id))
             {
                 person.loyalty = System.Math.Max(person.loyalty, 120);
@@ -1571,7 +1541,7 @@ namespace Sango.Core
             if (IsHatedBy(person, governor.Id))
                 baseValue -= 20;
 
-            // 普通武将上限就是 100（原版 :1238 set_loyalty(min(n, 100))），下限 10
+            // 普通武将上限就是 100，下限 10
             if (baseValue < 10)
                 baseValue = 10;
             else if (baseValue > 100)
@@ -1613,7 +1583,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 以所属城市为准，同步武将的势力与军团（对应 Open311 的"以城为准"纠正）。
+        /// 以所属城市为准，同步武将的势力与军团。
         /// 这是消除"武将势力 != 所属城势力"这类脏数据的核心手段。
         /// </summary>
         /// <param name="person">武将</param>
@@ -1636,13 +1606,13 @@ namespace Sango.Core
                 changed = true;
             }
 
-            // 【锚点】势力由军团派生（Open311: Person::get_force_id = district_->force_），
+            // 【锚点】势力由军团派生
             // 故只需保证军团一致，势力自动跟随，无需再单独校验/回写 BelongForce。
             return changed;
         }
 
         /// <summary>
-        /// 判断武将是否确实"在城里待命"（对应 Open311 的 is_at_service）。
+        /// 判断武将是否确实"在城里待命"。
         /// 条件：不是部队成员、没有正在执行的任务、所在地就是所属城。
         /// </summary>
         /// <param name="person">武将</param>

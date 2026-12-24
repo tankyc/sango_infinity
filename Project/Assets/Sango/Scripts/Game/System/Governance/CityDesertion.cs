@@ -5,20 +5,7 @@ namespace Sango.Core
     /// <summary>
     /// 兵临城下时的逃兵结算。
     ///
-    /// 对齐出处：Open311 `Game::desertion`（s11_game_week.cpp:905-925）：
-    /// <code>
-    /// for (每个据点) {
-    ///     if (not alive or force_id &lt; 0) continue;
-    ///     int troops = building->get_troops();
-    ///     if (troops &lt;= 0 or not building_has_enemy(building)) continue;   // 只有被围才逃
-    ///     int n = (int)(sqrt(max(troops, 100) / 100) * 30.f);
-    ///     n += rand_int(50);
-    ///     int change = building_add_troops(building, -n);
-    ///     floating_damage(change, FloatingCounterType_Troops, building, false);
-    /// }
-    /// </code>
     /// <para>
-    /// 【为什么放在回合开始】原版在 `game_week` 里按周结算，本项目一回合 = 一旬（= 原版一周），
     /// 因此挂在 <c>Scenario.OnTurnStart</c>。
     /// </para>
     /// <para>
@@ -61,10 +48,9 @@ namespace Sango.Core
 
                 int before = city.troops;
                 city.AddTroops(-n);
-                int change = city.troops - before;   // 实际逃兵量（负数），对齐原版 building_add_troops 返回值
+                int change = city.troops - before;   // 实际逃兵量（负数）
 
-                // 【对齐原版 floating_damage(change, FloatingCounterType_Troops, building, false)】
-                // （s11_game_week.cpp:918）：刷新城市渲染 + 浮动飘字显示逃兵量。
+                // 刷新城市渲染 + 浮动飘字显示逃兵量。
                 city.Render?.UpdateRender();
                 city.Render?.ShowInfo(change, (int)InfoType.Troop);
 

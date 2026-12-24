@@ -26,10 +26,8 @@ namespace Sango.Render.Terrain314
     ///   - 不与现有地图共用相机与 DontDestroy 生命周期；
     ///   - 所有 mesh 按需构建并缓存，退出时释放。
     ///
-    /// 对齐依据：314 的 TerrainPass + TerrainLodDrawPlanner
     ///   - 每个被选中的节点绘制一个 65x65 顶点的 patch；
     ///   - LOD 通过"选择哪个层级的节点"实现，而不是缩减顶点数；
-    ///   - 索引对角按 (row + col) &amp; 1 交替，与 314 TerrainPatchInputMath.TriangleIndices 一致。
     /// </summary>
     // ExecuteAlways：地形是用 Graphics.DrawMesh 每帧提交的，不走 MeshRenderer，
     // 编辑器不跑 Update 就什么都画不出来，Scene 视图只能看到空白。
@@ -232,7 +230,7 @@ namespace Sango.Render.Terrain314
 
                 Mesh mesh = GetOrBuildMesh(patch.NodeIndex);
                 if (mesh == null) continue;
-                // 叶层用完整材质，非叶层用 coarse（对齐 314 的 near / coarse 两套程序）
+                // 叶层用完整材质，非叶层用 coarse
                 Material patchMaterial = patch.Level == 0 || coarseMaterial == null
                     ? drawMaterial
                     : coarseMaterial;
@@ -322,8 +320,8 @@ namespace Sango.Render.Terrain314
                 {
                     ConfigureMaterial(material, 0f);
 
-                    // 非叶层走 coarse 程序：原版的 coarse-vs/coarse-ps 是两套独立的
-                    // 预编译着色器（San14 TerrainPrograms.h:50-58），按 batch 标志切换，
+                    // 非叶层走 coarse 程序
+                    // 预编译着色器，按 batch 标志切换
                     // 不是同一程序内分支。这里共用贴图，只靠 _CoarseMode 区分路径。
                     coarseMaterial = MaterialSet.CreateMaterial(heightTexture, rootArray,
                         normalArray, reflectanceArray);

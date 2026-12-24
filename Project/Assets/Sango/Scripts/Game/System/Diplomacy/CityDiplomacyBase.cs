@@ -31,7 +31,7 @@ namespace Sango.Core.Player
         public static CityDiplomacyBase Current { get; protected set; }
 
         /// <summary>
-        /// 金额条是否需要显示。劝降不花钱（原版 `can_annex_command` 没有金的要求），覆盖为 false。
+        /// 金额条是否需要显示。劝降不花钱，覆盖为 false。
         /// </summary>
         public virtual bool NeedGold => true;
 

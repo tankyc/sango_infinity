@@ -1,4 +1,5 @@
 /*
+
  * 文件名：DebateView.cs
  * 描述：舌战表现层接口与默认空实现
  *
@@ -11,18 +12,16 @@
  *     数值立即结算，可用于 AI 推演与批量测试。
  *   · 新增表现方式（例如 3D 舌战）只需再实现一个 IDebateView，不需要改动任何舌战逻辑。
  *
- * 对应 C++：Engine（s11_sys_debate.h 中 Debate 持有的 engine_ 指针），
- *           C++ 里所有回调都被 if (view_) 门控，本接口承接的就是那批回调。
+ * C++ 里所有回调都被 if (view_) 门控，本接口承接的就是那批回调。
  *
- * 【重要】原 C++ 阶段代码里被 #if s11_removed 移除的空步骤（Opening step1/2、Play step1/3/4/6/8、
  *         Damage step0、Closing step1/2 等）就是当年的"等待动画"步骤。本工程不恢复这些空转步骤，
  *         改为由 Debate.Update → IsIdle → DebateIsAnimating 统一节流，等价且更干净。
- */
+*/
 
 namespace Sango.Core.Debate
 {
     /// <summary>
-    /// 舌战表现层接口。对应 C++ Engine。
+    /// 舌战表现层接口。
     /// 逻辑层通过本接口驱动表现，并通过本接口回收玩家的操作输入。
     /// </summary>
     public interface IDebateView

@@ -3,24 +3,24 @@ using System.Collections.Generic;
 namespace Sango.Core
 {
     /// <summary>
-    /// 据点距离双表 —— 对应 Open311 的 `kyoten_distance` / `kyoten_short_distance`
-    /// （`s11_sys.cpp:31-92` 的 Floyd–Warshall，边权恒为 1）。
+    /// 据点距离双表
+    /// （边权恒为 1）。
     ///
     /// 【两套边】
-    ///   · **Normal 表**：只走"目标格可通行"的邻接边（原版按 Normal / Sea / Poison 地形过滤）；
+    /// · **Normal 表**：只走"目标格可通行"的邻接边
     ///   · **Short 表**：全部邻接边（含被普通表排除的边，供「难所行军」类科技使用）。
     ///
     /// 【与 Scenario.GetCityDistance 的关系】后者是"按需 BFS + 逐对缓存"（`cityPathMap`），
-    /// 每次只算一对；本类是"开局一次算全表"，对应原版 `ai_.kyoten_distance` 的用法 ——
+    /// 每次只算一对；本类是"开局一次算全表"
     /// AI 每回合要取大量城对距离，逐个 BFS 会把开销放大到不可接受。
     ///
     /// 【为什么用 FW 而不是每对 BFS】n（据点总数）在三国志量级只有几十，
     /// O(n³) 一次算完 ≈ 十几万次加法；而"每对 BFS"在 AI 回合里是 O(n² × 边数)，
-    /// 且无法复用。原版选 FW 就是这个原因。
+    /// 且无法复用
     /// </summary>
     public class CityDistanceTable
     {
-        /// <summary>不可达（对应原版距离表里的 INF 值；对外统一返回 -1）</summary>
+        /// <summary>不可达（对外统一返回 -1）</summary>
         public const int Unreachable = 999;
 
         City[] cities;
@@ -95,11 +95,10 @@ namespace Sango.Core
                     shortRoute[j, i] = 1;
 
                     // 普通表：默认建立所有邻接边（与短表一致）。
-                    // 【对齐说明】原版 calc_kyoten_distance 判断的是"邻居 route"（s11_sys.cpp:67-76：
                     //   Route_Normal / Route_Sea / Route_Poison 建立边，Route_Cliffroad / Route_Shortcut /
                     //   Route_Ford 不建立），而不是"邻居城中心格地形"。城中心格永远是"城"地形，
                     //   用它判断会把 normal 表全置成 Unreachable（999），导致 AI 攻击权重被除以 10。
-                    //   本项目 Open311ScenarioParser 目前只导入 Neighbors 的 area id、未导入 route，
+                    // 本项目ScenarioParser 目前只导入 Neighbors 的 area id、未导入 route
                     //   故先以"邻接即建立边"近似；待 route 导入后再精确排除栈道/小径/渡口。
                     normal[i, j] = 1;
                     normal[j, i] = 1;
@@ -111,15 +110,13 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 该地形是否允许作为普通表的边 —— 对应原版 `kyoten_distance` 的
-        /// Normal / Sea / Poison 三类（`s11_sys.cpp:31-92`）。
+        /// 该地形是否允许作为普通表的边
+        /// Normal / Sea / Poison 三类。
         ///
-        /// 【暂未使用】原版判断的是"邻居 route"而非"城中心格地形"，城中心格永远是"城"地形，
         /// 用本方法判断会把 normal 表全置为不可达（见 <see cref="Build"/> 里的说明）。
         /// 现 Build 已改为"邻接即建立边"，本方法保留仅供 route 数据导入后恢复精确判断。
         ///
-        /// 【Id 映射】项目地形 Id 比原版 TerrainId **大 1**（项目多了一个占位），
-        /// 所以这里统一 `-1` 换算后再查表。原版地形顺序（`TerrainType.fireCoef` 注释同源）：
+        /// 所以这里统一 `-1` 换算后再查表
         ///   0 草原 1 土 2 砂 3 湿地 4 毒泉 5 森林 6 小河 7 河 8 海 9 荒地
         ///   10 大路 11 栈道 12 桥 13 渡口 14 水边 15 崖 16 城 17 港 18 关 19 小径
         /// 排除：栈道(11)、水边(14)、崖(15)、城(16)、港(17)、关(18)。

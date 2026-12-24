@@ -14,8 +14,7 @@
  *   · 同一武将 N 回合内不重复调动（迟滞）。
  *
  * 消费方式：CityAI.AIMove 在原有 FindMoveDest 之前询问本规划器；
- * 没有建议时完全回落到原版逻辑，因此可用开关一键回退。
- */
+*/
 
 using System.Collections.Generic;
 

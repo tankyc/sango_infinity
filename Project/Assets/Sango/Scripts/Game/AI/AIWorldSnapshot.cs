@@ -302,7 +302,7 @@ namespace Sango.Core
                 troopCityKey[troop.Id] = home.Id;
             }
 
-            // 运输/支援在途：部署意图目标（原版 get_deploy_id(dest, Transport)）
+            // 运输/支援在途：部署意图目标（Transport）
             if ((TroopDeployType)troop.deployType == TroopDeployType.Transport && troop.deployTarget > 0)
             {
                 GetOrCreate(inTransitByDestCity, troop.deployTarget).Add(troop);

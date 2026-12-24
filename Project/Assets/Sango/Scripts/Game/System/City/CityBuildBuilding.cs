@@ -63,7 +63,7 @@ namespace Sango.Core.Player
             {
                 InitCanBuildingTypes();
 
-                // 敌军兵临则禁止建设 —— 对齐原版 can_build_command 的 building_has_enemy
+                // 敌军兵临则禁止建设
                 if (TargetCity.HasEnemyNearby())
                     return false;
 

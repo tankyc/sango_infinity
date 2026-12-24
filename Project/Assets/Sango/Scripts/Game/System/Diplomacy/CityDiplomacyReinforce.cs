@@ -4,10 +4,9 @@ using System.Collections.Generic;
 namespace Sango.Core.Player
 {
     /// <summary>
-    /// 援军请求（城池菜单命令）—— 对应原版 `PersonOrderId_Reinforce`（0x15）。
+    /// 援军请求（城池菜单命令）
     ///
-    /// 【与原版一致】
-    ///   · 只能向**同盟**提出（原版 `can_reinforce_command` 要求 `get_allied_force_list` 非空）；
+    /// · 只能向**同盟**提出
     ///   · 同一时间只允许一个进行中的请求（`requestForceId >= 0` 时不可再提）；
     ///   · 失败会让对方进入禁谈期（由 Action 结算，菜单只管前置）。
     /// </summary>
@@ -103,7 +102,7 @@ namespace Sango.Core.Player
             if (action == null)
                 return;
 
-            // 攻击目标：原版 `self->dest` 是**敌方据点**（谈成后援军下 Attack 令去打它）。
+            // 攻击目标
             // 本城是发起方自己的城，不能当目标 —— 这里不指定，交给派发器挑相邻敌城。
             // 若将来要在 UI 上加"请求盟友打哪座城"的选择，把选中的敌方城写进 ReinforceCity 即可。
 

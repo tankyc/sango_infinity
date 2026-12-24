@@ -5,10 +5,10 @@ namespace Sango.Core.Player
     /// <summary>
     /// 部队委任-移动到指定格子。
     ///
-    /// 【为什么也要接"据点格"】Open311 点建筑时走的是 `move_to_building`
-    /// （`s11_sys_unit_order.cpp:168-216`）：只有**无主或敌对**据点才转 `attack_building`，
+    /// 【为什么也要接"据点格"】点建筑时走的是 `move_to_building`
+    /// 只有**无主或敌对**据点才转 `attack_building`
     /// 其余（自己人 / 同盟 / 停战）一律"往据点方向移动、走到跟前即算到达"
-    /// （到达判定见 `is_reached`，同文件 :233-247）。
+    /// （到达判定见 `is_reached`）。
     /// 本项目把攻占 / 摧毁拆成独立指令后，"非敌对据点"只剩空点击 ——
     /// 攻城指令被挡掉、又没有对应的移动入口，表现就是点了毫无反应。
     /// 这里补上那一半：非敌对据点交给本指令，目标是"据点外围可停留的一格"。
@@ -108,7 +108,6 @@ namespace Sango.Core.Player
         /// 直接把据点格当移动目标，<see cref="TroopMovetoCell"/> 的完成判定
         /// （<c>TargetCell == Troop.cell</c>）永远不成立，部队会停在城下却一直挂着"移动"任务。
         /// 因此把目标换成据点外围一圈里离部队最近、且能停留的格子，
-        /// 与 Open311 `is_reached`（`s11_sys_unit_order.cpp:233-247`）"进入据点外围即算到达"一致。
         ///
         /// 【兜底】外围一圈全被占满（被围死 / 环上全是水与山）时退回原格：
         /// <see cref="Troop.TryMoveToCell(Cell)"/> 自己会就近停在能走的格子上，不在这里重复那套逻辑。

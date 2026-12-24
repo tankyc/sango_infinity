@@ -205,7 +205,6 @@ namespace Sango.UI
                 index => scenario.SetHantuPopulationGrowthPreset(index + 3));
 
             // 【已移除】"AI登用阈值""AI探索阈值"两组：
-            // 那几个值是原版写死的特殊分子，暴露成参数只会被误当成平衡杠杆，已回到代码常量。
             // 这里只留一个真正影响全局节奏的开关。
             AddTitle("AI行动力");
             AddToggleItem("AI无限行动力(不含玩家军团)", variables.aiInfiniteActionPoint,
@@ -256,14 +255,14 @@ namespace Sango.UI
             AddNumberItem("玩家资金倍率", variables.playerGoldFactor, 0, 100, (v) => { variables.playerGoldFactor = v; });
             AddNumberItem("行动力上限", variables.ActionPointLimit, 0, 10000, (v) => { variables.ActionPointLimit = v; });
             AddNumberItem("行动力获取倍率", variables.ActionPointFactor, 0, 100, (v) => { variables.ActionPointFactor = v; });
-            // 技巧点上限：对齐原版 max_force_tech_point_（s11_db.h:173，默认 10000）。
+            // 技巧点上限
             // 所有增减（含研究/外交消耗）都会被 Force.GainTechniquePoint 夹在 [0, 该值]；0 = 不限。
             AddNumberItem("势力技巧点上限(0=不限)", variables.maxForceTechniquePoint, 0, 999999, (v) => { variables.maxForceTechniquePoint = v; });
             AddToggleItem("年龄生效", variables.AgeEnabled, (v) => { variables.AgeEnabled = v; RefreshSetting(); });
             if (variables.AgeEnabled)
                 AddToggleItem("能力随年龄变化", variables.EnableAgeAbilityFactor, (v) => { variables.EnableAgeAbilityFactor = v; });
 
-            // 寿命模式（对应 Open311 的 LifeModeEnum，结算见 PersonLifeCycle.MonthlySettlement）：
+            // 寿命模式（结算见 PersonLifeCycle.MonthlySettlement）
             //   0 史实    —— 按武将死亡年推算，会正常老死
             //   1 长寿    —— 整体延后 PersonLifeCycle.LongevityLife 年（默认 20）
             //   2 虚构    —— 不结算寿终，只有战死 / 处决 / 事件会死人
@@ -312,8 +311,7 @@ namespace Sango.UI
             //AddNumberItem("每一点农业带来的粮食收入", variables.agriculture_add_food, 0, 100, (v) => { variables.agriculture_add_food = v; });
             //AddNumberItem("每一点商业点带来的金币收入", variables.commerce_add_gold, 0, 100, (v) => { variables.commerce_add_gold = v; });
             AddNumberItem("破城时候的抓捕率(百分比)", variables.captureChangceWhenCityFall, 0, 100, (v) => { variables.captureChangceWhenCityFall = v; });
-            // 【已移除】"最后一城时候的抓捕率"：原版势力最后一城被攻陷时是全員必俘、不掷骰
-            // （s11_sys_event_capture.cpp:452-456 的 `not node.remaining` 分支），
+            // 【已移除】"最后一城时候的抓捕率"
             // 本项目城陷流程的最后一城分支同样无条件入待俘列表（City.OnFall），
             // 该配置从来没有生效点，留在界面上会误导数值调整。
             AddNumberItem("队伍溃败时候的抓捕率(百分比)", variables.captureChangceWhenTroopFall, 0, 100, (v) => { variables.captureChangceWhenTroopFall = v; });
@@ -387,8 +385,7 @@ namespace Sango.UI
                 FogSystem.Instance?.OnVariablesChanged();
             });
 
-            // 运输部队携带上限：对齐原版 Database 的 max_unit_transport_*
-            //（s11_db.h:200-206，原版默认 兵 60000 / 金 100000 / 粮 500000 / 兵装 100000）。
+            // 运输部队携带上限
             // 运输命令据此对装载量做 clamp；配 0 表示不限（取值走 ScenarioVariables.Transport*Limit）。
             // 注意"最大兵装数量"是**转换前的基准值**：实际每类物品上限 = ItemType.TransformLimit(该值)，
             // 兵装(p1=0)取原值，器械/舰船(p1=10)取 1/100，见 ScenarioVariables.GetTransportItemLimit。
@@ -431,7 +428,7 @@ namespace Sango.UI
             AddNumberItem("越狱概率每回合增长(万分比)", variables.baseEscapeProbablilityAddByTurn, 0, 1000, (v) => { variables.baseEscapeProbablilityAddByTurn = v; });
 
             AddTitle("AI参数");
-            // AI 军团每回合行动力兜底的每城基准量（原版 s11_game_ai_district.cpp:52-62 写死 40）
+            // AI 军团每回合行动力兜底的每城基准量
             AddNumberItem("AI行动力基础值(每城每回合)", variables.aiActionPointBase, 1, 1000, (v) => { variables.aiActionPointBase = v; });
             AddNumberItem("进攻时候留守最低的兵力", variables.minTroopsKeepWhenAttack, 0, 100000, (v) => { variables.minTroopsKeepWhenAttack = v; });
             AddNumberItem("进攻时候留守最低的粮食", variables.minFoodKeepWhenAttack, 0, 100000, (v) => { variables.minFoodKeepWhenAttack = v; });
@@ -505,7 +502,6 @@ namespace Sango.UI
                 (v) => { variables.attributeExpGainFactor = v; });
             AddNumberItem("适性经验获取倍率(0=不获得)", variables.abilityExpGainFactor, 0f, 100f,
                 (v) => { variables.abilityExpGainFactor = v; });
-            // 战斗中的功绩 / 能力经验 / 兵种适性经验 / 技巧点已统一由 CombatExpTable 按原版 Exp 表给出，
             // 那是 97 行的二维表（一行同时含 5 项属性经验 + 6 项适性经验 + 功绩 + 技巧点），
             // 不适合拆成这里的一维滑块。要调节奏请改 CombatExpTable.BuildTable 的对应行。
             AddTitle("战斗功绩/经验/技巧点：见 CombatExpTable（原版 Exp 表逐行对齐）");

@@ -377,7 +377,6 @@ namespace Sango.Render
             tex.mipMapBias = -1110.4f;
             Shader.SetGlobalTexture("_GridTex", gridTexture);
         }
-        // 原版 311 只交换地图中央 200 × 200 格。未导入时不为每个地图格分配扩展记录。
         internal const int Offset311 = 28, Side311 = 200, Count311 = Side311 * Side311;
         internal const int RecordBytes311 = 11;
         internal San11GridData[] Imported311 { get; private set; }

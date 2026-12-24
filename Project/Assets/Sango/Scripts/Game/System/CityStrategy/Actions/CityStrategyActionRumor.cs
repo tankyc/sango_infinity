@@ -1,10 +1,10 @@
 namespace Sango.Core
 {
     /// <summary>
-    /// 流言：使者抵达敌方据点后散布谣言，按原版口径逐人判定抵抗、降低部分武将的忠诚；
+    /// 流言：使者抵达敌方据点后散布谣言
     /// 目标为都市（非港/关）时同时降低治安。
     /// 治安是都市独有属性，港口和关隘没有治安概念，因此治安下降只对都市生效。
-    /// 结算是四态（成功未被发现 / 成功露馅 / 失败 / 失败被擒），对齐原版流言结算钩子的返回值契约。
+    /// 结算是四态（成功未被发现 / 成功露馅 / 失败 / 失败被擒）
     /// </summary>
     public class CityStrategyActionRumor : CityStrategyActionBase
     {
@@ -60,7 +60,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 计算成功率：抵抗者按"目标势力军师 → 被施法据点太守 → 目标势力君主"的回退链取单人智力，
-        /// 与原版流言结算契约一致（721 AI优化-流言.cpp:34-40）。
         /// 不再取"据点内最高智力与军师的算术平均"，也不再把"没设军师"当成抵抗值 0。
         /// </summary>
         /// <returns>成功率（0-100 百分比）</returns>
@@ -70,7 +69,7 @@ namespace Sango.Core
             int rate = CalculateRate(Diplomat?.Intelligence ?? 0, Resister?.Intelligence ?? 0);
 
             // 【计略府】流言成功率 +20%
-            // 对齐 calc_rumor_score（s11_sys_person_order_strategy.cpp:1170-1178）：
+            // 对齐 calc_rumor_score
             //   无计略府 `facility_coef = 10`，有则 `= 12`；
             //   该项以 `actor_int * actor_int * facility_coef / 10` 参与，
             //   即把"智力平方"这一主导项放大 20%，因此整体成功率约 +20%。
@@ -119,14 +118,11 @@ namespace Sango.Core
         /// <summary>
         /// 落地流言的数值效果：逐人对忠诚做"抵抗判定 + 降幅"，都市另掉治安。
         ///
-        /// 对齐出处：Open311 <c>PersonOrderManager::person_rumor_damage</c>
-        /// （s11_sys_person_order_strategy.cpp:1343-1384）：
         /// <list type="number">
         /// <item>候选只取 都督 / 太守 / 一般（<b>不含君主</b>，也不含事件 / 异族 / 贼）；</item>
         /// <item>候选随机打乱后逐人判定抵抗率
         ///   <c>智力 / 12 + 4 − 野心</c>（约 0~12%），命中即跳过；</item>
         /// <item>已伤到 8 人后，后续每多一人抵抗率 +15（很快接近必免），
-        ///   所以原版一次流言通常只影响城中最靠前的 8~10 人，而不是整城；</item>
         /// <item>降幅 <c>giri − rand( max((使者智力−40)/9, 2) ) − 5</c>，即 −1 ~ −10；</item>
         /// <item>与目标势力君主 亲爱 / 夫妻 / 义兄弟 的武将不吃流言。</item>
         /// </list>
@@ -149,7 +145,7 @@ namespace Sango.Core
                 return null;
             }
 
-            // 1) 候选：都督 / 太守 / 一般（对齐原版 test_mibun({Totoku, Taishu, Ippan})）
+            // 1) 候选：都督 / 太守 / 一般（Taishu，Ippan})）
             System.Collections.Generic.List<Person> candidates =
                 new System.Collections.Generic.List<Person>(TargetCity.allPersons.Count);
             TargetCity.allPersons.ForEach(person =>
@@ -165,7 +161,7 @@ namespace Sango.Core
                 candidates.Add(person);
             });
 
-            // 2) 洗牌：原版按随机顺序决定谁先承受伤害；GameRandom 是确定性随机，回放/双端一致
+            // 2) 洗牌
             for (int i = candidates.Count - 1; i > 0; --i)
             {
                 int j = GameRandom.Range(0, i + 1);
@@ -176,7 +172,6 @@ namespace Sango.Core
 
             Person targetGovernor = TargetCity.BelongForce != null ? TargetCity.BelongForce.mGovernor : null;
             int diplomatIntelligence = Diplomat != null ? Diplomat.Intelligence : 0;
-            // 原版上界 max((使者智力 − 40) / 9, 2)，rand_int 取 0..上界−1
             int intelligenceRange = System.Math.Max((diplomatIntelligence - 40) / 9, 2);
 
             int loyaltyFloor = variables.cityStrategyRumorLoyaltyFloor;
@@ -199,7 +194,7 @@ namespace Sango.Core
                 if (GameRandom.Chance(resistChance))
                     continue;
 
-                // 与目标势力君主有亲密关系的武将不吃流言（对齐原版 is_gikyoudai / is_fuufu / is_like）
+                // 与目标势力君主有亲密关系的武将不吃流言
                 if (targetGovernor != null
                     && (person.IsLike(targetGovernor)
                         || person.IsSpouse(targetGovernor)
@@ -212,7 +207,7 @@ namespace Sango.Core
                 if (drop <= 0)
                     continue;
 
-                // 忠诚下限闸门（项目保留的保护，原版没有）：绝不把忠诚压到 floor 以下
+                // 忠诚下限闸门（项目保留的保护）：绝不把忠诚压到 floor 以下
                 if (loyaltyFloor > 0)
                     drop = System.Math.Min(drop, person.loyalty - loyaltyFloor);
                 if (drop <= 0)

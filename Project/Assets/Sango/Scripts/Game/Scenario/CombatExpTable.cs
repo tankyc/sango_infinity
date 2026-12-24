@@ -1,22 +1,19 @@
 /*
  * 文件名：CombatExpTable.cs
- * 描述：战斗经验表 —— 逐格照抄 Open311 的 Exp 表。
+ * 描述：战斗经验表 —— 逐格照抄 Exp 表。
  *
- * 【原版出处】
- *   结构：s11_scen.h:3557-3564
+ * 结构
  *     struct Exp { array<int,5> stat_exp; array<int,6> heishu_exp; int kouseki; int tech_point; };
- *   表体：s11_scen.cpp:46-144（Scenario::Scenario() 里的 exp_ 初始化，共 0x00~0x60 共 97 项）
- *   索引：s11_enum_preset.h:2626-2726 的 ExpEnum
+ * 表体
+ * 索引
  *
  * 【为什么单独建表而不是塞进 GainValueConfig】
  *   GainValueConfig 是"一个地点 -> 一个数"的扁平键值表，适合"击破城池给多少功绩"这类离散点。
- *   原版这张表是 **二维** 的：同一行里既有 5 项属性经验、6 项兵种适性经验，又有功绩和技巧点，
  *   而且行数 97、彼此还有联动（暴击行通常是命中行的 2 倍功绩、战法 miss 行技巧点为 0）。
  *   拆成 97×4 个扁平键会彻底看不出结构，改一个战法要跨四个分区改四行。
- *   因此这里保留二维结构，默认值 = 原版数据（本文件即"原版数据"的唯一落点），
  *   剧本若要调节奏，走 <see cref="ScenarioVariables"/> 的覆盖机制（后续接入），
  *   而 GainValueConfig 继续负责离散获取点（劝降功绩、单挑、舌战、事件奖励等）。
- */
+*/
 using System;
 using System.IO;
 using Newtonsoft.Json.Linq;
@@ -25,8 +22,8 @@ using Sango.Mod;
 namespace Sango.Core
 {
     /// <summary>
-    /// 战斗经验事件。数值与取值范围全部照抄原版 <c>ExpEnum</c>
-    /// （s11_enum_preset.h:2626-2726），**不要重新排序**：表体按这个值直接索引。
+    /// 战斗经验事件
+    /// **不要重新排序**：表体按这个值直接索引。
     /// </summary>
     public enum CombatExpEvent
     {
@@ -34,9 +31,9 @@ namespace Sango.Core
         AttackCritical = 0x00,
         /// <summary>普攻命中（Exp_Attack）</summary>
         Attack = 0x01,
-        /// <summary>Exp_2（原版预留，未使用）</summary>
+        /// <summary>Exp_2（未使用）</summary>
         Reserved2 = 0x02,
-        /// <summary>Exp_3（原版预留，未使用）</summary>
+        /// <summary>Exp_3（未使用）</summary>
         Reserved3 = 0x03,
         /// <summary>一齐攻击暴击（Exp_SurroundCritical）</summary>
         SurroundCritical = 0x04,
@@ -210,11 +207,11 @@ namespace Sango.Core
         TrapStrategy = 0x58,
         /// <summary>陷阱·被推挤引爆（Exp_TrapCollision）</summary>
         TrapCollision = 0x59,
-        /// <summary>Exp_90（原版预留，未使用）</summary>
+        /// <summary>Exp_90（未使用）</summary>
         Reserved90 = 0x5a,
         /// <summary>援助攻击（Exp_Assist）</summary>
         Assist = 0x5b,
-        /// <summary>Exp_92（原版预留，未使用）</summary>
+        /// <summary>Exp_92（未使用）</summary>
         Reserved92 = 0x5c,
         /// <summary>被普攻命中（Exp_Attacked）</summary>
         Attacked = 0x5d,
@@ -229,12 +226,9 @@ namespace Sango.Core
         Max = 0x61,
     }
 
-    /// <summary>
-    /// 一条战斗经验记录，字段顺序与原版 <c>Exp</c> 一致（s11_scen.h:3557-3564）。
-    /// </summary>
     public struct CombatExpEntry
     {
-        // stat_exp[5]：PersonStatType 顺序（s11_enum_scen.h:532-540）
+        // stat_exp[5]：PersonStatType 顺序
         /// <summary>统率经验</summary>
         public int leadership;
         /// <summary>武力经验</summary>
@@ -246,7 +240,7 @@ namespace Sango.Core
         /// <summary>魅力经验</summary>
         public int charisma;
 
-        // heishu_exp[6]：Heishu 顺序（s11_enum_scen.h:116-125）
+        // heishu_exp[6]：Heishu 顺序
         /// <summary>枪兵适性经验</summary>
         public int spear;
         /// <summary>戟兵适性经验</summary>
@@ -267,7 +261,7 @@ namespace Sango.Core
     }
 
     /// <summary>
-    /// 战斗经验表（原版 Exp 表的逐行搬移）。
+    /// 战斗经验表。
     /// 取用入口：<see cref="Get"/>；战斗结算见 <see cref="Troop.GainEP(CombatExpEvent, bool)"/>。
     /// </summary>
     public static class CombatExpTable
@@ -281,10 +275,6 @@ namespace Sango.Core
         /// <summary>是否已尝试加载过（避免每帧重复读盘）</summary>
         static bool loaded;
 
-        /// <summary>
-        /// 原版表体（s11_scen.cpp:46-144）。
-        /// 只写非零字段，未写字段为 0 —— 与原版的 <c>{ 0, 0, 0, 0, 0 }</c> 等价。
-        /// </summary>
         static CombatExpEntry[] Table
         {
             get
@@ -295,10 +285,8 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 首次访问时装载：先铺内置原版表，再用 JSON 覆盖。
-        ///
         /// 【为什么先铺内置表】JSON 可能不存在（老存档 / 缺文件的发行包）、
-        /// 也可能只写了一部分行（策划只想改突刺）。此时未覆盖的行必须仍是原版值，
+        /// 也可能只写了一部分行（策划只想改突刺）
         /// 所以不能"JSON 为空表就清空"，只能逐行覆盖。
         /// </summary>
         static void EnsureLoaded()
@@ -345,7 +333,7 @@ namespace Sango.Core
                             continue;
                         }
 
-                        // 只覆盖本行的字段，未写的按 0（与原版 C++ 聚合初始化一致）
+                        // 只覆盖本行的字段，未写的按 0
                         table[index] = item.ToObject<CombatExpEntry>();
                     }
                 });
@@ -360,7 +348,7 @@ namespace Sango.Core
             }
         }
 
-        /// <summary>取某个事件的经验记录；越界返回零值（原版 <c>get_exp</c> 不做边界检查，这里做一次防御）。</summary>
+        /// <summary>取某个事件的经验记录；越界返回零值（这里做一次防御）。</summary>
         public static CombatExpEntry Get(CombatExpEvent expEvent)
         {
             CombatExpEntry[] current = Table;
@@ -370,7 +358,6 @@ namespace Sango.Core
             return current[index];
         }
 
-        /// <summary>按原版行序构造整张表。</summary>
         static CombatExpEntry[] BuildTable()
         {
             CombatExpEntry[] t = new CombatExpEntry[(int)CombatExpEvent.Max];
@@ -379,7 +366,6 @@ namespace Sango.Core
             t[0x00] = new CombatExpEntry { strength = 1, spear = 1, halberd = 1, bow = 1, navy = 1, merit = 50, techniquePoint = 10 };
             t[0x01] = new CombatExpEntry { strength = 1, spear = 1, halberd = 1, bow = 1, navy = 1, merit = 20 };
 
-            // ---- 0x02 / 0x03 原版预留（弩/水 兵种经验）----
             t[0x02] = new CombatExpEntry { strength = 1, bow = 1, navy = 1, merit = 50, techniquePoint = 10 };
             t[0x03] = new CombatExpEntry { strength = 1, bow = 1, navy = 1, merit = 20 };
 
@@ -525,13 +511,11 @@ namespace Sango.Core
             t[0x58] = new CombatExpEntry { intelligence = 2, merit = 30, techniquePoint = 10 };
             t[0x59] = new CombatExpEntry { intelligence = 2, spear = 1, navy = 1, merit = 30, techniquePoint = 10 };
 
-            // ---- 0x5a 原版预留 ----
             t[0x5a] = new CombatExpEntry { strength = 2, merit = 30, techniquePoint = 10 };
 
             // ---- 0x5b 援助攻击 ----
             t[0x5b] = new CombatExpEntry { leadership = 1, spear = 1, halberd = 1, bow = 1, navy = 1, merit = 30, techniquePoint = 10 };
 
-            // ---- 0x5c 原版预留 ----
             t[0x5c] = new CombatExpEntry { leadership = 1, spear = 1, halberd = 1, bow = 1, cavalry = 1, siege = 1, navy = 1, merit = 30, techniquePoint = 10 };
 
             // ---- 0x5d~0x5f 受击（无功绩 / 无技巧点）----
@@ -572,10 +556,9 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 战法 / 计略的"命中行 / 暴击行"取值规则（对齐原版索引算法）。
+        /// 战法 / 计略的"命中行 / 暴击行"取值规则。
         ///
-        /// 原版：
-        ///   战法  <c>get_exp(tactic->get_exp() + 1 - tactic_hit - critical)</c>（s11_sys_anim_unit.cpp:1090）
+        /// 战法 <c>get_exp(tactic->get_exp + 1 - tactic_hit - critical)</c>
         ///   计略  <c>get_exp(Exp_KakeiMiss + 3 * strategy_id - hit - critical)</c>
         /// 即每组固定按 [暴击, 命中, 未命中] 排布，命中行 = 组首 + 1，暴击行 = 组首 + 0，未命中行 = 组首 + 2。
         /// </summary>

@@ -1,19 +1,16 @@
 // Terrain314 terrain blend shader.
 //
-// Reference math (San14 remake repo):
-//   src/San14.Data/Rendering/Terrain/TerrainGbiMaterialMath.cs
-//     :36-41   DecodePaletteIndex   (int)(channel * 255)
-//     :44-57   ControlCoordinates   four corner control coordinates
-//     :67-74   CornerWeights        bilinear corner weights
-//     :80-99   HeightBlend          qB / threshold / wA / wB
-//     :106-136 EvaluateQuad         per-corner branch and weighted sum
-//     :139-146 TransformNormal      cross(T,N)*handedness*nx + T*ny + N*nz
-//   src/San14.Data/Rendering/Terrain/TerrainRendererPalette.cs:36-44
+// Reference math
+//     DecodePaletteIndex (int)(channel * 255)
+//     ControlCoordinates four corner control coordinates
+//     CornerWeights bilinear corner weights
+//     HeightBlend qB / threshold / wA / wB
+//     EvaluateQuad per-corner branch and weighted sum
+//     TransformNormal cross(T,N)*handedness*nx + T*ny + N*nz
 //     the palette is four parallel arrays indexed by the control value:
 //       vDtlTexIdx  -> which root array layer to sample
 //       vDtlBldSrp  -> height blend sharpness of that layer
 //       vDtlScaleU / vDtlScaleV -> world units covered by one detail tiling
-//   src/San14.Data/Rendering/Terrain/TerrainPatchInputMath.cs:70-72
 //     HeightUv: control uv is a plain linear map of the patch uv bounds (no V flip)
 //
 // The reference leaves the map UV convention and the sampler state to the caller,
@@ -55,11 +52,11 @@ Shader "Sango/Terrain314"
         _NormalArray ("Root Normal Array (A=height)", 2DArray) = "" {}
         _ReflectanceArray ("Root Reflectance Array (A=roughness)", 2DArray) = "" {}
         // Declared for Terrain314MaterialSet.CreateMaterial, which still binds it.
-        // The reference takes the blend height from NormalHeight.w (:87-88), so this
+        // The reference takes the blend height from NormalHeight.w, so this
         // texture is intentionally not sampled here.
         _FieldHeight ("Field Height (reserved, unused)", 2D) = "black" {}
         // Terrain314Renderer binds the 2049x2049 R32 height field here. Reserved for
-        // the DS141 vertex displacement (:204-214); not sampled yet. Declaring it keeps
+        // the DS141 vertex displacement; not sampled yet. Declaring it keeps
         // SetTexture from logging "doesn't have a texture property".
         _HeightTex ("Height Field (reserved, unused)", 2D) = "black" {}
     }
@@ -90,7 +87,6 @@ Shader "Sango/Terrain314"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
-            // Mirrors TerrainGbiMaterialMath.MissingSecondaryIndex
             #define MISSING_SECONDARY_INDEX 255
             // Must match Terrain314MaterialSet.PaletteCapacity
             #define PALETTE_CAPACITY 32
@@ -140,7 +136,7 @@ Shader "Sango/Terrain314"
                 return output;
             }
 
-            // :36-41 normalized control channel * 255 with the original ftoi truncation
+            // normalized control channel * 255 with the original ftoi truncation
             float DecodePaletteIndex(float channel)
             {
                 return (float)(int)(channel * 255.0);
@@ -159,14 +155,14 @@ Shader "Sango/Terrain314"
                 return saturate(float2(uv.x, 1.0 - uv.y));
             }
 
-            // :67-74 bilinear corner weights in order 00, 10, 01, 11
+            // bilinear corner weights in order 00, 10, 01, 11
             float4 CornerWeights(float2 fraction)
             {
                 float x = fraction.x, y = fraction.y;
                 return float4((1.0 - y) * (1.0 - x), (1.0 - y) * x, (1.0 - x) * y, y * x);
             }
 
-            // :218-219 original accumulation order: (c10*wY + c00*wX) + c01*wZ + c11*wW
+            // original accumulation order: (c10*wY + c00*wX) + c01*wZ + c11*wW
             float SumQuad(float c00, float c10, float c01, float c11, float4 w)
             {
                 return ((c10 * w.y + c00 * w.x) + c01 * w.z) + c11 * w.w;
@@ -180,7 +176,7 @@ Shader "Sango/Terrain314"
                 return ((c10 * w.y + c00 * w.x) + c01 * w.z) + c11 * w.w;
             }
 
-            // :44-57 the four corners straddle controlUv by the in-cell fraction times
+            // the four corners straddle controlUv by the in-cell fraction times
             // g = 1/(count-1). The original anchors at controlUv itself, so the weighted
             // sum reproduces controlUv exactly.
             void ControlCoordinates(float2 controlUv, float2 fraction, float count,
@@ -196,7 +192,7 @@ Shader "Sango/Terrain314"
                 c01 = saturate(c01); c11 = saturate(c11);
             }
 
-            // :87-92 qB / threshold / wA / wB. Sharpness belongs to the second layer.
+            // qB / threshold / wA / wB. Sharpness belongs to the second layer.
             void HeightWeights(float heightA, float heightB, float beta, float secondarySharpness,
                 out float wA, out float wB, out float sum)
             {
@@ -208,7 +204,7 @@ Shader "Sango/Terrain314"
                 sum = wB + wA;
             }
 
-            // :216-217 Combine: B*wB then mad A*wA, then divide. Never a beta lerp.
+            // Combine: B*wB then mad A*wA, then divide. Never a beta lerp.
             float3 Combine(float3 a, float3 b, float wA, float wB, float sum)
             {
                 return (b * wB + a * wA) / sum;
@@ -233,7 +229,6 @@ Shader "Sango/Terrain314"
 
             // vDtlScaleU / vDtlScaleV: world units covered by one detail tiling
             // 与 ControlUv 同一套分量交换：U 沿世界 Z（东）、V 沿世界 X（南），
-            // 这样 vDtlScaleU / vDtlScaleV 仍分别对应原版的 U / V 两列。
             float2 DetailUv(int parameter, float2 worldXZ)
             {
                 int index = ClampParameter(parameter);
@@ -260,7 +255,7 @@ Shader "Sango/Terrain314"
                 return SAMPLE_TEXTURE2D_ARRAY(_ReflectanceArray, sampler_ReflectanceArray, uv, layer);
             }
 
-            // :119-128 one control corner. Writes the three targets the reference keeps:
+            // one control corner. Writes the three targets the reference keeps
             // AlbedoOcclusion.rgb, NormalHeight.xyz (still encoded) and ReflectanceLinearRoughness.
             // control.r/g are palette parameters, so they must be resolved to a layer fist.
             void EvaluateCorner(float3 control, float2 worldXZ, float beta,
@@ -274,10 +269,10 @@ Shader "Sango/Terrain314"
                 int parameterFirst = (int)DecodePaletteIndex(control.r);
                 int parameterSecond = (int)DecodePaletteIndex(control.g);
 
-                // :124 second == 255 -> the corner only has the first layer.
+                // second == 255 -> the corner only has the first layer.
                 if (parameterSecond >= MISSING_SECONDARY_INDEX || control.b > 0.99)
                 {
-                    // :125 blue above 0.99 switches straight to the second layer.
+                    // blue above 0.99 switches straight to the second layer.
                     int parameter = parameterSecond >= MISSING_SECONDARY_INDEX
                         ? parameterFirst : parameterSecond;
                     float2 detailUv = DetailUv(parameter, worldXZ);
@@ -288,7 +283,7 @@ Shader "Sango/Terrain314"
                     return;
                 }
 
-                // :126 both layers exist and the cell is inside the blend range.
+                // both layers exist and the cell is inside the blend range.
                 float2 detailUvFirst = DetailUv(parameterFirst, worldXZ);
                 float2 detailUvSecond = DetailUv(parameterSecond, worldXZ);
                 uint layerFirst = DetailLayer(parameterFirst);
@@ -317,7 +312,7 @@ Shader "Sango/Terrain314"
                     SampleReflectance(detailUvSecond, layerSecond), wA, wB, sum);
             }
 
-            // :139-146 PS13 basis, no final normalize. T comes from the world normal
+            // PS13 basis, no final normalize. T comes from the world normal
             // because the terrain mesh has no meaningful UV tangent.
             //
             // 数据 X/Z 互换后 detail 的 U 沿世界 +Z、V 沿世界 +X（见 DetailUv），
@@ -338,8 +333,7 @@ Shader "Sango/Terrain314"
                 return tangent * nt.x + bitangent * nt.y + n * nt.z;
             }
 
-            // Shared forward lighting. The reference only writes a g-buffer (EncodeMaterialBuffer
-            // :164 explicitly adds no light), so this part is a project-side approximation.
+            // Shared forward lighting (project-side approximation).
             half4 ShadeSurface(float3 albedo, float3 encodedNormal, float roughness,
                 float3 positionWS, float3 normalWS)
             {
@@ -361,7 +355,7 @@ Shader "Sango/Terrain314"
             }
 
             // Non-leaf levels. 314 draws these with the separate coarse-vs / coarse-ps programs
-            // (TerrainPrograms.h:50-58, batch flag set by TerrainMeshPreparation.cs:226-227),
+            // (batch flag set by TerrainMeshPreparation.cs:226-227)
             // so the leaf-only work is skipped here: one control tap instead of four corners,
             // one palette layer instead of a height blend -> 4 taps instead of up to 24.
             half4 CoarseShade(float2 worldXZ, float3 positionWS, float3 normalWS)
@@ -386,7 +380,7 @@ Shader "Sango/Terrain314"
                 // 这里不再有任何镜像或转置。
                 float2 worldXZ = input.positionWS.xz;
 
-                // 非叶层走 coarse 路径（原版是独立程序，这里靠材质上的 _CoarseMode 区分）
+                // 非叶层走 coarse 路径（这里靠材质上的 _CoarseMode 区分）
                 if (_CoarseMode > 0.5)
                 {
                     return CoarseShade(worldXZ, input.positionWS, input.normalWS);
@@ -398,7 +392,7 @@ Shader "Sango/Terrain314"
                 // 1) in-cell fraction comes from phase * frequency, not from the corners
                 float2 fraction = frac(uv * _ControlCells);
 
-                // 2) four corner control coordinates (:44-57)
+                // 2) four corner control coordinates
                 float2 c00, c10, c01, c11;
                 ControlCoordinates(uv, fraction, _ControlCells + 1.0, c00, c10, c01, c11);
 
@@ -407,11 +401,11 @@ Shader "Sango/Terrain314"
                 float3 s01 = SAMPLE_TEXTURE2D(_ControlTex, sampler_ControlTex, c01).rgb;
                 float3 s11 = SAMPLE_TEXTURE2D(_ControlTex, sampler_ControlTex, c11).rgb;
 
-                // 3) corner weights (:67-74) and the quad wide beta sum (:117)
+                // 3) corner weights and the quad wide beta sum
                 float4 weights = CornerWeights(fraction);
                 float beta = saturate(SumQuad(s00.b, s10.b, s01.b, s11.b, weights));
 
-                // 4) per corner material evaluation (:119-128)
+                // 4) per corner material evaluation
                 float3 albedo[4];
                 float3 normal[4];
                 float4 reflectance[4];
@@ -420,7 +414,7 @@ Shader "Sango/Terrain314"
                 EvaluateCorner(s01, worldXZ, beta, albedo[2], normal[2], reflectance[2]);
                 EvaluateCorner(s11, worldXZ, beta, albedo[3], normal[3], reflectance[3]);
 
-                // 5) weighted corner sums (:129-134)
+                // 5) weighted corner sums
                 float3 albedoSrgb = SumQuad(albedo[0], albedo[1], albedo[2], albedo[3], weights);
                 float3 encodedNormal = SumQuad(normal[0], normal[1], normal[2], normal[3], weights);
                 float4 reflect = SumQuad(reflectance[0], reflectance[1], reflectance[2], reflectance[3],

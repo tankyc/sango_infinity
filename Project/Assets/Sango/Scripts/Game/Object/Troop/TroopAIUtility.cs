@@ -22,7 +22,6 @@ namespace Sango.Core
         static Dictionary<long, PriorityActionData> checkMap = new Dictionary<long, PriorityActionData>(256);
         static List<SangoObject> tempTargets = new List<SangoObject>(64);
 
-        // ---------- Open311 评分分项缓存（每次 PriorityAction 调用开始时清空） ----------
         // 候选评分按「技能 × 命中格」反复调用，其中目标分 / 属性分 / 兵装分 / 成功率 /
         // 位置分只取决于（部队、技能、目标格或施法格），与"本次候选的落点组合"无关。
         // 同一目标会在大量候选的命中格里重复出现，这里做一次调用内缓存，
@@ -52,7 +51,7 @@ namespace Sango.Core
         }
         /// <summary>城市防御评估用的敌人格缓存,避免每次调用分配内存</summary>
         static List<Cell> enemyCellsCache = new List<Cell>(64);
-        /// <summary>出城空位检查用的格子缓存(对齐原版 has_empty_place 的固定圈检查)</summary>
+        /// <summary>出城空位检查用的格子缓存</summary>
         static List<Cell> leaveBuildingCheckCells = new List<Cell>(64);
 
         /// <summary>
@@ -176,7 +175,6 @@ namespace Sango.Core
             }
             }
 
-            // 【严格对齐原版】原版 action_list_remove_by_chance（s11_sys_unit_action.cpp:1355-1386）
             // 只从**第 2 名**开始按动作类型概率移除，第一名永远保留 —— 等价于"总是取评分最高的动作"。
             // 择优池大小由 AIConfig.o311BestN 控制：1 = 取最优（默认），N = 前 N 名加权随机。
             PriorityActionData result;
@@ -463,10 +461,9 @@ namespace Sango.Core
                         if (!cache.canSpell)
                             continue;
 
-                        // 【对齐原版】空格子也有合法动作，但条件各不相同：
+                        // 空格子也有合法动作，但条件各不相同：
                         //   · 消火 —— get_after_move_action:340-344
-                        //       `add_strategy_action(..., self_shouka = hex.get_fire_timer() > 1)`
-                        //   · 火计 —— get_enabled_strategies 空对象分支（s11_sys_unit_target.cpp:374-378）
+                        // · 火计 —— get_enabled_strategies 空对象分支
                         //       `if (is_firable_terrain(get_terrain_id())) flags[StrategyId_Fire] = true`
                         // 本项目原先用 `targets.Length == 0` 一刀切，两类空格动作都进不了候选。
                         // 【性能】可用性在缓存块已随命中信息一起算好（与落点无关），这里直接复用。
@@ -524,8 +521,7 @@ namespace Sango.Core
                 if (priorityActionData.atkCells.Length > maxCandidateCells)
                     maxCandidateCells = priorityActionData.atkCells.Length;
 
-                // 【陷阱引爆闸门 —— 候选级】对齐原版 add_attack_action:408 / add_tactic_action:669
-                // （命中对象是"已建成陷阱"且非任务主目标时，原版不生成该候选）。
+                // （命中对象是"已建成陷阱"且非任务主目标时）。
                 //
                 // 为什么必须放在候选级，而不是逐格扣分：
                 // 本项目把一次技能的多个命中格聚合成**一个**候选，逐格负分还会被下面的
@@ -552,9 +548,8 @@ namespace Sango.Core
                     if (open311)
                     {
                         // 【本项目保留】多目标累加：一次技能命中的多个目标合成为**一个**候选，
-                        // 分值为各目标之和（原版是逐目标独立候选，这里按项目需要保留聚合）。
+                        // 分值为各目标之和（这里按项目需要保留聚合）。
                         // 【累加规则】正分照常累加；负分分两种，必须区别对待：
-                        //   · 「无效目标」标记（原版 get_target_score 的 -1 一档，
                         //     p 落在 o311InvalidTargetMark 附近）→ 跳过。
                         //     一行空地就能扫出十几个无效目标，全累加会把整条候选拖垮；
                         //   · 真正的误伤扣分（AIConfig.o311SelfDamagePenalty，默认 -12000）
@@ -769,7 +764,7 @@ namespace Sango.Core
             // 与其它移动逻辑保持同一口径：移动范围只在为空时计算一次。
             // 【不能豁免友方建筑代价】本方法同时服务 TryLeaveBuildingCell 的"实际出城移动"，
             // 若豁免，移动范围(无 +16)会与 MoveTo → GetMovePath 的实际寻路(友方建筑仍 +16)口径不一致，
-            // 找到"走不到"的落脚点，部队就会卡在城头。友方建筑 +16 对齐原版 get_path。
+            // 找到"走不到"的落脚点，部队就会卡在城头。友方建筑 +16
             if (troop.MoveRange.Count == 0)
                 map.GetMoveRange(troop, troop.MoveRange);
 
@@ -837,9 +832,7 @@ namespace Sango.Core
             if (troop == null || troop.cell == null || troop.cell.building == null)
                 return false;
 
-            // 对齐原版 s11_sys_person_order_military.cpp:358-361 has_empty_place：
             //   部署前检查"城周围 2 圈（关/港 1 圈）内有无空位（is_empty）"，无空位就不部署。
-            // 原版用「固定 hex 距离」判断，不受移动力 / 移动代价 / ZOC 影响；本项目此前用
             // 「移动范围」(GetMoveRange) 判断，而移动范围会被敌军 CanPassThrough 挡死，把
             // 「城外 2 圈仍有空位」误判成「被完全围困」，导致部队组建后卡在城头出不去。
             int checkRadius = troop.cell.building is City ? 2 : 1;
@@ -1034,10 +1027,9 @@ namespace Sango.Core
             if (score <= 0)
                 return score;
 
-            // 【严格对齐原版】Open311 评分体系下不叠加下面这两个乘性偏好：
-            //   · 领队性格的"计略专精倍率"（原版只有 param.strategy_score 的加分，
-            //     已在 CalcOpen311ParamScore 里实现）
-            //   · 剑兵的"计略倾向加成"（原版无）
+            // 评分体系下不叠加下面这两个乘性偏好
+            // 已在 CalcParamScore 里实现
+            // · 剑兵的"计略倾向加成"
             if (AIConfig.Instance.useOpen311ScoreFormula)
                 return score;
 
@@ -1170,8 +1162,6 @@ namespace Sango.Core
             if (target.IsEmpty()) return 0;
             AIConfig cfg = AIConfig.Instance;
 
-            // 【严格对齐原版】启用原版评分体系时，走离散加项制（get_target_score +
-            // get_attack_damage_score + 动作常量），与下面的连续分制完全互斥。
             if (cfg.useOpen311ScoreFormula)
                 return CalcOpen311BasePriority(troop, skill, target, movetoCell, spellCell);
 
@@ -1179,9 +1169,6 @@ namespace Sango.Core
             {
                 if (troop.IsEnemy(target.troop))
                 {
-                    // 【原版闸门】get_attack_damage_score（s11_sys_unit_action.cpp:1790-1799）：
-                    // 真实伤害若连"敌兵力的一半"都打不掉，这一击对原版 AI 毫无价值 → 分值 0。
-                    // 这是原版与旧实现最大的行为差：旧实现用 Attack-Defence 近似，从不放弃。
                     if (cfg.useRealDamageScore && !PassTroopDamageGate(troop, target.troop, skill))
                         return 0;
 
@@ -1229,17 +1216,15 @@ namespace Sango.Core
                               / Math.Max(cfg.scoreMinCostEnergy, skill.GetCostEnergy(troop))
                               * (troop.Attack - target.troop.Defence + cfg.scoreAttackDefenceBase);
 
-                    // 【原版 get_target_score:1739-1741】目标处于**伪报**状态时，
+                    // 目标处于**伪报**状态时，
                     // score = score * 0.1f —— 伪报部队会自己往回跑，打它等于浪费一次行动。
                     // 注意只对伪报降权：混乱（Stun）没有这条，反而因"不能反击"而更值得打，
                     // 所以上面的 scoreControlBonus 加成分支保留。
                     if (target.troop.IsEscapeState())
                         score = score * 10 / 100;
 
-                    // 【原版 get_target_score:1742-1754】目标周围 1~2 格内有本方建筑 → +1375。
+                    // 目标周围 1~2 格内有本方建筑 → +1375。
                     //
-                    // 【必须加在最终分上】原版这一项是"动作总分"的加数
-                    // （s11_sys_unit_action.cpp:275 的 score + target_score + param.attack_score），
                     // 不是"技能攻击力"的加数。本项目如果把 1375 加进 bonus（= skill.atk 的加项），
                     // 会被后面的 ×150/energy×(攻防差+200) 放大上百倍，属于量纲错误。
                     if (HasFriendlyBuildingNear(troop, target.troop.cell, 2))
@@ -1270,8 +1255,8 @@ namespace Sango.Core
             }
             else if (target.building != null && skill.canDamageBuilding)
             {
-                // 【原版闸门 :404-409】已建成的陷阱默认不生成攻击候选，只有陷阱本身是任务主目标时才保留。
-                // 连续分制与 Open311 分制必须同口径，否则关掉 useOpen311ScoreFormula 后
+                // 已建成的陷阱默认不生成攻击候选，只有陷阱本身是任务主目标时才保留。
+                // 连续分制与分制必须同口径，否则关掉 useScoreFormula 后
                 // "部队路过顺手打陷阱 / 工程队引爆自己刚建的陷阱"会立刻复发。
                 bool isTrap = IsCompletedTrap(target.building);
                 bool trapMainTarget = isTrap && IsTrapMainTarget(troop, target.building);
@@ -1281,16 +1266,14 @@ namespace Sango.Core
                 int rangeFactor = skill.IsRange() ? cfg.scoreBuildingRangeFactor : cfg.scoreBuildingMeleeFactor;
                 if (troop.IsEnemy(target.building))
                 {
-                    // 【原版 is_base_in_friend_area（s11_sys_unit_utils.cpp:624-637）】
-                    // 友方领土上的异族根城不拆；任务主目标除外。连续分制与 Open311 分制必须同口径，
-                    // 否则关掉 useOpen311ScoreFormula 后 AI 行为会立刻分叉。
+                    // 友方领土上的异族根城不拆；任务主目标除外。连续分制与分制必须同口径
+                    // 否则关掉 useScoreFormula 后 AI 行为会立刻分叉。
                     if (target.building.Id != troop.missionTarget && IsBaseInFriendArea(troop, target.building))
                         return 0;
 
-                    // 【原版闸门】get_attack_damage_score 的建筑分支（s11_sys_unit_action.cpp:1800-1832）：
                     //   据点：不能一击破，且兵力伤害与耐久伤害都远不够 → 0；
                     //   陷阱 / 障碍 → 0；普通设施一击打不掉耐久 → 0。
-                    // 例外：陷阱是任务主目标时不套用（原版 :408 允许生成候选，只是拿不到伤害加分），
+                    // 例外：陷阱是任务主目标时不套用（只是拿不到伤害加分）
                     // 否则"专门去拆对手陷阱"的任务会永远打不动、部队卡死。
                     if (cfg.useRealDamageScore && !trapMainTarget
                         && !PassBuildingDamageGate(troop, target.building, skill))
@@ -1330,11 +1313,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 目标周围 range 格内是否有**本方**建筑。
-        ///
-        /// 【原版对应】get_target_score（s11_sys_unit_action.cpp:1742-1754）里的
-        /// <c>MapRangeIterator(&amp;map_, target->get_pos(), 1, 2)</c> + "建筑属于自己势力" → +1375。
-        /// 原版遍历的是距离 1~2 格（不含自身格），这里用 SpiralAction(range) 含自身格，
-        /// 差异仅在"目标脚下正好压着一座己方建筑"的极端情况，可忽略。
         /// </summary>
         static bool HasFriendlyBuildingNear(Troop troop, Cell center, int range)
         {
@@ -1357,10 +1335,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】对部队目标的"值不值得打"闸门 —— get_attack_damage_score 部队分支
-        /// （D:\open311\s11\s11_sys_unit_action.cpp:1790-1799）。
         ///
-        /// 原版判定：
         ///     伤害 &gt;= 敌兵力       → 2000（能击破）
         ///     伤害 * 2 &gt;= 敌兵力   → 1000（打掉一半以上，值得）
         ///     否则                    → 0（放弃该目标）
@@ -1375,14 +1350,12 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】对建筑目标的闸门 —— get_attack_damage_score 建筑分支
-        /// （D:\open311\s11\s11_sys_unit_action.cpp:1800-1832）。
         ///
         /// 据点（城 / 关 / 港）：
         ///     兵力伤害 &gt;= 守军 或 耐久伤害 &gt;= 剩余耐久 → 一击破，值得；
         ///     兵力伤害 * 3 &lt; 守军                        → 再看耐久：耐久 * 3 &gt; 剩余耐久 才值得；
         ///     其余                                        → 值得。
-        /// 陷阱 / 障碍 → 永远 0（原版明确返回 0，哪怕打得掉）。
+        /// 陷阱 / 障碍 → 永远 0（哪怕打得掉）。
         /// 普通设施：耐久伤害 &lt; 剩余耐久 → 0。
         /// </summary>
         static bool PassBuildingDamageGate(Troop troop, BuildingBase target, SkillInstance skill)
@@ -1394,11 +1367,8 @@ namespace Sango.Core
                 return false;
 
             // 【根城必须放行】
-            // 原版 get_attack_damage_score 对 FacilityId_Base / Den 走的是最后的
-            // "普通设施"分支（s11_sys_unit_action.cpp:1826-1831）：一击打不掉耐久时
+            // "普通设施"分支：一击打不掉耐久时
             // **只有 damage_score 这一项返回 0**，动作总分里仍然保留
-            // get_target_score 的 hostile +5000（:1694-1695）与 Base/Den +200（:1770-1773），
-            // 所以原版部队会持续磨掉拆不掉的根城。
             // 本项目的 gate 语义是"整条动作否决"，直接套用会让根城在耐久打不完时恒为 0 分
             // —— 表现就是"部队清掉出城的贼兵后，再也不去动根据地"。
             // 因此这里对根城不做一次性否决，把取舍交回评分层。
@@ -1424,28 +1394,22 @@ namespace Sango.Core
             return hp >= target.durability;
         }
 
-        #region Open311 原版评分体系（离散加项制）
+        #region 离散加项制评分体系
 
         /*
-         * 原版一次动作的总分 = 目标分 + 属性分 + 动作常量 + 伤害分
+
+
          * ────────────────────────────────────────────────────────────────
-         *   target_score            get_target_score      s11_sys_unit_action.cpp:1687-1778
-         *   param.xxx_score         :18-40（统率/武力/智力 + 性格）
-         *   action.score 累加        add_attack_action     :404-425
-         *   attack/defence 惩罚      :411-412（-150）
-         *   attack_damage_score      get_attack_damage_score :1780-1834
+         *   param.xxx_score （统率/武力/智力 + 性格）
+         *   attack/defence 惩罚 （-150）
          *
          * 全部常量见 AIConfig.o311*，默认值与源码一一对应。
-         */
+*/
 
         /// <summary>
-        /// 【异族专用】强制走原版离散评分（get_target_score + get_attack_damage_score + 动作常量），
         /// 不受全局 <see cref="AIConfig.useOpen311ScoreFormula"/> 开关影响。
         ///
-        /// 为什么需要：异族 / 贼部队（Subjugate）在原版里 main_target 被清空
-        /// （s11_sys_unit_action.cpp:65-68），评分完全由 get_target_score 的原生分值决定。
         /// 若跟随全局开关走连续分制，异族会失去"能一击摧毁的据点 / 敌部队 / 建筑设施"
-        /// 这组离散优先级，行为与原版分叉。
         /// </summary>
         public static int Open311SkillPriority(Troop troop, SkillInstance skill, Cell target, Cell movetoCell, Cell spellCell)
         {
@@ -1512,8 +1476,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】技能基础收益（离散加项制）。
-        /// 三种动作分别对应原版的 add_attack_action / add_tactic_action / add_strategy_action。
+        /// 技能基础收益（离散加项制）。
         /// </summary>
         static int CalcOpen311BasePriority(Troop troop, SkillInstance skill, Cell target, Cell movetoCell, Cell spellCell)
         {
@@ -1521,13 +1484,12 @@ namespace Sango.Core
             if (troop == null || skill == null || target == null) return 0;
 
             int targetScore = CachedTargetScore(troop, skill, target);
-            if (targetScore < 0) return -1;              // 原版 -1 = 该动作从候选里丢弃
+            if (targetScore < 0) return -1;
 
             int paramScore = CachedParamScore(troop, skill);
 
-            // 计略（add_strategy_action）
-            // 原版 :894 `base_score += get_pos_score(self, src_pos) + 500;`
-            // 之后按计略类型分别加减，见 CalcOpen311StrategyScore。
+            // 计略
+            // 之后按计略类型分别加减，见 CalcStrategyScore。
             if (skill.IsStrategy())
             {
                 int baseScore = paramScore + targetScore
@@ -1536,12 +1498,11 @@ namespace Sango.Core
                 return CalcOpen311StrategyScore(troop, skill, target, movetoCell, spellCell, baseScore);
             }
 
-            // 普攻（add_attack_action:404-425）
+            // 普攻
             if (skill.IsNormal())
             {
-                // 【原版闸门 :404-409】`if (not is_completed_trap(target) or target == main_target)`
+                // `if (not is_completed_trap(target) or target == main_target)`
                 // —— 已建成的陷阱默认**不生成普攻候选**，只有陷阱本身是任务主目标时才保留。
-                // 原版不靠扣分压制，而是根本不入列，所以这里直接返回 -1（本项目 -1 = 丢弃该候选）。
                 // 少了这一句，陷阱会以 paramScore + 动作常量 1000 + 位置分的小正分混进队列。
                 if (target.building != null
                     && IsCompletedTrap(target.building)
@@ -1555,30 +1516,28 @@ namespace Sango.Core
                 if (ads > 0)
                     score += ads + cfg.o311DamageHitBonus;
 
-                // :416-420 对部队目标追加兵装评分（get_equipment_score）
+                // 对部队目标追加兵装评分（get_equipment_score）
                 if (target.troop != null)
                     score += CachedEquipScore(troop, target.troop);
 
-                // :421 位置分（原版 get_pos_score(self, src_pos)，src_pos = 发起格）
+                // 421 位置分（src_pos = 发起格）
                 score += CachedPosScore(troop, movetoCell ?? troop.cell);
 
                 return score;
             }
 
-            // 战法（add_tactic_action）：base + 成功率 + 每个战法各自的常量 + 伤害分
-            // 原版把常量按 TacticId 硬编码（949/1049/899…），本项目由 Skill.aiActionBonus 配置，
+            // 战法：base + 成功率 + 每个战法各自的常量 + 伤害分
             // 未配置（0）时回落到 o311TacticActionBonus。
             int tacticBonus = skill.aiActionBonus > 0 ? skill.aiActionBonus : cfg.o311TacticActionBonus;
             int tacticChance2 = CachedSuccessChance(troop, skill, spellCell);
             int tacticScore = paramScore + targetScore + tacticChance2 + tacticBonus
                             + CalcOpen311DamageScore(troop, skill, target, spellCell ?? movetoCell);
 
-            // add_tactic_action：- get_pos_score(target) + get_pos_score(self)
             if (target.troop != null)
                 tacticScore -= CachedPosScore(target.troop, target);
             tacticScore += CachedPosScore(troop, spellCell ?? movetoCell);
 
-            // 【原版 :630-637 / :842-849】战法打陷阱不能靠常规伤害分判断（陷阱伤害分恒 0），
+            // 战法打陷阱不能靠常规伤害分判断（陷阱伤害分恒 0），
             // 必须改走 get_trap_score：
             //     action.score += get_trap_score(...);
             //     if (trap_score <= 0) action.score -= 10000;
@@ -1586,7 +1545,6 @@ namespace Sango.Core
             if (target.building != null && IsCompletedTrap(target.building))
             {
                 // 【引爆者站位必须用落点，不能用 spellCell】
-                // 原版 :632 传的是 `src_pos`（= action.src_pos，发起位置 = 移动后站位），
                 // 因为 get_trap_score 用 `map_.calc_dir(unit_pos, trap_pos)` 决定火球滚动方向。
                 // 本项目对"打陷阱"这类单格战法，spellCell 就等于陷阱格本身 →
                 // DirectionTo 退化成固定方向，与执行层（BuildingTrapEffect.Trigger 用引爆者
@@ -1595,22 +1553,21 @@ namespace Sango.Core
                 if (trapScore > 0)
                     tacticScore += trapScore;
                 else
-                    tacticScore -= cfg.o311TrapScorePenalty;   // 原版 :633-636（>0 才加，否则只罚）
+                    tacticScore -= cfg.o311TrapScorePenalty;
             }
 
             return tacticScore;
         }
 
         /// <summary>
-        /// 【原版直译】目标分 —— get_target_score（s11_sys_unit_action.cpp:1687-1778）。
         ///
         /// 逐项：
-        ///   敌对 +5000 / 友方 +1500                      :1694-1697
-        ///   攻城兵器（冲车~木兽）打建筑 +2000；冲车打部队 → 0    :1699-1721
-        ///   普通兵装打部队 +2000                          :1715-1720
-        ///   主目标 +10000；非主目标且是友方领地的障碍 → -1    :1723-1733
-        ///   部队目标：伪报 ×0.1；周围 1~2 格有本方建筑 +1375  :1735-1755
-        ///   建筑目标：箭楼 / 阵 +200                       :1756-1775
+        ///   敌对 +5000 / 友方 +1500
+        ///   攻城兵器（冲车~木兽）打建筑 +2000；冲车打部队 → 0
+        ///   普通兵装打部队 +2000
+        ///   主目标 +10000；非主目标且是友方领地的障碍 → -1
+        ///   部队目标：伪报 ×0.1；周围 1~2 格有本方建筑 +1375
+        ///   建筑目标：箭楼 / 阵 +200
         /// </summary>
         static int CalcOpen311TargetScore(Troop troop, SkillInstance skill, Cell target)
         {
@@ -1622,7 +1579,7 @@ namespace Sango.Core
 
             int score = 0;
 
-            // :1694-1697 敌对 / 友方
+            // 敌对 / 友方
             if (targetTroop != null)
             {
                 if (troop.IsEnemy(targetTroop)) score += cfg.o311TargetHostile;
@@ -1630,13 +1587,12 @@ namespace Sango.Core
             }
             else
             {
-                // 【对齐原版 get_target_score（s11_sys_unit_action.cpp:1694-1697）】
-                // 无主建筑（force_id < 0）：原版 is_enemy(-1)=false 且 is_same_force=false → +0。
+                // 无主建筑（force_id < 0）
                 // 本项目 IsEnemy(null)=true 会把无主建筑误判为敌对 +5000，抬高"点火陷阱"等
-                // 无主建筑的火计/攻击评分，故显式排除无主建筑，严格对齐原版。
+                // 无主建筑的火计/攻击评分，故显式排除无主建筑
                 if (targetBuilding.BelongForce == null)
                 {
-                    // 无主建筑：不加分（原版 +0）
+                    // 无主建筑：不加分
                 }
                 else if (troop.IsEnemy(targetBuilding))
                     score += cfg.o311TargetHostile;
@@ -1644,7 +1600,7 @@ namespace Sango.Core
                     score += cfg.o311TargetFriendly;
             }
 
-            // :1699-1721 兵器分支。原版 in_range(Shousha, Mokujuu) 正好是四种攻城兵器，
+            // 1699-1721 兵器分支
             // 本项目用 siegeRole != 0（Ram + Artillery）等价表达。
             TroopType tt = troop.TroopType;
             bool isSiege = tt != null && tt.siegeRole != 0;
@@ -1653,7 +1609,7 @@ namespace Sango.Core
                 if (targetBuilding != null)
                     score += cfg.o311SiegeOnBuilding;
                 else if (tt.siegeRole == (int)SiegeRoleType.Ram)
-                    return 0;                          // :1711-1712 冲车打部队 → 直接 0
+                    return 0;                          // 冲车打部队 → 直接 0
             }
             else
             {
@@ -1661,8 +1617,7 @@ namespace Sango.Core
                     score += cfg.o311NormalOnUnit;
             }
 
-            // :1723-1733 主目标。
-            // 原版的 main_target 是 MilitaryUnitObject*，既可能是部队也可能是建筑；
+            // 主目标。
             // 本项目按 Id 比对（不匹配即为非主目标，安全）。
             bool isMainTarget = false;
             if (targetBuilding != null)
@@ -1670,14 +1625,11 @@ namespace Sango.Core
             else if (targetTroop != null)
                 isMainTarget = targetTroop.Id == troop.missionTarget;
 
-            // 【原版对齐 · 异族分支】异族 / 贼（非正常势力）Subjugate 时，原版在
+            // 异族 / 贼（非正常势力）Subjugate 时
             // run_target_action 开头执行 `if (is_city(main_target)) main_target = nullptr;`
-            // （s11_sys_unit_action.cpp:65-68），把"目标城"清出主目标 —— 异族攻城时
-            // **没有 +10000 的任务目标加成**，只按 get_target_score 的原生分值与其他目标竞争：
-            //   能一击摧毁的据点 → get_attack_damage_score +10000/+2000
+            // 把"目标城"清出主目标 —— 异族攻城时
             //   敌部队          → hostile +5000 + 普通武器打部队 +2000
             //   建筑设施        → hostile +5000（Base/Den 再 +200）
-            // 注意原版只清"城"（is_city），港关仍保留主目标加成，这里同样只对 IsCity() 生效。
             City mainCity = targetBuilding as City;
             if (isMainTarget && mainCity != null && mainCity.IsCity()
                 && troop.BelongForce != null && !troop.BelongForce.IsNormal)
@@ -1686,7 +1638,6 @@ namespace Sango.Core
             }
 
             // 【无主据点不给主目标加成】
-            // 原版的 main_target 是"作战目标"，白城（force_id < 0）已经不属于任何人的作战范畴；
             // 而本项目 CityAI 会把无主据点当高优先级目标下发（CityAI.cs:668 权重 9999），
             // 一旦部队的 missionTarget 指向某座白城 / 空港，+o311TargetMain 会让它**永远**
             // 被评为最优攻击格。但 City.ChangeTroops 对无主城是直接 return false
@@ -1706,30 +1657,29 @@ namespace Sango.Core
                      && targetBuilding.BuildingType.IsObstacle
                      && IsInFriendArea(troop, targetBuilding))
             {
-                // 原版 get_target_score:1731-1732：`is_completed_obstacle && is_in_friend_area → -1`
                 return -1;
             }
 
-            // 【原版 s11_sys_unit_action.cpp:261-267】非主目标再次过滤：
+            // 非主目标再次过滤：
             //   `if (is_base_in_friend_area(self, target)) continue;`
             // 语义见 IsBaseInFriendArea 的注释：自家领土上的**异族根城**不拆（贼根城照常）。
             if (!isMainTarget && IsBaseInFriendArea(troop, targetBuilding))
                 return -1;
 
-            // :1735-1755 部队目标
+            // 部队目标
             if (targetTroop != null)
             {
-                // :1739-1741 伪报目标 → ×0.1
+                // 伪报目标 → ×0.1
                 if (targetTroop.IsEscapeState())
                     score = score * 10 / 100;
 
-                // :1742-1754 周围 1~2 格有本方建筑 → +1375
+                // 周围 1~2 格有本方建筑 → +1375
                 if (HasFriendlyBuildingNear(troop, targetTroop.cell, 2))
                     score += cfg.o311NearFriendlyBuilding;
             }
             else
             {
-                // :1756-1775 建筑目标：原版**只有** FacilityId_Base / Den（异族 / 贼根城）额外 +200，
+                // 1756-1775 建筑目标
                 // 箭楼 / 阵 / 投石台等其它设施没有这一项（它们只拿上面的 hostile +5000）。
                 // 本项目 kind=15/16 就是这两种根城（BuildingKindType.Base / Base2）。
                 BuildingType bt = targetBuilding.BuildingType;
@@ -1741,21 +1691,13 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 原版 <c>is_in_friend_area</c>（s11_sys_unit_utils.cpp:612-622）：
         /// 目标所在**领地**的核心据点（<c>get_core_building</c>）与 self 是友方。
         ///
-        /// 原版逐行：
-        /// <code>
-        /// const Building* core = get_core_building(target);    // 目标格所属领地核心据点（area_building_id）
-        /// return is_friend(self->get_force_id(), core->get_force_id());
-        /// </code>
-        ///
-        /// 其中 <c>is_friend</c>（s11_sys_scen_force.cpp:904-914）= 同势力 / 同盟（is_ally）/ 停战（ceasefire_timer）。
+        /// 其中 <c>is_friend</c>= 同势力 / 同盟（is_ally）/ 停战（ceasefire_timer）。
         ///
         /// 【与 is_base_in_friend_area 的区别】is_base_in_friend_area 用 <c>not is_enemy(core)</c>（只排除敌对），
         /// 本函数用 <c>is_friend</c>（正向友方，含停战），二者对"中立 / 无主"领地的判定不同。
         ///
-        /// 调用点是 <c>get_target_score</c> 的"非主目标障碍物 → -1"分支（s11_sys_unit_action.cpp:1731-1732）。
         /// </summary>
         /// <param name="troop">行动部队</param>
         /// <param name="target">目标建筑（可为 null）</param>
@@ -1769,7 +1711,7 @@ namespace Sango.Core
             if (building == null)
                 return false;
 
-            // 领地核心据点：原版 get_core_building → get_area_building_id(false)
+            // 领地核心据点
             City area = BanditCampPlacer.GetAreaCity(building);
             if (area == null || area.BelongForce == null)
                 return false;       // 无主领地不算友方
@@ -1778,7 +1720,7 @@ namespace Sango.Core
             if (selfForce == null)
                 return false;
 
-            // is_friend（s11_sys_scen_force.cpp:904-914）：同势力 / 同盟 / 停战
+            // is_friend：同势力 / 同盟 / 停战
             if (selfForce == area.BelongForce)
                 return true;
             if (selfForce.IsAlliance(area.BelongForce))
@@ -1789,20 +1731,12 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 原版 <c>is_base_in_friend_area</c>（s11_sys_unit_utils.cpp:624-637）：
         /// **异族根城**落在友方 / 己方领土内时，部队不把它当攻击目标。
-        ///
-        /// 原版逐行：
-        /// <code>
-        /// if (building->get_facility_id() != FacilityId_Base) return false;   // 只认异族根城
-        /// Building* core = get_building(building->get_area_building_id());     // 领地核心据点
-        /// return not unit->is_enemy(core);
-        /// </code>
         ///
         /// 【设计意图】异族老巢长在你自己的领地里，**自家部队不去清剿**（它就是个持续骚扰源）；
         /// 只有别的势力打进来时才会顺手拆掉。贼根城（FacilityId_Den，本项目 kind=16）没有这条豁免。
         ///
-        /// 调用点是 <c>get_target_action</c> 的非主目标分支（s11_sys_unit_action.cpp:266）——
+        /// 调用点是 <c>get_target_action</c> 的非主目标分支
         /// 任务指定主目标时仍然照打，不受此限。
         /// </summary>
         /// <param name="troop">行动部队</param>
@@ -1821,7 +1755,7 @@ namespace Sango.Core
             if (building == null)
                 return false;
 
-            // 领地核心据点：原版 building->get_area_building_id()
+            // 领地核心据点
             City area = BanditCampPlacer.GetAreaCity(building);
             if (area == null || area.BelongForce == null)
                 return false;       // 无主领地不算友方
@@ -1834,16 +1768,12 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】属性分 —— param.attack_score / tactic_score / strategy_score
-        /// （s11_sys_unit_action.cpp:18-40）。
+        /// 属性分 —— param.attack_score / tactic_score / strategy_score
         ///
         ///   普攻 / 战法：统率 + 武力
         ///   计略：智力
-        ///   性格修正：**不查原版 Seikaku 枚举**，改为读性格上的权重字段
         ///   （strategyIntelligencePercent / attackExtraCommandPercent / attackExtraStrengthPercent），
-        ///   这样新增任何性格只需要填数据，不必映射到原版的四档。
         ///
-        /// 【原版等价】对应 s11_sys_unit_action.cpp:27-40：
         ///   小心 → 计略再 +智力        ⇔ strategyIntelligencePercent = 200
         ///   猪突 → 普攻/战法再 +(统率+武力) ⇔ extraCommand = 100, extraStrength = 100
         ///   强胆 → 普攻/战法再 +武力    ⇔ extraStrength = 100
@@ -1859,13 +1789,13 @@ namespace Sango.Core
 
             if (skill.IsStrategy())
             {
-                // :18-20 基础是 1 次智力，性格按百分比追加
+                // 基础是 1 次智力，性格按百分比追加
                 int percent = personality != null ? personality.strategyIntelligencePercent : 100;
                 if (percent < 0) percent = 0;
                 return intelligence * percent / 100;
             }
 
-            // :18-19 基础是 统率 + 武力
+            // 基础是 统率 + 武力
             int commandPercent = 100 + (personality != null ? personality.attackExtraCommandPercent : 0);
             int strengthPercent = 100 + (personality != null ? personality.attackExtraStrengthPercent : 0);
             if (commandPercent < 0) commandPercent = 0;
@@ -1875,7 +1805,6 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】伤害分 —— get_attack_damage_score（s11_sys_unit_action.cpp:1780-1834）。
         ///
         /// 部队：击破 → 2000；打掉一半 → 1000；否则 0
         /// 据点：一击破 → 近战 10000 / 远程 2000；兵力伤害不足 1/3 且耐久不足 1/3 → 0
@@ -1904,7 +1833,6 @@ namespace Sango.Core
 
                 if (dmgTroops >= city.troops || dmgHp >= building.durability)
                 {
-                    // 原版 is_neighbor(src_pos, target_pos)：src_pos 是发起格（移动后的落点）
                     bool neighbor = fromCell != null && Scenario.Cur.Map.Distance(fromCell, target) <= 1;
                     return neighbor ? cfg.o311DamageKillMelee : cfg.o311DamageKillRanged;
                 }
@@ -1924,7 +1852,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】兵装评分 —— get_equipment_score（s11_sys_unit_action.cpp:1626-1685）。
+        /// 兵装评分 —— get_equipment_score。
         ///
         ///   ① 自身兵种适性：S 档 +100 / A 档 +50 / B 档 +25
         ///   ② 兵种相克：枪克骑 +100、枪遇戟 -100；戟克枪 +100、戟遇骑 -100；骑克戟 +100、骑遇枪 -100
@@ -1932,10 +1860,8 @@ namespace Sango.Core
         ///   ④ 目标若是剑兵 / 攻城兵器 → +100
         ///   ⑤ 自己不是攻城兵器、目标却是攻城兵器 → +1000（优先殴打攻城器械）
         ///
-        /// 【映射】原版 EquipmentId → 本项目 TroopType.kind：
         ///   剑兵=1、枪兵=2、戟兵=3、弩兵=4、骑兵=5、水军=6、运输=7、冲车/木兽=8、井阑/投石=9
-        ///   其中 8/9 视为"攻城兵器"（原版 Shousha~Mokujuu），6 视为"走舸/楼船"。
-        /// 【适性】原版 Tekisei 五档，本项目 LandTroopTypeLv 0~4；按 4=S、3=A、2=B 折算。
+        /// 其中 8/9 视为"攻城兵器"，6 视为"走舸/楼船"。
         /// </summary>
         static int CalcOpen311EquipmentScore(Troop troop, Troop target)
         {
@@ -1988,13 +1914,13 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】位置分 —— get_pos_score（s11_sys_unit_action.cpp:1452-1471）。
+        /// 位置分 —— get_pos_score。
         ///
         ///   score = 设施分 + 地形分 - 相邻友军数 × 100 - (着火 ? 750 : 0)
         ///
         /// 组成（全部已实现）：
-        ///   · 设施分 —— <see cref="CalcOpen311AroundFacilitiesScore"/>（读 BuildingType.posScoreKind）
-        ///   · 地形分 —— <see cref="CalcOpen311TerrainScore"/>（读 TerrainType.posKind）
+        /// · 设施分 —— <see cref="CalcOpen311AroundFacilitiesScore"/>（读 BuildingType.posScoreKind）
+        /// · 地形分 —— <see cref="CalcOpen311TerrainScore"/>（读 TerrainType.posKind）
         ///   · 相邻友军惩罚、所在格着火惩罚
         /// </summary>
         static int CalcOpen311PosScore(Troop troop, Cell pos)
@@ -2002,10 +1928,10 @@ namespace Sango.Core
             if (troop == null || pos == null) return 0;
             AIConfig cfg = AIConfig.Instance;
 
-            // :1454 设施分 + :1455 地形分
+            // 设施分 + 地形分
             int score = CalcOpen311AroundFacilitiesScore(troop, pos) + CalcOpen311TerrainScore(troop, pos);
 
-            // :1456-1465 相邻友军部队，每个 -100（原版 MapRingIterator pos 1，只算紧邻一圈）
+            // 1456-1465 相邻友军部队，每个 -100（只算紧邻一圈）
             int ownNeighbor = 0;
             for (int i = 0; i < 6; i++)
             {
@@ -2015,7 +1941,7 @@ namespace Sango.Core
             }
             score -= ownNeighbor * cfg.o311PosNeighborOwnUnitPenalty;
 
-            // :1467-1469 所在格着火
+            // 所在格着火
             if (pos.fire != null)
                 score -= cfg.o311PosFirePenalty;
 
@@ -2023,22 +1949,20 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】可燃的**空格**能否作为火计目标 —— get_enabled_strategies 火计分支
-        /// （s11_sys_unit_target.cpp:364-380）。
+        /// 可燃的**空格**能否作为火计目标 —— get_enabled_strategies 火计分支
         ///
-        /// 原版：
         ///   · 格子上有对象 → 需 <c>can_attack</c> 且不是未完工的堤防；
         ///   · 格子上没有对象 → 只看地形 <c>is_firable_terrain(get_terrain_id())</c>。
         ///
         /// 【为什么需要这个函数】技能配的 <c>canSpellToCell = true</c> 只回答"能不能对该格施法"
         /// （<see cref="SkillInstance.CanSpellToHere"/> 的判定层），**不代表 AI 会把它生成候选**：
         /// 候选生成另有 `cache.targets.Length == 0 → continue` 这道门槛（命中格内必须有部队或建筑），
-        /// 所以火计对空地此前在 AI 侧永远不成立，只有玩家手动能点。本函数把这道门槛按原版补开。
+        /// 所以火计对空地此前在 AI 侧永远不成立，只有玩家手动能点。
         ///
         /// 【地形等价】<see cref="TerrainType.fireRate"/> &gt; 0 且非水域，与 <see cref="Fire.CanIgnite"/>
         /// （火焰能否蔓延到该格）同口径，保证"AI 认为能烧的地"与"火真的能烧起来的地"一致。
-        /// 与 <see cref="Fire.CanIgnite"/> 不同的是**不排除已着火的格子**：原版对已着火空地照样开启
-        /// 火计（:1028-1030 只做 -250 降权），本项目 SetFire 对已有火焰会重置 counter（续火），有意义。
+        /// 与 <see cref="Fire.CanIgnite"/> 不同的是**不排除已着火的格子**
+        /// 火计（只做 -250 降权），本项目 SetFire 对已有火焰会重置 counter（续火），有意义。
         /// </summary>
         /// <param name="troop">行动部队</param>
         /// <param name="skill">待评估技能</param>
@@ -2064,15 +1988,13 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】空着的着火格能否作为消火候选 —— get_after_move_action（s11_sys_unit_action.cpp:340-344）
-        /// 与 add_strategy_action 的空坐标分支（:956-990）。
+        /// 空着的着火格能否作为消火候选 —— get_after_move_action
         ///
-        /// 原版条件（全部满足才入列）：
         ///   ① 该格是空格（无部队 / 建筑）—— 否则走正常的目标分支；
         ///   ② 有一团**还会继续烧**的火：<c>hex.get_fire_timer() &gt; 1</c>（本项目 <see cref="Fire.counter"/> 同义）；
         ///   ③ 能量够双倍消耗：<c>get_energy() &gt;= cost * 2</c>，
-        ///      运输队 / 撤退 / 建设 / 修理 / 移动到建筑的部队豁免（:961-971）；
-        ///   ④ 目标格周围 1 环内至少有一个非空对象（:977-988），避免 AI 在荒野凭空灭火。
+        ///      运输队 / 撤退 / 建设 / 修理 / 移动到建筑的部队豁免
+        ///   ④ 目标格周围 1 环内至少有一个非空对象，避免 AI 在荒野凭空灭火。
         /// </summary>
         /// <param name="troop">行动部队</param>
         /// <param name="skill">待评估技能</param>
@@ -2083,7 +2005,6 @@ namespace Sango.Core
             if (troop == null || skill == null || spellCell == null)
                 return false;
 
-            // 原版的 self_shouka 只喂给 add_strategy_action 的消火分支，其它计略不适用
             if ((StrategyType)skill.strategyType != StrategyType.Shouka)
                 return false;
 
@@ -2091,7 +2012,7 @@ namespace Sango.Core
             if (!spellCell.IsEmpty())
                 return false;
 
-            // ② 火还在烧（原版 fire_timer > 1）
+            // ② 火还在烧
             Fire fire = spellCell.fire;
             if (fire == null || fire.counter <= 1)
                 return false;
@@ -2111,7 +2032,6 @@ namespace Sango.Core
                 return false;
 
             // ③ 双倍气力门槛（豁免见 IsShoukaCostFree）。
-            // 【变量映射】原版 get_energy() 是"气力"，本项目对应 **morale**：
             // 施法消耗同样走 morale（SkillInstance.cs:999 `troop.ChangeMorale(-costEnergy)`），
             // 而 Troop.energy 是"行动力"，不是计略资源。
             if (!IsShoukaCostFree(troop) && troop.morale < skill.GetCostEnergy(troop) * 2)
@@ -2139,7 +2059,6 @@ namespace Sango.Core
         /// 于是玩家看到的就是"禁止攻击的委任军团仍然打下了港湾" ——
         /// 港关一旦失守，在外的守港 / 返港部队当场把任务改成"夺回"，完全绕过据点层的限制。
         ///
-        /// 【原版无对应实现】原版没有"军团委任禁止攻击"这一层（那是委任系统的产物），
         /// 故本判定属本项目自有的护栏，规则来源即 <see cref="CityAI.IsAttackForbidden"/>。
         /// </summary>
         /// <param name="troop">部队</param>
@@ -2167,9 +2086,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】消火的"免气力门槛"命令集合 —— add_strategy_action（s11_sys_unit_action.cpp:961-971）。
         ///
-        /// 原版把以下状态的 cost 归零，即不受"气力 &gt;= 双倍消耗"限制：
         /// <c>UnitType_Transport</c> / <c>UnitOrderId_Retreat</c> / <c>UnitOrderId_Build</c> /
         /// <c>UnitOrderId_Repair</c> / <c>UnitOrderId_Move + order_target_type == Building</c>。
         /// </summary>
@@ -2194,9 +2111,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】计略效果分 —— add_strategy_action（s11_sys_unit_action.cpp:883-1225）。
         ///
-        /// 原版按 StrategyId 逐块判断，每块结构一致：
         ///     ① chance = calc_strategy_chance(...)
         ///     ② score = base_score + chance（或 + 常量）
         ///     ③ 若 chance == 0 或 chance &gt;= 35 才继续做目标相关的加减
@@ -2213,7 +2128,6 @@ namespace Sango.Core
 
             // 【成功率门槛】低于门槛不评估。
             //
-            // 原版写的是「chance == 0 或 chance >= 35」，其中 chance == 0 是为了让"对空地施放"的
             // 火计 / 妖术等仍能进入评分（这些格子没有目标部队，成功率算法返回 0）。
             // 但对**以部队为目标**的计略，chance == 0 意味着必定失败：
             //   · 妖术对空格：SorcerySuccessMethod 明确注释"返回 0 由外层判定失败"；
@@ -2224,13 +2138,11 @@ namespace Sango.Core
 
             switch ((StrategyType)skill.strategyType)
             {
-                // ---------- 消火（:902-991） ----------
+                // 消火
                 case StrategyType.Shouka:
                     {
-                        // 【对齐原版 get_enabled_strategies 消火命令（s11_sys_unit_target.cpp:382-389）】
                         //   `if (not is_alive(target_object) or not self->hostile_target(target_object))
                         //        flags[StrategyId_Shouka] = true;`
-                        // 原版对**敌对目标**根本不开启消火命令，所以绝不会替敌人灭火。
                         //
                         // 本项目这条闸门缺在施法判定层：技能「灭火」配置为 canSpellToCell = true
                         // （Skills.json:946），而 SkillInstance.CanSpellToHere 在 canSpellToCell 为真时
@@ -2240,13 +2152,12 @@ namespace Sango.Core
                         // 故必须在评分阶段补上归属闸门。
                         if (targetTroop != null && troop.IsEnemy(targetTroop))
                             return 0;
-                        // 无主建筑 BelongForce == null，原版 hostile_target 为假 → 允许（不拦）
+                        // 无主建筑 BelongForce == null
                         if (targetBuilding != null
                             && targetBuilding.BelongForce != null
                             && troop.IsEnemy(targetBuilding))
                             return 0;
 
-                        // 【对齐原版 s11_sys_unit_action.cpp:909-913】
                         //   `if (src_pos == node->pos and not self->has_skill(SkillId_Kashin))
                         //        action.score = 20000;`
                         // 语义是"**施法者自己站在着火格上**"，先灭自己脚底的火。
@@ -2260,9 +2171,7 @@ namespace Sango.Core
                         //
                         // 【候选来源】灭火的 spellRanges 已配为 [ 0, 1, 2 ]（Skills.json:929-933）：
                         // GetRing(0) 补上落点自身格（Map.cs:408-414 只有 radius == 0 才加自身），
-                        // GetRing(1)/GetRing(2) 给出相邻两环 —— 基础射程 2 格对齐原版
-                        // `distance <= 2 + kibou`（s11_sys_unit_target.cpp:384；kibou 特技加成由
-                        // TroopChangeSkillSpellRange 追加，见 Features.json 鬼谋 #66）。
+                        // GetRing(1)/GetRing(2) 给出相邻两环（基础射程 2 格 + 鬼谋特技加成，见 Features.json 鬼谋 #66）。
                         // 而 GetMoveRange 首行即把当前格加入移动范围（Map.cs:561），
                         // 所以 `movetoCell == troop.cell` 的原地分支是可达的。
                         // 注意 0 必须排在数组最前：TroopAddSkillSpellRange 等都取
@@ -2282,94 +2191,90 @@ namespace Sango.Core
                             return baseScore + bonus;
                         }
 
-                        // 友方部队（只对已行动完的部队消火，原版 :948-953）
+                        // 友方部队（只对已行动完的部队消火）
                         if (targetTroop != null && targetTroop.BelongForce == troop.BelongForce)
                             return targetTroop.ActionOver ? baseScore + cfg.o311StrategyShoukaKyoten : 0;
 
-                        // 空坐标：只有该格**确实着火**才消（原版 hex.get_fire_timer()）
+                        // 空坐标：只有该格**确实着火**才消
                         if (target != null && target.IsEmpty())
                             return target.fire != null ? baseScore : 0;
                         return 0;
                     }
 
-                // ---------- 火计（:1004-1095） ----------
+                // 火计
                 case StrategyType.Fire:
                     {
                         if (!chancePass) return 0;
 
                         int score = baseScore + chance;
 
-                        // :1016-1025 目标本身是陷阱 → 调 get_trap_score（:1019）
-                        // 判定口径与战法分支保持一致：IsCompletedTrap（= 原版 is_completed_trap，
-                        // 排除堤防、要求已建成），未建成的陷阱由 CalcOpen311TrapScore 返回 0 后同样重罚。
+                        // 目标本身是陷阱 → 调 get_trap_score
+                        // （排除堤防、要求已建成），未建成的陷阱由 CalcTrapScore 返回 0 后同样重罚。
                         if (targetBuilding != null && IsCompletedTrap(targetBuilding))
                         {
                             int trapScore = CalcOpen311TrapScore(troop, targetBuilding, movetoCell ?? troop.cell);
                             score += trapScore;
-                            // :1021-1022 陷阱评分 <= 0 时重罚（烧了不划算，甚至有害）
+                            // 陷阱评分 <= 0 时重罚（烧了不划算，甚至有害）
                             if (trapScore <= 0) score -= cfg.o311TrapScorePenalty;
                             return score > 0 ? score : 0;
                         }
 
-                        // :1028-1030 目标格已经着火
+                        // 目标格已经着火
                         if (target != null && target.fire != null) score -= 250;
 
                         if (targetTroop != null)
                         {
-                            // 【对齐原版 get_enabled_strategies 火计命令（s11_sys_unit_target.cpp:364-380）】
                             // 火计只对 can_attack 的目标开启；can_attack 对部队 = is_enemy
-                            // （s11_scen_obj_unit.cpp:342-352）。友军 / 同盟部队不可作为火计目标，
-                            // 原版根本不会为该格开启火计命令，这里直接丢弃，否则 AI 会对自己人放火。
+                            // 友军 / 同盟部队不可作为火计目标，直接丢弃。
                             if (!troop.IsEnemy(targetTroop))
                                 return 0;
 
-                            // :1035-1039 混乱 +250；伪报 → 0
+                            // 混乱 +250；伪报 → 0
                             if (targetTroop.IsEscapeState()) return 0;
                             if (targetTroop.HasControlBuff()) score += 250;
                         }
                         else if (targetBuilding != null)
                         {
-                            // 【对齐原版 can_attack / hostile_target（s11_scen_obj_unit.cpp:329-354）】
                             // can_attack 建筑 = force_id < 0 || is_enemy；hostile_target 建筑 = is_enemy。
                             // 只有 is_enemy（敌对）才加分；无主建筑（can_attack true 但非敌）不额外加分；
                             // 友军 / 同盟建筑（can_attack false）命令根本不开，绝不烧。
                             if (targetBuilding.BelongForce != null && troop.IsEnemy(targetBuilding))
                             {
-                                // :1048-1049 high_hp = 耐久 >= 400 且 耐久 >= 上限 × 2/3
+                                // high_hp = 耐久 >= 400 且 耐久 >= 上限 × 2/3
                                 int durLimit = targetBuilding.DurabilityLimit;
                                 bool highHp = targetBuilding.durability >= 400
                                            && durLimit > 0 && targetBuilding.durability >= durLimit * 2 / 3;
 
                                 if (IsKyoten(targetBuilding))
                                 {
-                                    // :1056-1061 城关港：火计更有效才加分，否则倒扣
+                                    // 城关港：火计更有效才加分，否则倒扣
                                     if (CalcOpen311IsFireRecommended(troop, targetBuilding))
                                         score += highHp ? 375 : 250;
                                     else
                                         score -= 125 + chance;
                                 }
                                 else if (IsCampType(targetBuilding))
-                                    score += highHp ? 250 : 174;      // :1062-1066
+                                    score += highHp ? 250 : 174;
                                 else
-                                    score += highHp ? 75 : 50;        // :1067-1069
+                                    score += highHp ? 75 : 50;
                             }
                             else if (targetBuilding.BelongForce == null)
                             {
-                                // 无主建筑（原版 can_attack = force_id < 0，但 hostile_target 非敌）
+                                // 无主建筑（但 hostile_target 非敌）
                                 if (IsKyoten(targetBuilding))
-                                    return 0;   // :1079-1080 中立据点不烧
-                                // 其他无主建筑：原版不加分（score 保持 base + chance）
+                                    return 0;   // 中立据点不烧
+                                // 其他无主建筑
                             }
                             else
                             {
-                                // 友军 / 同盟建筑：原版 can_attack = false，命令不开 → 绝不烧
+                                // 友军 / 同盟建筑
                                 return 0;
                             }
                         }
                         return score > 0 ? score : 0;
                     }
 
-                // ---------- 伪报（:1098-1128） ----------
+                // 伪报
                 case StrategyType.Gihou:
                     {
                         if (!chancePass) return 0;
@@ -2392,31 +2297,31 @@ namespace Sango.Core
                         return score > 0 ? score : 0;
                     }
 
-                // ---------- 混乱（:1131-1143） ----------
+                // 混乱
                 case StrategyType.Kakuran:
                     if (!chancePass) return 0;
                     if (targetTroop != null && !targetTroop.HasControlBuff()) return baseScore;
                     return 0;
 
-                // ---------- 镇静（:1146-1152） ----------
+                // 镇静
                 case StrategyType.Chinsei:
                     return baseScore + chance;
 
-                // ---------- 伏兵（:1155-1168） ----------
+                // 伏兵
                 case StrategyType.Fukuhei:
                     // 伏兵只对敌方部队有意义：目标格没有部队时 AmbushSuccessMethod 返回 0，
                     // 若仍进入评分会被当成"可选动作"，释放时必然判定失败。
                     if (targetTroop == null || !troop.IsEnemy(targetTroop)) return 0;
                     if (!chancePass) return 0;
                     // 【可靠性折算】计略失败没有普攻兜底（见 TroopSpellSkillFailEvent），
-                    // 一次失败就是整整一回合白给。原版评分只看固定 +474，与成功率无关，
+                    // 一次失败就是整整一回合白给
                     // 于是 AI 会对 35% 左右的伏兵反复尝试、反复失败。
                     // 这里把这份收益按成功率折算：成功率越低收益越小，低成功率时自然让位给必中的普攻；
                     // 智力明显压制目标（成功率 80%+）时仍会正常使用。
                     int bonusRate = chance > 100 ? 100 : chance;
                     return baseScore + chance + cfg.o311StrategyFukuheiBonus * bonusRate / 100;
 
-                // ---------- 同讨（:1171-1187） ----------
+                // 同讨
                 case StrategyType.Doushiuchi:
                     {
                         if (!chancePass) return 0;
@@ -2427,7 +2332,7 @@ namespace Sango.Core
                         return score;
                     }
 
-                // ---------- 妖术（:1190-1203） ----------
+                // 妖术
                 case StrategyType.Yojutsu:
                     {
                         if (!chancePass) return 0;
@@ -2438,7 +2343,6 @@ namespace Sango.Core
                         //     SkillInstance.cs:760  `troop.IsEnemy(beAtkTroop) || canDamageTeam`
                         //     SkillInstance.cs:862  `troop.IsEnemy(beAtkBuildingBase) || canDamageTeam`
                         //     SkillInstance.cs:1269/:1277 计略效果落地同款判断
-                        // 原版 can_attack 对友军建筑 / 部队一律 false（s11_scen_obj_unit.cpp:329-354），
                         // AI 根本拿不到这种落点；本项目把"误伤"做成了玩法，就必须在评分里把代价算清楚 ——
                         // 否则 AI 会挑"以自家市场 / 农田为中心"的落点，一次扣 5 点耐久。
                         //
@@ -2453,7 +2357,7 @@ namespace Sango.Core
                         return baseScore + chance;
                     }
 
-                // ---------- 落雷（:1206-1224） ----------
+                // 落雷
                 case StrategyType.Rakurai:
                     {
                         int posScore = CalcOpen311RakuraiPosScore(troop, target);
@@ -2461,12 +2365,10 @@ namespace Sango.Core
                         if (!chancePass) return 0;
 
                         int score = baseScore + chance + posScore;
-                        // 【原版 :1218-1219】`int cost = get_strategy_energy_cost(Rakurai) * 2;
+                        // `int cost = get_strategy_energy_cost(Rakurai) * 2;
                         // if (self->get_energy() > cost) ...`
-                        // 原版 get_energy() 是"气力"，本项目对应 **morale**（施法扣的是
                         // troop.ChangeMorale(-costEnergy)，见 SkillInstance.cs:999）；
                         // Troop.energy 是"行动力"，不是计略资源。
-                        // 比较符保持原版的严格大于（>），不是 >=。
                         int cost = skill.GetCostEnergy(troop) * 2;
                         if (troop.morale > cost) score += posScore * 2;
                         return score;
@@ -2478,7 +2380,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】落雷目标位置分 —— calc_rakurai_target_pos_score（:1590-1624）。
+        /// 落雷目标位置分 —— calc_rakurai_target_pos_score。
         ///   目标格：敌对 +1 / 友方 -2；周围 6 格：敌对 +1 / 友方 -1
         ///   若施法者"莽"（智力低 / 强胆猪突 / 武力≥智力）且总分只有 1 → 放弃
         ///   正分平方后 × 500 / 4
@@ -2489,8 +2391,7 @@ namespace Sango.Core
 
             int score = 0;
 
-            // 目标格自身：敌对 +1 / 友方 -2（原版 :1596-1599，比周围格更重）
-            // 【必须用 hostile_target / friendly_target】原版这两个判定对无主对象
+            // 目标格自身：敌对 +1 / 友方 -2（比周围格更重）
             // （force_id < 0）一律 false，而本项目 IsEnemy 对 null 势力返回 true ——
             // 直接套用会让 AI 把"砸中立陷阱 / 中立设施"算成 +1 收益，白放一次落雷。
             if (pos.troop != null)
@@ -2530,26 +2431,23 @@ namespace Sango.Core
             return 500 * score / 4;
         }
 
-        /// <summary>领队是否为"莽撞型"（原版强胆 / 猪突，本项目按性格三分档或好战度近似）</summary>
+        /// <summary>领队是否为"莽撞型"（本项目按性格三分档或好战度近似）</summary>
         static bool IsAggressiveLeader(Troop troop)
         {
             Personality personality = troop.LeaderPersonality;
             if (personality == null) return false;
-            // 原版按 Seikaku_Goutan ~ Seikaku_Chototsu 判定，本项目读性格配置的标记位，
             // 不再依赖性格枚举取值 —— 新增性格只要勾上 isReckless 即可。
             return personality.isReckless;
         }
 
         /// <summary>
-        /// 取建筑的火势系数 —— 对应原版 get_fire_facility_coef（s11_sys_anim_unit_strategy.cpp:493-562）。
+        /// 取建筑的火势系数
         ///
         /// 优先读 <see cref="BuildingType.fireCoef"/>（数据驱动，可覆盖）；
-        /// 未配置（0）时按 <see cref="BuildingKindType"/> 回落到原版分组：
         ///   10 城/关/小城/石兵 · 20 土垒/堤防 · 25 砦 · 30 港/连弩楼/投石台/太鼓台/军乐台/生产设施
         ///   35 阵 · 40 箭楼/市场系/兵舍系/各府 · 100 火种类
         ///
-        /// 【为什么需要 JSON 覆盖】阵/砦/城塞三者 kind 都是 4，但原版系数分别是 35/25/10；
-        /// 土垒/石墙 kind 都是 9，原版是 20/10 —— 光看 kind 无法区分。
+        /// 土垒/石墙 kind 都是 9
         /// </summary>
         public static int GetFireFacilityCoef(BuildingType type)
         {
@@ -2616,7 +2514,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】火计是否比强攻更有效 —— is_fire_recommended（s11_sys_unit_action.cpp:1387-1396）。
+        /// 火计是否比强攻更有效 —— is_fire_recommended。
         ///
         ///   剑兵：兵力 &lt; 5000 就用火
         ///   兵力 &lt; 1000
@@ -2637,19 +2535,17 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】是否为**陷阱类**设施 —— is_trap_type（s11_scen_obj_building.cpp:305-310）。
+        /// 是否为**陷阱类**设施 —— is_trap_type。
         ///
-        /// 原版：<c>facility_ == FacilityId_Levee → false</c>，其余看
         /// <c>get_facility_type() == FacilityType_Trap</c>。
         /// 本项目 `BuildingType.IsExplosive` 对应 FacilityType_Trap，但**包含堤防**，
-        /// 所以这里补上原版对 Levee 的显式排除（与 <c>Building.OnCompleted</c> 中立化逻辑同口径）。
         /// </summary>
         /// <param name="type">建筑类型</param>
         /// <returns>是否陷阱类（不含堤防）</returns>
         public static bool IsTrapType(BuildingType type)
         {
             if (type == null) return false;
-            if (type.kind == (int)BuildingKindType.Levee) return false;   // :307-308
+            if (type.kind == (int)BuildingKindType.Levee) return false;
             // 浅滩（Sandbar）在数据里也归在 majorType = Explosive，但它没有爆发效果，
             // 与 BuildingTrapEffect.CanTrigger:67-69 的判定保持同口径，否则 AI 会误判浅滩为陷阱而不去破坏。
             if (type.kind == (int)BuildingKindType.Sandbar) return false;
@@ -2657,15 +2553,13 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】是否为**已建成**的陷阱 —— is_completed_trap（s11_sys_unit_utils.cpp:73-85）。
+        /// 是否为**已建成**的陷阱 —— is_completed_trap。
         ///
-        /// 原版四连判：
         ///   · <c>utils::is_alive(object)</c>      → 耐久 &gt; 0
         ///   · <c>object->is_instance(ScenObjType_Building)</c> → 是建筑（入参已保证）
         ///   · <c>building->is_trap_type()</c>      → <see cref="IsTrapType"/>
         ///   · <c>building->is_completed()</c>      → <see cref="BuildingBase.isComplate"/>
         ///
-        /// 原版用它做"攻击动作候选"的闸门（普攻 / 包围 :389、:408）：
         /// **已建成的陷阱默认不生成攻击候选**，除非它是任务主目标。
         /// 缺失这道闸门时，中立陷阱会以「统率+武力 + 动作常量 1000 + 位置分」≈ 1100 的小正分
         /// 混进候选，在附近没有更值钱目标时被选中 —— 表现为"路过陷阱顺手打一下"、
@@ -2676,17 +2570,16 @@ namespace Sango.Core
         public static bool IsCompletedTrap(BuildingBase building)
         {
             if (building == null) return false;
-            if (building.durability <= 0) return false;                   // :75-76 is_alive
-            if (!IsTrapType(building.BuildingType)) return false;          // :80-81
-            return building.isComplate;                                   // :82-83
+            if (building.durability <= 0) return false;                   // is_alive
+            if (!IsTrapType(building.BuildingType)) return false;
+            return building.isComplate;
         }
 
         /// <summary>
-        /// 【原版直译】是否为**敌对**目标 —— Unit::hostile_target（s11_scen_obj_unit.cpp:329-340）。
+        /// 是否为**敌对**目标 —— Unit::hostile_target。
         ///
-        /// 原版只认三件事：对象存活、是建筑/部队、<c>is_enemy()</c>。
         /// 而 <c>is_enemy(a, b)</c> 在任一势力不存在时直接 false
-        /// （s11_sys_scen_force.cpp:881-892 的 885-888 两行），即**无主对象（force_id &lt; 0）永远不是敌人**。
+        /// 即**无主对象（force_id &lt; 0）永远不是敌人**。
         ///
         /// 【为什么不能直接调 IsEnemy】本项目 <see cref="SangoObject.IsEnemy(Force, Force)"/>
         /// 在 forceB == null 时返回 **true**（SangoObject.cs:306-307）。陷阱建成后是中立建筑
@@ -2703,7 +2596,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】是否为**敌对**建筑 —— Unit::hostile_target（s11_scen_obj_unit.cpp:329-340）。
+        /// 是否为**敌对**建筑 —— Unit::hostile_target。
         /// 见 <see cref="IsHostileTarget(Troop, Troop)"/> 的说明：无主建筑不算敌人。
         /// </summary>
         static bool IsHostileTarget(Troop troop, BuildingBase target)
@@ -2814,9 +2707,8 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】是否为**同势力**目标 —— Unit::friendly_target（s11_scen_obj_unit.cpp:316-327）。
-        /// 原版 <c>is_same_force</c> 比较的是 force_id（s11_scen_obj_unit.cpp:304-307）；
-        /// 本项目两边的 BelongForce 都为 null（无主）时按"不是友军"处理，与原版
+        /// 是否为**同势力**目标 —— Unit::friendly_target。
+        /// 本项目两边的 BelongForce 都为 null（无主）时按"不是友军"处理
         /// "-1 == -1" 的字面差异只影响"无主部队 vs 中立建筑"，AI 部队（必有势力）不受影响。
         /// </summary>
         static bool IsFriendlyTarget(Troop troop, Troop target)
@@ -2828,7 +2720,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】是否为**同势力**建筑 —— Unit::friendly_target（s11_scen_obj_unit.cpp:316-327）。
+        /// 是否为**同势力**建筑 —— Unit::friendly_target。
         /// </summary>
         static bool IsFriendlyTarget(Troop troop, BuildingBase target)
         {
@@ -2839,14 +2731,12 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 陷阱是否就是本次行动的"任务主目标" —— 原版 <c>add_attack_action:408</c> 的
+        /// 陷阱是否就是本次行动的"任务主目标"
         /// <c>target == main_target</c>（主目标时允许攻击已建成陷阱）。
         ///
-        /// 原版用对象指针比较。本项目 <c>troop.missionTarget</c> 是 int，且**语义随任务类型变化**：
         /// 拆建筑任务是建筑对象 Id，建造任务是 <c>BuildingType.Id</c>（类型 Id），返城 / 占领是城池 Id。
         /// 若直接比 Id，工程队（missionTarget = 陷阱类型 Id）会与某座陷阱的对象 Id 撞号，
         /// 把"正在修的那类陷阱"误判成主目标、重新放行攻击。因此这里限定
-        /// "拆建筑任务 + 对象 Id 命中"，还原原版指针比较的语义。
         /// </summary>
         /// <param name="troop">行动部队</param>
         /// <param name="building">建筑对象</param>
@@ -2866,13 +2756,11 @@ namespace Sango.Core
         /// 单个敌人目标的逐格分约 +9200~10200，而单座陷阱的罚分约 -8800，
         /// 穿线上只要有 1 个敌人就足以抵消。所以要把"这座陷阱值不值得引爆"提到候选级判定。
         ///
-        /// 【判定口径】直接复用原版 get_trap_score（<see cref="CalcOpen311TrapScore"/>）：
         ///   · &gt; 0 —— 爆炸范围内确实有敌人（每个敌人 +1、每个友军 -2、引爆者自己格 -2），
         ///     引爆有收益，候选保留；
         ///   · ≤ 0 —— 炸不到人 / 只炸到友军 / 引爆者也在爆心 / 陷阱还没建成，整条候选作废。
         ///
-        /// 任务主目标（<see cref="IsTrapMainTarget"/>）不受此限，对齐原版
-        /// <c>add_attack_action:408</c> 的 <c>target == main_target</c> 例外。
+        /// 任务主目标（<see cref="IsTrapMainTarget"/>）不受此限
         /// </summary>
         /// <param name="troop">行动部队</param>
         /// <param name="action">候选动作</param>
@@ -2895,7 +2783,7 @@ namespace Sango.Core
                 if (!IsCompletedTrap(building))
                     continue;
 
-                // 任务主目标例外（原版 target == main_target）
+                // 任务主目标例外
                 if (IsTrapMainTarget(troop, building))
                     continue;
 
@@ -2909,7 +2797,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】陷阱评分 —— get_trap_score（s11_sys_unit_action.cpp:2154-2191）。
+        /// 陷阱评分 —— get_trap_score。
         ///
         ///   火种 / 火船      × 2500（半径 1）
         ///   火焰种           × 3000（半径 2）
@@ -2919,12 +2807,11 @@ namespace Sango.Core
         ///   业火球           × 3500（直线 4，可穿建筑）
         ///   正分时再 +10000
         ///
-        /// :2187-2188 原版入口先判 <c>is_completed_trap</c>，未建成的陷阱一律 0 分
         /// （调用方的 "≤0 则 -10000" 因此会把半成品陷阱也重罚掉）。
         /// </summary>
         static int CalcOpen311TrapScore(Troop troop, BuildingBase trap, Cell unitCell)
         {
-            if (!IsCompletedTrap(trap)) return 0;                          // :2187-2188
+            if (!IsCompletedTrap(trap)) return 0;
 
             Cell trapCell = trap.CenterCell;
             if (trapCell == null) return 0;
@@ -2933,8 +2820,8 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】按陷阱类型评分 —— get_trap_score（s11_sys_unit_action.cpp:2154-2191）。
-        /// 与 <see cref="CalcOpen311TrapScore"/> 的差别：不依赖建筑对象，直接给陷阱 kind + 位置，
+        /// 按陷阱类型评分 —— get_trap_score。
+        /// 与 <see cref="CalcOpen311TrapScore"/> 的差别：不依赖建筑对象，直接给陷阱 kind + 位置
         /// 供「假设在 targetPos 造陷阱、引爆者站 unitCell」的建址反推（get_trap_build_pos_score）使用。
         /// </summary>
         public static int CalcOpen311TrapScoreByKind(Troop troop, BuildingKindType kind, Cell trapCell, Cell unitCell)
@@ -2975,7 +2862,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】火计可连携的友军数 —— get_kakei_assistable_unit_count（s11_sys_unit_utils.cpp:702-710）。
+        /// 火计可连携的友军数 —— get_kakei_assistable_unit_count。
         /// 统计 targetPos 周围 maxDistance 内、能对陷阱放火计引爆的友军部队数。
         /// self 传 null 表示「不排除任何部队」（城池 AI 派工程队时没有具体工程队对象）。
         /// </summary>
@@ -2997,7 +2884,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】判断某支部队能否「点火引爆陷阱」—— is_kakei_assistable_pred（s11_sys_unit_utils.cpp:712-739）：
+        /// 判断某支部队能否「点火引爆陷阱」—— is_kakei_assistable_pred
         ///   ① 不是自己 ② 同势力 ③ 未行动完 ④ 非运输队
         ///   ⑤ 命令是讨伐(Subjugate→TroopOccupyCity)或驱逐(Expel→TroopProtectCity)
         ///   ⑥ 气力够放火计 ⑦ 建造力 ≥ 70（calc_build_power，见 <see cref="CalcBuildPower"/>）
@@ -3032,7 +2919,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 火计消耗气力（对齐原版 get_strategy_energy_cost(StrategyId_Fire)）。
+        /// 火计消耗气力。
         /// 从 CommonData.Skills 的火计(Id 22)配置读取，缺省给 10。
         /// </summary>
         public static int GetFireCostEnergy()
@@ -3046,12 +2933,9 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】部队建造力 —— calc_build_power（s11_sys_scen_unit.cpp:1616-1631）。
+        /// 部队建造力 —— calc_build_power。
         ///   n = sqrt(troops/5) * BuildPower / 8；n &gt; 405 时钳到 405 + rand_int(10)（405~414），下限 1。
-        /// 与原版的差异：
-        ///   · 原版阈值是 405 + rand_int(10)（405~414 随机），此处简化为固定 405（&gt;405 才钳），
-        ///     且 rand_int(10) 只调用一次（原版比较/赋值各一次）；对 &lt;70 / &lt;200 门槛判断零影响。
-        ///   · 原版用 get_seed()/set_seed() 包裹使抖动不推进全局随机序列；sango 的 GameRandom 无种子恢复接口，
+        /// 且 rand_int(10) 只调用一次；对 &lt;70 / &lt;200 门槛判断零影响。
         ///     此处 Range(0,10) 会推进序列。
         ///   · 筑城特技(SkillId_Chikujou)的 ×2 由 TroopImproveBuildPower（特技 #78）在加耐久时处理，此处不重复。
         /// </summary>
@@ -3099,11 +2983,11 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】造陷阱位置评分 —— get_trap_build_pos_score（s11_sys_unit_action.cpp:2084-2152）。
+        /// 造陷阱位置评分 —— get_trap_build_pos_score。
         /// 遍历 targetPos 周围一圈，模拟「友军站在某格引爆」的得分，遇**首个**满足条件的环格即返回：
         ///   · 拥有神火计（<see cref="ForceAbilityFlags.DivineFire"/>）时直接采用首个正分；
-        ///   · 否则（:2106-2149）需确认引爆者能接近陷阱，见 <see cref="CanApproachTrap"/>。
-        /// 注意：环格遍历顺序用 Map.GetRing（Hex.Ring 默认 startDir），与原版 MapRingIterator 的起始方向
+        ///   · 否则需确认引爆者能接近陷阱，见 <see cref="CanApproachTrap"/>。
+        /// 注意：环格遍历顺序用 Map.GetRing（Hex.Ring 默认 startDir）
         /// 可能有差异，导致「首个」选取不同；但「首个满足条件即返回」的语义已严格对齐。
         /// </summary>
         public static int GetTrapBuildPosScore(BuildingKindType trapKind, Troop unit, Cell unitPos, Cell targetPos)
@@ -3111,12 +2995,12 @@ namespace Sango.Core
             if (unit == null || targetPos == null || Scenario.Cur == null || Scenario.Cur.Map == null)
                 return 0;
 
-            // 神火计科技（:2090-2093）。原版查科技表里的神火计，本项目查势力能力标记位
+            // 神火计科技
             // （由 ForceAddAbilityFlag 这个 action 在技巧注册时置位）。
             // 无势力（无主部队）按"没有"处理，走"无神火计"分支。
             bool divineFire = unit.BelongForce != null && unit.BelongForce.HasAbilityFlag(ForceAbilityFlags.DivineFire);
 
-            // 用 GetRing 取环格列表，自己 for 遍历，遇首个满足条件即 return（对齐原版 :2094-2149）。
+            // 用 GetRing 取环格列表，自己 for 遍历，遇首个满足条件即 return。
             List<Cell> ring = new List<Cell>();
             Scenario.Cur.Map.GetRing(targetPos, 1, ring);
 
@@ -3124,30 +3008,29 @@ namespace Sango.Core
             {
                 Cell r = ring[i];
                 if (r == null || r == targetPos || r == unitPos)
-                    continue;                            // 跳过建造者自己所在格（:2096-2097）
+                    continue;                            // 跳过建造者自己所在格
                 if (r.troop != null || r.building != null)
-                    continue;                            // 引爆者位置必须为空（:2099 is_empty）
+                    continue;                            // 引爆者位置必须为空（is_empty）
                 if (r.fire != null)
-                    continue;                            // 已着火跳过（:2099 fire_timer）
+                    continue;                            // 已着火跳过（fire_timer）
 
                 int score = CalcOpen311TrapScoreByKind(unit, trapKind, targetPos, r);
                 if (score <= 10000)
-                    continue;                            // 正分才 +10000（:2102-2103）
+                    continue;                            // 正分才 +10000
 
                 if (divineFire)
-                    return score;                        // :2104-2105 直接返回首个正分
+                    return score;                        // 直接返回首个正分
 
                 if (CanApproachTrap(unit, r))
-                    return score;                        // :2148-2149 有可接近路径
+                    return score;                        // 有可接近路径
             }
             return 0;
         }
 
         /// <summary>
-        /// 【原版直译】判断引爆者（站在 detonatorCell）能否接近陷阱 —— get_trap_build_pos_score 非神火计分支
-        /// （s11_sys_unit_action.cpp:2106-2149）。
+        /// 判断引爆者（站在 detonatorCell）能否接近陷阱 —— get_trap_build_pos_score 非神火计分支
         /// 遍历引爆者周围一圈：route = 圈格数 - 1，着火 -1、非存活对象 -1、敌方(zoc) -2、中立 -1、同势力不减；
-        /// 若紧邻「能火计联动的友军」直接返回 true（:2138-2144），否则 route &gt; 0 视为可接近（:2147-2149）。
+        /// 若紧邻「能火计联动的友军」直接返回 true，否则 route &gt; 0 视为可接近。
         /// </summary>
         static bool CanApproachTrap(Troop unit, Cell detonatorCell)
         {
@@ -3156,7 +3039,7 @@ namespace Sango.Core
 
             Scenario scenario = Scenario.Cur;
 
-            // route 初始 = 引爆者周围一圈的格数 - 1（"내가 위치할 칸 제외"，:2109）
+            // route 初始 = 引爆者周围一圈的格数 - 1（"내가 위치할 칸 제외"）
             int subRingCount = 0;
             scenario.Map.SpiralAction(detonatorCell, 1, c =>
             {
@@ -3172,15 +3055,15 @@ namespace Sango.Core
                     return;
 
                 if (c.fire != null)
-                    route -= 1;                          // :2113-2114 着火 -1（不 continue，继续下判）
+                    route -= 1;                          // 着火 -1（不 continue，继续下判）
 
                 if (c.troop == null && c.building == null)
-                    return;                              // :2115-2116 空格 continue
+                    return;                              // 空格 continue
 
                 Troop t = c.troop;
                 BuildingBase b = c.building;
 
-                // :2117-2125 非存活对象 -1
+                // 非存活对象 -1
                 if (t != null && !t.IsAlive) { route -= 1; return; }
                 if (b != null && !b.IsAlive) { route -= 1; return; }
 
@@ -3197,19 +3080,19 @@ namespace Sango.Core
                     friendly = b.BelongForce == unit.BelongForce;
                 }
 
-                if (hostile) { route -= 2; return; }     // :2126-2130 敌方 zoc -2
-                if (!friendly) { route -= 1; return; }   // :2131-2136 中立 -1
-                // 同势力：不减；若是部队，检查能否火计联动（:2136-2144）
+                if (hostile) { route -= 2; return; }     // 敌方 zoc -2
+                if (!friendly) { route -= 1; return; }   // 中立 -1
+                // 同势力：不减；若是部队，检查能否火计联动
                 if (t != null && IsKakeiAssistable(unit, t))
                     nearAssistable = true;
             });
 
-            if (nearAssistable) return true;             // :2138-2144 紧邻联动友军
-            return route > 0;                            // :2147-2149 有可接近路径
+            if (nearAssistable) return true;             // 紧邻联动友军
+            return route > 0;                            // 有可接近路径
         }
 
         /// <summary>
-        /// 【原版直译】火种类陷阱的连锁权重 —— get_fire_trap_weight（:2232-2259）。
+        /// 火种类陷阱的连锁权重 —— get_fire_trap_weight。
         ///   遍历半径 1~maxDistance：自己 -2、敌方 +1、友方 -2、中立 +1（仅当总分 &gt; 0 时并入）
         /// </summary>
         static int CalcOpen311FireTrapWeight(Troop troop, Cell unitCell, Cell trapCell, int maxDistance)
@@ -3223,7 +3106,7 @@ namespace Sango.Core
 
             scenario.Map.SpiralAction(trapCell, maxDistance, c =>
             {
-                if (c == null || c == trapCell) return;          // 原版是 1~max，不含自身
+                if (c == null || c == trapCell) return;
 
                 if (unitCell != null && c == unitCell)
                 {
@@ -3233,7 +3116,7 @@ namespace Sango.Core
 
                 if (c.troop != null)
                 {
-                    // 敌 +1 / 友 -2 / 其它（含无主）计入 allies_count（原版 :2247-2252）
+                    // 敌 +1 / 友 -2 / 其它（含无主）计入 allies_count
                     if (IsHostileTarget(troop, c.troop)) weight += 1;
                     else if (IsFriendlyTarget(troop, c.troop)) weight -= 2;
                     else alliesCount += 1;
@@ -3251,19 +3134,18 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】火球类陷阱的直线权重 —— get_fireball_trap_weight（:2261-2289）。
+        /// 火球类陷阱的直线权重 —— get_fireball_trap_weight。
         ///   从陷阱格出发，沿「点火者 → 陷阱」的方向继续推进 maxDistance 格：
         ///   敌 +1、友 -1、中立另计（最终 weight &gt; 0 时才并入）；
         ///   遇不可通行地形停止；遇建筑时按 throughBuilding 决定是否继续。
         ///
         /// 【方向必须由点火者决定，不能六方向取最大】
-        /// 原版 <c>get_trap_score</c> 里 <c>dir = map_.calc_dir(unit_pos, trap_pos)</c>
-        /// （s11_sys_unit_action.cpp:2156）—— 火球从陷阱出发，**背离点火者**滚动。
+        /// 火球从陷阱出发，**背离点火者**滚动。
         /// 也就是说"这次点火会烧到谁"完全取决于点火者站在哪一侧。
         /// 若改成"六个方向各算一遍取最大"，会得到两个错误结果：
         ///   ① 建址评分虚高：日志里 12500（= 2500×1 + 10000）其实是六方向里的最优方向，
         ///      真实点火站位未必能烧到人；
-        ///   ② 点火评估恒为正：即使实际站位会把自己的友军一起烧掉（原版权重为负、判 0），
+        /// ② 点火评估恒为正：即使实际站位会把自己的友军一起烧掉
         ///      取最大值也能找到一条"只烧敌人"的方向，于是 AI 以为有利、真打出去却未必。
         /// </summary>
         /// <param name="troop">点火部队</param>
@@ -3276,7 +3158,6 @@ namespace Sango.Core
         {
             if (troop == null || trapCell == null || unitCell == null) return 0;
 
-            // 原版 map_.calc_dir(unit_pos, trap_pos)：从点火者指向陷阱的方向
             int dir = unitCell.DirectionTo(trapCell);
 
             int weight = 0;
@@ -3292,7 +3173,7 @@ namespace Sango.Core
 
                 if (cur.troop != null)
                 {
-                    // 敌 +1 / 友 -1 / 其它（含无主）计入 allies_count（原版 :2276-2281）
+                    // 敌 +1 / 友 -1 / 其它（含无主）计入 allies_count
                     if (IsHostileTarget(troop, cur.troop)) weight += 1;
                     else if (IsFriendlyTarget(troop, cur.troop)) weight -= 1;
                     else alliesCount += 1;
@@ -3303,7 +3184,6 @@ namespace Sango.Core
                     else if (IsFriendlyTarget(troop, cur.building)) weight -= 1;
                     else alliesCount += 1;
 
-                    // 原版 :2282-2283：撞到建筑且不穿透 → 停止
                     if (!throughBuilding) break;
                 }
             }
@@ -3363,21 +3243,17 @@ namespace Sango.Core
         static readonly List<Cell> SpiralCellBuf = new List<Cell>(64);
 
         /// <summary>
-        /// 【原版直译】周围设施分 —— get_pos_around_facilities_score
-        /// （s11_sys_unit_action.cpp:1473-1565）。
+        /// 周围设施分 —— get_pos_around_facilities_score
         ///
         /// 遍历周围 1~3 格的建筑，按 <see cref="BuildingType.posScoreKind"/> 分类计数：
         ///   友方：据点 +(550 + n×20)、太鼓台/军乐台 +100×(鼓×3+乐)、
         ///         阵/箭楼 +350×(阵×4+箭)、投石台 +450×n
-        ///   敌方：上述全部取负，且据点额外 +(4×(275 + n×5))（原版 :1558-1560）
+        /// 敌方：上述全部取负，且据点额外 +(4×(275 + n×5))
         ///
-        /// 距离过滤：原版迭代 1~3 格后按 <c>facility.get_min_range()/get_max_range()</c> 再过滤，
+        /// 距离过滤
         /// 本项目读 <see cref="BuildingType.posScoreKind"/> 同族的
         /// <see cref="BuildingType.minRange"/> / <see cref="BuildingType.maxRange"/>
-        /// （默认 1~3，与原版迭代区间一致）。
-        /// 【差异 2】原版"敌方 = k+7"，本项目按建筑当前所属势力实时判断（等价，且能跟随易主）。
-        /// 【缺失】原版 k=6 石兵、k=14/15 火种火球类：前者本项目暂无该设施，
-        ///          后者在原版评分公式里也不参与计算（只计数），故都不影响结果。
+        /// （默认 1~3）。
         /// </summary>
         static int CalcOpen311AroundFacilitiesScore(Troop troop, Cell pos)
         {
@@ -3391,7 +3267,7 @@ namespace Sango.Core
             //
             // 【性能】原写法每次调用要分配四样东西：own / enemy 两个 int[8]（各 56 B）、
             // SpiralAction 的闭包对象（128 B）、Action<Cell> 委托（64 B），合计 312 B。
-            // 本函数由 CalcOpen311PosScore 对每个候选落点调用一次，
+            // 本函数由 CalcPosScore 对每个候选落点调用一次
             // TroopAIUtility.PriorityAction 单帧 283.2 KB GC 里绝大部分出自这里。
             // 改法：计数数组改静态复用（每次 Array.Clear），
             // 遍历改用「起点 + Ring(1..3)」展开 —— 与 Map.SpiralAction 的调用顺序
@@ -3418,7 +3294,6 @@ namespace Sango.Core
                 int kind = type.posScoreKind;
                 if (kind <= 0 || kind >= own.Length) continue;
 
-                // 原版 :1485 按设施自身的生效范围过滤。原版迭代从距离 1 开始（不含自身格），
                 // 这里用 minRange 的默认值 1 表达同一语义。
                 int distance = scenario.Map.Distance(pos, cell);
                 int minRange = type.minRange;
@@ -3444,7 +3319,7 @@ namespace Sango.Core
             score -= cfg.o311PosCampTowerFactor * (enemy[2] * 4 + enemy[3]);
             score -= cfg.o311PosCatapultFactor * enemy[4];
 
-            // 敌方据点额外（原版 :1558-1560）
+            // 敌方据点额外
             if (enemy[1] > 0)
                 score += 4 * (cfg.o311PosEnemyKyotenExtraBase + enemy[1] * cfg.o311PosEnemyKyotenExtraPerCount);
 
@@ -3452,7 +3327,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】地形分 —— get_pos_terrain_score（s11_sys_unit_action.cpp:1567-1588）。
+        /// 地形分 —— get_pos_terrain_score。
         ///
         /// 地形归属由 <see cref="TerrainType.posKind"/> 配置，代码不认地形 Id：
         ///   1 砂地 +40 / 2 湿地 +30 / 3 毒泉 -10000（解毒 +150）/
@@ -3490,7 +3365,7 @@ namespace Sango.Core
             return 0;
         }
 
-        /// <summary>队内任一武将是否具备指定特技（原版 has_skill 是 Unit 级聚合）</summary>
+        /// <summary>队内任一武将是否具备指定特技</summary>
         static bool HasTroopFeature(Troop troop, int featureId)
         {
             if (troop == null) return false;
@@ -3517,8 +3392,6 @@ namespace Sango.Core
         const int TechId_Nanshokougun = 18;
 
         /// <summary>
-        /// 原版动作的"成功率"项：取技能的实际成功率（百分比）。
-        ///
         /// 【必须与释放口径一致】这里走 <see cref="SkillInstance.CalculateSuccessRate"/>，
         /// 与 <see cref="SkillInstance.CheckSuccess"/> 共用同一条链路（特性必中 / 识破、奇谋、
         /// 光环加成与识破）。若只取裸公式，AI 会在目标持有「洞察 / 看破」时仍按 35% 评估，
@@ -3532,7 +3405,6 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 原版 can_be_counterattacked（s11_sys_anim_unit.cpp:750-760）：
         /// 远程 / 计略不承受反击；近战且目标有反击系数才扣分。
         /// </summary>
         static bool CanBeCounterattacked(Troop troop, SkillInstance skill, Cell target, Cell movetoCell)
@@ -3566,15 +3438,14 @@ namespace Sango.Core
 
             AIConfig cfg = AIConfig.Instance;
 
-            // 【严格对齐原版】Open311 评分体系下不再叠加任何任务倍率。
+            // 评分体系下不再叠加任何任务倍率。
             //
-            // 原版把"是否命中任务主目标"直接做成了 get_target_score 的 +10000 加项
-            // （s11_sys_unit_action.cpp:1723-1727），并且**没有**下面这些乘性修正：
+            // 并且**没有**下面这些乘性修正
             //   · 主目标乘性加权 / 非主目标降权（本项目的 taskPrimaryTargetWeight / taskOtherTargetWeight）
             //   · 原地施法加成（taskStayBonus）
             //   · 近战贴脸加成（taskMeleeCloseBonus）
             //   · 角色任务聚焦倍率（missionFocusScale）
-            // 若在 Open311 模式下再乘一遍，主目标会被重复加权，与原版结果不一致。
+            // 若在模式下再乘一遍，主目标会被重复加权
             if (cfg.useOpen311ScoreFormula)
                 return score;
 

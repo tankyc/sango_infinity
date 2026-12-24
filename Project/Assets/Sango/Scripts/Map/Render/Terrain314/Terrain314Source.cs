@@ -78,10 +78,6 @@ namespace Sango.Render.Terrain314
     /// <summary>
     /// 314 地形资源加载与 patch 参数推导。
     ///
-    /// 资源来源：由 D:\San14TerrainExport 从本机 314 原版安装的
-    /// FieldEditor4.rdb 导出（MHK 高度场 + 空间四叉树）。
-    ///
-    /// patch 参数推导逐条对齐 314 的 TerrainPatchInputMath.Ordinary：
     ///   size   = heightWidth / GridDivisors[LevelCount] + 1
     ///   side   = 1 &lt;&lt; (LevelCount - node.Level - 1)
     ///   Origin = (GridX * size_world, 0, GridY * size_world)
@@ -104,7 +100,7 @@ namespace Sango.Render.Terrain314
         public float RootSize { get; private set; }
         /// <summary>层数。</summary>
         public int LevelCount { get; private set; }
-        /// <summary>控制图边长（暂用高度场格宽，314 原版为独立控制图资源）。</summary>
+        /// <summary>控制图边长（暂用高度场格宽）。</summary>
         public int ControlWidth { get; private set; }
 
         private readonly Dictionary<int, List<int>> childrenOf = new();
@@ -196,9 +192,6 @@ namespace Sango.Render.Terrain314
                 ? list
                 : (IReadOnlyList<int>)Array.Empty<int>();
 
-        /// <summary>
-        /// 按 314 的 TerrainPatchInputMath.Ordinary 推导一个节点的 patch 实例参数。
-        /// </summary>
         public Terrain314PatchInput BuildPatchInput(Terrain314SpatialNode node, uint edgeFlags = 0)
         {
             if (LevelCount < 1 || LevelCount >= Terrain314Constants.GridDivisors.Length)

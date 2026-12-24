@@ -1,15 +1,10 @@
 // 314 式海面着色器（Terrain314 独立体系）。
 //
-// 【对齐依据】D:/San14 的水面实现分两层：
-//   数据层  src/San14.Data/Rendering/Environment/State/OceanSurfaceSettings.cs:7
 //           （WaterHeight 是世界常数，不是"高度场 <= 阈值即水"）
-//   绘制层  native/San14.Render.D3D11/Passes/Environment/Ocean/OceanRenderer.h:192-224
 //           （G-Buffer 不透明、写深度、写模板、背面剔除）
-//   光学    src/San14.Data/Rendering/Environment/Interop/OceanShaderAbi.cs:51-75
 //           （折射深度 + 深度散射 + 反射率/粗糙度 + 三层气泡泡沫）
 //
-// 【与 314 的差异】314 走 deferred 六张 MRT 且顶点位移来自 CPU 端 FFT
-// （OceanFft.h:195-245）。本项目是 URP Forward，改成：
+// 本项目是 URP Forward，采用：
 //   1) 透明混合（Queue=Transparent、ZWrite Off），靠深度测试被陆地遮挡；
 //   2) 顶点位移改用 4 层 Gerstner 波在 VS 内解析求解（省掉 CPU 回写 VB）；
 //   3) 没有 3D 法线贴图与气泡数组，泡沫用程序化噪声 + 水深阈值近似。
@@ -23,15 +18,12 @@ Shader "Sango/Terrain314Water"
         _HeightMaskTex ("Height Mask (R32)", 2D) = "black" {}
         // 世界坐标 -> 遮罩 uv 的缩放（1 / 地形世界边长 204800）
         _HeightMaskScale ("Height Mask Scale", Float) = 0.0000048828125
-        // 314 导出：OceanSurfaceSettings.WaterHeight = 450
         _WaterHeight ("Water Height", Float) = 450
 
-        // 以下三张由 San14TerrainExport 从 314 原版导出（water/ 目录）
         [Header(314 Surface Textures)]
         _NormalVolume ("Normal Volume (RG8 3D)", 3D) = "gray" {}
         _NormalNoise ("Normal Noise (R8)", 2D) = "gray" {}
         _BubbleArray ("Bubble Array (RG8 2DArray)", 2DArray) = "gray" {}
-        // OceanSurfaceSettings.NormalAnimationSpeed = 50
         _NormalAnimationSpeed ("Normal Animation Speed", Float) = 50
         _BubblePeriod ("Bubble Period", Float) = 3
         _DetailNormalStrength ("Detail Normal Strength", Float) = 0.6
@@ -171,7 +163,7 @@ Shader "Sango/Terrain314Water"
 
             /// <summary>
             /// 把四层 Gerstner 波叠加成顶点位移与解析法线。
-            /// 314 的位移来自 CPU 端 FFT（OceanFft.h:195-222），这里是项目侧替代实现，
+            /// 314 的位移来自 CPU 端 FFT，这里是项目侧替代实现
             /// 方向/振幅/波长/速度/陡度五组参数逐层对应 FFT 谱的"长波到短波"分层。
             /// </summary>
             void EvaluateWaves(float2 worldXZ, float time, out float3 displacement,

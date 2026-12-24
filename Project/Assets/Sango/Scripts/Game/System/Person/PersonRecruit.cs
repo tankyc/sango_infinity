@@ -20,18 +20,18 @@ namespace Sango.Core
         /// <summary>
         /// "不限次数"标记：<see cref="tryLimit"/> 取此值时，登用失败后可以无限重试。
         ///
-        /// 【原版依据】破城 / 击破部队的俘虏处置是 `player_judgement` 的
-        /// `while(true)` 循环（s11_sys_event_capture.cpp:521-558）：
+        /// 破城 / 击破部队的俘虏处置是 `player_judgement` 的
+        /// `while(true)` 循环
         /// 登用失败只把尝试次数 +1，该俘虏仍留在未决队列里回到对话框，
         /// 玩家想试几次就试几次，直到主动改成收押 / 释放 / 处斩。
-        /// 原先统一按固定 3 次处理，与原版不一致。
+        /// 原先统一按固定 3 次处理
         /// </summary>
         public const int UnlimitedTry = -1;
 
         /// <summary>
         /// 批量登庸（一键登庸 / 多选）在"不限次数"下的单次上限。
         ///
-        /// 批量流程是"对同一个人连续掷 N 次"，原版没有对应逻辑；
+        /// 批量流程是"对同一个人连续掷 N 次"
         /// 直接按无限循环会在登用概率为 0（例如被禁止仕官）时死循环，
         /// 因此这里给一个有限上限，仍然远大于原来的固定次数。
         /// </summary>
@@ -390,7 +390,6 @@ namespace Sango.Core
             {
                 Person person = persons[i];
                 // 不限次数模式在批量流程里必须有上限：这里是"对同一人连续掷 N 次"，
-                // 原版没有批量对应逻辑，按无限循环会在概率 0（被禁止仕官等）时死循环。
                 int maxTry = tryLimit == UnlimitedTry ? BatchUnlimitedMaxTry : tryLimit;
                 bool recruited = false;
                 for (int j = 0; j < maxTry; j++)

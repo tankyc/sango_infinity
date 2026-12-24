@@ -16,7 +16,6 @@ namespace Sango.Core
         /// <summary>
         /// 该等级的攻击 / 防御适应力加成（百分比，Ａ 级 = 100 为基准）。
         ///
-        /// 【原版出处】原版把适性系数硬编码在 <c>s11_scen_obj_unit.cpp:995</c>：
         /// <c>float tekisei_coef = (ability-&gt;tekisei[...] + 7) * 0.1f;</c>
         /// 且 <c>tekisei_t</c> 只有 Ｃ(0) / Ｂ(1) / Ａ(2) / Ｓ(3) 四级，即 70 / 80 / 90 / 100。
         /// 本项目把适性扩展到 Ｓ１~Ｓ４ 共 8 级，并把基准定为 Ａ = 100，

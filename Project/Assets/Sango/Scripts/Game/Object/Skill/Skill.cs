@@ -14,31 +14,30 @@ using UnityEngine;
 namespace Sango.Core
 {
     /// <summary>
-    /// 计略类型 —— 对应原版 StrategyIdEnum 里参与 AI 评分的九个分支
-    /// （add_strategy_action，D:\open311\s11\s11_sys_unit_action.cpp:883-1225）。
+    /// 计略类型
     ///
     /// 由 SkillTypes.json 的 <c>strategyType</c> 配置；None 表示该技能不按计略分支评分。
     /// </summary>
     public enum StrategyType
     {
         None = 0,
-        /// <summary>消火（原版 StrategyId_Shouka）</summary>
+        /// <summary>消火</summary>
         Shouka = 1,
-        /// <summary>火计（原版 StrategyId_Fire）</summary>
+        /// <summary>火计</summary>
         Fire = 2,
-        /// <summary>伪报（原版 StrategyId_Gihou）</summary>
+        /// <summary>伪报</summary>
         Gihou = 3,
-        /// <summary>混乱（原版 StrategyId_Kakuran）</summary>
+        /// <summary>混乱</summary>
         Kakuran = 4,
-        /// <summary>镇静（原版 StrategyId_Chinsei）</summary>
+        /// <summary>镇静</summary>
         Chinsei = 5,
-        /// <summary>伏兵（原版 StrategyId_Fukuhei）</summary>
+        /// <summary>伏兵</summary>
         Fukuhei = 6,
-        /// <summary>同讨（原版 StrategyId_Doushiuchi）</summary>
+        /// <summary>同讨</summary>
         Doushiuchi = 7,
-        /// <summary>妖术（原版 StrategyId_Yojutsu）</summary>
+        /// <summary>妖术</summary>
         Yojutsu = 8,
-        /// <summary>落雷（原版 StrategyId_Rakurai）</summary>
+        /// <summary>落雷</summary>
         Rakurai = 9,
     }
 
@@ -89,7 +88,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 计略类型（仅 <see cref="StrategyType.None"/> 以外时有意义）。
-        /// 用于 AI 评分按原版 add_strategy_action 的九个分支分别给分。
         /// </summary>
         [JsonProperty] public int strategyType;
 
@@ -106,9 +104,8 @@ namespace Sango.Core
         [JsonProperty] public int personalitySkillType = -1;
 
         /// <summary>
-        /// 【AI 评分】本战法的动作常量（原版 add_tactic_action 各分支的 949 / 1049 / 899 …）。
+        /// 【AI 评分】本战法的动作常量。
         ///
-        /// 原版是按 TacticId 硬编码在 s11_sys_unit_action.cpp 的 add_tactic_action 里：
         ///   撞飞/熊手 949、乱射 1049、二段突 899 …… 每个战法不同。
         /// 本项目改为数据驱动：该字段为 0 时回落到 AIConfig.o311TacticActionBonus（949）。
         /// 填了则以本字段为准，从而真正做到"每个战法一个常量"。
@@ -622,12 +619,9 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 本次施法对应的原版 Exp 表事件行。
-        ///
-        /// 【映射依据】项目 Skills.json 里的技能 Id 与 Open311 的 Tactic / Strategy 一一对应
+        /// 【映射依据】项目 Skills.json 里的技能 Id 与 Tactic / Strategy 一一对应
         /// （1/2 普攻、3~21 战法、22~30 计略），名称也逐条对得上；
-        /// 战法的行布局是 [暴击, 命中, 未命中] 三连（原版索引
-        /// <c>get_exp(tactic-&gt;get_exp() + 1 - tactic_hit - critical)</c>，s11_sys_anim_unit.cpp:1090），
+        /// <c>get_exp(tactic-&gt;get_exp + 1 - tactic_hit - critical)</c>
         /// 计略同理（<c>get_exp(Exp_KakeiMiss + 3 * strategy_id - hit - critical)</c>）。
         /// 因此登记每组的"未命中行"，再用 <see cref="CombatExpTable.ResolveRow"/> 反推命中 / 暴击。
         ///
@@ -654,7 +648,7 @@ namespace Sango.Core
                 }
             }
 
-            // 普攻：原版 s11_sys_anim_unit.cpp:1136 `get_exp(critical ? Exp_AttackCritical : Exp_Attack)`
+            // 普攻
             if (IsNormalSkill)
                 return critical ? CombatExpEvent.AttackCritical : CombatExpEvent.Attack;
 

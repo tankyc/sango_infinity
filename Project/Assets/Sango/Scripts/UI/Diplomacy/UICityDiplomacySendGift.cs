@@ -43,7 +43,6 @@ namespace Sango.UI
             if (targetForce != null)
             {
                 target.text = targetForce.Name;
-                // 统一为 0~100 友好度 + 原版五档（险恶/不和/中立/好意/亲密），
                 // 不再输出 raw 关系值。
                 relationship.text = DiplomacyRules.FormatLike(TargetCity.BelongForce.GetLike(targetForce));
                 days.text = $"{TargetCity.Distance(targetForce.CapitalCity)}0日";

@@ -25,8 +25,6 @@ using Sango.Core; namespace Sango.UI
     /// </para>
     ///
     /// <para>
-    /// 【原版无对应实现】技巧表界面在原版 exe 内，Open311 未提供源码
-    /// （只有 s11_enum_preset.h 的 CampaignId_Techniques 枚举），
     /// 因此详情区的"必要技巧 / 相关能力 / 效果"三行沿用研究界面
     /// （<see cref="UITechnique"/>）的取值口径：needTech 查前置技巧名、
     /// needAttr 走剧本变量的属性名（带颜色）、desc 直接显示技巧说明。

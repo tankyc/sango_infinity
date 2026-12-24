@@ -264,7 +264,6 @@ namespace Sango.UI
         /// 取能力的显示种类（决定 type 底图）。
         ///
         /// <para>
-        /// 首选数据字段 <see cref="Ability.displayKind"/>（1~98 已按原版节点底色逐条录入，
         /// 0 武力红 / 1 统率紫 / 2 政治绿 / 3 智力黄）。
         /// 未配置（-1）时兜底：隐藏槽按槽位种类，其余按 <see cref="Ability.statKind"/>（与 displayKind 同一套编码）。
         /// </para>

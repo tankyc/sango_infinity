@@ -173,7 +173,7 @@ namespace Sango.Core
                 case DiplomacyActionType.SendGift:
                     return new DiplomacyActionSendGift(sender, receiver, diplomat, resourceValue);
                 case DiplomacyActionType.Annex:
-                    // 劝降（原版 Annex / 0x13）
+                    // 劝降
                     return new DiplomacyActionAnnex(sender, receiver, diplomat, resourceValue);
                 case DiplomacyActionType.Exchange:
                     {
@@ -188,7 +188,7 @@ namespace Sango.Core
                         return new DiplomacyActionExchange(sender, receiver, diplomat, resourceValue, offer, request);
                     }
                 case DiplomacyActionType.Reinforce:
-                    // 援军请求（原版 Reinforce / 0x15）
+                    // 援军请求
                     return new DiplomacyActionReinforce(sender, receiver, diplomat, resourceValue);
                 // 其他外交行为类型可以在这里添加
                 default:
@@ -262,10 +262,8 @@ namespace Sango.Core
             if (scenario == null || scenario.forceSet.Count < 2)
                 return;
 
-            // ============ 友好度月度变化：严格对齐 Game::force_like_change ============
-            // 出处：s11_game_month.cpp:1324-1451。
+            // ============ 友好度月度变化 ============
             //
-            // 原版是"向基准值 base 回归的随机漫步"，而不是单向衰减：
             //   base = max(5 * (9 - 难度) - 相性距离 / 5, 0)      // 难度 0/1/2 → 45/40/35 减相性
             //   · like > 10 且 base >= like → 增（玩家参与 +0~1，纯 AI +0~2）
             //   · like > 10 且 base <  like → 减（玩家参与 -0~2，纯 AI -0~1）
@@ -278,7 +276,6 @@ namespace Sango.Core
             //   ③ 完全没有相性、难度、频率门控。
             int forceCount = scenario.forceSet.Count;
 
-            // 【难度钳制】原版 `get_difficulty()` 只有 Easy(0)/Normal(1)/Hard(2) 三档，
             // 关系基准 `base = 5 * (9 - difficulty) - aishou/5` 对应 45 / 40 / 35。
             // 本项目 `Variables.difficulty` 是普通 int，超出范围会让 base 失真（甚至负数）。
             int difficulty = scenario.Variables.difficulty;
@@ -295,12 +292,10 @@ namespace Sango.Core
             for (int i = 0; i < forceCount; ++i)
             {
                 Force forceA = scenario.forceSet[i];
-                // 【对齐 s11_game_month.cpp:1329】原版用 is_alive + is_normal 双过滤：
                 // 异民族 / 贼势力（is_normal = type_ < 0 为假）不参与关系漂移。
                 if (forceA == null || !forceA.IsAlive || !forceA.IsNormal || forceA.mGovernor == null)
                     continue;
                 Person kunshuA = forceA.mGovernor;
-                // 【对齐 s11_game_month.cpp:1331-1333】原版还要求君主本人存活；
                 // 只判 mGovernor != null 会让"君主已死但引用未清"的势力继续漂移。
                 if (!kunshuA.IsAlive || kunshuA.IsDead)
                     continue;
@@ -347,7 +342,7 @@ namespace Sango.Core
                     }
                     else
                     {
-                        // like <= 10：只有基准比它还低才继续跌，否则冻结（原版的设计）
+                        // like <= 10：只有基准比它还低才继续跌，否则冻结
                         if (baseLike <= like)
                             n = playerInvolved ? -GameRandom.Range(0, 3) : -GameRandom.Range(0, 2);
                     }
@@ -357,12 +352,11 @@ namespace Sango.Core
 
                     int oldLike = like;
 
-                    // AddLike 内部双向写 + 0~100 钳制，与原版 force_set_like 一致
+                    // AddLike 内部双向写 + 0~100 钳制
                     forceA.AddLike(forceB, n);
 
-                    // 【档位变化播报】对齐 s11_game_month.cpp:1414-1448：
                     // 友好度跨过 yookou 档位、且任一方是玩家时，给玩家一条消息 + 一条历史日志。
-                    // 文案按 is_force_neighbored 分"近邻 / 远方"两套（原版 :1427、1432-1443）。
+                    // 文案按 is_force_neighbored 分"近邻 / 远方"两套。
                     int newLike = forceA.GetLike(forceB);
                     if (DiplomacyRules.GetYookouLevel(oldLike) != DiplomacyRules.GetYookouLevel(newLike)
                         && (forceA.IsPlayer || forceB.IsPlayer))

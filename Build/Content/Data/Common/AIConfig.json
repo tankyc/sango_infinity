@@ -9,21 +9,21 @@
   // =========================================================================
 
   // ------------------------- 外交 -------------------------
-  // AI 开始外交的回合数（原版 force_diplomacy 的 get_turn() < 9 不外交）
+  // AI 开始外交的回合数
   "diplomacyStartTurn": 12,
-  // AI 开始执行"劝降/吞并"的回合数（原版 force_annex 的 turn < 36）
+  // AI 开始执行"劝降/吞并"的回合数
   "diplomacyAnnexStartTurn": 48,
-  // 结盟 / 送礼 / 请求援军 的每回合触发概率（%，原版 rand_bool(30)）
+  // 结盟 / 送礼 / 请求援军 的每回合触发概率（%）
   "diplomacyActionChance": 18,
-  // 破弃同盟的触发概率（%，原版 force_discard 的 rand_bool(30)）
+  // 破弃同盟的触发概率（%）
   "diplomacyDiscardChance": 20,
-  // 送礼的错峰周期：turn % N == force.Id % N 才轮到（原版 %5）
+  // 送礼的错峰周期：turn % N == force.Id % N 才轮到
   "diplomacyDonateStagger": 8,
-  // 战时求和的错峰周期（原版 turn % 21，只对"打进来的那家"求和）
+  // 战时求和的错峰周期（只对"打进来的那家"求和）
   "diplomacyCeasefireWarStagger": 24,
-  // 预防性停战的外层错峰周期（原版 `s11_game_ai_force_cmd_dip.cpp:596` 的 `turn % 21 == force_id % 21`，仅在"没有在进攻任何人"时生效）。
+  // 预防性停战的外层错峰周期（仅在"没有在进攻任何人"时生效）。
   "diplomacyCeasefirePeaceStagger": 9,
-  // 被 ≥3 家相邻敌势力围住时，预防性停战再加一道错峰（原版 `:632` 的 `turn % 6`）。
+  // 被 ≥3 家相邻敌势力围住时，预防性停战再加一道错峰。
   "diplomacyCeasefireManyEnemyStagger": 6,
 
   // ------------------------- 城市防守 -------------------------
@@ -48,7 +48,7 @@
   "reinforceMaxTroopPerCity": 2,
 
   // ------------------------- 城市出兵 -------------------------
-  // 【已停用】进攻他城的基础出兵上限（支部队）。 原版没有"支数"这个概念：kyoten_attack 用"在外累计兵力 > 所需兵力"决定停不停
+  // 【已停用】进攻他城的基础出兵上限（支部队）
   "attackBaseTroopCount": 12,
   // 【已停用】目标城池每多少兵力追加 1 支出兵，见 attackBaseTroopCount
   "attackTroopsPerTargetTroops": 3000,
@@ -322,101 +322,100 @@
   "scoreFriendlyBuildingFactor": -8,
   // 最终分数的缩放除数（把内部大数压到可比较的量级）
   "scoreFinalDivisor": 100,
-  // 【严格对齐原版】是否用"真实伤害预演"决定这一击值不值得打。 对应原版 get_attack_damage_score（D:\open311\s11\s11_sys_unit_action.cpp:1780-1834）：
+  // 是否用"真实伤害预演"决定这一击值不值得打
   "useRealDamageScore": true,
-  // 【严格对齐原版】攻击目标时，若目标周围 1~2 格内有**本方建筑**，额外加的分值。 对应原版 get_target_score（D:\open311\s11\s11_sys_unit_action.cpp:1742-1754）：
+  // 攻击目标时，若目标周围 1~2 格内有**本方建筑**，额外加的分值
   "scoreNearFriendlyBuildingBonus": 4950,
-  // 是否启用 **Open311 原版评分体系**（离散加项制）替代本项目的连续分制。 true（默认）= 完全按原版 get_target_score / get_attack_damage_score /
+  // 是否启用离散加项制评分体系替代本项目的连续分制
   "useOpen311ScoreFormula": true,
-  // 敌方目标加分 —— 原版 get_target_score:1694-1695
+  // 敌方目标加分
   "o311TargetHostile": 5000,
-  // 友方目标加分 —— 原版 get_target_score:1696-1697
+  // 友方目标加分
   "o311TargetFriendly": 1500,
   // 误伤己方目标的扣分（以正值配置，代码里取负）。 【为什么需要这一项】canDamageTeam = true 的技能（妖术、落雷这类真 AOE）在执行层是
   "o311SelfDamagePenalty": 12000,
-  // "该目标无效"的标记值（原版 get_target_score 的 -1）。 聚合多个命中格时，p 落在这个区间内的按"无效目标"处理、直接跳过，
+  // "该目标无效"的标记值。 聚合多个命中格时，p 落在这个区间内的按"无效目标"处理、直接跳过
   "o311InvalidTargetMark": -100,
-  // 攻城兵器（冲车~木兽）打建筑加分 —— 原版 :1701-1707
+  // 攻城兵器（冲车~木兽）打建筑加分
   "o311SiegeOnBuilding": 2000,
-  // 普通兵装打部队加分 —— 原版 :1719-1720
+  // 普通兵装打部队加分
   "o311NormalOnUnit": 2000,
-  // 命中任务主目标加分 —— 原版 :1724-1727
+  // 命中任务主目标加分
   "o311TargetMain": 10000,
-  // 目标周围 1~2 格有本方建筑加分 —— 原版 :1742-1754
+  // 目标周围 1~2 格有本方建筑加分
   "o311NearFriendlyBuilding": 1375,
-  // 异族 / 贼根城（FacilityId_Base/Den，本项目 kind=15/16）加分 —— 原版 :1770-1773
+  // 异族 / 贼根城（FacilityId_Base/Den，本项目 kind=15/16）加分
   "o311BaseDenBonus": 200,
-  // 攻击动作常量 —— 原版 add_attack_action:410
+  // 攻击动作常量
   "o311AttackActionBonus": 1000,
-  // 可被反击惩罚 —— 原版 add_attack_action:411-412
+  // 可被反击惩罚
   "o311CounterPenalty": 150,
-  // 伤害分命中常量 —— 原版 add_attack_action:415
+  // 伤害分命中常量
   "o311DamageHitBonus": 1000,
-  // 伤害分：打掉敌兵力一半以上（未击破）—— 原版 get_attack_damage_score:1795-1796
+  // 伤害分：打掉敌兵力一半以上（未击破）
   "o311DamagePartial": 1000,
-  // 伤害分：默认档（击破 / 建筑伤害足够）—— 原版 :1833
+  // 伤害分：默认档（击破 / 建筑伤害足够）
   "o311DamageDefault": 2000,
-  // 伤害分：一击破据点（近战）—— 原版 :1806-1807
+  // 伤害分：一击破据点（近战）
   "o311DamageKillMelee": 10000,
-  // 伤害分：一击破据点（远程）—— 原版 :1806-1807
+  // 伤害分：一击破据点（远程）
   "o311DamageKillRanged": 2000,
-  // 战法动作常量 —— 原版 add_tactic_action（撞飞/乱射/二段突/熊手等各不同，取基准 949）
+  // 战法动作常量
   "o311TacticActionBonus": 949,
-  // 计略基础常量 —— 原版 add_strategy_action:894 的 base_score += ... + 500
+  // 计略基础常量
   "o311StrategyBaseBonus": 500,
-  // 计略成功率门槛（%）：低于该值不评估目标相关加减（原版 `chance >= 65`）
+  // 计略成功率门槛（%）：低于该值不评估目标相关加减
   "o311StrategyChanceThreshold": 65,
-  // 消火：自己脚下（无「火神」）时的分值 —— 原版 :909-912
+  // 消火：自己脚下（无「火神」）时的分值
   "o311StrategyShoukaSelf": 20000,
-  // 消火：友方据点 / 已行动部队 —— 原版 :927 / :950
+  // 消火：友方据点 / 已行动部队
   "o311StrategyShoukaKyoten": 375,
-  // 消火：友方阵类 —— 原版 :932
+  // 消火：友方阵类
   "o311StrategyShoukaCamp": 250,
-  // 消火：友方其它设施 —— 原版 :935
+  // 消火：友方其它设施
   "o311StrategyShoukaOther": 125,
-  // 伏兵动作常量 —— 原版 :1165
+  // 伏兵动作常量
   "o311StrategyFukuheiBonus": 474,
-  // 同讨动作常量 —— 原版 :1181
+  // 同讨动作常量
   "o311StrategyDoushiuchiBonus": 250,
-  // 同讨 + 「神算」/「深谋」加成 —— 原版 :1183-1184
+  // 同讨 + 「神算」/「深谋」加成
   "o311StrategyDoushiuchiSkillBonus": 750,
-  // 计略动作常量 —— 原版 add_strategy_action 各分支基准值（消火 20000 / 建筑 375·250·125 …）
+  // 计略动作常量
   "o311StrategyActionBonus": 849,
-  // 陷阱"炸不到人"时的罚分 —— 原版 add_tactic_action / add_strategy_action 里的硬编码 10000 （s11_sys_unit_action.cpp:636 / :848 / :868 / :1022）。
+  // 陷阱"炸不到人"时的罚分
   "o311TrapScorePenalty": 10000,
-  // Open311 模式下的行动择优池大小。 **1（默认）= 总是取评分最高的动作**，等价于原版
   "o311BestN": 1,
-  // 砂地位置分（原版 TerrainId_Sand）
+  // 砂地位置分
   "o311PosTerrainSand": 40,
-  // 湿地位置分（原版 TerrainId_Wetland）
+  // 湿地位置分
   "o311PosTerrainWetland": 30,
-  // 毒泉位置分（原版 TerrainId_Poison）
+  // 毒泉位置分
   "o311PosTerrainPoison": -10000,
-  // 毒泉 + 「解毒」特技的位置分（原版 SkillId_Gedoku）
+  // 毒泉 + 「解毒」特技的位置分
   "o311PosTerrainPoisonWithFeat": 150,
-  // 森林位置分（原版 TerrainId_Forest）
+  // 森林位置分
   "o311PosTerrainForest": 80,
-  // 栈道位置分（原版 TerrainId_Cliffroad）
+  // 栈道位置分
   "o311PosTerrainCliffroad": -250,
   // 栈道 + 「难所行军」科技 / 「藤甲」特技的位置分
   "o311PosTerrainCliffroadWithFeat": 70,
-  // 每有一个相邻友军部队的惩罚（原版 -100/个）
+  // 每有一个相邻友军部队的惩罚
   "o311PosNeighborOwnUnitPenalty": 100,
-  // 所在格着火时的惩罚（原版 -750）
+  // 所在格着火时的惩罚
   "o311PosFirePenalty": 750,
-  // 周围有己方据点的基础分（原版 +550）
+  // 周围有己方据点的基础分
   "o311PosOwnKyotenBase": 550,
-  // 每个己方据点的额外分（原版 +20/个）
+  // 每个己方据点的额外分
   "o311PosOwnKyotenPerCount": 20,
-  // 太鼓台 / 军乐台系数（原版 100 × (太鼓台×3 + 军乐台×1)）
+  // 太鼓台 / 军乐台系数
   "o311PosDrumBandFactor": 100,
-  // 阵 / 箭楼系数（原版 350 × (阵×4 + 箭楼×1)）
+  // 阵 / 箭楼系数
   "o311PosCampTowerFactor": 350,
-  // 投石台系数（原版 450 × 投石台数）
+  // 投石台系数
   "o311PosCatapultFactor": 450,
-  // 敌方据点的额外基础分（原版 +4 × 275）
+  // 敌方据点的额外基础分
   "o311PosEnemyKyotenExtraBase": 275,
-  // 敌方据点额外分随数量增长（原版 +4 × (5/个)）
+  // 敌方据点额外分随数量增长
   "o311PosEnemyKyotenExtraPerCount": 5,
   // 任务主目标的收益倍率（%）。越高越执着于既定任务目标
   "taskPrimaryTargetWeight": 5000,
@@ -520,7 +519,7 @@
   "frontFallbackDefaultWeight": 10,
   // 前线建址优先建筑类型（按 kind），仅作为"权重表里没有任何可建项"时的次级兜底顺序。 默认：军乐台(13) → 太鼓台(12) → 阵(4) → 箭楼(7)。
   "frontBuildPreferredTypes": [13, 12, 4, 7],
-  // 【已停用】作战部队出征携款上限。 出征携款已改为严格对齐原版（s11_game_ai_kyoten_cmd_mil_attack.cpp:296-334）：
+  // 【已停用】作战部队出征携款上限
   "troopCarryGold": 1500,
   // 【已停用】旧公式按"占总兵力比例(%)"设计，但除数误用 10000（应为 100）， 导致 8000 兵只带 4 金，随军增筑 / 前线建陷阱整条链路失效。
   "troopCarryGoldPerTroops": 5,
@@ -530,14 +529,13 @@
   "supplyNeedGoldThreshold": 800,
 
   // ------------------------- 城池命令优先级（动态排序） -------------------------
-  // 是否启用原版据点状态调度（OutpostState 四态 + 军团行动力预算）。 对齐出处：Open311 的 district_ai / 据点主流程 三层调度。
   "useOutpostStateOrder": true,
   "logOutpostAI": false,
-  // 是否允许 AI 自动拆分 / 重编军团（对齐原版 force_districts）。 关闭后 AI 势力只保留玩家设定的军团结构；开启后 AI 会在"某个军团城数明显偏多"时
+  // 是否允许 AI 自动拆分 / 重编军团。 关闭后 AI 势力只保留玩家设定的军团结构；开启后 AI 会在"某个军团城数明显偏多"时
   "useAutoCorpsSplit": true,
-  // 是否让 AI 按 Open311 的据点内政权重表决定"下一个建什么"。 对齐出处：s11_game_ai_kyoten_cmd_dev_ai.cpp:372-653 dev_ai_select_facility_id。
+  // 是否让 AI 按据点内政权重表决定"下一个建什么"。
   "useOutpostBuildRule": true,
-  // 是否在原版权重表之上叠加"需求缺口修正"（仅作用于市场 / 农场）。 融合思路：原版权重表负责**硬约束**（max 上限、特产加权、后方 / 港口 / 前线禁建），
+  // 是否在权重表之上叠加"需求缺口修正"（仅作用于市场 / 农场）。融合思路
   "useDemandCorrection": true,
   // 是否启用动态城池命令排序（关闭则回退到各内政系统内的硬编码顺序）
   "useDynamicCityOrder": true,
@@ -761,7 +759,6 @@
   "aiPlanningMode": "Adaptive",
   "useTeamDeployment": true,
   "useTeamLookahead": true,
-  // 原版无推荐队时，新策略使用下面的候选。原版样例不跨模组套用人物与特技编号。
   "aiFormationTemplates": [
     {"name":"张飞守隘","memberPersonIds":[433],"fill":{"intelligence":80,"count":1},"troopTypeId":2,"minTroops":3000,"priority":60},
     {"name":"枪将补武","featureIds":[35],"fill":{"strength":85,"count":1},"troopTypeId":2,"minTroops":3000,"priority":40},

@@ -63,7 +63,6 @@ namespace Sango.Render.Terrain314
     ///
     /// 【数据来源与出处】
     ///   1) 地表类型：Control 组的 initial control（2049² RGBA8，见 Terrain314MaterialSet.ControlInitial）。
-    ///      314 的 PS13 用 control 的 R 通道索引 vDtlTexIdx（San14 TerrainRendererPalette.cs:36-44），
     ///      所以 R 值就是"调色板参数索引"，不是纹理层号。
     ///      2049 = 1024*2+1，与高度场采样同粒度（间距 100），每格（200 单位）覆盖 2×2 个采样。
     ///      运行时纹理被标成不可读（Apply(false,true)），因此在编辑器里把每格中心采样

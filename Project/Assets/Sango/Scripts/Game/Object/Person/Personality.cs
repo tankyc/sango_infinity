@@ -26,16 +26,13 @@ namespace Sango.Core
         public int kind;
 
         /// <summary>
-        /// 性格编号（0~3），对应原版 Open311 的 <c>seikaku_t</c>
-        /// （s11_enum_scen.h:387-402：0 胆小 Shoushin / 1 冷静 Reisei / 2 刚胆 Goutan / 3 莽撞 Chototsu）。
+        /// 性格编号（0~3）
         ///
-        /// 【为什么放在性格表上】原版这是**武将**字段 <c>Person::seikaku_</c>（s11_scen.h:1763），
         /// 本项目沿"性格决定行为"的数据组织把它收到这里；武将侧通过
         /// <c>Person.Seikaku</c> 读取，未配置时按 <see cref="kind"/> 自动折算（kind 1~4 → seikaku 0~3）。
         ///
-        /// 【谁在用】据点进攻 AI 的出征门槛（s11_game_ai_kyoten_cmd_mil_attack.cpp:38-70：
-        /// 留守人数/兵力、所需兵力系数 <c>r = (3 - seikaku) * 15 + power_rank / 2</c>）
-        /// 与跨区进攻概率（同文件 :136）。
+        /// 【谁在用】据点进攻 AI 的出征门槛（留守人数/兵力、所需兵力系数 <c>r = (3 - seikaku) * 15 + power_rank / 2</c>）
+        /// 与跨区进攻概率。
         ///
         /// -1 = 未配置，走 kind 折算。
         /// </summary>
@@ -110,14 +107,12 @@ namespace Sango.Core
         public int diplomacyTendencyAdd;
 
         /// <summary>
-        /// 劝降抗性档位（原版 try_annex 里的"目标性格"系数）。
+        /// 劝降抗性档位。
         ///
-        /// 【原版出处】s11_sys_scen_ai.cpp 的 try_annex 评分段：
         ///     g = 目标性格 × 7 - like / 4
-        /// 原版性格是 0~3 的连续档位，值越大越难被劝降。
         ///
         /// 【本项目取值】不读性格枚举，直接在本字段填"档位值"：
-        ///     胆小 = 0、冷静 = 1、刚胆 = 2、莽撞 = 3（与原版 Seikaku 0~3 等价）。
+        /// 胆小 = 0、冷静 = 1、刚胆 = 2、莽撞 = 3。
         /// 新增性格可自由填任意整数（甚至负数），不需要映射到四档。
         /// </summary>
         public int annexResistance;
@@ -166,16 +161,12 @@ namespace Sango.Core
         /// </summary>
         public int preferTroopRole = -1;
 
-        // ==================== 原版 Seikaku 语义（用扩展字段表达，不认枚举值） ====================
         //
-        // 原版 calc_strategy_chance / get_target_action 里按 SeikakuEnum（4 档：小心/冷静/强胆/猪突）
         // 查表。本项目**不引入这个枚举**，而是把"那一档带来的数值效果"直接变成可配字段：
-        // 新增任何性格时，按需填这几个字段即可，不需要改代码、也不需要跟原版的四档一一对应。
 
         /// <summary>
         /// 计略倾向里**智力**的权重（百分比，100 = 加一次）。
         ///
-        /// 【原版对应】s11_sys_unit_action.cpp:29-31，小心性格额外再加一次智力
         /// （即基础 100% + 额外 100% = 200%）。本项目把"基础"和"额外"合并成一个百分比：
         ///   小心 = 200、其它 = 100。
         /// </summary>
@@ -184,7 +175,6 @@ namespace Sango.Core
         /// <summary>
         /// 普攻/战法倾向里**统率**的额外权重（百分比，0 = 不加）。
         ///
-        /// 【原版对应】s11_sys_unit_action.cpp:32-34，猪突性格额外再加一次统率+武力。
         /// 猪突 = 100、其它 = 0。
         /// </summary>
         public int attackExtraCommandPercent;
@@ -192,23 +182,22 @@ namespace Sango.Core
         /// <summary>
         /// 普攻/战法倾向里**武力**的额外权重（百分比，0 = 不加）。
         ///
-        /// 【原版对应】s11_sys_unit_action.cpp:36-39，强胆额外加一次武力；
-        /// 猪突在 :32-34 里也包含武力，所以猪突 = 100、强胆 = 100、其它 = 0。
+        /// 猪突也包含武力，所以猪突 = 100、强胆 = 100、其它 = 0。
         /// </summary>
         public int attackExtraStrengthPercent;
 
         /// <summary>
-        /// 是否"莽撞型"（原版 Seikaku_Goutan ~ Seikaku_Chototsu 区间的语义）。
+        /// 是否"莽撞型"。
         ///
-        /// 【用途】落雷目标位置评分里的"低智莽夫豁免"（s11_sys_anim_unit_strategy.cpp:1615）：
+        /// 【用途】落雷目标位置评分里的"低智莽夫豁免"
         /// 莽撞型若位置分只有 1 则放弃；AI 的冒险倾向判定也读它。
         /// </summary>
         public bool isReckless;
 
         /// <summary>
-        /// 是否"猪突"（原版 Seikaku_Chototsu）。
+        /// 是否"猪突"。
         ///
-        /// 【用途】部队 AI 的必撤豁免：原版 s11_game_ai_unit.cpp:133-138 里
+        /// 【用途】部队 AI 的必撤豁免
         /// "兵力 ≤ 500 必撤"只对**非猪突**生效，猪突部队不会因为兵少就撤。
         /// </summary>
         public bool isChototsu;
@@ -224,7 +213,6 @@ namespace Sango.Core
 
         // ==================== 4.5 舌战（Debate） ====================
         //
-        // 原版舌战按 Seikaku 的四个枚举值写死了十几处行为分支。本项目全部改成字段：
         // 新增性格时按需填写，不需要改 Debate.cs / DebateAI.cs。
 
         /// <summary>
@@ -235,68 +223,64 @@ namespace Sango.Core
         /// </summary>
         public int debateStyle = -1;
 
-        /// <summary>兴奋（愤怒）持续回合数。原版：胆小/莽撞 1，冷静/刚胆 4。</summary>
+        /// <summary>兴奋（愤怒）持续回合数</summary>
         public int debateAngerTimer = 4;
 
         /// <summary>
         /// 兴奋期间是否进入"真愤怒"状态（出牌受限）。
-        /// 原版只有冷静/刚胆为真；胆小/莽撞虽然 timer=1，但只用于触发瞬间效果。
         /// </summary>
         public bool debateCountsAsAngered;
 
         /// <summary>
         /// 真愤怒时是否**不受**出牌限制。
-        /// 原版仅冷静为真（愤怒时仍可出所有牌）。
         /// </summary>
         public bool debateCanActWhileAngered;
 
         /// <summary>
         /// 愤怒瞬间对对手造成的体力伤害的**基础值**（另加己方武力）。
-        /// 原版：莽撞 = 200；其它 = 0（不触发）。
         /// </summary>
         public int debateAngerHpDamageBase;
 
-        /// <summary>愤怒瞬间是否触发连续攻击。原版：胆小 = true。</summary>
+        /// <summary>愤怒瞬间是否触发连续攻击</summary>
         public bool debateAngerCombo;
 
-        /// <summary>愤怒时是否额外获得一张 3 阶话题卡（几率 %）。原版：冷静 = 40。</summary>
+        /// <summary>愤怒时是否额外获得一张 3 阶话题卡（几率 %）</summary>
         public int debateAngerFreeTopicCardChance;
 
-        /// <summary>AI：兴奋时是否优先出最低阶话题卡。原版：刚胆。</summary>
+        /// <summary>AI：兴奋时是否优先出最低阶话题卡</summary>
         public bool debateAiPrefersLowestTopic;
 
-        /// <summary>AI：兴奋时是否倾向"再考"。原版：冷静。</summary>
+        /// <summary>AI：兴奋时是否倾向"再考"</summary>
         public bool debateAiPrefersRethink;
 
-        /// <summary>AI：兴奋时是否倾向"喊话"。原版：冷静。</summary>
+        /// <summary>AI：兴奋时是否倾向"喊话"</summary>
         public bool debateAiAngerPrefersShout;
 
-        /// <summary>AI：对手愤怒且为冷静性格时，是否倾向"无视"。原版：胆小。</summary>
+        /// <summary>AI：对手愤怒且为冷静性格时，是否倾向"无视"</summary>
         public bool debateAiIgnoreWhenOpposingCalm;
 
-        /// <summary>AI：对手愤怒且为刚胆性格时，是否转为激进出牌。原版：刚胆对手。</summary>
+        /// <summary>AI：对手愤怒且为刚胆性格时，是否转为激进出牌</summary>
         public bool debateAiAggressiveVsAngered;
 
-        /// <summary>愤怒时是否允许"再考"。原版：冷静 = true。</summary>
+        /// <summary>愤怒时是否允许"再考"</summary>
         public bool debateAngerAllowsRethink;
 
-        /// <summary>愤怒时的体力伤害"话题系数"基础值。原版：胆小/刚胆 = 10，其它 = 6。</summary>
+        /// <summary>愤怒时的体力伤害"话题系数"基础值</summary>
         public int debateAngerTopicCoef = 6;
 
-        /// <summary>愤怒时的体力伤害"愤怒系数"基础值。原版：冷静 = 15，其它 = 10。</summary>
+        /// <summary>愤怒时的体力伤害"愤怒系数"基础值</summary>
         public int debateAngerDamageCoef = 10;
 
-        /// <summary>愤怒时出牌威力直接覆盖为该值（0 = 不覆盖）。原版：刚胆 = 100。</summary>
+        /// <summary>愤怒时出牌威力直接覆盖为该值（0 = 不覆盖）</summary>
         public int debateAngerPowerOverride;
 
-        /// <summary>愤怒时是否把手中话题卡降为最低阶。原版：刚胆。</summary>
+        /// <summary>愤怒时是否把手中话题卡降为最低阶</summary>
         public bool debateAngerLowestTopicCards;
 
         // ==================== 4.6 单挑（Duel） ====================
 
         /// <summary>
-        /// 单挑"最低参战体力"：体力低于此值的武将不再上场（原版 GetDuelMinHp）。
-        /// 原版按性格 胆小 80 / 冷静 70 / 刚胆 60 / 莽撞 50，现由数据直接给。
+        /// 单挑"最低参战体力"：体力低于此值的武将不再上场。
         /// </summary>
         public int duelMinHp = 50;
 
@@ -392,12 +376,10 @@ namespace Sango.Core
         /// <summary>
         /// 执念城市 Id 列表：只要这些城被别的势力占着，就构成开战理由。
         ///
-        /// 对齐出处：Open311 `s11_game_ai_force.cpp:614-698` 的 get_city_priority
-        /// —— 原版是一张写死的"君主 → 城"表（袁绍执念邺城 / 曹操执念许昌 / 孙权执念建业 …）。
         /// 这里改成**性格内嵌属性**：同一套性格数据可以被多个武将复用，
         /// 新增"袁绍"这种执念只需在 Json 里给对应性格填上城 Id，无需改代码。
         ///
-        /// 取值语义（与原版 get_city_priority 的返回值一致）：
+        /// 取值语义
         ///   · 城在此列 → 该城对该势力构成"必争之地"，AI 会因此把对方列为主要敌人。
         /// </summary>
         [JsonProperty]
@@ -405,10 +387,8 @@ namespace Sango.Core
 
         /// <summary>
         /// 喜爱宝物 Id 列表：君主/武将持有时优先自己留用，不轻易赏赐或送出；
-        /// 势力级授宝（原版 force_reward）会优先把列在这里的宝物授给"该性格的持有者"。
+        /// 势力级授宝会优先把列在这里的宝物授给"该性格的持有者"。
         ///
-        /// 对齐出处：Open311 `s11_game_ai_force_cmd.cpp:414-461` 的 force_reward / need_reward
-        /// —— 原版靠 `ItemOwnerPreset` 这张写死的"武将-宝物"表；这里同样改成性格属性，
         /// 于是"关羽喜欢青龙偃月刀"只需给关羽的性格填一个宝物 Id。
         /// </summary>
         [JsonProperty]
@@ -417,9 +397,8 @@ namespace Sango.Core
         /// <summary>
         /// 该城的执念优先级（0 = 无执念）。
         ///
-        /// 对齐出处：s11_game_ai_force.cpp:614-698 get_city_priority 的返回值语义
-        /// （原版 0 / 1 / 2 / 4 四档，≥2 会直接触发开战）。本实现只区分"是否执念"，
-        /// 命中即返回 2（与原版"≥2 就开战"的阈值一致）。
+        /// （≥2 会直接触发开战）。本实现只区分"是否执念"
+        /// 命中即返回 2。
         /// </summary>
         /// <param name="cityId">城市 Id</param>
         /// <returns>0 或 2</returns>

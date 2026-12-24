@@ -17,8 +17,7 @@ namespace Sango.Core
     /// <c>PersonMonthlyEffect</c> 配置逐条结算，一次且仅一次。
     /// </para>
     /// <para>
-    /// 【与原版的关系】原版 <c>Game::on_month</c> 同样是"每月遍历人物做一遍"
-    /// （s11_game_month.cpp），本系统只是把写死的那几个分支改成配置驱动。
+    /// 本系统只是把写死的那几个分支改成配置驱动。
     /// </para>
     /// <para>
     /// 【参数总表】见 <see cref="PersonMonthlyEffect"/> 的注释。
@@ -242,7 +241,6 @@ namespace Sango.Core
                             return;
                     }
 
-                    // GainTechniquePoint 内部有原版的入口减半与上限夹取，
                     // 这里传原始值，日志用返回值才是玩家实际看到的增量
                     int gained = force.GainTechniquePoint(gain);
                     if (gained != 0)
@@ -317,7 +315,7 @@ namespace Sango.Core
             return GameRandom.Chance(probability, 10000);
         }
 
-        /// <summary>忠诚钳制到 0..MaxLoyalty（与原版 person_add_loyalty 同口径）</summary>
+        /// <summary>忠诚钳制到 0..MaxLoyalty</summary>
         /// <param name="v">目标值</param>
         static int ClampLoyalty(int v)
         {

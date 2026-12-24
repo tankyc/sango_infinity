@@ -17,7 +17,7 @@ namespace Sango.Core
         /// </summary>
         Truce = 2,
 
-        // 通商协议（Trade = 3）已删除：原版没有通商命令，盟约只有"同盟"与"停战"两种。
+        // 通商协议（Trade = 3）已删除
         // 数值 3 刻意保留空缺，避免老存档里已有的 allianceType 被重新解释。
     }
 
@@ -50,7 +50,6 @@ namespace Sango.Core
         [JsonProperty] public int leftCount;
         [JsonProperty] public AllianceType allianceType;
 
-        /// <summary>原版剧本用同盟标志表示无期限盟约。保留最大回合数作为标记，仍可主动破盟。</summary>
         public bool IsIndefinite => allianceType == AllianceType.Alliance && leftCount == int.MaxValue;
 
         /// <summary>

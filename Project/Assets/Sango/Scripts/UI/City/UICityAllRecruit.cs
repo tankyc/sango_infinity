@@ -6,10 +6,10 @@ using UnityEngine.UI;
 using Sango.Core; namespace Sango.UI
 {
     /// <summary>
-    /// 一键登庸窗口（prefab 驱动版 v13）——按原版 UIObjectDisplay 标准模式重写。
+    /// 一键登庸窗口（prefab 驱动版 v13）
     ///
-    /// v13 核心变化（学原版 display_object_root / UIObjectDisplay）：
-    ///  1. 列表 = 固定行池 + startIndex 滚动（原版模式）：克隆固定行，滚动条只驱动"行内容替换"，
+    /// v13 核心变化
+    /// 1. 列表 = 固定行池 + startIndex 滚动：克隆固定行，滚动条只驱动"行内容替换"
     ///     不再移动 Content、不再 AddComponent&lt;标准ScrollRect&gt;/RectMask2D —— 用户 prefab 的
     ///     Viewport(3312d773)/Content(59f81469+3245ec92) 是框架标准组件，已负责裁剪与布局，
     ///     重复叠加标准组件会和框架冲突（历史"内容乱跳/被遮住"的根源之一）。
@@ -38,7 +38,7 @@ using Sango.Core; namespace Sango.UI
         RectTransform winFrameRT;
         Text titleText;
 
-        /// <summary>固定行池（原版 UIObjectDisplay 模式：行数固定，滚动只换内容）</summary>
+        /// <summary>固定行池（滚动只换内容）</summary>
         readonly List<GameObject> rows = new List<GameObject>();
         // ★ 列表总高度 300 / 行距 60 → 5 行（用户最新参数：总高 300、行距 60）
         const int ItemCount = 5;
@@ -549,7 +549,7 @@ using Sango.Core; namespace Sango.UI
         }
 
         /// <summary>
-        /// 列表刷新（原版 UIObjectDisplay 模式）：
+        /// 列表刷新
         /// 行数固定（ItemCount），滚动条滑块大小 = 可见行数/数据数，
         /// startIndex 决定每行显示哪条数据，Content 不移动。
         /// </summary>
@@ -793,7 +793,7 @@ using Sango.Core; namespace Sango.UI
             return null;
         }
 
-        /// <summary>滚动条值变化 → 只驱动 startIndex（原版 UIObjectDisplay 模式，Content 不移动）</summary>
+        /// <summary>滚动条值变化 → 只驱动 startIndex（Content 不移动）</summary>
         void OnScrollbarChanged(float v)
         {
             int dataCount = currentSystem != null ? currentSystem.target.Count : 0;

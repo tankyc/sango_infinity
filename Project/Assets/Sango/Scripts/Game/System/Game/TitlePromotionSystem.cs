@@ -6,7 +6,6 @@ namespace Sango.Core
     /// <summary>
     /// 势力爵位 / 称号晋升系统（月度累计结算）。
     ///
-    /// 对齐 Open311 的 <c>Game::title_rises</c>（s11_game_month.cpp:1772-1790）的判定口径，
     /// 节奏改为每月计算：势力城池数连续 3 个月达到当前爵位门槛才晋升一级；
     /// 中途不达标即清零重新计。城池门槛来自 Titles.json，
     /// 演出与结果均由本系统在代码内完成，不再依赖 ScenarioEvent 配置。
@@ -15,10 +14,9 @@ namespace Sango.Core
     ///   · 王公授予 / 自称（大司马 / 公）；
     ///   · 称帝（王 → 皇帝：禅让 / 篡夺 / 自称）。
     ///
-    /// 【汉室状态的识别】对齐原版：皇帝是剧本里真实存在的武将「献帝」（见
     /// <see cref="Scenario.emperorPersonId"/>，默认 703、类型为事件武将 type=2），而不是布尔开关。
     ///   · 汉室尚存 = 皇帝武将存在且存活；
-    ///   · 保护皇帝势力 = 皇帝武将所在城的归属势力（原版 <c>is_protecting_the_emperor</c> 派生路径）；
+    /// · 保护皇帝势力 = 皇帝武将所在城的归属势力
     ///   · 禅让 / 篡夺 = 保护皇帝势力的王晋升时，置 <see cref="Scenario.emperorPersonId"/> = -1（皇帝退位）。
     /// 皇帝死亡更替（灵帝→少帝→献帝→无，<c>is_emperor_dead</c>）属 D20 二期，暂未实现。
     /// </summary>
@@ -27,25 +25,24 @@ namespace Sango.Core
     {
         // ====================================================================
         // 爵位 Id 常量（对齐本项目 Titles.json：Id 越大爵位越高，1=无 … 10=皇帝）。
-        // 与原版 TitleId 枚举（s11_enum_preset.h，0=皇帝 … 9=无）**序号相反**：
-        // 本项目 titleId = 10 - 原版 titleId。
+        // 本项目 titleId = 10
         // ====================================================================
-        const int TitleIdEmperor = 10;            // 皇帝（原版 TitleId_Emperor = 0）
-        const int TitleIdKing = 9;                // 王（原版 TitleId_King = 1）
-        const int TitleIdHighLord = 8;            // 公（原版 TitleId_HighLord = 2）
-        const int TitleIdCommanderInChief = 6;    // 大将军（原版 TitleId_CommanderInChief = 4）
-        const int TitleIdNone = 1;                // 无（原版 TitleId_None = 9）
+        const int TitleIdEmperor = 10;            // 皇帝
+        const int TitleIdKing = 9;                // 王
+        const int TitleIdHighLord = 8;            // 公
+        const int TitleIdCommanderInChief = 6;    // 大将军
+        const int TitleIdNone = 1;                // 无
 
         /// <summary>晋升所需的连续达标月数：城池数连续 3 个月达到门槛才晋升。</summary>
         const int TitlePromotionMonths = 3;
 
-        /// <summary>献帝武将 Id（对齐原版 PersonId_Kentei；本项目武将库中献帝 Id = 703）</summary>
+        /// <summary>献帝武将 Id（本项目武将库中献帝 Id = 703）</summary>
         const int PersonIdKentei = 703;
 
-        /// <summary>黄巾国号 Id（对齐原版 KokugouId_YellowTurban，本项目 Nations.json 中黄巾为 6）</summary>
+        /// <summary>黄巾国号 Id（本项目 Nations.json 中黄巾为 6）</summary>
         const int NationIdYellowTurban = 6;
 
-        // 汉室态度（kanshitsu），对齐 Open311 KanshitsuEnum（s11_enum_scen.h:406-412）
+        // 汉室态度（kanshitsu）
         const int KanshitsuIgnore = 0;      // 无视
         const int KanshitsuNormal = 1;      // 普通
         const int KanshitsuImportance = 2;  // 重视
@@ -71,17 +68,16 @@ namespace Sango.Core
         }
 
         // ====================================================================
-        // 对齐 Game::title_rises（s11_game_month.cpp:1772-1790）
         // ====================================================================
         void TitleRises(Scenario scenario)
         {
             if (scenario == null || scenario.forceSet == null)
                 return;
 
-            // 保护皇帝势力（若有）。原版通过皇帝人物 → 所在城 → 势力派生。
+            // 保护皇帝势力（若有）
             Force emperorForce = GetEmperorProtectingForce(scenario);
 
-            // 正常势力列表（异民族/贼势力排除），保护皇帝势力排最前（s11_game_month.cpp:1775-1780）
+            // 正常势力列表（异民族/贼势力排除），保护皇帝势力排最前
             List<Force> forceList = new List<Force>();
             scenario.forceSet.ForEach(f =>
             {
@@ -164,7 +160,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 汉室是否尚存。对齐原版 <c>get_emperor_id() &gt;= 0</c> 及皇帝存活判定：
+        /// 汉室是否尚存
         /// 皇帝武将存在且存活即「汉室尚存」。
         /// </summary>
         bool IsEmperorAlive(Scenario scenario)
@@ -174,8 +170,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 找出保护皇帝势力。对齐 Game::get_emperor_protecting_force（s11_game_month.cpp:1792-1801）：
-        /// 原版派生自皇帝人物所在城的归属势力，这里同源派生。
+        /// 找出保护皇帝势力。
         /// </summary>
         Force GetEmperorProtectingForce(Scenario scenario)
         {
@@ -186,29 +181,24 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 能否受爵（晋升）。对齐 Game::can_receive_title（s11_game_month.cpp:1803-1820）。
+        /// 能否受爵（晋升）。
         /// </summary>
         bool CanReceiveTitle(Force force, Scenario scenario)
         {
-            // 原版：未存活 或 黄巾国号 → false（s11_game_month.cpp:1805-1806）
             if (force == null || !force.IsAlive || force.IsBandit || force.NationId == NationIdYellowTurban)
                 return false;
 
-            // 原版：已是皇帝 → false（s11_game_month.cpp:1808-1809）
             int titleId = GetCurrentRank(force);
             if (titleId >= TitleIdEmperor)
                 return false;
 
-            // 原版：君主不可会面 → false（s11_game_month.cpp:1810-1812）
             if (!CanMeeting(force.mGovernor))
                 return false;
 
-            // 原版：城池数 < 当前爵位的晋升阈值 → false（s11_game_month.cpp:1813-1815）
             int maxCityCount = GetMaxCityCount(scenario, titleId);
             if (force.CityCount < maxCityCount)
                 return false;
 
-            // 原版：王及以上（即将称帝）且皇帝存活 → 仅保护皇帝势力可称帝（s11_game_month.cpp:1816-1818）
             if (titleId >= TitleIdKing && IsEmperorAlive(scenario))
                 return GetEmperorProtectingForce(scenario) == force;
 
@@ -216,7 +206,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 君主能否会面（主持晋升）。对齐 System::can_meeting（s11_sys_event_utils.cpp:122-131）：
+        /// 君主能否会面（主持晋升）。
         /// 非空、未死亡、非俘虏、不在部队中。
         /// </summary>
         bool CanMeeting(Person person)
@@ -239,7 +229,7 @@ namespace Sango.Core
             return id <= 0 ? TitleIdNone : id;
         }
 
-        /// <summary>取某爵位的晋升阈值（对齐 Title::max_city_count_，s11_scen.h:2145 / s11_db.cpp:238）。</summary>
+        /// <summary>取某爵位的晋升阈值。</summary>
         int GetMaxCityCount(Scenario scenario, int titleId)
         {
             if (scenario == null || scenario.CommonData == null || scenario.CommonData.Titles == null)
@@ -249,7 +239,6 @@ namespace Sango.Core
         }
 
         // ====================================================================
-        // 对齐 System::title_event（s11_sys_event_title.cpp:423-502）
         // 按当前爵位分三档：爵位（1~6）→ 王公（7~8）→ 皇帝（9）。
         // ====================================================================
         void TitleEventCore(Force force, Scenario scenario)
@@ -261,7 +250,7 @@ namespace Sango.Core
             int newTitleId = titleId + 1;
             bool emperorAlive = IsEmperorAlive(scenario);
 
-            // 一、爵位事件：无~大将军（原版 old_title_id >= TitleId_CommanderInChief，s11_sys_event_title.cpp:430-445）
+            // 一、爵位事件：无~大将军
             if (titleId <= TitleIdCommanderInChief)
             {
                 if (emperorAlive)
@@ -279,7 +268,7 @@ namespace Sango.Core
                 return;
             }
 
-            // 二、王公事件：大司马/公（原版 old_title_id >= TitleId_HighLord，s11_sys_event_title.cpp:448-463）
+            // 二、王公事件：大司马/公
             if (titleId <= TitleIdHighLord)
             {
                 if (emperorAlive)
@@ -297,7 +286,7 @@ namespace Sango.Core
                 return;
             }
 
-            // 三、皇帝事件：王（原版 else 分支，s11_sys_event_title.cpp:465-501）
+            // 三、皇帝事件：王
             if (titleId >= TitleIdKing)
             {
                 if (GetEmperorProtectingForce(scenario) == force)
@@ -329,14 +318,14 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 保护皇帝的势力称帝时，走禅让还是篡夺。对齐 s11_sys_event_title.cpp:466-496：
+        /// 保护皇帝的势力称帝时，走禅让还是篡夺
         /// 君主汉室态度为「普通」且满治安城池 ≥15 → 禅让；「无视」或不足 15 → 篡夺；「重视」→ 禅让。
         /// </summary>
         bool IsZenjou(Force force, Scenario scenario)
         {
             Person kunshu = force.mGovernor;
             if (kunshu == null || !kunshu.IsAlive || kunshu.IsDead)
-                return true; // 原版：君主非存活则跳过 switch，落入禅让分支
+                return true;
 
             switch (kunshu.kanshitsu)
             {
@@ -355,12 +344,12 @@ namespace Sango.Core
                     return false; // 篡夺
                 case KanshitsuImportance:
                 default:
-                    return true; // 禅让（未分类亦按禅让，对齐原版 switch 无 default 时落入禅让）
+                    return true; // 禅让（未分类亦按禅让）
             }
         }
 
         /// <summary>
-        /// 变更爵位并结算副作用。对齐 System::title_event_change（s11_sys_event_title.cpp:302-331）：
+        /// 变更爵位并结算副作用。
         /// ① 设置新爵位；② 按汉室态度给势力武将（除君主外）加忠诚；③ 城池治安/气力（有驻军才加气力）。
         /// </summary>
         /// <param name="force">势力</param>
@@ -380,7 +369,7 @@ namespace Sango.Core
 
             int oldTitleId = GetCurrentRank(force);
 
-            // ① 设置新爵位（原版 force_set_title_id，s11_sys_event_title.cpp:306）
+            // ① 设置新爵位
             Title newTitle = scenario.CommonData != null && scenario.CommonData.Titles != null
                 ? scenario.CommonData.Titles.Get(newTitleId) : null;
             if (newTitle != null)
@@ -388,7 +377,7 @@ namespace Sango.Core
             else
                 force.TitleId = newTitleId;
 
-            // ② 按汉室态度给势力武将（除君主外）加忠诚（s11_sys_event_title.cpp:307-318）
+            // ② 按汉室态度给势力武将（除君主外）加忠诚
             int[] loyaltyByKanshitsu = { ignoreLoyalty, normalLoyalty, importanceLoyalty };
             scenario.personSet.ForEach(person =>
             {
@@ -402,7 +391,7 @@ namespace Sango.Core
                     person.AddLoyalty(loyaltyByKanshitsu[person.kanshitsu]);
             });
 
-            // ③ 城池治安/气力（s11_sys_event_title.cpp:319-330；原版只对正规城池，气力仅在驻军时加）
+            // ③ 城池治安/气力（气力仅在驻军时加）
             if (cityPublicOrder != 0 || cityEnergy != 0)
             {
                 scenario.citySet.ForEach(city =>

@@ -37,7 +37,7 @@ namespace Sango.Core
     /// 【效果范围的口径】两种来源都按**运行期真实判定**取格，不是估算：
     ///   · actionEntities 的 bound —— 与 <c>BuildingAddBuff</c> / <c>BuildingAddTroopMorale</c>
     ///     的取格逻辑一一对应；
-    ///   · debuffRange + enemyDamageFactor —— 与 <c>CombatFormula_Open311.CalcEnemyCampFactor</c>
+    /// · debuffRange + enemyDamageFactor —— 与 <c>CombatFormula_.CalcEnemyCampFactor</c>
     ///     的两条前置判定（范围 + 系数 &lt; 100）一一对应。
     /// 并集之后再剔除占地格，避免整片压在黄色层里看不出层次。
     ///
@@ -435,7 +435,7 @@ namespace Sango.Core
         ///   · <c>actionEntities</c> 非空但一条 <c>bound</c> 都没配 → 退回 effectCells，
         ///     这类 Action 在设计上就是"作用于建筑周围"，不画会让人误以为没效果；
         ///   · <see cref="BuildingType.debuffRange"/> 单独收一次 —— 阵 / 砦 / 城塞的压制圈
-        ///     走的是伤害公式硬判定（<c>CombatFormula_Open311.CalcEnemyCampFactor</c>），
+        /// 走的是伤害公式硬判定
         ///     不经过 actionEntities，但同样属于"效果范围"；
         ///     前置条件是 <see cref="BuildingType.enemyDamageFactor"/> &lt; 100（真的会削弱敌人），
         ///     否则箭楼 / 投石台 / 火种这类 debuffRange 非 0 但不削弱的建筑会凭空多出一圈蓝色。
@@ -480,7 +480,7 @@ namespace Sango.Core
             }
 
             // 阵 / 砦 / 城塞的压制圈：必须同时满足 debuffRange > 0 且 enemyDamageFactor < 100。
-            // 【判据与运行期完全一致】CombatFormula_Open311.CalcEnemyCampFactor 里是
+            // 【判据与运行期完全一致】CombatFormula_.CalcEnemyCampFactor 里是
             //     if (type.debuffRange <= 0 || type.enemyDamageFactor >= factor) return;   // factor 初值 100
             // 只看 debuffRange 会给箭楼 / 连弩楼 / 投石台 / 太鼓台 / 军乐台 / 石兵八阵 /
             // 根据地 / 火种… 这些 enemyDamageFactor 缺省 = 100（不削弱）的建筑凭空画一圈蓝圈，

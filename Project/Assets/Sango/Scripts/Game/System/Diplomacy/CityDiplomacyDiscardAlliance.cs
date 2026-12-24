@@ -60,7 +60,6 @@ namespace Sango.Core.Player
             if (TargetCity.BelongCorps != null)
                 TargetCity.BelongCorps.ReduceActionPoint(TargetCity.GetJobCostAP(CityJobType.DiscardAlliance));
 
-            // 【关系值与技巧点惩罚】对齐原版破弃同盟（s11_sys_person_order_diplomacy.cpp:861-898）：
             // 友好度 -50、技巧点 -50，并中断停战。
             // 此前**只有 AI 侧**会扣（ForceAI.cs），玩家可以零成本反复背盟。
             Force myForce = TargetCity.BelongForce;

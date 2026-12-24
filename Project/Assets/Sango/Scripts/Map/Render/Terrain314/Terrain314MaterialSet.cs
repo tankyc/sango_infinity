@@ -15,7 +15,6 @@ namespace Sango.Render.Terrain314
     /// <summary>
     /// 314 地形材质组。
     ///
-    /// 314 的地形材质由 5 组贴图构成（实测自原版 FieldEditor4 归档）：
     ///   Field      slot0 2049² 4Bpp（高度/浮点）、slot1 2049² 4Bpp（索引图）、
     ///              slot2/3/4 4096² BC3（material field 三层）
     ///   Root       slot0/1/2 1024² × 19 层（季节 × 调色板分组）
@@ -73,7 +72,6 @@ namespace Sango.Render.Terrain314
 
         /// <summary>
         /// control 索引 → root 数组层号，对应 314 常量 vDtlTexIdx。
-        /// 原版 control 的 R 通道给的是"调色板参数索引"，不是纹理层号，
         /// 必须经这一列映射后才能拿去索引 Texture2DArray。
         /// </summary>
         [Tooltip("control 的 R 值 → root 数组层号（vDtlTexIdx）")]
@@ -87,7 +85,7 @@ namespace Sango.Render.Terrain314
         [Tooltip("该层 detail 贴图覆盖的世界单位数（vDtlScaleV）")]
         public float[] PaletteScaleV = new float[PaletteCapacity];
 
-        /// <summary>该层的混合锐度，对应 vDtlBldSrp。原版按"第二层的索引"取，不是全局常量。</summary>
+        /// <summary>该层的混合锐度，对应 vDtlBldSrp</summary>
         [Tooltip("该层的 height blend 锐度（vDtlBldSrp）")]
         public float[] PaletteSharpness = new float[PaletteCapacity];
 
@@ -163,7 +161,7 @@ namespace Sango.Render.Terrain314
         /// 读取 palette.json，把 314 的四列调色板常量填进 Inspector 字段。
         ///
         /// 314 的 PS13 用 control 的 R 值去索引 vDtlTexIdx / vDtlBldSrp / vDtlScaleU / vDtlScaleV
-        /// 四个常量数组（列顺序见 San14 TerrainRendererPalette.cs:36-44）；
+        /// 四个常量数组
         /// 直接拿 R 当纹理层号会让整片地表串层。
         /// </summary>
         public bool BindPalette(string directory)

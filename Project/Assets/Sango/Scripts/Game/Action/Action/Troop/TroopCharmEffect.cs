@@ -7,10 +7,7 @@ namespace Sango.Core.Action
     /// 魅惑：让目标敌军立刻攻击**它自己身边的友军**（友军互殴）。
     ///
     /// <para>
-    /// 【原版说明】原版没有"魅惑"特技 / 状态：UnitState_Bousou 只是枚举里的死项（s11_enum_scen.h:933），
     /// 全代码库无引用；最接近的交乱计略只施加 UnitState_Konran（混乱 = 跳过行动，
-    /// s11_sys_anim_unit_strategy.cpp:915-916、s11_game.cpp:811-813），不会主动攻击友军。
-    /// 本类是按需求自行设计的即时倒戈效果，不是原版既有条目的复刻。
     /// </para>
     ///
     /// <para>

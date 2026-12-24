@@ -1,26 +1,24 @@
 /*
+
  * 文件名：ForceAICommand.cs
  * 描述：势力级 AI 命令 —— force_command 的九步顺序（ForceAI 的 partial 分支）。
  *
- * 对齐出处：Open311（D:\open311\s11）
- *   · 命令顺序总表 —— s11_game_ai_force_cmd.cpp:127-201  force_command
- *   · 流放俘虏     —— s11_game_ai_force_cmd.cpp:203-256  force_banish
- *   · 封官         —— s11_game_ai_force_cmd.cpp:258-274  force_ranks
- *   · 军师任命     —— s11_game_ai_force_cmd.cpp:276-304  force_strategist
- *   · 军团重编     —— s11_game_ai_force_cmd.cpp:306-354  force_districts
- *   · 人事（召唤守将 + 授宝）—— s11_game_ai_force_cmd.cpp:356-461
+ * · 命令顺序总表
+ * · 流放俘虏
+ * · 封官
+ * · 军师任命
+ * · 军团重编
+ * · 人事（召唤守将 + 授宝）
  *
- * 与 Force.cs 的 AIPrepare 对照表（原版顺序 → 本项目落点 → 状态）：
+ * 与 Force.cs 的 AIPrepare 对照表
  *   ① force_banish          → AIForceBanish      ✅
  *   ② force_ranks           → AIForceRanks       ✅
  *   ③ force_strategist      → AIForceStrategist  ✅
- *   ④ force_districts       → AIForceDistricts   ✅
  *   ⑤ force_personnel       → 部分（守将召唤不适用本项目）
- *   ⑥ force_diplomacy       → ForceAI.AIDiplomacy ✅（已存在）
  *   ⑦ force_research_tech   → ForceAI.AITechniques ✅（已存在）
  *   ⑧ force_research_ability→ AIForceResearchAbility ✅（Ability 表已建，走 AbilityStudySystem）
  *   ⑨ force_learn           → AIForceLearn       ✅（三段：基础能力/兵种适性/特技）
- */
+*/
 
 using System;
 using System.Collections.Generic;
@@ -32,7 +30,6 @@ namespace Sango.Core
         /// <summary>
         /// 流放俘虏：把"关久了、没价值、也劝不动"的俘虏放回去。
         ///
-        /// 对齐出处：s11_game_ai_force_cmd.cpp:203-256 force_banish。
         /// 判定链（每座据点每回合最多放一个）：
         ///   ① 50% 概率才处理
         ///   ② 本据点金收支为正 → 关押 &gt;10 回合、且 rand(timer*4, 上限50) 命中
@@ -68,13 +65,13 @@ namespace Sango.Core
                     Person captive = city.captiveList[p];
                     if (captive == null || !captive.IsAlive || !captive.IsPrisoner)
                         continue;
-                    // 有任务在身（正被押送 / 被审讯）的不处理 —— :219
+                    // 有任务在身（正被押送 / 被审讯）的不处理
                     if (captive.missionType != (int)MissionType.None)
                         continue;
                     if (!GameRandom.Chance(50))
                         continue;
 
-                    // 关押时长门槛 —— :221-234
+                    // 关押时长门槛
                     //   收支为正 → 关押 >10 月，且 rand(min(timer*4, 50)) 命中
                     //   收支为负 → 关押 >4 月，且 rand(timer*5) 命中
                     int prisonTimer = captive.prisonTimer;
@@ -93,18 +90,17 @@ namespace Sango.Core
                             continue;
                     }
 
-                    // 有才的不放 —— :235-245
+                    // 有才的不放
                     if (IsTalentPerson(captive))
                         continue;
 
-                    // 劝得动的不放（留着招降）—— :246-248
+                    // 劝得动的不放（留着招降）
                     if (GetPersuasionChance(captive, governor) >= 10)
                         continue;
 
-                    // 释放：与原版 banish 同语义（离城、回到原势力或下野）
                     PersonStateSystem.Release(captive, city, PersonChangeReason.Released);
                     Sango.Log.Info($"*[势力AI]{force.Name} 流放俘虏 {captive.Name}");
-                    // 每座据点每回合只放一个 —— :250-251
+                    // 每座据点每回合只放一个
                     break;
                 }
             }
@@ -114,13 +110,9 @@ namespace Sango.Core
         /// <summary>
         /// 封官：每 3 回合错峰调整一次官职。
         ///
-        /// 对齐出处：s11_game_ai_force_cmd.cpp:258-274 force_ranks。
-        /// <code>
-        /// if (turn &lt;= 1 or turn % 3 == force_id % 3) { auto_ranks(...); }
-        /// </code>
         /// 本项目实际的官职分配在 <see cref="AISetOfficial"/>，这里只补"错峰"这一层节奏，
         /// 避免每回合重排官职导致同一名武将的官职反复抖动。
-        /// 黄巾 / 山贼势力的封官禁则在 <see cref="AISetOfficial"/> 开头（原版 260-261 行）。
+        /// 黄巾 / 山贼势力的封官禁则在 <see cref="AISetOfficial"/> 开头。
         /// </summary>
         /// <param name="force">当前势力</param>
         /// <param name="scenario">场景对象</param>
@@ -139,12 +131,6 @@ namespace Sango.Core
         /// <summary>
         /// 军师任命：全势力智力最高者担任军师（需超过现任且 &gt;69）。
         ///
-        /// 对齐出处：s11_game_ai_force_cmd.cpp:276-304 force_strategist。
-        /// <code>
-        /// best = 69; if (old_gunshi alive) best = old.intelligence;
-        /// 遍历本势力非君主非俘虏者，找 intelligence &gt; best 的；
-        /// 找到就 commander_-&gt;strategist(旧, 新)。
-        /// </code>
         /// <para>
         /// 【为什么必须有】军师智力直接决定军团每回合的行动力倍率
         /// （见 Corps.AddActionPoint 的 counsellorFactor），没有这一步，AI 势力的
@@ -172,10 +158,10 @@ namespace Sango.Core
                     continue;
                 if (person.BelongForce != force)
                     continue;
-                // 君主不兼任军师 —— :286
+                // 君主不兼任军师
                 if (person == force.mGovernor)
                     continue;
-                // 俘虏不任军师 —— :286
+                // 俘虏不任军师
                 if (person.state == (int)PersonStateType.Prisoner)
                     continue;
 
@@ -189,7 +175,6 @@ namespace Sango.Core
             if (newCounsellor == null)
                 return true;
 
-            // 对齐原版 force_strategist :295-302 走 commander_->strategist 委任管线，
             // 即复用 Force.ChangeCounsellor（内部同步持久化 Id + 广播 OnForceChangeCounsellor 事件，
             // 事件订阅者 ScenarioEventManager 依赖它触发 ForceChangeCounsellor 类剧情）
             force.ChangeCounsellor(newCounsellor);
@@ -201,8 +186,7 @@ namespace Sango.Core
         /// <summary>
         /// 军团重编：把过大的军团拆成两个。
         ///
-        /// 对齐出处：s11_game_ai_force_cmd.cpp:306-354 force_districts，
-        /// 配套 s11_game_ai_district_sep.cpp:5-206
+        /// 配套
         /// （district_sep_init / district_sep_need / district_sep_num / district_create）。
         /// 流程：
         ///   ① 统计各军团的城市数与"邻接敌据点数"
@@ -220,13 +204,12 @@ namespace Sango.Core
                 return true;
 
             Person governor = force.mGovernor;
-            // 【与原版的差异】原版 s11_game_ai_force_cmd.cpp:310-311 在君主不存活时
             // `return false`（中断整个势力 AI）。本项目命令队列是"返回 false 就原地重试同一条"，
             // 君主任缺失属于持久状态，照搬会让整条势力 AI 卡死在此，因此改为 return true（跳过）。
             if (governor == null)
                 return true;
             City governorCity = governor.BelongCity ?? governor.CurrentCity;
-            // 君主所在据点不是都市（出阵中 / 驻守港关）→ 不重编 —— :312-314
+            // 君主所在据点不是都市（出阵中 / 驻守港关）→ 不重编
             if (governorCity == null || !governorCity.IsCity())
                 return true;
 
@@ -234,16 +217,14 @@ namespace Sango.Core
             int[] enemyNear;
             bool need = ComputeCorpsSeparation(force, scenario, out cityCount, out enemyNear);
 
-            // 定期重排：开战两年后，每月轮询一个势力强制重排一次 —— :320
-            // 原版：get_elapsed_years() > 1 and force_id == (get_elapsed_months() % get_max_force_count())
-            // 其中 elapsed_years = turn/36、elapsed_months = turn/3（s11_scen.cpp:509-517，turn 即旬）；
-            // 本项目无原版的固定 max_force_count，以存活势力数轮询作为近似口径
+            // 定期重排：开战两年后，每月轮询一个势力强制重排一次
+            // 其中 elapsed_years = turn/36、elapsed_months = turn/3（turn 即旬）
             bool scheduled = scenario.TurnCount / 36 > 1
                 && force.Id == (scenario.TurnCount / 3) % System.Math.Max(CountAliveForces(scenario), 1);
             if (!need && !scheduled)
                 return true;
 
-            // 先解散所有支军团 —— :323-333
+            // 先解散所有支军团
             List<Corps> corpsList = new List<Corps>();
             for (int i = 0; i < scenario.corpsSet.Count; i++)
             {
@@ -257,14 +238,14 @@ namespace Sango.Core
             for (int i = 0; i < corpsList.Count; i++)
                 force.DeleteCorps(corpsList[i]);
 
-            // 逐个重建 —— :334-351（原版 i = 1..MaxDistrictCount，共 MaxDistrictCount 次机会）
+            // 逐个重建 —— （共 MaxDistrictCount 次机会）
             ComputeCorpsSeparation(force, scenario, out cityCount, out enemyNear);
             for (int guard = 0; guard < MaxDistrictCount; guard++)
             {
-                // 每轮先再判一次是否需要拆 —— :337-338
+                // 每轮先再判一次是否需要拆
                 if (!IsCorpsSeparationNeeded(cityCount))
                     break;
-                // sep.district_count >= Force::MaxDistrictCount —— :339-340
+                // sep.district_count >= Force::MaxDistrictCount
                 if (CountCorps(force, scenario) >= MaxDistrictCount)
                     break;
 
@@ -273,31 +254,27 @@ namespace Sango.Core
                 if (number < 0)
                     break;
 
-                // 城数 <= 2 的军团不拆，但原版是 **continue** 跳过、继续下一轮，
-                // 不是 break 终止整轮重编 —— s11_game_ai_force_cmd.cpp:343-344
+                // 不是 break 终止整轮重编
                 if (cityCount[number] <= 2)
                     continue;
 
                 // 新军团号取"最小空号"，不是源军团号 ——
-                // s11_sys_scen_district.cpp:15 get_empty_sub_district_number(force)
                 int newNumber = GetEmptyCorpsNumber(force, scenario);
                 if (newNumber < 0)
                     break;
 
-                // 单个军团拆分失败不中断整轮（原版 district_create 的失败分支只 return，
-                // 由外层 for 继续尝试下一个编号）—— s11_game_ai_district_sep.cpp:74-79 / :121-122
+                // 由外层 for 继续尝试下一个编号
                 if (!CreateCorpsBySeparation(force, scenario, number, newNumber))
                     continue;
 
-                // 重建后重新统计，避免同一轮里重复拆同一个军团 —— :350
+                // 重建后重新统计，避免同一轮里重复拆同一个军团
                 if (!ComputeCorpsSeparation(force, scenario, out cityCount, out enemyNear))
                     break;
             }
             return true;
         }
 
-        /// <summary>原版最大军团数 —— Force::MaxDistrictCount</summary>
-        // 【对齐原版】Force::MaxDistrictCount = 8（s11_scen.h:693）。
+        // Force::MaxDistrictCount = 8。
         // 原先是 6，导致 AI 最多只拆到 6 个军团；而 `ComputeCorpsSeparation` 又用
         // `corps.number > MaxDistrictCount` 过滤统计，玩家建的第 7、8 军团城池会被漏算，
         // total 偏小 → 拆分判定偏保守、拆分点算错。
@@ -305,7 +282,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 统计各军团的城市数与邻接敌据点数。
-        /// 对齐 s11_game_ai_district_sep.cpp:5-24 district_sep_init。
         /// </summary>
         /// <returns>是否存在任何军团</returns>
         static bool ComputeCorpsSeparation(Force force, Scenario scenario, out int[] cityCount, out int[] enemyNear)
@@ -319,8 +295,7 @@ namespace Sango.Core
                 City city = scenario.citySet[i];
                 if (city == null || !city.IsAlive || city.BelongForce != force)
                     continue;
-                // 【只数城市，不数关港】原版 district_sep_init 遍历的是 city_pool
-                // （s11_game_ai_district_sep.cpp:8-17），关港属于 kyoten/building，
+                // 关港属于 kyoten/building
                 // 不进 city_count。把港关算进来会让"最远据点"落到只有港口的孤点上，
                 // 拆出来的支军团摊不平城数 → 下回合 need 仍为真 → 反复解散重建。
                 if (!city.IsCity())
@@ -339,7 +314,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 是否需要拆分军团。
-        /// 对齐 s11_game_ai_district_sep.cpp:26-40 district_sep_need。
         /// </summary>
         /// <param name="cityCount">各军团城数</param>
         /// <returns>是否需要</returns>
@@ -367,17 +341,6 @@ namespace Sango.Core
         /// <summary>
         /// 选出本轮要拆的源军团号：**城数最多**，城数相同取邻接敌据点多者。
         ///
-        /// 对齐 s11_game_ai_district_sep.cpp:42-57 district_sep_num：
-        /// <code>
-        /// int i = 1;
-        /// for (int j = 2; j &lt;= Force::MaxDistrictCount; j++) {
-        ///     if (count[j] &lt;= count[i]) {
-        ///         if (count[j] != count[i]) continue;   // j 城数更少 → 不换
-        ///         if (enemy[j] &lt;= enemy[i]) continue;  // 城数相同但前线压力不更大 → 不换
-        ///     }
-        ///     i = j;
-        /// }
-        /// </code>
         /// 两点必须照搬，否则整个重编链路是"死"的：
         ///   ① 方向是"城数最多"，不是"城数最少" —— 要拆的本来就是过大的军团；
         ///   ② 起始编号是 **1** —— 解散完支军团后，唯一还有城的正是 1 号主军团，
@@ -389,7 +352,7 @@ namespace Sango.Core
         /// <returns>源军团号；全势力没有城时返回 -1</returns>
         static int PickCorpsSeparationNumber(int[] cityCount, int[] enemyNear)
         {
-            // 起始 i = 1，与原版一致
+            // 起始 i = 1
             int result = 1;
             for (int j = 2; j <= MaxDistrictCount; j++)
             {
@@ -408,7 +371,6 @@ namespace Sango.Core
         /// <summary>
         /// 取本势力"最小空闲军团号"（2 ~ MaxDistrictCount）。
         ///
-        /// 对齐 s11_sys_scen_force.cpp:832-842 get_empty_sub_district_number：
         /// 从 1 号依次找第一个未占用的编号。本项目 1 号恒为君主直辖军团，
         /// 且 CreateCorps 不允许把 1 号让出去，因此从 2 号开始找。
         /// </summary>
@@ -436,7 +398,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 按拆分规则建立新军团。
-        /// 对齐 s11_game_ai_district_sep.cpp:68-206 district_create。
         /// </summary>
         /// <param name="force">势力</param>
         /// <param name="scenario">场景对象</param>
@@ -445,9 +406,9 @@ namespace Sango.Core
         /// <returns>是否建成</returns>
         static bool CreateCorpsBySeparation(Force force, Scenario scenario, int number, int newNumber)
         {
-            // 源军团的都督必须存活 —— :73-75
+            // 源军团的都督必须存活
             // 本项目 1 号军团不设都督（Corps.UpdateCommander 对 IsCaptainCorps 直接 return），
-            // 因此 1 号退化为"以君主代行"，与原版 district 1 由君主直辖等价。
+            // 因此 1 号退化为"以君主代行"
             Corps sourceCorps = force.FindCorpsByNumber(number);
             Person totoku = sourceCorps != null ? sourceCorps.mComander : null;
             if (totoku == null && number == 1)
@@ -455,20 +416,19 @@ namespace Sango.Core
             if (totoku == null)
                 return false;
 
-            // 都督原所属据点的城池不存活 → 视为无需处理（原版 return true）—— :76-79
+            // 都督原所属据点的城池不存活 → 视为无需处理
             City oldCenter = totoku.BelongCity ?? totoku.CurrentCity;
             if (oldCenter == null || !oldCenter.IsAlive)
                 return true;
 
-            // 收集该军团的城市 —— :80-83
+            // 收集该军团的城市
             List<City> source = new List<City>();
             for (int i = 0; i < scenario.citySet.Count; i++)
             {
                 City city = scenario.citySet[i];
                 if (city == null || !city.IsAlive || city.BelongForce != force)
                     continue;
-                // 【只取城市】原版 district_create 的源列表是 get_district_city_list(district)
-                // （s11_game_ai_district_sep.cpp:80），返回的只有城市；关港不参与拆分，
+                // 返回的只有城市；关港不参与拆分
                 // 留在原军团里，随 district_dissolve 整体移交。
                 if (!city.IsCity())
                     continue;
@@ -479,7 +439,7 @@ namespace Sango.Core
             if (source.Count <= 2)
                 return false;
 
-            // 找离都督城最远的城作为新中心 —— :84-120
+            // 找离都督城最远的城作为新中心
             City newCenter = null;
             int bestDistance = -1;
             int bestBorder = int.MaxValue;
@@ -504,7 +464,7 @@ namespace Sango.Core
             if (newCenter == null)
                 return false;
 
-            // 划走约一半的城 —— :123-158
+            // 划走约一半的城
             List<City> newCityList = new List<City> { newCenter };
             source.Remove(newCenter);
             source.Remove(oldCenter);
@@ -543,12 +503,11 @@ namespace Sango.Core
             // 这样拆出来的支军团对"摊平城数分布"毫无帮助：need 下一回合仍为真，
             // 又要整轮解散重建 —— 日志里就会反复刷
             // 「第2军团解散 → 湖阳港 第二军团 -> 第一军团」。
-            // 原版 district_create 走的是按距离排序后顺序取号（s11_game_ai_district_sep.cpp:123-158），
             // 不存在"只剩一座也能成军"的分支；这里按最小可用规模兜底，宁可不拆。
             if (newCityList.Count < 2)
                 return false;
 
-            // 新都督：功绩最高的太守 —— :159-173
+            // 新都督：功绩最高的太守
             Person newGovernor = null;
             City actualCenter = null;
             for (int i = 0; i < newCityList.Count; i++)
@@ -565,7 +524,7 @@ namespace Sango.Core
             if (newGovernor == null || actualCenter == null)
                 return false;
 
-            // 用空号建新军团 —— 原版 create_district 走 get_empty_sub_district_number，
+            // 用空号建新军团
             // 绝不能传源军团号：Force.CreateCorps 会直接 corps.number = number，
             // 传 1 就会再造一个"1 号军团"，IsCaptainCorps / FindCorpsByNumber / DeleteCorps(int) 全部错乱。
             force.CreateCorps(newNumber, newGovernor, newCityList);
@@ -634,8 +593,6 @@ namespace Sango.Core
         /// <summary>
         /// 授宝与 AI 自动换装（势力级，每季度评估一次并按势力 Id 错峰）。
         ///
-        /// 对齐出处：s11_game_ai_force_cmd.cpp:414-431 force_reward 与 :433-461 need_reward。
-        /// 原版靠写死的 <c>ItemOwnerPreset</c>（武将-宝物对）决定"谁该拿什么"；
         /// 本项目改成读 <see cref="Personality.favoriteItemIds"/>（性格内嵌属性），
         /// 于是"关羽喜欢青龙偃月刀"只需给关羽那条性格数据填宝物 Id，无需改代码。
         ///
@@ -643,7 +600,6 @@ namespace Sango.Core
         /// 【门槛】回合 ≥36、君主存活且空闲（<see cref="Person.IsFree"/>）、
         /// 按 <see cref="AIConfig.aiEquipStaggerPeriod"/> 以 <c>force.Id % period</c> 错峰评估，
         /// 避免所有 AI 势力在同一回合一起做授宝扫描而掉帧。
-        /// <see cref="AIConfig.useAutoEquip"/> 关闭时退回原版"季度同一个回合"节拍，
         /// 且只做性格喜好授予，便于与旧行为做 A/B 对比。
         /// </para>
         /// <para>
@@ -692,7 +648,7 @@ namespace Sango.Core
             if (force.IsPlayer && !config.useAutoEquipPlayerCorps)
                 return true;
 
-            // 开局 36 回合内不授宝 —— :416-417
+            // 开局 36 回合内不授宝
             if (scenario.TurnCount < 36)
                 return true;
 
@@ -710,7 +666,6 @@ namespace Sango.Core
             }
             else
             {
-                // 关闭自动换装时保留原版全局季度节拍（与原实现完全一致，便于 A/B 对比）
                 if (scenario.TurnCount % 9 != 0)
                     return true;
             }
@@ -718,11 +673,10 @@ namespace Sango.Core
             Person governor = force.mGovernor;
             if (governor == null || !governor.IsAlive)
                 return true;
-            // 君主在途 / 在部队中 / 有任务 → 跳过 —— :438
+            // 君主在途 / 在部队中 / 有任务 → 跳过
             if (!governor.IsFree)
                 return true;
 
-            // 单次评估的成功授予次数上限：关闭自动换装时退回原版"每次只授一件喜好道具"
             int maxChanges = enableAutoEquip ? config.aiEquipMaxChangesPerReward : 1;
             if (maxChanges <= 0)
                 return true;
@@ -1225,12 +1179,8 @@ namespace Sango.Core
         /// <summary>
         /// 能力研究（势力级）—— 只负责"发起"，不负责推进。
         ///
-        /// 对齐出处：s11_game_ai_force_cmd.cpp:754-817 force_research_ability。
-        /// 原版流程是"按势力四维总和排位 → 给候选 Ability 打分 → 开始研究某一条 Ability"，
         /// 研究耗时 timeCost 回合，完成后进 learnedAbilityIds，武将再逐个学会。
         /// <para>
-        /// 【推进不在这里】研究计时器的推进属于势力级回合更新（原版
-        /// s11_sys_person_order_kunshu.cpp:1417-1455 的 on_research_ability_timer_finished），
         /// 已下沉到 <see cref="Force.OnForceTurnStart"/>。若在这里也推进一次，
         /// AI 势力会一回合前进两格；若不放在势力层，玩家势力的研究永远不会完成。
         /// </para>
@@ -1251,7 +1201,6 @@ namespace Sango.Core
         /// <summary>
         /// 能力培育（势力级三段）。
         ///
-        /// 对齐出处：s11_game_ai_force_cmd_learn.cpp:5-35 force_learn：
         /// <c>force_learn_base_stat()</c> → <c>force_learn_heishu_tekisei()</c> →
         /// <c>force_learn_skill()</c> 三段**依次全部执行**，每段各自挑一名武将开始研习
         /// （三段在势力内各自只有一名 actor，互不排斥）。
@@ -1262,8 +1211,6 @@ namespace Sango.Core
         /// </para>
         /// <para>
         /// 【单 actor 门禁】每段内部先过 <see cref="AbilityStudySystem.HasStudyingActor"/>：
-        /// 该指令槽已有武将在研习时整段跳过（对齐原版 find_actor，
-        /// s11_sys_person_order_kunshu.cpp:1643-1653 / :1787-1797 / :1929-1940）。
         /// 因此"每回合 3 人"只在三槽都空的首回合成立，之后要等有人出关才补位，
         /// 同期上限是每槽 1 人。
         /// </para>
@@ -1282,13 +1229,13 @@ namespace Sango.Core
                 return true;
 
             int started = 0;
-            // 第一段：基础能力（s11_game_ai_force_cmd_learn.cpp:37-93）
+            // 第一段：基础能力
             if (AbilityStudySystem.LearnBaseStat(force, scenario))
                 started++;
-            // 第二段：兵种适性（同上 :95-135）
+            // 第二段：兵种适性（同上）
             if (AbilityStudySystem.LearnTroopAptitude(force, scenario))
                 started++;
-            // 第三段：特技（同上 :137-200，数据来自 Abilities.json 里 category = Skill 的条目）
+            // 第三段：特技（同上，数据来自 Abilities.json 里 category = Skill 的条目）
             if (AbilityStudySystem.LearnSkill(force, scenario))
                 started++;
 
@@ -1296,7 +1243,6 @@ namespace Sango.Core
             // 每 12 回合提示一次 —— 用于区分"没人符合条件（档位/前线/经验上限）"
             // 与"只是本回合 50% 概率没命中"。默认静音，由 AbilityStudySystem 内部再过滤。
             //
-            // 【不算异常的情况】三条指令槽各自同期只放 1 人（原版 find_actor 门禁，
             // 见 AbilityStudySystem.HasStudyingActor）。槽被占用时"本回合没人开始"是正常节奏，
             // 不能当成"没人符合条件"去报警，否则日志会一直刷。
             if (started == 0 && scenario.TurnCount % 12 == 0
@@ -1308,7 +1254,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 判断武将是否"有才"（四项能力任一 ≥80）。
-        /// 对齐出处：s11_game_ai_force_cmd.cpp:235-245。
         /// </summary>
         /// <param name="person">武将</param>
         /// <returns>是否有才</returns>
@@ -1326,7 +1271,6 @@ namespace Sango.Core
         /// <summary>
         /// 劝降成功率（0~100）。
         ///
-        /// 对齐出处：s11_sys_scen_person.cpp:2201-2234
         /// 的 <c>get_normal_persuasion_chance</c> / <c>get_persuasion_chance</c>（type = Touyou_Normal）。
         /// <code>
         /// loyalty = target.loyalty
@@ -1342,18 +1286,18 @@ namespace Sango.Core
         /// n += 45
         /// return max(n, 0)
         /// </code>
-        /// 义理取值换算：原版 <c>Giri_*</c> 是 0..4，本项目 <c>Argumentation.kind</c> 是 1..5，故减 1。
+        /// 义理取值换算
         /// </summary>
         /// <param name="target">目标武将（俘虏 / 在野）</param>
         /// <param name="actor">执行劝降的武将（势力级授宝/流放判断里传君主）</param>
-        /// <returns>成功率（0~155，未截断到 100，与原版一致）</returns>
+        /// <returns>成功率（0~155，未截断到 100）</returns>
         static int GetPersuasionChance(Person target, Person actor)
         {
             if (target == null || actor == null || !target.IsAlive || !actor.IsAlive)
                 return 0;
 
             bool isWild = target.IsWild;
-            // 已亡势力的俘虏按"在野"处理 —— :2208-2210
+            // 已亡势力的俘虏按"在野"处理
             bool ruinedPrisoner = target.IsPrisoner && target.BelongForce == null;
 
             int loyalty = target.loyalty;
@@ -1366,11 +1310,11 @@ namespace Sango.Core
             Person actorKunshu = actor.BelongForce != null ? actor.BelongForce.mGovernor : null;
             Person targetKunshu = target.BelongForce != null ? target.BelongForce.mGovernor : null;
 
-            // 相性距离：0..75，无君主时按 25 —— :2213-2214
+            // 相性距离：0..75，无君主时按 25
             int targetKunshuAishou = targetKunshu != null ? target.CompatibilityDistance(targetKunshu) : 25;
             int actorKunshuAishou = actorKunshu != null ? target.CompatibilityDistance(actorKunshu) : 25;
 
-            // 义理 0..4（原版 Giri_Worst..Giri_Best），在野按 Giri_Normal=2 —— :2215
+            // 义理 0..4，在野按 Giri_Normal=2
             int giri = isWild
                 ? 2
                 : (target.mArgumentation != null ? target.mArgumentation.kind - 1 : 2);
@@ -1397,7 +1341,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 是否为父子关系（任一方是另一方的父亲或母亲）。
-        /// 对齐出处：Open311 <c>Person::is_oyako</c>。
         /// </summary>
         /// <param name="a">武将 A</param>
         /// <param name="b">武将 B</param>

@@ -157,13 +157,13 @@ namespace Sango.Core
         // 落雷第一段(全屏):挂 UIFullScreenFx 组件,16个图层在 Inspector 可视编辑
         const string FullScreenFxAsset = "Assets/Effect/Prefab/ef_fx_thunder_full.prefab";
 
-        // 落雷第二段(普通特效,非全屏):519/521/522 预制体(经 GameParticales 池化播放,挂 SpriteSequenceEffect)
+        // 落雷第二段(普通特效,非全屏)/521/522 预制体(经 GameParticales 池化播放,挂 SpriteSequenceEffect)
         // 命名与素材编号一一对应:ef_thunder_20=519, ef_thunder_21=521, ef_thunder_22=522
         const string Bolt519EffectAsset = "Assets/Effect/Prefab/ef_thunder_20.prefab";
         const string Bolt521EffectAsset = "Assets/Effect/Prefab/ef_thunder_21.prefab";
         const string Bolt522EffectAsset = "Assets/Effect/Prefab/ef_thunder_22.prefab";
-        // 落雷高度(屏幕空间百分比:0=底,1=顶) —— 沿 cam.up 方向偏移,任何视角都正确
-        //   522 贴地 → 521 光球(地格+Y偏移:0.50/1.0/2.0×grid) → 519 黑云(最高:8.0×grid)
+        // 落雷高度(屏幕空间百分比=底，1=顶) —— 沿 cam.up 方向偏移,任何视角都正确
+        //   522 贴地 → 521 光球(地格+Y偏移.50/1.0/2.0×grid) → 519 黑云(最高.0×grid)
         static readonly float[] Bolt521HeightRates = { 0.5f, 2.0f, 3.0f };
         const float Bolt519HeightRate = 5.0f;
 

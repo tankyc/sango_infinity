@@ -11,7 +11,7 @@
  *   再由 TroopAIUtility 在候选评分阶段做温和偏置 —— 不替换、不破坏原有验证器：
  *     · GetKakeiAssistableUnitCount > 1 仍是火球可建的唯一硬条件；
  *     · IsKakeiAssistable 仍是点火资格的唯一判定；
- *     · 原评分函数（GetTrapBuildPosScore / CalcOpen311TrapScoreByKind）保持原样。
+ * · 原评分函数保持原样。
  *
  * 组合类型：
  *   1. FireballTrap：半径 3 内 ≥2 支可点火友军 + 附近有敌军 → 火球 + 点火。
@@ -20,7 +20,7 @@
  *
  * 【actor 分区】计划按 (forceId, corpsId) 分键：电脑势力 = 整个势力（可跨军团），
  * 玩家 = 每个委任军团独立编排，不跨军团统计友军、也不跨军团共享计划。
- */
+*/
 
 using System.Collections.Generic;
 using Sango.Tools;
@@ -193,7 +193,6 @@ namespace Sango.Core
                     continue;
                 if (troop.cell == null)
                     continue;
-                // 建造力门槛与原版陷阱选型一致（< 200 不建）
                 if (TroopAIUtility.CalcBuildPower(troop) < 200)
                     continue;
 
@@ -202,8 +201,6 @@ namespace Sango.Core
                 if (!TroopAIUtility.CanBuildTrapInOneTurn(troop, force))
                     continue;
 
-                // 与原版同一口径：统计**除自己外、本 actor 内**可点火友军数。
-                // 电脑势力沿用原版螺旋扫描（O(半径²)，与旧行为/开销完全一致）；
                 // 玩家军团则只数本军团部队，不能跨军团联动。
                 int assistable = corps == null
                     ? TroopAIUtility.GetKakeiAssistableUnitCount(troop, 3, troop.cell)
@@ -591,7 +588,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 统计**本 actor 内**可点火友军数（不跨军团）。
-        /// 口径与原版 get_kakei_assistable_unit_count 一致：排除自己、同伴范围、IsKakeiAssistable。
         /// </summary>
         static int CountKakeiAssistable(List<Troop> troops, Troop builder, Cell center, int radius)
         {

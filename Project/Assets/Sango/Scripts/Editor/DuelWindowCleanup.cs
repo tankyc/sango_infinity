@@ -1,16 +1,17 @@
 /*
+
  * 文件名：DuelWindowCleanup.cs
  * 描述：单挑界面 window_duel.prefab 的清理与收尾
  *
  * 背景：
  *   该 prefab 经历过多次迭代，早期版本的节点（占位进度条 bars、旧合数文本、旧提示文本、
  *   旧日志内容、"出现武将"标题等）仍残留在层级里，与新结构重叠渲染。
- *   本类负责把这些历史残留清理干净，并把文案/初始数值对齐《三国志11》单挑界面。
+ * 本类负责把这些历史残留清理干净，并把文案/初始数值。
  *
  * 原则：
  *   1. 只删除"确认无用"的残留节点，不碰美术与已有正确元素。
  *   2. 文案与初始数值集中在这里，便于后续统一调整。
- */
+*/
 
 using UnityEngine;
 using UnityEngine.UI;
@@ -74,7 +75,7 @@ namespace Sango.EditorTools
             // 4) 旧日志内容容器（新日志文本直接命名为 log）
             count += DestroyChild(FindPath(root.transform, "LogBg"), "content");
 
-            // 5) 旧窗口标题「出现武将」及其底框，原版单挑界面没有该标题
+            // 5) 旧窗口标题「出现武将」及其底框
             Transform frame = FindPath(root.transform, "win_frame3");
             if (frame != null)
             {
@@ -175,7 +176,7 @@ namespace Sango.EditorTools
 
         /// <summary>
         /// 统一三个武将位的状态条结构：
-        ///   主将保留 hp + mp；副将只保留 hp（与《三国志11》一致，副将不显示斗志）。
+        /// 主将保留 hp + mp；副将只保留 hp（副将不显示斗志）。
         /// </summary>
         private static int NormalizeBars(GameObject root)
         {
@@ -205,7 +206,7 @@ namespace Sango.EditorTools
         /// <summary>
         /// 整理一个武将位上的体力 / 斗志条。
         /// 位置与尺寸由 DuelWindowBuilder 负责（要贴合墨迹长条的凹槽），
-        /// 这里只落实《三国志11》的规则：副将不显示斗志条。
+        /// 这里只副将不显示斗志条。
         /// </summary>
         private static int NormalizeSlot(Transform slot, bool withSpirit, bool mirrored)
         {
@@ -232,7 +233,7 @@ namespace Sango.EditorTools
             // 合数：只写数字，单位「合」由界面上的图片承担
             SetText(root, "BlowCounter_bg/BlowCounter", "0");
 
-            // 停止按钮（原版为「停止」，本项目在暂停时复用为「继续」）
+            // 停止按钮（本项目在暂停时复用为「继续」）
             SetText(root, "CommandPanel/BtnPlay/Label", "停止");
             SetText(root, "CommandPanel/SkipHint", "可对武将下达指示");
 

@@ -11,8 +11,8 @@ namespace Sango.Core.Player
     /// <para>
     /// 【为什么走二级菜单】对齐军团指令（<see cref="CorpsSystem"/>）的交互：
     /// `OnEnter` 里自建 <see cref="ContextMenuData"/> 弹菜单，点具体菜单项再打开窗口 / 选择器，
-    /// 收尾统一 `Done()`。培育的三条路径在原版是三条独立指令
-    /// （LearnBaseStat / LearnHeishuTekisei / LearnSkill，见 s11_sys_person_order_kunshu.cpp），
+    /// 收尾统一 `Done`
+    /// （LearnBaseStat / LearnHeishuTekisei / LearnSkill）
     /// 本项目合并成一条指令 + <see cref="learnCategory"/> 分类，避免城市菜单里堆三个按钮。
     /// </para>
     ///
@@ -39,7 +39,7 @@ namespace Sango.Core.Player
         /// <summary>窗口要铺的节点数据源：本势力已研究、且属于当前分类的能力（窗口读）</summary>
         public List<Ability> optionList = new List<Ability>();
 
-        /// <summary>当前分类下可培育的武将（窗口"对象武将"选择用；不限于本城，与原版一致）</summary>
+        /// <summary>当前分类下可培育的武将（窗口"对象武将"选择用，不限于本城）</summary>
         public List<Person> learnablePersons = new List<Person>();
 
         /// <summary>二级菜单数据（与军团指令同一套交互）</summary>
@@ -80,8 +80,7 @@ namespace Sango.Core.Player
         /// "当前有没有空闲健康的武将来学"由点开后的 <see cref="BuildMenu"/> 与
         /// <see cref="CollectLearnablePersons"/> 判，无人可学时会给出中文提示。
         ///
-        /// 【与原版的差异】原版 <c>can_learn_base_stat_command</c>
-        /// （s11_sys_person_order_kunshu.cpp:1671-1680）用 <c>get_learnable_person_list(force, ...)</c>
+        /// 用 <c>get_learnable_person_list(force, ...)</c>
         /// 判空（含执行者门禁）；本项目按需求把执行者判定后移到点开之后，
         /// 按钮只保留"目标是否还有剩余学习次数"这一层。
         /// </summary>
@@ -265,7 +264,7 @@ namespace Sango.Core.Player
         /// <summary>
         /// 当前研习的消耗与耗时（窗口展示用）。
         /// </summary>
-        /// <returns>形如「消耗 300 金 · 耗时 3 旬」；金钱消耗为 0（原版默认值）时不显示金额</returns>
+        /// <returns>形如「消耗 300 金 · 耗时 3 旬」；金钱消耗为 0时不显示金额</returns>
         public string GetStudyCostText()
         {
             int gold = AbilityStudySystem.LearnGoldCost;
@@ -310,7 +309,7 @@ namespace Sango.Core.Player
         /// 菜单三个项要同时决定是否可点，逐项重扫武将池会让城市菜单的显示明显变慢，
         /// 因此这里只扫一遍：先把三类已研究能力表取出来，再对每个空闲武将逐类试一遍，命中即置位。
         ///
-        /// 【P0-1】"该大类槽位已被占用"（原版 find_actor 门禁）对同类所有能力、
+        /// 【P0-1】"该大类槽位已被占用"对同类所有能力
         /// 所有武将都是同一个结果，且判定本身要遍历全势力武将池 ——
         /// 因此三类各在循环外算一次，再传进 <see cref="CanStudyAny"/> 短路，
         /// 避免"人 × 能力"次重复全表扫描。
@@ -371,7 +370,7 @@ namespace Sango.Core.Player
         /// <param name="person">武将</param>
         /// <param name="abilities">已研究的能力表</param>
         /// <param name="actorBusy">
-        /// 该大类的槽位是否已被占用（原版 find_actor 门禁）。由调用方在循环外算好传入：
+        /// 该大类的槽位是否已被占用。由调用方在循环外算好传入
         /// 该判定要遍历全势力武将池，若在每条能力里重复判，会退化成 O(人 × 能力 × 人)。
         /// </param>
         /// <returns>至少一条可学返回 true</returns>
@@ -411,11 +410,9 @@ namespace Sango.Core.Player
         /// <summary>
         /// 势力内可培育的武将（指定分类）：空闲、且至少有一条能力真的能学。
         ///
-        /// 对齐出处：<c>PersonOrderManager::get_learnable_person_list</c>
-        /// （s11_sys_person_order_kunshu.cpp:1583-1602）—— 遍历**全势力**武将池，
+        /// 遍历**全势力**武将池
         /// 只按 <c>force_id</c> + <c>can_learn_order</c> 过滤，**不限定在当前城池**。
         /// 因此在下令城 A 也能指派 B 城的武将闭关；资费（金 / 行动力）仍由 A 城与其军团承担，
-        /// 与原版"扣 <c>self->building</c> 的钱和所属 district 的行动力"一致。
         /// </summary>
         /// <param name="scenario">场景对象</param>
         /// <param name="category">能力大类</param>
@@ -432,7 +429,7 @@ namespace Sango.Core.Player
             if (abilities.Count == 0)
                 return result;
 
-            // 槽位占用（原版 find_actor 门禁）在循环外判一次：该类已有人在研习 → 此刻没人能再学。
+            // 槽位占用在循环外判一次：该类已有人在研习 → 此刻没人能再学。
             // 放进循环里会变成每个武将都扫一遍全势力池（P0-1 修的就是这个）。
             bool actorBusy = AbilityStudySystem.HasStudyingActor(force, scenario, category);
             if (actorBusy)
@@ -446,7 +443,7 @@ namespace Sango.Core.Player
                 result.Add(person);
             }
 
-            // 同据点的人排在一起，便于跨城列表辨认（原版按 person_pool 顺序，未排序）
+            // 同据点的人排在一起，便于跨城列表辨认（未排序）
             result.Sort((a, b) =>
             {
                 City ca = a.BelongCity ?? a.CurrentCity;

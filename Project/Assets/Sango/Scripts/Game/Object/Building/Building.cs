@@ -26,7 +26,7 @@ namespace Sango.Core
         /// 建筑的工人列表
         /// </summary>
         // 序列化形态保持 int[]（键名不变，老存档可读）。
-        // 解析写在**本类原有的** OnScenarioPrepare（见 :137）里，避免重复定义（CS0111）。
+        // 解析写在**本类原有的** OnScenarioPrepare里，避免重复定义（CS0111）。
         [JsonProperty("Workers")]
         public int[] Workers_list;
         public SangoObjectList<Person> Workers { get; set; } = new SangoObjectList<Person>();
@@ -180,8 +180,6 @@ namespace Sango.Core
             // 攻击范围（attackMinRange / attackMaxRange，0 表示不攻击）
             // 【必须用几何环】GetDirectSpiral 是 BFS（只走 moveAble 格），旁边有水域 /
             // 山地 / 建筑就会截断，攻击范围显示不全、形状也不是圆。
-            // 原版按 MapRangeIterator(center, min, max) 取纯 hex 距离的环
-            //（s11_scen_map.cpp:212-231 range_contains 内部即 MapRangeIterator），
             // 因此这里改用 GetSpiralRing。
             effectCells = new System.Collections.Generic.List<Cell>();
             if (BuildingType.attackMaxRange > 0)
@@ -257,7 +255,7 @@ namespace Sango.Core
 
                 // 攻击范围（attackMinRange / attackMaxRange，0 表示不攻击）
                 // 【必须用几何环】同 Init 分支：GetDirectSpiral 是 BFS，
-                // 会被水域 / 山地 / 建筑截断，改用纯 hex 距离的环（对齐原版 MapRangeIterator）。
+                // 会被水域 / 山地 / 建筑截断，改用纯 hex 距离的环。
                 effectCells = new System.Collections.Generic.List<Cell>();
                 if (BuildingType.attackMaxRange > 0)
                     scenario.Map.GetSpiralRing(CenterCell,
@@ -419,9 +417,8 @@ namespace Sango.Core
             ScenarioVariables variables = scenario.Variables;
             int jobId = (int)CityJobType.Build;
             int meritGain = JobType.GetJobMeritGain(jobId);
-            // 【原版对齐】建筑完成 → 设施表 tech_point
-            //（s11_sys_person_order_city.cpp:228 `force_add_tech_point(force, facility->get_tech_point(), building)`）。
-            // 本项目对应 BuildingType.techGain；走统一入口后会被减半 + 上限夹取。
+            // 建筑完成 → 设施表 tech_point
+                        // 本项目对应 BuildingType.techGain；走统一入口后会被减半 + 上限夹取。
             int techniquePointGain = BuildingType != null ? BuildingType.techGain : 0;
 
 #if SANGO_DEBUG
@@ -460,7 +457,7 @@ namespace Sango.Core
             ScenarioVariables variables = scenario.Variables;
             int jobId = (int)CityJobType.Build;
             int meritGain = JobType.GetJobMeritGain(jobId);
-            // 【原版对齐】建筑完成 → 设施表 tech_point（s11_sys_person_order_city.cpp:228）
+            // 建筑完成 → 设施表 tech_point
             int techniquePointGain = BuildingType != null ? BuildingType.techGain : 0;
 
 #if SANGO_DEBUG
@@ -505,8 +502,6 @@ namespace Sango.Core
 
             BuildingType nextBuildingType = scenario.GetObject<BuildingType>(BuildingType.nextId);
 
-            // 【原版对齐】升级按**新设施**的 tech_point 给（原版 on_build_completed 用的就是完成后的 facility，
-            // s11_sys_person_order_city.cpp:215-228）。所以这里必须取 nextBuildingType，不能取旧 BuildingType。
             int techniquePointGain = nextBuildingType != null ? nextBuildingType.techGain : 0;
             BuildingType = nextBuildingType;
 
@@ -637,15 +632,13 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 建造完成后的归属归一（对齐 Open311 的 Building::set_completed）。
+        /// 建造完成后的归属归一。
         ///
         /// 陷阱（Explosive）与障碍（Obstacle）一旦建成就不再属于任何势力：
         ///   · 它们的效果对敌我一致（谁踩都触发），挂在建造方名下会出现
         ///     "敌方踩雷算我方战果""设施归属面板显示我方却处在中立区域"之类的错乱；
-        ///   · 原版因此在 set_completed 里无条件把 owner_force 清成 -1，
         ///     而 has_builder() 仍为 true → get_force_id() 返回 -1 = 中立。
         ///
-        /// 原版例外：堤防（Levee）虽归在陷阱类型，但 is_trap_type() 显式排除它，
         /// 不参与中立化。本项目目前没有堤防设施；若后续加入，需在这里按 kind 排除。
         /// </summary>
         public override void OnCompleted()
@@ -658,7 +651,6 @@ namespace Sango.Core
 
             if (type.IsExplosive || type.IsObstacle)
             {
-                // 原版例外：堤防（Levee）虽然归在陷阱类型里，但 is_trap_type() 显式排除它。
                 // 它需要长期归属修复方（谁修的堤谁负责），不能中立化。
                 if (type.kind == (int)BuildingKindType.Levee)
                     return;
@@ -678,7 +670,6 @@ namespace Sango.Core
             Corps last = null;
 
             // 军团可以为 null（城变无主 / 中立化），此时势力也应清空。
-            // 原版 building_set_district_id 对 district 为 -1 是合法输入，
             // 直接解引用 corps.BelongForce 会在这里空引用崩溃。
             Force newForce = corps != null ? corps.BelongForce : null;
 
@@ -695,7 +686,6 @@ namespace Sango.Core
             }
 
             // 未完工 / 升级中的建筑**跨势力**易手 = 直接拆除
-            // （对齐原版：建造中的设施不留给敌方）
             if ((!isComplate || isUpgrading) && BelongForce != newForce)
             {
                 // 【必须打日志】这条路径此前完全静默，是"建筑凭空消失却查不到原因"的主要来源之一
@@ -814,14 +804,13 @@ namespace Sango.Core
         {
             // 陷阱的爆发已改挂在 OnHit（命中即爆），这里不再触发。
             // 走到 OnFall 说明是"非攻击性销毁"（势力灭亡清场、中立化、未完工拆除、
-            // 编辑器删除），这些场景原版也是直接移除、不引爆。
             RemoveAllWorkers();
             BelongCity?.OnBuildingDestroy(this);
             Clear();
         }
 
         /// <summary>
-        /// 被攻击命中：陷阱立即引爆（对齐 Open311 的火球 / 落石）。
+        /// 被攻击命中：陷阱立即引爆。
         ///
         /// 只负责"结算效果"，销毁仍走 ChangeDurability 的通用流程
         /// （耐久归零 → OnFall → 摘工人 / 通知所属城 / 归还槽位）。

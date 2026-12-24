@@ -1,14 +1,13 @@
 /*
  * 文件名：DebateAI.cs
- * 描述：舌战(Debate)AI 决策模块，由 s11_sys_debate_ai.cpp 翻译而来
+ * 描述：舌战(Debate)AI 决策模块
  *
  * 翻译说明：
- *   1. C++ 中 AI::Row 通过成员函数指针 (&Debate::xxx) 组织决策表；C# 无成员函数指针，
  *      改为记录决策函数 id（DebateAIRow 枚举），由 AiInvokeRow 统一分发，语义完全等价。
  *   2. 决策表按【对手出的牌】分三种情形：①对手出的是当前话题卡；②对手出了其它牌；
  *      ③己方先手（对手未出牌）；另有一个"低智力"兜底表。
  *   3. std::numeric_limits<int>::max()/min() 对应 int.MaxValue / int.MinValue。
- */
+*/
 
 using System;
 
@@ -51,7 +50,7 @@ namespace Sango.Core.Debate
         #region 决策表分发
 
         /// <summary>
-        /// 决策表函数分发。对应 C++ 的 (this->*func)(self, param1, param2)。
+        /// 决策表函数分发。
         /// </summary>
         private int AiInvokeRow(AI self, int id, int param1, int param2)
         {
@@ -149,7 +148,6 @@ namespace Sango.Core.Debate
 
             if (character.angerTimer <= 0)
                 return -1;
-            // 原版：仅刚胆。现由性格字段判定，新性格勾选即生效
             Sango.Core.Personality selfP = Debate.GetPersonalityData(character);
             if (selfP == null || !selfP.debateAiPrefersLowestTopic)
                 return -1;
@@ -180,7 +178,6 @@ namespace Sango.Core.Debate
 
             if (character.angerTimer <= 0)
                 return -1;
-            // 原版：仅冷静。现由性格字段判定
             Sango.Core.Personality selfP = Debate.GetPersonalityData(character);
             if (selfP == null || !selfP.debateAiPrefersRethink)
                 return -1;
@@ -216,7 +213,6 @@ namespace Sango.Core.Debate
 
             if (opponentCharacter.angerTimer <= 0)
                 return -1;
-            // 原版：对手是刚胆。现由性格字段判定
             Sango.Core.Personality oppP = Debate.GetPersonalityData(opponentCharacter);
             if (oppP == null || !oppP.debateAiAggressiveVsAngered)
                 return -1;
@@ -231,7 +227,6 @@ namespace Sango.Core.Debate
 
             composeCardCount = AiGetCardCount(self, (int)DebateCard.DebateCard_Compose);
             agitateCardCount = AiGetCardCount(self, (int)DebateCard.DebateCard_Agitate);
-            // 注：原反编译此处为 > 比较（原注释标注 s11_suspicious，疑似应为 >=），此处保持原样
             if (composeCardCount > 1 && agitateCardCount > 1)
             {
                 cardIndex = CharacterGetCardIndex(character, (int)DebateCard.DebateCard_Agitate);
@@ -273,7 +268,6 @@ namespace Sango.Core.Debate
 
             if (opponentCharacter.angerTimer <= 0)
                 return -1;
-            // 原版：对手是冷静（愤怒但不受出牌限制）。现由性格字段判定
             Sango.Core.Personality oppP = Debate.GetPersonalityData(opponentCharacter);
             if (oppP == null || !oppP.debateCountsAsAngered || !oppP.debateCanActWhileAngered)
                 return -1;
@@ -293,7 +287,6 @@ namespace Sango.Core.Debate
 
             if (character.angerTimer <= 0)
                 return -1;
-            // 原版：仅冷静。现由性格字段判定
             Sango.Core.Personality selfP = Debate.GetPersonalityData(character);
             if (selfP == null || !selfP.debateAiAngerPrefersShout)
                 return -1;
@@ -329,7 +322,6 @@ namespace Sango.Core.Debate
                         return -1;
                     break;
                 case 1:
-                    // 原版：仅"小心"性格。现由性格字段判定
                     Sango.Core.Personality timidP = Debate.GetPersonalityData(character);
                     if (timidP == null || !timidP.debateAiIgnoreWhenOpposingCalm)
                         return -1;
@@ -606,7 +598,6 @@ namespace Sango.Core.Debate
             if (cardIndex >= 0 && IsCardAvailable(self.team, (int)DebateCard.DebateCard_Sophistry))
                 table[count++] = cardIndex;
 
-            // 原 C++ 此处被 s11_suspicious(1) 标记（疑似应为 Sophistry），默认分支使用 Ignore
             cardIndex = CharacterGetCardIndex(character, (int)DebateCard.DebateCard_Ignore);
             if (cardIndex >= 0 && IsCardAvailable(self.team, (int)DebateCard.DebateCard_Ignore))
                 table[count++] = cardIndex;

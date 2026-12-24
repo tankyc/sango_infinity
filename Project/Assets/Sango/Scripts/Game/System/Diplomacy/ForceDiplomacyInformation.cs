@@ -15,15 +15,7 @@ namespace Sango.Core.Player
     /// 【功能】以传入的目标势力为视角，列出**其它存活势力**（排除异民族 / 贼）与它的外交关系：
     /// 友好度档位、盟约类型（同盟 / 停战）、盟约剩余回合。
     ///
-    /// 【候选集口径】严格对齐 Open311 `PersonOrderManager::get_normal_force_list`
-    /// （`s11_sys_person_order_diplomacy.cpp:16-25`）：
-    /// <code>
-    /// for (Force* force : utils::ptr_view(system_->get_force_pool()))
-    /// {
-    ///     if (force->is_alive() and force->is_normal() and force != excluding)
-    ///         v.push_back(force);
-    /// }
-    /// </code>
+    /// 【候选集口径】严格对齐`PersonOrderManager::get_normal_force_list`
     /// 即"存活 + 普通势力 + 不是自己"。`is_normal()` 同时排除异民族与贼，
     /// 本项目对应 <see cref="Force.IsAlive"/> / <see cref="Force.IsNormal"/>（后者已按
     /// `Force::is_normal()` 实现：<c>!IsBarbarian &amp;&amp; !IsBandit</c>）。
@@ -80,7 +72,7 @@ namespace Sango.Core.Player
         /// <summary>
         /// 构建候选势力列表：存活 + 普通势力（非异民族非贼）+ 不是视角势力本身。
         ///
-        /// 顺序沿用剧本 forceSet 的原始顺序（不加排序），与 Open311 `get_normal_force_list`
+        /// 顺序沿用剧本 forceSet 的原始顺序（不加排序）
         /// 按对象池顺序收集一致；具体先后由表头点击排序决定，打开时保持稳定。
         /// </summary>
         /// <param name="target">视角势力</param>
@@ -99,7 +91,7 @@ namespace Sango.Core.Player
                     return;
                 if (!force.IsAlive)
                     return;
-                // 异民族 / 贼不参与外交，原版 is_normal() 一并排除
+                // 异民族 / 贼不参与外交
                 if (!force.IsNormal)
                     return;
                 if (FogIntel.IsActive && !FogIntel.IsForceKnown(force)) return;

@@ -239,7 +239,6 @@ namespace Sango.UI
             SetFieldText(goldField, ability != null
                 ? $"{AbilityStudySystem.ResearchGoldCost}/{(city != null ? city.gold : 0)}"
                 : string.Empty);
-            // 期间：timeCost 单位是"月"，界面按原版显示成「N个月」
             SetFieldText(turnField, ability != null
                 ? $"{System.Math.Max(ability.timeCost, 1)}个月"
                 : string.Empty);
@@ -264,7 +263,6 @@ namespace Sango.UI
         /// <returns>「N次 / 不限」</returns>
         static string GetLearningLimitText(int learningLimit)
         {
-            // learningLimit 存的是**实际次数**，不能再按原版档位枚举解释：
             // 档位枚举里没有 5，2 又代表 Three，直接 cast 会把「5次」显示成「不限」。
             if (learningLimit <= 0)
                 return "不限";

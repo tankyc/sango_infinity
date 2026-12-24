@@ -52,7 +52,7 @@ namespace Sango.Core.Event
             {
                 case "alliance": type = AllianceType.Alliance; break;
                 case "truce": type = AllianceType.Truce; break;
-                // "trade" 已删除：原版没有通商命令，盟约只有同盟与停战
+                // "trade" 已删除
                 default:
                     Log.Warning($"事件：建立盟约失败 —— 未知的 Type={typeText}（可用 Alliance/Truce）");
                     return false;
@@ -89,8 +89,7 @@ namespace Sango.Core.Event
             b.AllianceList.Add(alliance);
 
             // ③ 关系值：与原外交行为保持同一口径
-            // 【改为 like 尺度】原版结盟成功是 `force_add_like(actor, target, +10)`
-            //（s11_sys_person_order_diplomacy.cpp:615），本项目原先走的是
+            //本项目原先走的是
             // raw 尺度的 `diplomacy*RelationIncrease` 配置（默认 500 那批，已删除）。
             // 关系表已改为 0~100，这里统一用 like 常量。
             if (type == AllianceType.Alliance && a != null && b != null)

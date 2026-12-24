@@ -3,19 +3,18 @@ using System.Collections.Generic;
 namespace Sango.Core.Player
 {
     /// <summary>
-    /// 官职任命（原版的"官职"对话框）。
+    /// 官职任命。
     ///
-    /// 【原版出处】
     /// <list type="bullet">
-    /// <item>官职槽模型 <c>RankDialog::slot_</c>：s11_sys_ui.h:75-85、s11_sys_ui_rank_dialog.cpp:264-343
+    /// <item>官职槽模型 <c>RankDialog::slot_</c>
     ///   —— 一个官职（rank）只对应一个槽位，槽位里的人是该官职的现任者，
     ///   "每个职位唯一、只能一人担任"是这个模型自带的约束，不需要额外去重。</item>
-    /// <item>提交 <c>PersonOrderManager::exec_ranks_command</c>：s11_sys_person_order_kunshu.cpp:642-695
+    /// <item>提交 <c>PersonOrderManager::exec_ranks_command</c>
     ///   —— 先清空全势力都督/太守/一般武将的官职（663-667 行），再按槽位重新设置（668-672 行）。</item>
-    /// <item>菜单门禁 <c>can_ranks_command</c>：s11_sys_person_order_kunshu.cpp:577-640
+    /// <item>菜单门禁 <c>can_ranks_command</c>
     ///   —— 黄巾势力禁则 + 至少存在一名非出征武将。</item>
-    /// <item>自动设定 <c>RankDialog::auto_fill</c>：s11_sys_ui_rank_dialog.cpp:264-343。</item>
-    /// <item>候选排序 <c>auto_fill(Force*)</c>：s11_sys_ui_rank_dialog.cpp:345-366
+    /// <item>自动设定 <c>RankDialog::auto_fill</c>
+    /// <item>候选排序 <c>auto_fill(Force*)</c>
     ///   —— 功绩降序、同功绩按 Id 升序。</item>
     /// </list>
     /// </summary>
@@ -24,11 +23,9 @@ namespace Sango.Core.Player
     {
         /// <summary>
         /// 本势力可任免的**全部**武将（固定集合，打开界面时算一次）。
-        /// 对齐 <c>RankDialog::person_list_</c>（s11_sys_ui_rank_dialog.cpp:350）：
         /// 取都督 / 太守 / 一般武将，排除君主、在野、俘虏、未发现、出征中。
         ///
         /// 【本项目差异】在此基础上再排除"功绩够不上品级最低官职"的人（见
-        /// <see cref="GetLowestOfficialMerit"/>）：原版这类人仍会列出来，只是点任何官职都会被
         /// can_set 拒绝；本项目把准入线前移到列表层，避免右表堆满点不动的条目。
         /// </summary>
         public List<Person> allPersons = new List<Person>();
@@ -42,7 +39,6 @@ namespace Sango.Core.Player
 
         /// <summary>
         /// 官职槽（左表一行 = 一个官职）。
-        /// 对齐 <c>RankDialog::Slot</c>（s11_sys_ui.h:75-80）的 person 字段：
         /// <see cref="person"/> 为 null 表示该官职空缺。
         /// </summary>
         public struct UpgradeOfficial
@@ -62,7 +58,6 @@ namespace Sango.Core.Player
 
         /// <summary>
         /// 打开界面时的官职快照（与 <see cref="upgradeList"/> 等长），供"恢复原状"还原。
-        /// 原版靠 `RankDialog::auto_fill` 重建槽位实现复位，本项目界面在打开时留快照更直接。
         /// 右表（空闲武将）不需要快照：它恒等于「全部可任免武将 − 槽内任职者」，还原槽位即可自动推回。
         /// </summary>
         List<Person> originPersons = new List<Person>();
@@ -79,7 +74,7 @@ namespace Sango.Core.Player
         {
             customTitleName = "官职";
 
-            // 右表列：对齐原版官职界面的武将表（武将/功绩/当前官职/指挥/统率/武力/智力/政治）。
+            // 右表列
             // 第一列是固定列（预制体 item_person/textItem），其余列由 item_person/mask/content 横向滚动承载。
             customTitleList = new List<ObjectSortTitle>()
             {
@@ -129,10 +124,8 @@ namespace Sango.Core.Player
         /// <summary>
         /// 命令是否可用。
         ///
-        /// 【对齐】Open311 <c>PersonOrderManager::can_ranks_command</c>（s11_sys_person_order_kunshu.cpp:577-640）：
         /// ① 势力有效；② 黄巾（贼）势力禁止（582-591 行）；③ 存在可任免武将（593-613 行）。
         ///
-        /// 【未对齐】原版还要求"官职名额未满"（614-632 行，get_available_rank_list 减去已占用的），
         /// 本项目的官职是**逐人唯一**而不是名额制，官职数量恒大于可用武将数时不成立，
         /// 所以不引入这条判定。
         /// </summary>
@@ -145,10 +138,6 @@ namespace Sango.Core.Player
             }
         }
 
-        /// <summary>
-        /// 命令不可用时的原因（对齐原版 can_ranks_command 里的 set_command_error_text，
-        /// s11_sys_person_order_kunshu.cpp:585/608/631）。
-        /// </summary>
         public override string GetInvalidReason(City city)
         {
             if (city == null || city.BelongForce == null)
@@ -159,7 +148,7 @@ namespace Sango.Core.Player
         }
 
         /// <summary>
-        /// 收集本势力可任免的全部武将（对齐 s11_sys_person_order_kunshu.cpp:593-603 的过滤条件）。
+        /// 收集本势力可任免的全部武将。
         /// 只填 <see cref="allPersons"/>，右表由 <see cref="RebuildTargetList"/> 推导。
         /// </summary>
         void BuildAllPersons()
@@ -169,7 +158,7 @@ namespace Sango.Core.Player
             if (TargetCity == null || TargetCity.BelongForce == null)
                 return;
 
-            // 黄巾 / 山贼势力不可任命官职（原版 582-591 行的 KokugouId_YellowTurban 禁则）
+            // 黄巾 / 山贼势力不可任命官职
             if (TargetCity.BelongForce.IsBandit)
                 return;
 
@@ -180,7 +169,6 @@ namespace Sango.Core.Player
                 return;
 
             // 右表准入线：连品级最低的官职都够不上的人，列出来也点不了任何一行，直接不显示。
-            // 【原版无对应实现】原版 person_list_（s11_sys_ui_rank_dialog.cpp:350）只做身份过滤，
             // 功绩门槛是在 can_set（102-116 行）里逐官职判定的；本项目官职表是全开放列表，
             // 若不过滤，右表会被大量 0 功绩武将占满（当前剧本 850 人里有 629 人初始功绩为 0）。
             int minMerit = GetLowestOfficialMerit();
@@ -294,8 +282,6 @@ namespace Sango.Core.Player
 
         /// <summary>
         /// 该武将是否属于"可任免身份"。
-        /// 对齐原版 <c>test_mibun({ Mibun_Totoku, Mibun_Taishu, Mibun_Ippan })</c> + <c>not is_unitize()</c>
-        /// （s11_sys_person_order_kunshu.cpp:598-601）。
         /// </summary>
         public static bool CanBeOfficialPerson(Person person)
         {
@@ -303,13 +289,13 @@ namespace Sango.Core.Player
                 return false;
 
             int state = person.state;
-            // 只认 都督 / 太守 / 一般 三种身份（原版 Mibun_Totoku / Mibun_Taishu / Mibun_Ippan）
+            // 只认 都督 / 太守 / 一般 三种身份
             if (state != (int)PersonStateType.Commander
                 && state != (int)PersonStateType.Leader
                 && state != (int)PersonStateType.Normal)
                 return false;
 
-            // 出征中（原版 is_unitize）不参与任免
+            // 出征中不参与任免
             if (person.mBelongTroop != null)
                 return false;
 
@@ -366,7 +352,7 @@ namespace Sango.Core.Player
 
             // 先建空槽，再把现任者填进去。
             // 若同一官职被两人任职（脏数据 / 旧存档），只认第一个 —— 槽位模型本身只允许一个，
-            // 第二个在提交时会因为"先全清再按槽设置"而自动落下（对齐 exec_ranks_command 663-672 行）。
+            // 第二个在提交时会因为"先全清再按槽设置"而自动落下。
             Dictionary<int, int> indexOfOfficial = new Dictionary<int, int>(officials.Count);
             for (int i = 0; i < officials.Count; i++)
             {
@@ -379,11 +365,8 @@ namespace Sango.Core.Player
             }
 
             // 填现任者时遍历的是**全势力**武将，而不只是右表的可任免列表。
-            // 理由对齐原版 auto_fill（s11_sys_ui_rank_dialog.cpp:269-290）：出征中（is_unitize）
             // 和被俘（is_horyo）的人不参与任免，但他们在槽位上仍占着原来的官职，
-            // 原版会把这些人**放回槽位**，别人就不能再抢同一官职；
             // 若这里只按 targetList 填，出征者的官职会显示成"空缺"，玩家往上一放人，
-            // 提交后就成了"同一官职两人担任"—— 正是原版不会出现的状态。
             Force force = TargetCity != null ? TargetCity.BelongForce : null;
             if (force != null)
             {
@@ -419,7 +402,6 @@ namespace Sango.Core.Player
 
         /// <summary>
         /// 官职排序：level 升序（数字小 = 官大），同 level 按 Id 降序。
-        /// 原版直接按 rank_id 升序（s11_sys_ui_rank_dialog.cpp:8-94 的表序），本项目用 level+Id 复现同一顺序。
         /// </summary>
         static int CompareOfficial(Official a, Official b)
         {
@@ -471,13 +453,11 @@ namespace Sango.Core.Player
 
         /// <summary>
         /// 该武将能否担任该官职（功绩门槛 + 属性门槛）。
-        /// 对齐 <c>RankDialog::can_set</c>（s11_sys_ui_rank_dialog.cpp:102-116）与
-        /// <c>System::can_set_rank</c>（s11_sys_scen_person.cpp:1102-1118）：人存活、官职有效、功绩达标。
+        /// <c>System::can_set_rank</c>：人存活、官职有效、功绩达标。
         ///
         /// 【注意】这里**不判"该官职是否已有人"** —— 槽位模型允许顶替：
         /// 把武将放到已有人的官职上，原任职者会被挤回右侧空闲列表
-        /// （对应 `slot_[rank_id].person = person` 的直接赋值，s11_sys_ui_rank_dialog.cpp:301/313/325/337）。
-        /// 唯一性由"一个槽只存一个人"保证，不靠拒绝任命。
+                /// 唯一性由"一个槽只存一个人"保证，不靠拒绝任命。
         /// </summary>
         public bool CanAssign(Person person, Official official)
         {
@@ -525,7 +505,7 @@ namespace Sango.Core.Player
         }
 
         /// <summary>
-        /// 免职：清空该官职的任职者（对应原版"免职"按钮把 rank 设为 RankId_None）。
+        /// 免职：清空该官职的任职者。
         /// 被免的人回到右侧空闲列表。
         /// </summary>
         public void RemoveOfficial(Official official)
@@ -549,17 +529,15 @@ namespace Sango.Core.Player
         /// <summary>
         /// 自动设定。
         ///
-        /// 对齐 <c>RankDialog::auto_fill</c>（s11_sys_ui_rank_dialog.cpp:264-343）：
         /// ① 所有槽位清空；② 候选按功绩降序、同功绩按 Id 升序（345-361 行）；
-        /// ③ 顶级官职（本项目 level 0，对应原版 FirstRanks）先 strict 再非 strict 各排一轮；
-        /// ④ 其余官职（原版 SecondRanks）同样两轮。
+        /// ③ 顶级官职（本项目 level 0）先 strict 再非 strict 各排一轮
+        /// ④ 其余官职同样两轮。
         ///
         /// 评分按官职类型（<see cref="OfficialRankType"/>）分三套公式，见
-        /// <see cref="Official.GetAutoSetScore"/>（原版 193-262 行）。
         /// </summary>
         public void AutoSet()
         {
-            // ① 清空所有槽（原版 269-273 行：slot_[i].person = nullptr）
+            // ① 清空所有槽
             for (int i = 0; i < upgradeList.Count; i++)
             {
                 UpgradeOfficial slot = upgradeList[i];
@@ -567,7 +545,7 @@ namespace Sango.Core.Player
                 upgradeList[i] = slot;
             }
 
-            // ② 候选 = 全部可任免武将（此时槽已全空，等价于原版把 person_list_ 全量投进去），
+            // ② 候选 = 全部可任免武将（此时槽已全空）
             //    排序：功绩降序，同功绩按 Id 升序
             List<Person> candidates = new List<Person>(allPersons);
             candidates.Sort(CompareByMeritThenId);
@@ -582,7 +560,7 @@ namespace Sango.Core.Player
             RebuildTargetList();
         }
 
-        /// <summary>候选排序：功绩降序，同功绩按 Id 升序（对齐 s11_sys_ui_rank_dialog.cpp:355-361）</summary>
+        /// <summary>候选排序：功绩降序，同功绩按 Id 升序</summary>
         static int CompareByMeritThenId(Person a, Person b)
         {
             if (a == b) return 0;
@@ -622,9 +600,9 @@ namespace Sango.Core.Player
         }
 
         /// <summary>
-        /// 在候选里挑最适合该官职的人（对齐 <c>RankDialog::find_best_ranker</c>，s11_sys_ui_rank_dialog.cpp:193-262）。
+        /// 在候选里挑最适合该官职的人。
         /// 评分按官职类型（<see cref="OfficialRankType"/>）分三套公式，具体实现见
-        /// <see cref="Official.GetAutoSetScore"/>；忠诚 &lt; 90 的人不参与（原版 203 行）。
+        /// <see cref="Official.GetAutoSetScore"/>；忠诚 &lt; 90 的人不参与。
         /// </summary>
         Person FindBestRanker(List<Person> candidates, Official official, bool strict)
         {
@@ -648,7 +626,7 @@ namespace Sango.Core.Player
             return best;
         }
 
-        /// <summary>全解除：所有官职清空（原版的"全解除"按钮），所有人回到右侧空闲列表</summary>
+        /// <summary>全解除：所有官职清空，所有人回到右侧空闲列表</summary>
         public void ClearAll()
         {
             for (int i = 0; i < upgradeList.Count; i++)
@@ -696,15 +674,11 @@ namespace Sango.Core.Player
         /// <summary>
         /// 提交任免。
         ///
-        /// 严格对齐 <c>PersonOrderManager::exec_ranks_command</c>（s11_sys_person_order_kunshu.cpp:642-695）：
         /// ① 收集本势力可任免武将（652-662 行）；
         /// ② 把他们的官职**全部清空**（663-667 行）；
         /// ③ 再按槽位逐个设置（668-672 行）。
         /// 这个"先全清后全设"的顺序是唯一性的最终保证 —— 即使旧存档里存在同一官职两人任职的脏数据，
         /// 提交一次也会被收敛成一人。
-        ///
-        /// 【未对齐】原版 673-684 行还会重算全部太守（building_appoint_taishu）与都督（district_appoint_totoku），
-        /// 因为原版官职会影响指挥值从而影响任职资格；本项目的太守/都督委任不依赖官职，故不重算。
         /// </summary>
         public override void DoJob()
         {
@@ -787,7 +761,7 @@ namespace Sango.Core.Player
                 Sango.Log.Info($"@个人@{person.Name}被任命为[{official.Name}]");
             }
 
-            // ④ 演出（原版 S_MCD_RANK_RESULT + play_se(6)，s11_sys_person_order_kunshu.cpp:685-692）
+            // ④ 演出
             string[] says = new string[]{
                 "主公知遇之恩，某虽肝脑涂地，不能报也！",
                 "某愿为主公前驱，赴汤蹈火，在所不辞！",
@@ -795,11 +769,9 @@ namespace Sango.Core.Player
                 "某誓死追随主公，若有二心，天诛地灭！"
             };
 
-            // 忠诚：与原版一致，所有被任命者都加（本次只收窄对话演出，不改数值）
             for (int i = 0; i < promoted.Count; i++)
             {
                 // 忠诚走 AddLoyalty：裸 `loyalty +=` 在内部值域放宽到 255 之后会突破上限
-                // （原版 person_add_loyalty 也是 clamp 0..max_person_loyalty_）。
                 promoted[i].AddLoyalty(10);
             }
 

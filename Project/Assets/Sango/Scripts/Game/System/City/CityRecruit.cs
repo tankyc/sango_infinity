@@ -45,8 +45,7 @@ namespace Sango.Core.Player
                 if (TargetCity.BelongCorps.ActionPoint < TargetCity.GetJobCostAP(CityJobType.RecruitPerson))
                     return false;
                 // 必须存在可登庸目标。
-                // 对齐原版 can_employ_command 的 `get_employable_person_list(self).size()` 判定
-                // （s11_sys_person_order_personnel.cpp:725）—— 原实现漏了这条，
+                // 原实现漏了这条
                 // 全地图没人可登用时按钮仍亮，点进去是空列表。
                 return HasEmployableTarget();
             }
@@ -111,9 +110,9 @@ namespace Sango.Core.Player
                 {
                     x.allPersons.ForEach(y =>
                     {
-                        // 【禁止仕官】半年内被本势力拒绝过的人不进候选（对应 Open311 banned_kunshu）
+                        // 【禁止仕官】半年内被本势力拒绝过的人不进候选
                         // 【新增】排除事件/NPC/异族，以及已在部队中的敌将
-                        // —— 对齐 can_employ 的 `is_event() or is_iminzoku() or is_bandit()` 与 `is_unitize()`
+                        // 对齐 can_employ 的 `is_event or is_iminzoku or is_bandit` 与 `is_unitize`
                         if (y.state == (int)PersonStateType.Governor
                             || y.state == (int)PersonStateType.Prisoner)
                             return;
@@ -126,9 +125,7 @@ namespace Sango.Core.Player
                     });
                     x.wildPersons.ForEach(y =>
                     {
-                        // 【君主不可登用】原版候选身份里没有 Mibun_Kunshu
                         // （get_employable_person_list 的 else 分支直接 continue，
-                        //   s11_sys_person_order_personnel.cpp:904-954）。
                         // 这里按"界面显示的身份"拦：玩家看到是君主就不该出现在登庸列表；
                         // 势力灭亡后君主会下野（state → Unemployed），届时才重新进入候选。
                         if (y.state == (int)PersonStateType.Governor)

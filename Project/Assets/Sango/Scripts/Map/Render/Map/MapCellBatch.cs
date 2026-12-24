@@ -34,8 +34,6 @@ namespace Sango.Render
     ///
     /// 【远景】相机拉远后渲染被 <see cref="TerrainCellBatchRenderer"/> 接管（Instanced），
     /// 本类只保留 collider 供点击拾取，MeshRenderer 关闭。
-    ///
-    /// 【原版无对应实现】Open311 无对应的块级地形渲染，此为渲染层自主设计。
     /// </summary>
     public class MapCellBatch : MapProperty, IMapManageObject, IMapCell
     {

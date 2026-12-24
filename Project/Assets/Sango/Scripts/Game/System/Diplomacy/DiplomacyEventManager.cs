@@ -60,7 +60,7 @@ namespace Sango.Core
                     // 【改为 like 尺度】原先 `AddRelation(+50 raw)`，而 GetLike 是
                     // `50 + RelationMap/100`（整数除法）—— +50 raw 只有 +0.5 like，
                     // 除下来**实际为 0**，事件看起来毫无效果。
-                    // 现按 like 直接 +5（相当于原版"送礼级别"的一次善意）。
+                    // 现按 like 直接 +5。
                     sender.AddLike(receiver, 5);
                     // 添加日志记录
                     string message = $"{receiver.ColorName}派遣使者访问{sender.ColorName}，带来了友好的问候，关系有所改善！";
@@ -90,7 +90,6 @@ namespace Sango.Core
             });
 
             // Id 3/4/5 原本是"贸易提议 / 结盟邀请 / 停战请求"三条随机外交事件，
-            // 它们调用的 Trade / AllianceRequest / TruceRequest 命令在原版里并不存在，已整体删除。
             // 同盟与停战的正规入口是使者命令（CityDiplomacyAlliance / CityDiplomacyTruce），
             // 不再由随机事件直接改关系。
         }

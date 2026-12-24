@@ -47,7 +47,7 @@ namespace Sango.Core.Player
         ///   · 拒绝的惩罚（气力下降 / 士兵逃散）永远只落在**被挑战方**身上，挑战方不受影响；
         ///   · 本常量控制的是"叫阵算不算一次行动"，与惩罚无关。
         ///
-        /// 默认 true（与《三国志11》一致：发起单挑即消耗该部队的行动）。
+        /// 默认 true。
         /// 若希望被拒绝时挑战方不损失行动，改成 false 即可。
         /// </summary>
         public const bool ConsumeChallengerAction = true;

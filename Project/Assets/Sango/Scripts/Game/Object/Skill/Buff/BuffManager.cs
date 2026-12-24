@@ -275,7 +275,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 是否处于**伪报**状态（原版 UnitState_Gihou）。
+        /// 是否处于**伪报**状态。
         /// 与 <see cref="HasControlBuff"/> 的区别：混乱（Stun）不算伪报。
         /// AI 用它做"打了也没意义"的降权，见 TroopAIUtility.CalcSkillBasePriority。
         /// </summary>
@@ -298,7 +298,7 @@ namespace Sango.Core
         /// <summary>
         /// 所有 Buff 对部队攻击力的**累乘**系数（百分比，100 = 不变）。
         ///
-        /// 【原版对应】unit_calc_stat 的 <c>state_coef</c>（混乱 ×0.8）。
+        /// unit_calc_stat 的 <c>state_coef</c>（混乱 ×0.8）。
         /// 本项目改成"每个 Buff 自己声明系数、这里累乘"，新增状态只需配数据。
         /// </summary>
         public int GetTroopAttackCoef()

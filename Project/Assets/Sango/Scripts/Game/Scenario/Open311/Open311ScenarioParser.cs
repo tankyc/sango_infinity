@@ -6,7 +6,6 @@ using System.Text;
 namespace Sango.Core
 {
     // =====================================================================================
-    // 原版（三国志11 PK）剧本解析器
     //
     // 【文件一】ScenXXX.s11（type = 0x16 ScenPK）—— 动态数据
     //   0x00  Header(0x5A) → ScenSummary(16093) → Scenario(11)
@@ -23,10 +22,8 @@ namespace Sango.Core
     //   → Kanji[400]×11 → Ability[98]×74
     //   合计 47838 + 90 = 47928 = 文件长度（已验证）
     //
-    // 全部长度均为逐字段累加原版 read 实现得出，非估计。
     // =====================================================================================
 
-    /// <summary>原版一个据点（城 / 关 / 港）的静态名。</summary>
     public class Open311KyotenInfo
     {
         public string Name;
@@ -37,7 +34,6 @@ namespace Sango.Core
         public int[] Neighbors = new int[6];
     }
 
-    /// <summary>原版城市（ScenPK 动态段）。</summary>
     public class Open311CityData
     {
         public int Id;
@@ -59,7 +55,6 @@ namespace Sango.Core
         public bool[] Tokusan = new bool[6];
     }
 
-    /// <summary>原版关所 / 港口（ScenPK 动态段）。</summary>
     public class Open311GatePortData
     {
         public int Id;
@@ -73,7 +68,6 @@ namespace Sango.Core
         public bool IsGate;
     }
 
-    /// <summary>原版武将（ScenPK 动态段，152 字节）。</summary>
     public class Open311PersonData
     {
         public int Id;
@@ -99,7 +93,7 @@ namespace Sango.Core
         /// <summary>所属据点（**building_id**，需换算成 city_id）</summary>
         public int Service;
         public int Location;
-        /// <summary>身分（原版 MibunEnum）</summary>
+        /// <summary>身分</summary>
         public int Mibun;
         public int Rank;
         public int AppearingKunshu;
@@ -131,7 +125,6 @@ namespace Sango.Core
         public uint Status;
     }
 
-    /// <summary>原版宝物（ScenPK 动态段，57 字节）。</summary>
     public class Open311ItemData
     {
         public int Id;
@@ -145,7 +138,6 @@ namespace Sango.Core
         public int State;
     }
 
-    /// <summary>原版势力（ScenPK 动态段，72 字节）。</summary>
     public class Open311ForceData
     {
         public int Id;
@@ -164,7 +156,6 @@ namespace Sango.Core
         public uint Tech1;
     }
 
-    /// <summary>原版军团（ScenPK 动态段，8 字节）。</summary>
     public class Open311DistrictData
     {
         public int Id;
@@ -177,7 +168,6 @@ namespace Sango.Core
         public int MidObjectiveTarget;
     }
 
-    /// <summary>原版建筑（ScenPK 动态段，18 字节）。</summary>
     public class Open311BuildingData
     {
         public int Id;
@@ -190,7 +180,6 @@ namespace Sango.Core
         public int Dir;
     }
 
-    /// <summary>原版国号（ScenPK 动态段，87 字节）。</summary>
     public class Open311KokugouData
     {
         public int Id;
@@ -201,7 +190,6 @@ namespace Sango.Core
         public uint Available;
     }
 
-    /// <summary>原版设施类型表（Scenario.s11，191 字节/条）。</summary>
     public class Open311FacilityData
     {
         public int Id;
@@ -220,7 +208,6 @@ namespace Sango.Core
         public int TechPoint;
     }
 
-    /// <summary>原版地形表（Scenario.s11，23 字节/条）。</summary>
     public class Open311TerrainData
     {
         public int Id;
@@ -229,7 +216,6 @@ namespace Sango.Core
         public int Flag;
     }
 
-    /// <summary>两个原版文件解析后的全部数据。</summary>
     public class Open311ScenarioData
     {
         // ---------- ScenXXX.s11 ----------
@@ -269,14 +255,10 @@ namespace Sango.Core
     }
 
     /// <summary>
-    /// 原版剧本 / 静态表的解析器。
-    ///
-    /// 所有段长度、条数、字段顺序均逐项取自原版 read 实现：
-    ///   Scenario::read（s11_scen.cpp:2305-2640）及各 ScenObject 子类的 read。
+    /// Scenario::read及各 ScenObject 子类的 read。
     /// </summary>
     public static class Open311ScenarioParser
     {
-        // ---------- 原版常量（s11_enum_preset.h / s11_enum_scen.h）----------
         public const int CityId_Max = 0x2a;          // 42
         public const int GateId_Max = 0x0a;          // 10
         public const int PortId_Max = 0x23;          // 35
@@ -331,7 +313,7 @@ namespace Sango.Core
 
         static Encoding s_Big5;
 
-        /// <summary>繁中编码（原版 PK 繁中版用 Big5）</summary>
+        /// <summary>繁中编码</summary>
         public static Encoding Big5
         {
             get
@@ -755,7 +737,6 @@ namespace Sango.Core
         /// <summary>
         /// 读定长字符串（Big5），遇到 \0 截断。
         ///
-        /// 【必须逐字节 ReadUInt8】原版 read_string 是逐字符调用 read_char（带解密），
         /// 不是整段裸读。ScenPK 虽然 seed=0（未加密）结果一样，
         /// 但走同一条路径才能保证将来支持加密文件时不用改这里。
         /// </summary>

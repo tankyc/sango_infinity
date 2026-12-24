@@ -1,8 +1,8 @@
 /*
+
  * 文件名：PersonLoyaltyRules.cs
- * 描述：三国志11 原版的"换季掉忠"资格判定（谁一定不会掉忠诚）。
+ * 描述：的"换季掉忠"资格判定（谁一定不会掉忠诚）。
  *
- * 原版规则（在仕武将只有换季才可能掉忠；以下情况**必不掉忠**）：
  *   1. 所在城池里有武将持有特技「仁政」；
  *   2. 武将本人就是君主；
  *   3. 亲爱君主（"亲爱武将"名单里含君主）；
@@ -26,10 +26,9 @@
 *                    现由城市标记位 CityStateFlag.RenZheng 承载（City.hasRenZheng），
 *                    由仁政的 Action 置位 / 清位、City.RefreshStateFlags 兜底重算
  *
- * 原版【俘虏】规则（与被俘的原势力君主比较，**每月**都可能掉忠）：
- *   · 必不掉忠：1. 亲爱君主  2. 与君主是夫妻或义兄弟  3. 是君主的子女或父母（原版存疑，这里一并免掉）；
- *   · 相性差 ≥ 25 会额外多掉（原版描述"约 2~5 点"）；
- *   · 义理低（容易背叛 / 无情义）掉得更快（原版"加快 50% 以上"），义理高（情理坚定 / 不会背叛）掉得慢；
+ * · 必不掉忠：1. 亲爱君主 2. 与君主是夫妻或义兄弟 3. 是君主的子女或父母（这里一并免掉）
+ * · 相性差 ≥ 25 会额外多掉
+ * · 义理低（容易背叛 / 无情义）掉得更快，义理高（情理坚定 / 不会背叛）掉得慢
  *   · 掌握人心科技：本人有 2/3 概率不进入掉忠计算（走 GameEvent.OnForcePersonLoyaltyChangeProbability，
  *     数据里给该科技挂一个 value=33 的 ForcePersonLoyaltyChange 即可）。
  *
@@ -39,14 +38,13 @@
  *   · 换季结算里仍会发 GameEvent.OnForcePersonLoyaltyChange，允许 Action 再次否决
  *     （如仁政的 CityPreventPersonLoyaltyLoss），两条路互不影响；
  *   · 阈值都放在本类的常量里，便于按策划口径调整。
- */
+*/
 
 namespace Sango.Core
 {
-    /// <summary>原版换季掉忠的资格判定</summary>
     public static class PersonLoyaltyRules
     {
-        /// <summary>相性差在此值以内才可能免掉忠（原版：25）</summary>
+        /// <summary>相性差在此值以内才可能免掉忠</summary>
         public const int SafeCompatibilityDistance = 25;
 
         /// <summary>义理"低"的上限：1=容易背叛 / 2=无情义（3=普通起算"普通或以上"）</summary>
@@ -55,8 +53,7 @@ namespace Sango.Core
         /// <summary>
         /// 野心"高"的下限。
         ///
-        /// 【原版出处】s11_game_month.cpp:1480 —— "义理普通以上 或 野心普通以下"可免掉忠，
-        /// 而 Ambition_Middle = 2（s11_enum_scen.h:368），所以"野心高" = ambition &gt; 2 = ≥ 3。
+        /// 而 Ambition_Middle = 2，所以"野心高" = ambition &gt; 2 = ≥ 3。
         /// </summary>
         public const int HighAmbitionMin = 3;
 
@@ -72,16 +69,16 @@ namespace Sango.Core
         /// <summary>俘虏每月的基础下降量</summary>
         public const int CaptiveBaseLoss = 2;
 
-        /// <summary>俘虏：与原君主相性差达到此值会额外多掉（原版 25）</summary>
+        /// <summary>俘虏：与原君主相性差达到此值会额外多掉</summary>
         public const int CaptiveUnsafeCompatibilityDistance = 25;
 
-        /// <summary>俘虏：相性差过大时额外多掉的量（原版描述为"约 2~5 点"，这里取 2，可调）</summary>
+        /// <summary>俘虏：相性差过大时额外多掉的量（这里取 2，可调）</summary>
         public const int CaptiveCompatExtraLoss = 2;
 
-        /// <summary>义理低（容易背叛 / 无情义）时的下降量倍数（百分比，原版"加快 50% 以上"）</summary>
+        /// <summary>义理低（容易背叛 / 无情义）时的下降量倍数（百分比）</summary>
         public const int CaptiveLowArgumentationScale = 150;
 
-        /// <summary>义理高（情理坚定 / 不会背叛）时的下降量倍数（百分比，原版"下降较慢"）</summary>
+        /// <summary>义理高（情理坚定 / 不会背叛）时的下降量倍数（百分比）</summary>
         public const int CaptiveHighArgumentationScale = 50;
 
         /// <summary>义理"高"的下限：4=情理坚定 / 5=不会背叛</summary>
@@ -150,7 +147,7 @@ namespace Sango.Core
         /// 改成位域后热路径只剩一次位与运算。
         ///
         /// 【口径】看的是"所属城"（<see cref="Person.BelongCity"/>），
-        /// 所以持有者带兵出征时依然保护本城，与原版一致。
+        /// 所以持有者带兵出征时依然保护本城
         /// </summary>
         public static bool HasRenZhengInBelongCity(Person person)
         {
@@ -168,7 +165,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 野心是否为"高"（原版 get_ambition() &gt; Ambition_Middle）。
+        /// 野心是否为"高"（Ambition_Middle）。
         ///
         /// 【历史】旧实现读性格的 <c>revoltRiskAdd &gt;= 1</c> 代替野心 —— 语义错位：
         /// revoltRiskAdd 是"性格对叛乱风险的修正"，不是野心本身；
@@ -184,7 +181,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 俘虏本月是否会进入掉忠计算。
-        /// 原版俘虏版"必不掉忠"只有三条（与被俘的原势力君主比较）：
         /// 亲爱君主 / 与君主是夫妻或义兄弟 / 是君主的子女或父母。
         /// 注意：俘虏不受"仁政"与"相性差 ≤ 25"保护。
         /// </summary>
@@ -200,7 +196,6 @@ namespace Sango.Core
             if (captive.IsLike(governor)) return false;
             if (captive.IsSpouse(governor)) return false;
             if (captive.IsBrotherGroupmate(governor)) return false;
-            // 原版这一条标注"存疑"，这里按原版一并免掉
             if (captive.IsParentchild(governor)) return false;
 
             return true;

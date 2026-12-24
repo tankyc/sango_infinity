@@ -26,7 +26,7 @@ namespace Sango.Core.Player
         {
             get
             {
-                // 敌军兵临则禁止交易 —— 对齐原版 validate_trade_command 的 building_has_enemy
+                // 敌军兵临则禁止交易
                 if (TargetCity.HasEnemyNearby())
                     return false;
                 return TargetCity.FreePersonCount > 0 &&
@@ -108,7 +108,6 @@ namespace Sango.Core.Player
                 return;
 
             // 【失败必须可见】targetValue == 0 表示滑条没动（金粮数量相等），
-            // 原版 exec 会走 validate 回传错误文案；这里原先直接 Done()，玩家点确认毫无反应。
             if (targetValue == 0)
             {
                 PlayerMessage.AddTextMessage("交易数量为 0，请调整金粮比例后再确认。",

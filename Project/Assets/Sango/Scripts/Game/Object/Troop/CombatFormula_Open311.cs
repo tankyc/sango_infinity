@@ -3,24 +3,22 @@ using Sango.Core.Action;
 namespace Sango.Core
 {
     /*
-     * Open311 版战斗公式实现
      * ────────────────────────────────────────────────────────────────
      * 本文件是"搬家"结果：三个类里的算法与搬家前 Troop.CalculateSkillDamage* 完全一致，
      * 只是把输入改成从 Context 取，便于通过配置切换/回退。
      *
-     * 对齐出处：
-     *   · 部队 → 部队：s11_sys_damage.cpp:278-635（部队分支）、1404-1440（公式本体）
-     *   · 部队 → 守军：s11_sys_damage.cpp:438-467
-     *   · 部队 → 耐久：s11_sys_damage.cpp:542-628、1531-1553
-     */
+     * · 部队 → 部队
+     * · 部队 → 守军
+     * · 部队 → 耐久
+*/
 
     /// <summary>
-    /// 部队打部队的兵力伤害（原版 calc_attack_damage → calc_troops_damage）。
+    /// 部队打部队的兵力伤害。
     ///
     /// 对齐要点：
     ///  1. 主体公式在 <see cref="CombatFormulaMath.CalcTroopsDamageBody"/>，逐行照搬；
-    ///  2. 兵种相克在本层乘，且**计略不乘**——原版相克只在普通攻击/战法的 switch 内生效
-    ///     （s11_sys_damage.cpp:372-436），计略伤害不走这段；
+    /// 2. 兵种相克在本层乘，且**计略不乘**
+    /// 计略伤害不走这段
     ///  3. 科技/难度系数沿用本项目的 DamageTroopExtraFactor 与难度变量。
     /// </summary>
     public class Open311TroopDamageMethod : TroopDamageMethod
@@ -31,14 +29,13 @@ namespace Sango.Core
             Troop target = ctx.Target;
             SkillInstance skill = ctx.Skill;
 
-            // 原版 troops_atk：战法取战法自身的兵力攻击，普攻近战固定 10（s11_sys_damage.cpp:294-306）。
             // 本项目把该值存在 SkillInstance.atk 上，普通攻击技能配置为 10。
             int troopsAtk = skill != null ? skill.atk : 10;
 
             double damage = CombatFormulaMath.CalcTroopsDamageBody(
                 ctx.Vars, attacker.Attack, target.Defence, attacker.troops, target.troops, troopsAtk);
 
-            // 兵种相克：原版 switch 位于普通攻击/战法路径内，计略伤害不参与相克。
+            // 兵种相克
             if (skill == null || !skill.IsStrategy())
                 damage *= Troop.CalculateRestrainBoost(attacker, target);
 
@@ -53,7 +50,7 @@ namespace Sango.Core
             if (auraReduce != 0)
                 damage *= System.Math.Max(0, 1 - auraReduce / 100.0);
 
-            // 士兵伤害微调（100 = 原版；纯平衡旋钮，见 TroopType.roleDmg）
+            // 士兵伤害微调（纯平衡旋钮，见 TroopType.roleDmg）
             int roleDmg = attacker.TroopType != null ? attacker.TroopType.roleDmg : 100;
             if (roleDmg <= 0) roleDmg = 100;
             damage *= roleDmg / 100.0;
@@ -72,7 +69,6 @@ namespace Sango.Core
         /// <summary>
         /// 防守方是否处于**敌方**阵/砦/城塞的压制范围内。
         ///
-        /// 【原版出处】s11_sys_damage.cpp:665-671 的 debuffer 判定 + :792-798 的系数应用：
         /// 遍历目标周围，找到第一个敌对势力的阵/砦/城塞，按设施系数缩放本次兵力伤害。
         ///
         /// 范围与系数都由数据决定（<see cref="BuildingType.debuffRange"/> /
@@ -88,7 +84,7 @@ namespace Sango.Core
 
             int factor = 100;
 
-            // 只扫目标周围 4 格（原版设施削弱范围都是 1~2，留余量），
+            // 只扫目标周围 4 格（留余量）
             // 避免在 AI 评分热路径（每次预演伤害都会调用）上遍历全部建筑。
             scenario.Map.SpiralAction(target.cell, 4, cell =>
             {
@@ -102,7 +98,7 @@ namespace Sango.Core
                 int distance = scenario.Map.Distance(target.cell, building.CenterCell);
                 if (distance <= 0 || distance > type.debuffRange) return;
 
-                // 必须是防守方的敌对势力（原版 find_camp_pred）
+                // 必须是防守方的敌对势力
                 if (!target.IsEnemy(building)) return;
 
                 factor = type.enemyDamageFactor;
@@ -113,7 +109,7 @@ namespace Sango.Core
     }
 
     /// <summary>
-    /// 部队打据点（城 / 关 / 港）的守军兵力伤害（原版 s11_sys_damage.cpp:438-467）。
+    /// 部队打据点（城 / 关 / 港）的守军兵力伤害。
     ///
     ///     井阑型  → calc_troops_damage(完整兵力) × buildingTroopDamageFactor%
     ///     其他    → calc_troops_damage(兵力 × 75%) × 城0.55 / 关0.45 / 港0.60
@@ -131,7 +127,6 @@ namespace Sango.Core
             Troop attacker = ctx.Attacker;
             City target = ctx.Target;
 
-            // 原版 get_ability（s11_sys_damage.cpp:1387）在算建筑防御时**无条件**把 troops_atk
             // 重置为 10——不论普攻还是战法，攻城时战法的"兵力攻击"加成都不生效，
             // 公式首项恒为 sqrt(10 * 64)。
             const int BuildingTroopsAtk = 10;
@@ -139,7 +134,6 @@ namespace Sango.Core
             TroopType attackTroopType = attacker.TroopType;
             int siegeRole = attackTroopType != null ? attackTroopType.siegeRole : 0;
 
-            // 原版 get_ability（s11_sys_damage.cpp:1384-1402）的 command：
             //   有太守 → min(守军兵力, 太守带兵上限)
             //   无太守 → min(守军兵力, 7000)，且非零时下限 500
             int targetCommand = CalcGarrisonCommand(target);
@@ -148,7 +142,6 @@ namespace Sango.Core
             if (siegeRole == (int)SiegeRoleType.Artillery)
             {
                 // 井阑/投石型：吃完整兵力，倍率由兵种配置给，且不再乘城/关/港倍率
-                // （原版 442-451 命中 case 后不会落入 452-465 的 default 分支）
                 int factor = attackTroopType.buildingTroopDamageFactor;
                 if (factor <= 0) factor = 100;
                 damage = CombatFormulaMath.CalcTroopsDamageBody(
@@ -168,7 +161,7 @@ namespace Sango.Core
             }
 
             // 对据点守军的额外伤害（技巧「云梯」等）。
-            // 与耐久伤害的 DamageBuildingExtraFactor 分开两条：原版 calc_attack_damage 的
+            // 与耐久伤害的 DamageBuildingExtraFactor 分开两条
             // target_building 分支对 troops_damage 与 hp_damage 各自乘一次，互不干扰。
             damage *= System.Math.Max(0, (1 + attacker.DamageBuildingTroopExtraFactor));
             // 特技光环：对据点守军伤害（百分比）
@@ -179,7 +172,7 @@ namespace Sango.Core
             // 额外增益 (科技系数等)
             damage *= System.Math.Max(0, (1 + attacker.DamageTroopExtraFactor));
 
-            // 士兵伤害微调（100 = 原版；纯平衡旋钮，见 TroopType.roleDmg）
+            // 士兵伤害微调（纯平衡旋钮，见 TroopType.roleDmg）
             int roleDmg = attackTroopType != null ? attackTroopType.roleDmg : 100;
             if (roleDmg <= 0) roleDmg = 100;
             damage *= roleDmg / 100.0;
@@ -191,7 +184,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 据点的"指挥兵力" —— 原版 get_ability 的 command（s11_sys_damage.cpp:1384-1402）。
+        /// 据点的"指挥兵力"
         ///
         ///   有太守：min(守军兵力, 太守带兵上限)
         ///   无太守：min(守军兵力, 7000)，且结果非零时下限 500
@@ -212,17 +205,15 @@ namespace Sango.Core
     }
 
     /// <summary>
-    /// 部队打建筑的耐久伤害（原版 calc_attack_damage 耐久分支 542-628 与 calc_hp_damage 1531-1553）。
+    /// 部队打建筑的耐久伤害。
     ///
     ///     hp_atk = 战法 ? 战法的 hp_attack : (近战 ? 15 : 5)
     ///     普通兵装：sqrt(atk²/15) × sqrt(兵力) × (hp_atk×4+100) × (buffed+10) × 0.0001
     ///     冲车型  ：a × min(sqrt(兵力), 40) × c × d × 0.0001 + 兵力/25 + sqrt(兵力)
     ///
-    /// 【建筑倍率】原版用一张按设施分类的倍率表（567-605），本项目沿用 BuildingType.damageBounds
-    /// —— 其中城 0.7 / 关 0.6 / 港 0.8 与原版取值一致。该倍率**只对非冲车型生效**
-    /// （原版 833-834 的 if 保护）；哪些兵种是"冲车型"由 TroopTypes.json 的 `siegeRole` 配置。
+    /// 该倍率**只对非冲车型生效**
+    /// 哪些兵种是"冲车型"由 TroopTypes.json 的 `siegeRole` 配置。
     ///
-    /// 【已对齐】原版耐久公式里**没有**任何兵种系数，兵装差异只通过 Attack 体现
     /// （Attack = 武力 × 兵装atk × 适性 / 100），所以这里不再乘 TroopType.durabilityDmg。
     /// </summary>
     public class Open311DurabilityDamageMethod : DurabilityDamageMethod
@@ -234,7 +225,6 @@ namespace Sango.Core
             SkillInstance skill = ctx.Skill;
             TroopType attackTroopType = attacker.TroopType;
 
-            // 原版 hp_atk：战法取战法自身攻城值，普攻近战 15 / 远程 5（s11_sys_damage.cpp:548-551）
             int hpAtk;
             if (skill != null && !skill.IsNormal())
                 hpAtk = skill.atkDurability;
@@ -242,7 +232,6 @@ namespace Sango.Core
                 hpAtk = (skill != null && skill.IsRange()) ? 5 : 15;
 
             int troops = System.Math.Max(attacker.troops, 1);
-            // 原版 buffed 恒 false → (0 + 10)
             float a = (float)System.Math.Sqrt((float)attacker.Attack * attacker.Attack / 15f);
             float b = (float)System.Math.Sqrt(troops);
             float c = hpAtk * 4 + 100f;
@@ -253,8 +242,8 @@ namespace Sango.Core
             double damage;
             if (siegeRole == (int)SiegeRoleType.Ram)
             {
-                // 冲车型（原版 Shousha / Mokujuu）：calc_shousha_hp_damage，
-                // 比通用式多 +兵力/25 + sqrt(兵力)，且 sqrt 处封顶 40（s11_sys_damage.cpp:1543-1553）
+                // 冲车型：calc_shousha_hp_damage
+                // 比通用式多 +兵力/25 + sqrt(兵力)，且 sqrt 处封顶 40
                 damage = a * System.Math.Min(b, 40f) * c * d * 0.0001f + troops / 25f + b;
             }
             else
@@ -262,8 +251,8 @@ namespace Sango.Core
                 damage = a * b * c * d * 0.0001f;
             }
 
-            // 建筑被伤害倍率：原版这张表只对"非冲车/木兽"生效
-            // （s11_sys_damage.cpp:833-834 的 if 保护），冲车型跳过整张表。
+            // 建筑被伤害倍率
+            // 冲车型跳过整张表。
             if (siegeRole != (int)SiegeRoleType.Ram)
                 damage *= target.BuildingType != null ? target.BuildingType.damageBounds : 1f;
 
@@ -274,8 +263,7 @@ namespace Sango.Core
             if (auraBuilding != 0)
                 damage *= System.Math.Max(0, 1 + auraBuilding / 100.0);
 
-            // 耐久伤害微调（100 = 原版；见 TroopType.durabilityDmg）。
-            // 原版公式没有兵种系数，兵装差异只通过 Attack 体现，所以 100 才是对齐值；
+            // 耐久伤害微调（见 TroopType.durabilityDmg）。
             // 这里保留乘数只是给平衡调整留旋钮，数据默认已统一为 100。
             int durabilityDmg = attackTroopType != null ? attackTroopType.durabilityDmg : 100;
             if (durabilityDmg <= 0) durabilityDmg = 100;

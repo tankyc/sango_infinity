@@ -1,18 +1,14 @@
 namespace Sango.Core
 {
     /// <summary>
-    /// 异族 / 贼「根城」（原版 nejiro）系统。
+    /// 异族 / 贼「根城」系统。
     ///
-    /// 【三个时机，分别对应原版三处】
     ///   · <c>OnScenarioStart</c>：清候选位缓存 + 补正势力类型。**不生成根城**
-    ///     （原版开局没有根城，前 6 个月也不生成，见 s11_game_month.cpp:1505）。
-    ///   · <c>OnMonthUpdate</c>：月度生成根城，对齐 <c>Game::bandit_appearance</c>
-    ///     （s11_game_month.cpp:1503-1583）。
-    ///   · <c>OnTurnStart</c>：每回合（原版每旬）遍历所有根城增援，对齐 <c>Game::on_week</c>
-    ///     （s11_game_week.cpp:636-653）。
+    /// （前 6 个月也不生成）。
+    ///   · <c>OnMonthUpdate</c>：月度生成根城
+    ///   · <c>OnTurnStart</c>：每回合遍历所有根城增援
     ///
-    /// 【时间粒度依据】Scenario.cs:1869 的注释已确认：本项目一回合 = 一旬 = 原版一周；
-    /// 36 回合/年 ÷ 12 月 = 3 回合/月（原版 <c>elapsed_months = turn / 3</c>）。
+    /// 36 回合/年 ÷ 12 月 = 3 回合/月。
     /// </summary>
     [GameSystem(order = 100)]
     public class BanditCampSystem : GameSystem
@@ -59,7 +55,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 月度：尝试长出新根城（原版 <c>bandit_appearance</c>）。
+        /// 月度：尝试长出新根城。
         /// </summary>
         /// <param name="scenario">当前剧本</param>
         void OnMonthUpdate(Scenario scenario)
@@ -68,7 +64,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 每回合：所有根城按概率增援（原版 <c>on_week</c>）。
+        /// 每回合：所有根城按概率增援。
         /// </summary>
         /// <param name="scenario">当前剧本</param>
         void OnTurnStart(Scenario scenario)

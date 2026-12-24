@@ -16,8 +16,6 @@ namespace Sango.Render
     ///   地形块本来就登记在 <see cref="MapRender"/> 的静态对象表里（map.AddStatic），
     ///   直接继承可以省掉一次接口转换；position / visible / Overlaps / Destroy 等
     ///   公共成员也由它提供，本接口只补充"地形块特有"的部分。
-    ///
-    /// 【原版无对应实现】Open311 无块级地形渲染，此为渲染层自主设计。
     /// </summary>
     public interface IMapCell : Sango.Core.IMapManageObject
     {

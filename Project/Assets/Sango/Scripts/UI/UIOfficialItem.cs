@@ -40,8 +40,7 @@ namespace Sango.UI
         /// <summary>
         /// 官职行相对「参照武将」的任免状态。
         /// 三种图的语义取自界面右上角图例 window_official_set_org/root/ferld（可晋升 / 降格 / 晋升）。
-        /// 【原版无对应实现】原版把这段 UI 逻辑放在已删除的界面代码里（s11_removed），
-        /// 只有 <c>RankDialog::slot_.enabled</c>（能否任命）保留在 s11_sys_ui_rank_dialog.cpp:118-132，
+        /// 只有 <c>RankDialog::slot_.enabled</c>（能否任命）保留在
         /// 因此"晋升 / 降格 / 可晋升"的三态划分是本项目按图例语义自行定义。
         /// </summary>
         public enum OfficialStateType
@@ -67,10 +66,10 @@ namespace Sango.UI
         /// <summary>stateImg 在预制体里自带的图（"可晋升"）；注入失败时用它兜底</summary>
         UnityEngine.Sprite defaultStateSprite;
 
-        /// <summary>晋升色（与原版图例"晋升"的绿色图标同色系）</summary>
+        /// <summary>晋升色</summary>
         static readonly Color PromoteColor = new Color(0.45f, 1f, 0.45f);
 
-        /// <summary>降格色（与原版图例"降格"的红色图标同色系）</summary>
+        /// <summary>降格色</summary>
         static readonly Color DemoteColor = new Color(1f, 0.45f, 0.45f);
 
         readonly float doubleClickTimer = 0.3f;
@@ -229,7 +228,6 @@ namespace Sango.UI
 
         /// <summary>
         /// 相对「参照武将」刷新本行的任免表现：官名染色 + 状态图标。
-        /// 配色与原版图例一致（window_official_set_org/root/ferld）：晋升=绿、降格=红、可晋升/同级=白。
         /// </summary>
         /// <param name="refPerson">参照武将：正在拖动的武将 &gt; 右表选中的武将；null 表示无参照</param>
         /// <param name="canAssign">该武将是否满足本官职的任职条件（由 CityUpgradeOfficial.CanAssign 判定）</param>

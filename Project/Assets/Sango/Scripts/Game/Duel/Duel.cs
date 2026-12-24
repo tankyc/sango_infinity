@@ -1,14 +1,11 @@
 /*
+
  * 文件名：Duel.cs
- * 描述：单挑(Duel)系统主体，由 s11_sys_duel.h + s11_sys_duel.cpp 翻译而来
+ * 描述：单挑(Duel)系统主体
  *
  * 翻译约定：
- *   1. C++ 的 typedef int xxx_t 统一使用 int，使 -1 表示无效值的语义得以保留
- *   2. 成员方法由 snake_case 改为 PascalCase；枚举/常量保留原始 C++ 命名以便对照
- *   3. C++ 的 std::array 改为 C# 数组；嵌套 struct 改为 class（引用类型，避免值拷贝语义差异）
  *   4. 原 blow_anim / hp_anim / spirit_anim 三个方法与同名嵌套类型冲突，重命名为 PlayBlowAnim 等
- *   5. 原 C++ 的 *this = Duel(...) 整体重置改为 Reset()
- */
+*/
 
 using System;
 using System.Collections.Generic;
@@ -17,14 +14,14 @@ using System.Diagnostics;
 namespace Sango.Core.Duel
 {
     /// <summary>
-    /// 单挑系统。对应 C++ Duel 类。
+    /// 单挑系统。
     /// 该类为 partial：AI 决策在 DuelAI.cs，阶段状态机在 DuelPhase.cs。
     /// </summary>
     public partial class Duel
     {
         #region 常量
 
-        /// <summary>每队最多武将数。对应 C++ Unit::MaxMemberCount，与 Sango.Core.Troop 的主将+2 副将一致</summary>
+        /// <summary>每队最多武将数</summary>
         public const int MaxTeamCharaCount = 3;
 
         /// <summary>队伍数</summary>
@@ -39,14 +36,14 @@ namespace Sango.Core.Duel
         /// <summary>动画队列长度</summary>
         public const int MaxAnimQueueSize = 11;
 
-        /// <summary>武力下限。对应 C++ Person::MinStat</summary>
+        /// <summary>武力下限</summary>
         public const int MinStat = 1;
 
         #endregion
 
         #region 嵌套类型
 
-        /// <summary>单挑启动参数 / 结算结果。对应 Duel::Param</summary>
+        /// <summary>单挑启动参数 / 结算结果</summary>
         public class Param
         {
             /// <summary>参战武将 [队伍][序号]</summary>
@@ -118,7 +115,7 @@ namespace Sango.Core.Duel
             }
         }
 
-        /// <summary>单挑中的武将数据。对应 Duel::Character</summary>
+        /// <summary>单挑中的武将数据</summary>
         public class Character
         {
             public Person person = null;
@@ -132,7 +129,7 @@ namespace Sango.Core.Duel
             public int[] specialRemainingCount = new int[(int)DuelSpecial.DuelSpecial_Max];
         }
 
-        /// <summary>单挑中的队伍数据。对应 Duel::Team</summary>
+        /// <summary>单挑中的队伍数据</summary>
         public class Team
         {
             public Character[] chara = NewCharacterArray();
@@ -160,10 +157,10 @@ namespace Sango.Core.Duel
             }
         }
 
-        /// <summary>AI 上下文。对应 Duel::AI</summary>
+        /// <summary>AI 上下文</summary>
         public class AI
         {
-            /// <summary>AI 决策表行。对应 Duel::AI::Row</summary>
+            /// <summary>AI 决策表行</summary>
             public class Row
             {
                 public int chance = 0;
@@ -189,13 +186,13 @@ namespace Sango.Core.Duel
             public int opponentChara = -1;
         }
 
-        /// <summary>合数动画数据。对应 Duel::BlowAnim</summary>
+        /// <summary>合数动画数据</summary>
         public class BlowAnim
         {
             public int value = -1;
         }
 
-        /// <summary>体力动画数据。对应 Duel::HPAnim</summary>
+        /// <summary>体力动画数据</summary>
         public class HPAnim
         {
             // Preserve the decision for presentation after the action queue advances.
@@ -208,7 +205,7 @@ namespace Sango.Core.Duel
             public int injuryDamage = 0;
         }
 
-        /// <summary>斗志动画数据。对应 Duel::SpiritAnim</summary>
+        /// <summary>斗志动画数据</summary>
         public class SpiritAnim
         {
             public int atkValue = 0;
@@ -219,7 +216,7 @@ namespace Sango.Core.Duel
             public int defChara = -1;
         }
 
-        /// <summary>普通行动。对应 Duel::Action</summary>
+        /// <summary>普通行动</summary>
         public class Action
         {
             public int team = -1;
@@ -228,7 +225,7 @@ namespace Sango.Core.Duel
             public int result = -1;
         }
 
-        /// <summary>必杀行动。对应 Duel::SpecialAction</summary>
+        /// <summary>必杀行动</summary>
         public class SpecialAction
         {
             public int team = -1;
@@ -387,7 +384,7 @@ namespace Sango.Core.Duel
             this.param = param;
         }
 
-        /// <summary>重置到初始状态。对应 C++ 中 init() 里的 *this = Duel(system_, param_)</summary>
+        /// <summary>重置到初始状态</summary>
         protected virtual void Reset()
         {
             phase = -1;
@@ -653,13 +650,12 @@ namespace Sango.Core.Duel
             //
             // 战死这部分已经完全放开（上一版删掉了 CalcKillChance 的豁免）：
             // Force.SelectSuccessor + Force.Succeed 已接入 Person.Dead()，君主战死会正常继承，
-            // 无继任者则 Force.Ruin，与原版 force_succeed 一致。
+            // 无继任者则 Force.Ruin
             //
-            // 被俘这部分仍然是"改判释放"，对齐原版 horyo_shoguu 的判定顺序：
+            // 被俘这部分仍然是"改判释放"
             //     shodan1 → betrayal_chance → shodan2 → is_kunshu? → Kaihou → hobaku
             // `is_kunshu` 的检查排在 `hobaku`（收押）之前，所以君主永远不会被收押。
             //
-            // 与原版的唯一差异：原版允许对君主走 betrayal_chance（招降），
             // 本项目按设计收紧为"君主不可招降"，因此这里连 Captured 一并改判。
             // 事件可用 ignoreGovernorImmunity 绕过（白门楼斩吕布这类桥段要处斩而非释放）。
             if (!(outcome != null && outcome.ignoreGovernorImmunity)
@@ -1038,7 +1034,7 @@ namespace Sango.Core.Duel
             return this.team[team].stanceTimer;
         }
 
-        /// <summary>设置界面对象（原版为空实现）</summary>
+        /// <summary>设置界面对象</summary>
         public void SetUi(object ui)
         {
         }
@@ -1538,7 +1534,6 @@ namespace Sango.Core.Duel
         /// <summary>
         /// 最低体力（低于此值不再参战）。
         ///
-        /// 原版按性格 胆小 80 / 冷静 70 / 刚胆 60 / 莽撞 50 写死 switch，
         /// 现由性格字段 <c>duelMinHp</c> 直接给出 —— 新增性格无需改这里。
         /// </summary>
         public static int GetDuelMinHp(Person self)
@@ -2087,7 +2082,7 @@ namespace Sango.Core.Duel
                 return false;
             // 【已移除"君主不会战死"的临时豁免】
             // 继承功能（Force.SelectSuccessor / Succeed）已接入 Person.Dead()，
-            // 君主战死会正常走继承或势力灭亡，与原版一致。
+            // 君主战死会正常走继承或势力灭亡
             if (specialAction.type == (int)DuelSpecial.DuelSpecial_Retreat)
                 return false;
             int opponentTeam = GetOpponentTeam(team);

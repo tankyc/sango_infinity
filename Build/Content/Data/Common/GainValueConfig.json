@@ -22,7 +22,7 @@
   },
 
   "expGain": {
-    "_comment": "武将等级经验（项目自有系统，原版无对应字段）",
+    "_comment": "武将等级经验",
     "ExpFromMerit": 20,
     "DuelDrawExp": 3,
     "DuelWinExp": 10,

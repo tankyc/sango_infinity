@@ -39,8 +39,6 @@ namespace Sango.Core.Player
         /// <summary>
         /// 本命令不可用时的原因文案（可用时返回 null）。
         ///
-        /// 对齐 Open311 各 `can_*_command` 里的 `set_command_error_text(...)` ——
-        /// 原版在返回 false 前都会写明"为什么不能执行"。
         /// <para>
         /// 覆写约定：只在 `IsValid == false` 时被调用。
         /// **文案不再拼进菜单按钮标题**（按钮宽度固定，追加会把文本撑出框外，

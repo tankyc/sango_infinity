@@ -346,9 +346,9 @@ Shader "Sango/TerrainSango"
 
                 // ---- 光照：与旧管线 sango_shaderLib.hlsl:344-357 同构 ----
                 // 旧版：
-                //   ambient       = SampleSH(normalWS).rgb;                      // :335 球谐环境光
+                //   ambient = SampleSH(normalWS).rgb; / 球谐环境光
                 //   directDiffuse = lerp(shadowColor, mainLight.color, NdotL * shadow)
-                //                 + ambient * saturate(shadow + 0.5);            // :355
+                //                 + ambient * saturate(shadow + 0.5); /
                 // 新管线不采样阴影（没有阴影坐标，shadow 恒为 1），等价于：
                 //   lighting = lerp(shadowColor, mainLight.color, NdotL) + ambient
                 //

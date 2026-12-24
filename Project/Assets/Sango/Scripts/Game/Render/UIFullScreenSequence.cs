@@ -93,7 +93,7 @@ namespace Sango.Render
                 Material mat;
                 if (layer.useSolidColor)
                 {
-                    // 纯色层:1x1白图 + 普通混合材质(不叠加,直接铺色)
+                    // 纯色层x1白图 + 普通混合材质(不叠加,直接铺色)
                     tex = GetWhiteTexture();
                     mat = GetMaterial("Solid");
                     mIsSolid.Add(true);

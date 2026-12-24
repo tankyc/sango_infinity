@@ -1,9 +1,6 @@
 namespace Sango.Core
 {
     /// <summary>
-    /// 原版剧本文件的解密随机数流。
-    ///
-    /// 【出处】D:\open311\s11\s11_file.cpp:88-135（FileRNG）
     /// 算法来自 GameCube AFA 存档格式那套"延迟 Fibonacci + XOR 洗牌"的伪随机：
     ///   · init(seed)：17 轮 LCG 播种，再按 `state[i] = (state[i-17] &lt;&lt; 23) ^ (state[i-16] &gt;&gt; 9) ^ state[i-1]`
     ///     递推填满 521 个状态，然后连续 shuffle 4 次
@@ -61,7 +58,7 @@ namespace Sango.Core
                 mState[i] ^= mState[i - ShuffleSplit];
         }
 
-        /// <summary>取下一个密钥字（注意：先自增再取，与原版一致）</summary>
+        /// <summary>取下一个密钥字（注意：先自增再取）</summary>
         public uint Next()
         {
             mCurrent++;

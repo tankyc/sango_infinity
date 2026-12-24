@@ -152,10 +152,8 @@ namespace Sango.Core.Action
         /// <summary>
         /// "本次兵力变化已由调用方自行完成特技修正"的抑制计数。
         ///
-        /// 【为什么需要】原版把伤害拆成三条互不叠加的函数：
-        ///   · 战斗伤害 <c>calc_attack_damage</c>（s11_sys_damage.cpp:278）
-        ///   · 火焰伤害 <c>calc_fire_damage</c>（:991）
-        ///   · 陷阱伤害 <c>calc_trap_damage</c>（:1096）
+        ///   · 火焰伤害 <c>calc_fire_damage</c>
+        ///   · 陷阱伤害 <c>calc_trap_damage</c>
         /// 「藤甲」在三条里各自处理（战斗 /2、火焰 *2、陷阱落石 /2 火系 *2），互不叠加。
         ///
         /// 本项目把这些特技做成挂在 <c>GameEvent.OnTroopChangeTroops</c> 上的 Action

@@ -20,7 +20,6 @@ namespace Sango.Core
     /// </para>
     ///
     /// <para>
-    /// 【原版无对应实现】Open311（D:\open311\s11）只在 s11_enum_preset.h 里留了
     /// <c>CampaignId_Techniques</c> 枚举，技巧表界面的绘制与交互全在 san11pk.exe 内部，
     /// 没有可对齐的源码。因此本界面沿用项目既有的情报窗口范式自研：
     /// 列表数据一律走 <see cref="ForceInformation.GetAliveNormalForces"/>

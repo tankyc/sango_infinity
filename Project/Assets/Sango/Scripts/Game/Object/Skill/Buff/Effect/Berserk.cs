@@ -11,7 +11,6 @@ namespace Sango.Core
     /// 之后完全走现有的任务执行链路（含严格模式下的评分）。
     /// 这样既不改 <see cref="Troop.UpdateAIOrder"/>，也不与玩家/AI 分流冲突。
     ///
-    /// 【原版说明】原版 UnitState_Bousou 在 .cpp 里没有引用（死枚举），
     /// 效果按字面语义定义：无视指令、主动攻击最近敌人；没有敌人时保持原任务。
     /// </summary>
     public class Berserk : BuffEffect

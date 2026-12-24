@@ -64,7 +64,7 @@ namespace Sango.Core.Event
     /// <summary>
     /// 事件角色槽。
     ///
-    /// 它是"三国志14 事件编辑器里登场人物"的对应物，也是旧 ScenarioEvent 的
+    /// 它是"事件编辑器里登场人物"的对应物，也是旧 ScenarioEvent 的
     /// Action* / Target* 双槽的**超集**：Key 沿用 ActionForce / TargetPerson 这类命名，
     /// 因此既有的条件（走 IConditionDatabase 的 Action/Target 属性）可以不加修改地使用。
     ///

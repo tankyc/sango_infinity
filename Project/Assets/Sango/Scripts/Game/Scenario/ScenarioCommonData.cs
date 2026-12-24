@@ -42,7 +42,6 @@ namespace Sango.Core
         /// 特性（特技）
         ///
         /// 【为什么用 Map 而不是 Set】特技 Id 是**稀疏且跨度极大**的：
-        /// 原版 1~100、模组 101~217、本命 30101~30162、宝物 32000~32028。
         /// <c>SangoObjectSet</c> 是按 Id 直接下标的数组，为了容纳 32028 会扩到 32768 槽
         /// （262 KB 引用数组，其中 31272 个空槽），且每次 <c>ForEach</c> 都要扫满 32768 次、
         /// <c>Count</c> 返回的是"最大 Id + 1"而非实际条数（容易被误用成循环上界）。
@@ -61,7 +60,6 @@ namespace Sango.Core
         /// <summary>
         /// 能力（研究 / 培育项目）。
         ///
-        /// 对齐 Open311 的 Ability 表（s11_scen.h:2527-2600）；
         /// 消费者：force_research_ability（势力级能力研究）与 force_learn（三段培育）。
         /// </summary>
         [JsonConverter(typeof(SangoObjectSetConverter<Ability>))]
@@ -157,7 +155,7 @@ namespace Sango.Core
         public SangoObjectSet<Official> Officials = new SangoObjectSet<Official>();
 
         /// <summary>
-        /// 国号（对齐 Open311 `nation_t`，84 条：史实国号 / 异民族 / 贼 / 儐系列占位）
+        /// 国号（84 条：史实国号 / 异民族 / 贼 / 儐系列占位）
         /// </summary>
         [JsonConverter(typeof(SangoObjectSetConverter<Nation>))]
         [JsonProperty]
@@ -170,7 +168,7 @@ namespace Sango.Core
         /// 战法 / 计略表。
         ///
         /// 【为什么用 Map】使用方式只有 <c>Get(Id)</c>（战法 Id 直接写在 SkillInstance / 兵种配置里）
-        /// 与"遍历全部"，没有按序号取；且 Id 稀疏（原版 1~100、模组扩展段）。
+        /// 与"遍历全部"，没有按序号取；且 Id 稀疏。
         /// </summary>
         [JsonConverter(typeof(SangoObjectMapConverter<Skill>))]
         [JsonProperty]

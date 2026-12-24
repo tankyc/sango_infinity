@@ -130,8 +130,6 @@ namespace Sango.Core.Player
                         Person y = x.wildPersons[yi];
                         if (y == null)
                             continue;
-                        // 【君主不可登用】与原版 get_employable_person_list 一致
-                        // （s11_sys_person_order_personnel.cpp:904-954：Mibun_Kunshu 不在候选身份内）。
                         // 势力灭亡后君主会下野（state → Unemployed），届时才重新进入候选。
                         if (y.state == (int)PersonStateType.Governor)
                             continue;
@@ -250,7 +248,7 @@ namespace Sango.Core.Player
             recruitProbabilities.Clear();
             hasUnavailable = false;
 
-            // 不可执行的目标（无执行武将 / 推荐概率低于原版军师阈值 30）直接过滤掉，
+            // 不可执行的目标直接过滤掉
             // 只保留能真正登庸的：列表所见即所得，不显示"无可用执行武将"占位行。
             for (int i = 0; i < target.Count; i++)
             {
@@ -270,7 +268,6 @@ namespace Sango.Core.Player
 
         /// <summary>
         /// 军师推荐：遍历 TargetCity.freePersons，排除已占用的执行武将，
-        /// 按 RecruitPersonProbability 选择概率最高且 &gt; 0 者（与原版“无合适人选”口径一致：
         /// 概率为 0 表示登庸必定失败，不作为推荐人选）；一个都没有则返回 null。
         /// </summary>
         Person RecommendActionPerson(Person dest)

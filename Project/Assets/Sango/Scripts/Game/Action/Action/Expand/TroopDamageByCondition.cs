@@ -215,9 +215,8 @@ namespace Sango.Core.Action
                 case 2:
                     {
                         // 相邻敌军数：围着"我方"数敌军（不含目标自己，避免目标被重复计入）。
-                        // 【口径说明】原版 GetAttackBackFactor 的 CountAdjacentEnemies（Troop.cs:2400）
                         // 统计 6 邻居、含被攻击目标本身；本类按"叠锋"的设计口径排除目标，
-                        // 即"被 2 支敌军贴身"= +2 × perUnit。若要改成与原版包围数完全一致，
+                        // 即"被 2 支敌军贴身"= +2 × perUnit
                         // 去掉下面 `ReferenceEquals(t, enemy)` 这一项即可。
                         if (self.cell == null)
                             return 0;

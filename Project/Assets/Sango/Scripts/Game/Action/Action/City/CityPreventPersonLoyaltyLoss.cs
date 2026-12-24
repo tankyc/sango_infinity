@@ -12,7 +12,7 @@ namespace Sango.Core.Action
     /// 整体 O(N²)，1500 名武将时单季要 2.4 秒。
     ///
     /// 【保留事件订阅】<see cref="GameEvent.OnForcePersonLoyaltyChange"/> 这一路仍保留：
-    /// 它与标记位是两道独立的闸门（原版也是两条路），
+    /// 它与标记位是两道独立的闸门
     /// 且本 Action 只在城市装配 Action 时存在，标记位则由城市统一重算兜底。
     /// </summary>
     public class CityPreventPersonLoyaltyLoss : CityActionBase

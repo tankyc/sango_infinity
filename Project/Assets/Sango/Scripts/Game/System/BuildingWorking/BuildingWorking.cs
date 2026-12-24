@@ -197,7 +197,6 @@ namespace Sango.Core
             GameEvent.OnCityAIPrepare += OnCityAIPrepare;
 
             // 【注意】符节台(41) ~ 炼兵所(46) 的可建标记**不在这里控制**。
-            // 这几座在原版是 FacilityType_Government、限每城 1 座，与"工作制 / 经典内政"无关，
             // 因此它们的 canBuild 直接写在 `BuildingTypes.json` 里（均为 true）。
             // 早期版本在工作制 ScenarioInit 里开、ScenarioClear 里关，
             // 导致经典内政下被关掉、玩家永远看不到这几座建筑。
@@ -549,9 +548,9 @@ namespace Sango.Core
                             case (int)BuildingKindType.BlacksmithShop:
                                 {
                                     // 枪 / 戟 / 弩三种兵装**全部**轻视才不给锻冶厂派工 —— 这里是"要不要派人上工"的
-                                    // 提前退出，与 :1490 附近按种类分别把生产等级置 0 的做法并不冲突。
+                                    // 提前退出，与 附近按种类分别把生产等级置 0 的做法并不冲突。
                                     // 注意不要和 BuildingPlanner.CheckPlayerCorpsSetting 的 `||` 搞混：
-                                    // 那边判的是"要不要建锻冶厂"，原版 dev_ai.cpp:719-721 用的就是 `or`
+                                    // 那边判的是"要不要建锻冶厂"
                                     // （任一未勾选 → 锻冶厂上限置 0），两者口径不同是**有意**的。
                                     if (city.BelongCorps.GetAppointValue(Corps.AppointContentType.MakeItem_Crossbow) == 1
                                          && city.BelongCorps.GetAppointValue(Corps.AppointContentType.MakeItem_Halberd) == 1
@@ -1604,7 +1603,7 @@ namespace Sango.Core
             //
             // 用 IsPlayer 判定 => 委任军团的城每回合都从这里 return => 建筑 Workers 永远为空
             // => OnBuildingTurnEnd 的 hasWorker 恒为 false => 整段
-            //    「功绩 / 经验 / 势力技巧点」结算被跳过（:680-709，技巧点在 :708）=> 技巧值不涨。
+            //    「功绩 / 经验 / 势力技巧点」结算被跳过（技巧点在）=> 技巧值不涨。
             // 这与玩家观察到的"委任军团干活了但势力技巧值没加"完全对应。
             //
             // 改用 IsPlayerControl（IsPlayer && number == 1）后：玩家亲控的主军团仍等玩家手动开启，

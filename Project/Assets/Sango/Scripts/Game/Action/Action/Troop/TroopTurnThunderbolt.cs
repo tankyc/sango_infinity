@@ -7,12 +7,9 @@ namespace Sango.Core.Action
     /// 回合开始落雷：持技部队在自己的回合开始时，对范围内敌军逐格降下落雷并造成固定伤害。
     ///
     /// <para>
-    /// 【原版出处与差异】原版落雷是主动计略 StrategyId_Rakurai（s11_enum_preset.h:2455），
-    /// 由鬼门 SkillId_Kimon 解锁后可主动选择施放（s11_sys_unit_target.cpp:344-348），
-    /// 命中目标并波及周围 1 格（s11_sys_anim_unit_strategy.cpp:1228-1233），
-    /// 伤害固定 1500 + rand_int(1000)（s11_sys_damage.cpp:1045-1049）。
-    /// 原版没有"回合开始自动落雷"的特技实现，本类是按需求把同一伤害口径挂到回合开始钩子，
-    /// 属于本项目自行设计，不是原版既有条目。
+    /// 由鬼门 SkillId_Kimon 解锁后可主动选择施放
+    /// 命中目标并波及周围 1 格
+    /// 伤害固定 1500 + rand_int(1000)。
     /// </para>
     ///
     /// <para>
@@ -24,13 +21,12 @@ namespace Sango.Core.Action
     ///
     /// <para>
     /// 【JSON 参数】
-    /// bound        作用半径（格），0 按 1 处理（原版落雷波及 1 格）
+    /// bound 作用半径（格），0 按 1 处理
     /// probability  每个目标独立命中概率（万分比，10000 = 必定；0 视为必定）
     /// damageMin    伤害下限（默认 1500）
     /// damageMax    伤害上限（默认 2500）
     /// targetType   作用对象：2 敌军（默认）/ 1 友军 / 3 范围内所有（不含自身）
     /// requireIntelligence  是否按智力判定命中（默认 false）；true 时每个目标按
-    ///             原版落雷成功率公式 A智*0.6+15+C（C：目标异常状态 +10）独立判定
     /// </para>
     /// </summary>
     public class TroopTurnThunderbolt : TroopActionBase
@@ -45,7 +41,6 @@ namespace Sango.Core.Action
         int damageMax = 2500;
         /// <summary>作用对象：0 自身 / 1 友军 / 2 敌军 / 3 所有</summary>
         int targetType = 2;
-        /// <summary>是否使用原版智力成功率公式</summary>
         bool requireIntelligence;
 
         /// <summary>范围内目标复用缓冲（避免每回合 new List）</summary>
@@ -163,10 +158,6 @@ namespace Sango.Core.Action
             }
         }
 
-        /// <summary>
-        /// 原版落雷成功率：A智*0.6+15+C（C：目标异常状态 +10），上限 99%、下限 15%。
-        /// 出处：s11_sys_unit_target.cpp 的落雷可选判定、SkillSuccessMethod.ThunderboltSuccessMethod。
-        /// </summary>
         /// <param name="caster">施法部队</param>
         /// <param name="target">目标部队</param>
         /// <returns>命中返回 true</returns>

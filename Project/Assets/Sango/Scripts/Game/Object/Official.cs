@@ -7,11 +7,11 @@ using Newtonsoft.Json.Linq;
 namespace Sango.Core
 {
     /// <summary>
-    /// 官职类型。对齐 Open311 <c>rank_type_t</c>（s11_enum_ui.h:RankTypeEnum）：
+    /// 官职类型
     /// <c>RankType_Special = 0 / RankType_Military = 1 / RankType_Civil = 2</c>。
     ///
     /// 用途：官职"自动设定"时按类型选用不同的能力评分公式
-    /// （见 <see cref="Official.GetAutoSetScore"/>，原版 s11_sys_ui_rank_dialog.cpp:193-262）。
+    /// （见 <see cref="Official.GetAutoSetScore"/>）。
     /// </summary>
     public enum OfficialRankType
     {
@@ -33,8 +33,8 @@ namespace Sango.Core
     {
         /// <summary>
         /// 官职类型（数据表字段，缺省为 <see cref="OfficialRankType.Civil"/>）。
-        /// 数据标注见 Officers.json 的 <c>rankType</c>；对齐原版 <c>RankDialog::get_comp_type</c>
-        /// （s11_sys_ui_rank_dialog.cpp:134-186）的分类口径。
+        /// 数据标注见 Officers.json 的 <c>rankType</c>
+        /// 的分类口径。
         /// </summary>
         [JsonProperty]
         public OfficialRankType rankType = OfficialRankType.Civil;
@@ -158,15 +158,13 @@ namespace Sango.Core
         /// <summary>
         /// 担任该官职所需的功绩门槛（缓存）。
         ///
-        /// 【对齐说明】Open311 的官职门槛不是官职表字段，而是由"需要的势力称号"换算：
-        /// <c>int Database::get_rank_required_kouseki(rank_id): return max(4000 * (TitleId_None - rank->get_required_title_id()), 0);</c>
-        /// （s11_db.cpp:787-793）。本项目 <see cref="Official"/> 没有 required_title_id 字段，
+        /// 本项目 <see cref="Official"/> 没有 required_title_id 字段，
         /// 直接用表里的 <see cref="meritNeeds"/> 作为门槛 —— 属数据模型差异。
         ///
         /// 【为什么还要回退】历史数据里 <c>meritNeeds == 0</c> 曾被当作"它不是晋升起点"
         /// （三公 / 大都督等顶级官职只能由 lv1 官职晋升而来，见 <see cref="NextOfficials"/> 的构建条件），
         /// 若直接拿 0 当门槛，这些顶级官职会变成零门槛、人人可当。
-        /// 2026-11 重排门槛后所有有效官职都填了正数（顶级 = 32000，对齐原版最高档），
+        /// 2026-11 重排门槛后所有有效官职都填了正数（顶级 = 32000）
         /// 这里仅作老存档 / 未更新数据的兜底：回退到"下一级（level + 1）官职中的最低门槛"。
         /// </summary>
         public int RequiredMerit
@@ -223,7 +221,6 @@ namespace Sango.Core
         /// 【需求】官职系统必须受君主爵位限制：只有君主达到对应爵位后，才能任命该官职。
         /// 数据里可以显式填写 requiredTitleId 覆盖；未填写时按 <see cref="level"/> 自动推导。
         ///
-        /// 【原版对应】Open311 的官职表有 required_title_id（s11_db.cpp:787-793 用其换算功绩门槛）。
         /// 项目爵位表 Titles.json 的 level 已调整为 0=皇帝（最高）… 9=无（最低），
         /// 与 <see cref="level"/>（0=最高官职 … 9=最低官职）同尺度且方向一致，故可直接按品级推导。
         /// </summary>
@@ -350,7 +347,6 @@ namespace Sango.Core
         /// 自动设定评分：某人担任某官职的适配分（越大越合适）。
         /// 返回 <see cref="int.MinValue"/> 表示"不参与"（不合格或不该被自动选中）。
         ///
-        /// 【出处】Open311 <c>RankDialog::find_best_ranker</c>（s11_sys_ui_rank_dialog.cpp:193-262），
         /// 逐分支照搬：
         /// <code>
         /// if (person->get_loyalty() >= 90) {                 // 203 行：忠诚门槛
@@ -366,7 +362,6 @@ namespace Sango.Core
         /// }
         /// </code>
         ///
-        /// 【为什么非 strict 分支"不满足就返回 MinValue"】原版把 score 停在 INT_MIN，
         /// 后续 <c>if (best_score &lt; score)</c> 永远不会成立，等价于"这个人不参与第二轮"。
         /// 换句话说第二轮是**严格互补**的：军事官职只给武将、文官/三公只给文臣，
         /// 而不是"随便找个人填坑"。这里用 MinValue 显式表达，避免误当成 0 分参与比较。
@@ -380,10 +375,8 @@ namespace Sango.Core
                 return int.MinValue;
             if (!person.IsAlive)
                 return int.MinValue;
-            // 原版 203 行：忠诚 < 90 的人不参与自动设定
             if (person.loyalty < 90)
                 return int.MinValue;
-            // 原版 200 行的 can_set：官职有效性 + 功绩门槛 + 属性门槛
             if (official.Id == 0)
                 return int.MinValue;
             if (person.merit < official.RequiredMerit)
@@ -395,7 +388,6 @@ namespace Sango.Core
             int strength = person.Strength;
             int intelligence = person.Intelligence;
             int politics = person.Politics;
-            // 原版 215/223/231 行：min(loyalty - 90, 10)，取值 0..10
             int loyaltyBonus = System.Math.Min(person.loyalty - 90, 10);
 
             if (strict)
@@ -430,13 +422,11 @@ namespace Sango.Core
             int b = System.Math.Max(intelligence, politics);
             if (official.rankType == OfficialRankType.Military)
             {
-                // 原版 243-247 行：武不如文 → 不选
                 if (a < b)
                     return int.MinValue;
                 return a;
             }
 
-            // 原版 248-251 行的 default：文不高于武 → 不选（Special 与 Civil 都走这里）
             if (b <= a)
                 return int.MinValue;
             return b;

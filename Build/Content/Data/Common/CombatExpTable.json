@@ -1,5 +1,5 @@
 {
-  "_comment": "战斗经验表 = Open311 的 Exp 表（s11_scen.cpp:46-144）。字段顺序与原版 Exp 结构一致（s11_scen.h:3557-3564）：stat_exp[5] = 统率/武力/智力/政治/魅力，heishu_exp[6] = 枪/戟/弩/骑/兵器/水军，merit = kouseki，techniquePoint = tech_point。未写的字段按 0 处理；event 为原版 ExpEnum 值，不要改（代码用它定位行）。name 仅作可读性标注，可任意改写或留空，不参与计算。",
+  "_comment": "战斗经验表。字段含义：leadership/strength/intelligence/politics/glamour = 统率/武力/智力/政治/魅力经验，spear/halberd/bow/cavalry/siege/navy = 枪/戟/弩/骑/兵器/水军适性经验，merit = 功绩，techniquePoint = 技巧点。未写的字段按 0 处理；event 为枚举值，不要改（代码用它定位行）。name 仅作可读性标注，可任意改写或留空，不参与计算。",
   "entries": [
     { "event": 0, "name": "普攻·暴击 (AttackCritical)", "strength": 1, "spear": 1, "halberd": 1, "bow": 1, "navy": 1, "merit": 50, "techniquePoint": 10 },
     { "event": 1, "name": "普攻·命中 (Attack)", "strength": 1, "spear": 1, "halberd": 1, "bow": 1, "navy": 1, "merit": 20 },

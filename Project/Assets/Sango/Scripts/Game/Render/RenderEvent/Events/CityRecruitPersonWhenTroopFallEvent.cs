@@ -4,16 +4,15 @@ using System.Collections.Generic;
 namespace Sango.Render
 {
     /// <summary>
-    /// 部队被击破时的俘虏处置演出（对应 Open311 `System::horyo_shoguu` 的部队分支）。
+    /// 部队被击破时的俘虏处置演出。
     ///
-    /// 【原版流程】s11_sys_scen_unit.cpp 的击破结算里，满足
     /// `存活 / can_capture / 双方势力不同 / 无血路技能` 才 `capture(...)`，
     /// 有俘虏就 `horyo_shoguu(all, captured, self, by)`，否则只播 `F_COM_BUTAI_KAIMETSU`。
     /// 裁决部分（六道闸门）与据点陷落完全一致，共用 <see cref="HoryoShoguu"/>；
     /// 差异只有落点：
-    ///   · 登用 → 攻方主将所属据点（原版 `new_service = get_leader(self,1)->service`）；
+    /// · 登用 → 攻方主将所属据点；
     ///   · 收押 → 部队（<see cref="Troop.AddCaptive"/>，随军押送，回城后入城）；
-    ///   · 可用资金 / 俸禄合计 → 攻方主将所属城（原版 `hobaku()` 的部队分支，:230-246）。
+    /// · 可用资金 / 俸禄合计 → 攻方主将所属城。
     ///
     /// 【注意】不能走玩家交互分支的判据见下方 Enter 的注释（委任军团）。
     /// </summary>
@@ -55,25 +54,16 @@ namespace Sango.Render
 
         /// <summary>
         /// 构造裁决上下文（部队击破路径）。
-        ///
-        /// 原版 `hobaku()` 的部队分支（s11_sys_event_capture.cpp:230-246）：
-        /// <code>
-        /// leader  = get_leader(self, 1)        // 攻方主将
-        /// service = leader->service            // 攻方主将所属据点
-        /// 没有据点 → 无法关押（返回 false）
-        /// pay_sum = Σ(据点内籍武将俸禄) + (据点俘虏数 + 2) * horyo_pay_，再 ×2
-        /// service 金 &lt; pay_sum → 无法关押
-        /// </code>
         /// </summary>
         /// <returns>裁决上下文</returns>
         HoryoShoguuContext BuildAiContext()
         {
-            // 攻方主将所属据点（原版 leader->service）
+            // 攻方主将所属据点
             City service = atk.Leader != null ? atk.Leader.BelongCity : null;
             if (service == null)
                 service = atk.BelongCity;
 
-            // 据点内在籍武将的俸禄合计（原版 get_pay_sum(get_building_member_list(service, ...))）
+            // 据点内在籍武将的俸禄合计
             List<Person> members = new List<Person>();
             if (service != null && service.allPersons != null)
                 service.allPersons.ForEach(p => { if (p != null) members.Add(p); });
@@ -117,7 +107,7 @@ namespace Sango.Render
             return true;
         }
 
-        /// <summary>收押：随军押送（对齐原版 `person_hobaku(person, 攻方主将, ...)`）</summary>
+        /// <summary>收押：随军押送</summary>
         /// <param name="person">俘虏</param>
         void DetainCaptive(Person person)
         {
@@ -133,7 +123,7 @@ namespace Sango.Render
         }
 
         /// <summary>
-        /// 处斩（对齐原版 `person_die(person, by_kunshu, by, ..., DeathType_NonNatural)`）。
+        /// 处斩（非自然死亡）。
         /// </summary>
         /// <param name="person">俘虏</param>
         /// <param name="byKunshu">下令的君主</param>
@@ -144,7 +134,7 @@ namespace Sango.Render
             GameEvent.OnPersonExecute?.Invoke(person, byKunshu != null ? byKunshu.BelongForce : atk?.BelongForce);
         }
 
-        /// <summary>释放：送回本国据点（对应 person_escape）</summary>
+        /// <summary>释放：送回本国据点</summary>
         /// <param name="person">俘虏</param>
         void ReleaseCaptive(Person person)
         {
@@ -165,11 +155,11 @@ namespace Sango.Render
             }
 
             Person target = captiveList[0];
-            // 【原版对齐】登用次数不限：原版 player_judgement 里登用失败只把计数 +1，
+            // 登用次数不限
             // 该俘虏仍留在未决队列，可以反复尝试，直到主动改成收押/释放/处斩。
             GameSystem.GetSystem<PersonRecruit>().Start(atk, target, 1, PersonRecruit.UnlimitedTry, x =>
             {
-                // 玩家取消（result < 0）时按释放兜底：原版未决状态下必须给出处置。
+                // 玩家取消（result < 0）时按释放兜底
                 if (x == null || x.result < 0)
                 {
                     Sango.Log.Info($"*[俘虏]{target.Name} 未作处置，按释放处理");

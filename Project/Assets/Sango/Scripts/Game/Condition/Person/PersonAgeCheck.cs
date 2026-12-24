@@ -8,7 +8,6 @@ namespace Sango.Core
     /// <para>
     /// 【用途】支撑"老当益壮""少年英雄"一类按年龄生效的设计：
     /// 黄忠式的老将加成（age gte 60）、少年武将的成长或减益（age lte 20）。
-    /// 原版没有年龄条件，属于本项目新增的设计需求。
     /// </para>
     /// <para>
     /// 【年龄从哪来】<see cref="Person.Age"/> 由 <c>Person.OnPersonAgeUpdate</c> 按

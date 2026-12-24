@@ -1,22 +1,21 @@
 /*
+
  * 文件名：CityDisasterCycle.cs
  * 描述：城池灾害的月度循环 —— 传播 / 转正 / 自愈 / 丰收。
  *
- * 对齐出处：Open311（D:\open311\s11）
- *   · 传播与阶段判定 —— s11_game_disaster.cpp:68-149  Disaster::denpa（三个子阶段）
- *   · 自愈           —— 同文件 :56-66  Disaster::chinsei
- *   · 疫病参数       —— 同文件 :164-231 Ekibyou（感染率 5/10/15、发生期治安 -10）
- *   · 蝗虫参数       —— 同文件 :233-298 Inago（感染率 10/20、发生期治安 -10）
- *   · 月度调用顺序   —— s11_game_month.cpp:337-375（含丰收的 4 月抽样、7 月转正）
+ * · 传播与阶段判定
+ *   · 自愈
+ *   · 疫病参数
+ *   · 蝗虫参数
+ * · 月度调用顺序
  *
  * 【三个阶段】
  *   ① 传播：邻城有同种灾害 + 未受灾 + 掷骰命中 → 立即感染
  *   ② 转正：季度首月把 `nextDisaster` 升为 `disaster`（即"上月预报的灾害现在发生"）
  *   ③ 感染：开局满 1 年后，季度首月按概率给若干城置 `nextDisaster`（下季度爆发）
  *
- * 【未搬】原版的演出与日志（`hassei_event` / `denpa_event` / `ping`），
  * 本项目只写日志，不做图片 / 音效。
- */
+*/
 
 using System.Collections.Generic;
 
@@ -33,7 +32,6 @@ namespace Sango.Core
         /// <summary>
         /// 月度灾害结算入口。
         ///
-        /// 对齐出处：s11_game_month.cpp:337-375 —— 原版顺序是
         /// <c>ekibyou.denpa()</c> → <c>inago.denpa()</c> → 4 月丰收抽样 → 7 月丰收转正。
         /// </summary>
         /// <param name="scenario">场景对象</param>
@@ -46,15 +44,15 @@ namespace Sango.Core
             bool firstOfQuarter = IsFirstMonthOfQuarter(month);
             int elapsedYears = ElapsedYears(scenario);
 
-            // 自愈：季度首月必然复原，否则按治安掷骰 —— :56-66
+            // 自愈：季度首月必然复原，否则按治安掷骰
             Chinsei(scenario, City.DisasterType.Ekibyou, firstOfQuarter);
             Chinsei(scenario, City.DisasterType.Inago, firstOfQuarter);
 
-            // 传播 / 转正 / 感染 —— :68-149
+            // 传播 / 转正 / 感染
             Denpa(scenario, City.DisasterType.Ekibyou, month, firstOfQuarter, elapsedYears, 5, 10, 10, 15);
             Denpa(scenario, City.DisasterType.Inago, month, firstOfQuarter, elapsedYears, 10, 20, 10, 10);
 
-            // 丰收：4 月抽样、7 月转正 —— s11_game_month.cpp:339-398
+            // 丰收：4 月抽样、7 月转正
             if (month == 4)
                 PlanHousaku(scenario);
             if (month == 7)
@@ -63,7 +61,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 是否为季度首月（1 / 4 / 7 / 10）。
-        /// 对齐 Open311 `is_first_month_of_quarter()`。
         /// </summary>
         /// <param name="month">月份</param>
         /// <returns>是季度首月返回 true</returns>
@@ -73,7 +70,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 已过整年数。对齐 Open311 `get_elapsed_years()`（36 回合 = 1 年）。
+        /// 已过整年数
         /// </summary>
         /// <param name="scenario">场景对象</param>
         /// <returns>年数</returns>
@@ -85,7 +82,6 @@ namespace Sango.Core
         /// <summary>
         /// 自愈：把已复原的灾害清掉。
         ///
-        /// 对齐出处：s11_game_disaster.cpp:56-66 的 <c>chinsei()</c> 与 :169-179 / :238-248
         /// （季度首月必愈，否则按 `rand_bool(max((治安-75)*3, 20))` 掷骰）。
         /// </summary>
         /// <param name="scenario">场景对象</param>
@@ -111,8 +107,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 传播 / 转正 / 感染三段。
-        ///
-        /// 对齐出处：s11_game_disaster.cpp:68-149 的 <c>Disaster::denpa()</c>。
         /// </summary>
         /// <param name="scenario">场景对象</param>
         /// <param name="type">灾害类型</param>
@@ -127,7 +121,7 @@ namespace Sango.Core
             bool firstOfQuarter, int elapsedYears, int m1, int m4, int m10, int m7)
         {
             bool notifyPlayer = false;
-            // ① 传播：邻城有同种灾害 → 本城有概率被传染 —— :74-105
+            // ① 传播：邻城有同种灾害 → 本城有概率被传染
             for (int i = 0; i < scenario.citySet.Count; i++)
             {
                 City city = scenario.citySet[i];
@@ -137,7 +131,7 @@ namespace Sango.Core
                     continue;
                 if (!IsDisasterNeighbored(city, type, scenario))
                     continue;
-                // 政治 / 治安越高越不易被传染 —— :19-22
+                // 政治 / 治安越高越不易被传染
                 int chance = System.Math.Min((105 - city.security) / 2, 20);
 
                 // 【特技 98 风水】本城有武将会风水时，被传染概率减半（描述："不容易出现蝗灾、瘟疫"）。
@@ -157,7 +151,7 @@ namespace Sango.Core
                 Sango.Log.Info($"*[灾害]{city.Name} 从邻城传染到{GetDisasterName(type)}");
             }
 
-            // ② 转正：季度首月把 next 升为当前 —— :106-125
+            // ② 转正：季度首月把 next 升为当前
             if (firstOfQuarter)
             {
                 for (int i = 0; i < scenario.citySet.Count; i++)
@@ -180,7 +174,7 @@ namespace Sango.Core
 
             if (notifyPlayer) San11.San11Sound.Play(San11.San11Sound.Disaster(type));
 
-            // ③ 感染：开局满 1 年的季度首月，按概率给若干城置"下季度爆发" —— :126-148
+            // ③ 感染：开局满 1 年的季度首月，按概率给若干城置"下季度爆发"
             if (elapsedYears < 1 || !firstOfQuarter)
                 return;
 
@@ -253,7 +247,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 邻城是否已有同种灾害。对齐 s11_game_disaster.cpp:151-162。
+        /// 邻城是否已有同种灾害
         /// </summary>
         /// <param name="city">本城</param>
         /// <param name="type">灾害类型</param>
@@ -289,7 +283,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 4 月：丰收抽样（给若干城置"7 月丰收"）。
-        /// 对齐 s11_game_month.cpp:339-375。
         /// </summary>
         /// <param name="scenario">场景对象</param>
         static void PlanHousaku(Scenario scenario)
@@ -328,7 +321,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 7 月：丰收转正。
-        /// 对齐 s11_game_month.cpp:376-398。
         /// </summary>
         /// <param name="scenario">场景对象</param>
         static void ApplyHousaku(Scenario scenario)

@@ -1,8 +1,5 @@
 // 314 程序化植被（GroundDetail）着色器。
 //
-// 【对齐依据】
-//   314 的植被实例数据由 MapProceduralPlacementProducer 生成（见
-//   D:/San14/src/San14.Data/Rendering/Terrain/MapProceduralPlacementProducer.cs:94-182），
 //   渲染侧按 element 分成若干 bank 做 instancing（GroundDetailPopulation.cs:31-60）。
 //   风摆来自 Tree2WindFrameSource / GroundDetailWindResources，
 //   本质是"按世界位置采样风向场 + 顶点高度加权"。

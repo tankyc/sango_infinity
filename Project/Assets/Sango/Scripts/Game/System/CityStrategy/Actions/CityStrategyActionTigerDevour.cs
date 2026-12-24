@@ -3,13 +3,11 @@ namespace Sango.Core
     /// <summary>
     /// 驱虎吞狼：策反敌方据点太守，使其带着该城独立成一个新势力。
     ///
-    /// 对齐出处：
-    ///   · 判定与派遣 —— Open311 `s11_game_ai_kyoten_cmd_strategy.cpp:184-302`
-    ///   · 结算效果   —— `s11_sys_person_order_strategy.cpp:739-776` 的 on_collaborate_success
-    ///                   （核心是 :769 的 <c>create_force_independence(target, false, false)</c>）
-    ///   · 露馅分支   —— `:778-781` on_collaborate_detected 直接复用成功逻辑，不额外降关系
+    /// · 判定与派遣
+    /// · 结算效果
+    ///                   （核心是 的 <c>create_force_independence(target，false，false)</c>）
+    ///   · 露馅分支 —— on_collaborate_detected 直接复用成功逻辑，不额外降关系
     ///
-    /// 【语义要点】原版的效果是"太守独立建国"，**不是**"带城投奔发起方"。
     /// 发起方只获得"敌人分裂"这一战略收益，并不会白得一座城。
     /// </summary>
     public class CityStrategyActionTigerDevour : CityStrategyActionBase
@@ -51,7 +49,7 @@ namespace Sango.Core
             Person taishu = TargetCity.Leader;
             if (taishu == null || !taishu.IsAlive)
                 return false;
-            // 君主不可被策反（他独立出去也只是原势力的延续，原版同样排除）
+            // 君主不可被策反（他独立出去也只是原势力的延续）
             if (taishu.IsGovernor)
                 return false;
             return true;
@@ -110,7 +108,6 @@ namespace Sango.Core
         /// 执行"太守带城独立"。
         ///
         /// 两道兜底：① 抵达时目标城若已易主，本次不生效；② 太守已换人则按当前太守处理
-        /// （原版 on_collaborate_timer_finished 也是抵达时重新取太守）。
         /// </summary>
         /// <returns>是否成功建立新势力</returns>
         private bool ApplyIndependence()

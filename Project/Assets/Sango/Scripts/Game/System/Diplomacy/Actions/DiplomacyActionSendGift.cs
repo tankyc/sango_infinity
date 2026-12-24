@@ -39,8 +39,7 @@ namespace Sango.Core
             if (!CanPayDispatchCost())
                 return false;
 
-            // 【原版对齐】友好度已达上限时不可再赠送
-            // （原版 get_donatable_force_list 会把 like >= max_force_like_ 的势力直接剔除，:376-383）
+            // 友好度已达上限时不可再赠送
             if (Sender.GetLike(Receiver) >= DiplomacyRules.MaxLike)
                 return false;
 
@@ -118,13 +117,12 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 送礼带来的友好度增量 —— 原版 `calc_donate_like_change`（s11_sys_person_order_diplomacy.cpp:385-406）。
+        /// 送礼带来的友好度增量
         ///
         /// 【为什么整体替换旧实现】旧版是"每 10 金 +1 关系 + 势力贫富/强弱/性格/关系四类修正"的
-        /// 自造公式，结果落在 RelationMap 的 -5000~5000 尺度上，与 Open311 的 like（0~100）完全不同调，
-        /// 而且它把"送多少钱"当成了主要变量 —— 原版送礼金额只影响花费，不直接放大友好度。
+        /// 自造公式，结果落在 RelationMap 的 -5000~5000 尺度上
+        /// 而且它把"送多少钱"当成了主要变量
         ///
-        /// 原版只看三样（详见 DiplomacyRules.CalcDonateLikeGain）：
         ///   · 使者政治；
         ///   · 双方君主相性差（上限 50，厌恶则强制 50）；
         ///   · 目标君主对**使者本人**的亲爱 / 厌恶 / 义兄弟 / 夫妻关系。

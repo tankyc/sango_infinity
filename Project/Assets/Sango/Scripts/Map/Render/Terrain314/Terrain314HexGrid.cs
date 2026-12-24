@@ -8,10 +8,8 @@ namespace Sango.Render.Terrain314
     /// 【为什么不是正方格】
     ///   Terrain314 的地形数据（高度场、control、植被密度）都是正方采样网格，
     ///   但 314 的世界地格是 flat-top 六边形，两者网格粒度与原点都不同。
-    ///   要"对齐 314 的渲染"，必须用原版那套常量与判定分支，不能按正方格近似。
     ///
     /// 【常量出处】
-    ///   San14.Data/Rendering/Terrain/CeHexWorldCoordinates.cs:14-21
     ///     Width = 220, Height = 220          // 48400 个物理地格
     ///     OriginX = 37594.0
     ///     ColumnStep = 702.0                 // = 1.5 * 468，flat-top 的水平间距
@@ -65,7 +63,6 @@ namespace Sango.Render.Terrain314
         /// <summary>
         /// 物理槽位 → 地格中心世界坐标（y 恒为 0，需要高度请配高度场查询）。
         ///
-        /// 严格照 314 的 CeHexWorldCoordinates.ProjectIndex 的运算顺序：
         ///   x = column * 702 + 37594
         ///   z = row * sqrt(3)*468 + (column 偶 ? sqrt(3)*468*0.5 : 0) + zOrigin
         ///   zOrigin = sqrt(3)*0.5*468 + 12930 = InitializedOriginZ
@@ -90,10 +87,7 @@ namespace Sango.Render.Terrain314
         }
 
         /// <summary>
-        /// 世界坐标 → 物理槽位，对齐 314 的 CeHexWorldCoordinates.TryPick。
-        ///
-        /// 原版不是"取最近中心"，而是把点周围的三个候选角点比距离后再按奇偶列换算槽位，
-        /// 并列时的取舍顺序（left ≤ right、upper ≤ left）也是原版写死的，这里照抄。
+        /// 世界坐标 → 物理槽位
         /// </summary>
         public static bool TryPick(float worldX, float worldZ, out int hexId)
         {

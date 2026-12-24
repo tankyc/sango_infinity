@@ -3,18 +3,14 @@ using System.Collections.Generic;
 namespace Sango.Core
 {
     /// <summary>
-    /// 劝降（Annex）—— 对齐 Open311 的 `try_annex`（`s11_sys_person_order_diplomacy.cpp:1335-1494`）。
+    /// 劝降（Annex）
     ///
     /// 【流程】
-    ///   1. <see cref="CanPerform"/> 跑原版的硬条件链（势力数 / 开局年数 / 城数比 / 兵力比 /
     ///      目标城数 / 相邻 / 君主厌恶 / 宁死不降名单）；任一不满足直接不可点，**不消耗资源**；
     ///   2. <see cref="CalculateSuccessRate"/> 跑评分段（`n` vs `性格*7 - like/4 + 100`）；
-    ///   3. 成功：**直接吞并**目标势力（`Force.Ruin`），原版就是"劝降成功 = 对方势力灭亡并入我方"；
+    /// 3. 成功：**直接吞并**目标势力（`Force.Ruin`）
     ///   4. 失败：友好度 -30，且目标若是玩家则进入禁谈期（本项目目标不可能是玩家，见 CanPerform）。
     ///
-    /// 【与原版的差异】
-    ///   · 原版前置会剔除玩家势力（`force->get_player_id() != -1`），这里同样拒绝；
-    ///   · 原版的性格枚举本项目没有，改由性格数据的 `annexResistance` 给出 0~3 档位
     ///     （见 DiplomacyRules.TryAnnex 注释）。
     /// </summary>
     public class DiplomacyActionAnnex : DiplomacyActionBase
@@ -25,14 +21,13 @@ namespace Sango.Core
         public DiplomacyActionAnnex(Force sender, Force receiver, Person diplomat = null, int resourceValue = 0)
             : base(DiplomacyActionType.Annex, sender, receiver, diplomat, resourceValue)
         {
-            // 劝降也要备一份"礼物"，原版金在公式里只是弱项，这里保留默认值便于 UI 显示
+            // 劝降也要备一份"礼物"
             if (resourceValue == 0)
                 ResourceValue = 1000;
         }
 
         /// <summary>
         /// 检查是否可以执行劝降。
-        /// 条件全部来自原版 `try_annex` 的硬判定链，任一不满足即不可点。
         /// </summary>
         public override bool CanPerform()
         {
@@ -41,7 +36,6 @@ namespace Sango.Core
             if (Sender == null || Receiver == null || Sender == Receiver)
                 return false;
 
-            // 原版：玩家势力不能作为劝降目标（can_annex_command 的 O_MCD_DIPLOMACY_ANNEX_ALLPLAYER）
             if (Receiver.IsPlayer)
             {
                 FailReason = "不能劝降玩家势力";
@@ -58,7 +52,7 @@ namespace Sango.Core
             if (scenario == null)
                 return false;
 
-            // 场上存活势力数（原版 get_normal_force_list().size()）
+            // 场上存活势力数
             int aliveForceCount = 0;
             if (scenario.forceSet != null)
             {
@@ -70,7 +64,7 @@ namespace Sango.Core
                 }
             }
 
-            // 已进行的年数（原版 get_elapsed_years()）
+            // 已进行的年数
             int elapsedYears = 0;
             if (scenario.Info != null)
             {
@@ -105,14 +99,8 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 劝降判定（原版 `try_annex` 评分段）。
+        /// 劝降判定。
         ///
-        /// 【三项个人项必须用使者】原版 `:1600-1606`：
-        /// <code>
-        /// n -= tgt_kunshu->get_aishou_distance(self->actor->get_id()) / 7;
-        /// n += get_relation_coef_int(self, 10, 0, 20);
-        /// n += self->actor->get_stat(PersonStatType_Charisma);
-        /// </code>
         /// 旧实现传的是 <c>Sender.mGovernor</c>，等于"派谁去结果都一样"，
         /// 玩家自然觉得"随便派个人成功率也很高"。
         /// </summary>
@@ -120,7 +108,6 @@ namespace Sango.Core
         {
             ScenarioVariables variables = Scenario.Cur.Variables;
 
-            // 原版 try_annex 的"目标性格"是 0~3 的连续档位，不是性格表主键。
             // 本项目读性格上的 annexResistance 配置值（胆小 0 / 冷静 1 / 刚胆 2 / 莽撞 3），
             // 不能传 PersonalityId（那是 1 起的表主键，会把 g 整体抬高 7）。
             int personality = Receiver != null && Receiver.mGovernor != null
@@ -188,7 +175,6 @@ namespace Sango.Core
             CalculateSuccessRate();
             DiplomacyRules.Result result = LastResult;
 
-            // 原版 try_annex 返回 Debate → 确定性进入舌战（不掷骰、不落地失败）
             if (result == DiplomacyRules.Result.Debate && TryHandOverToDebate())
                 return false;
 
@@ -200,7 +186,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 势力是否保护皇帝。原版 `Force::is_protecting_the_emperor` 的派生口径：
+        /// 势力是否保护皇帝
         /// 皇帝武将所在城的归属势力（本项目沿用 <see cref="Scenario.emperorPersonId"/>，
         /// ≤ 0 表示皇帝已退位/不存在）。对应 `try_annex` 的 `n += 10`。
         /// </summary>
@@ -225,7 +211,6 @@ namespace Sango.Core
         {
             if (!success)
             {
-                // 原版失败：force_add_like(actor, target, -30)（:1485）
                 Sender.AddLike(Receiver, DiplomacyRules.AnnexFailLikePenalty);
                 Sango.Log.Info($"@外交@{Sender.Name} 劝降 {Receiver.Name} 失败，友好度 " +
                                $"{DiplomacyRules.AnnexFailLikePenalty}（当前 {Sender.GetLike(Receiver)}）");
@@ -236,23 +221,19 @@ namespace Sango.Core
                 return;
             }
 
-            // 【原版语义】成功 = `force_ruin(target, true, actor)`（:1469-1482），
+            // 成功 = `force_ruin(target, true, actor)`
             // 第二个参数 `true` 是**投降分支**：城池与武将整体并入胜方，
             // 而不是"彻底灭亡"（那个分支会把人全部下野、城池留在原地变成孤儿城）。
             // 本项目对应三步：SurrenderAllBuildings → PersonStateSystem.Recruit → Ruin 收尾。
             //
             // 功绩暂不结算：本项目的功绩入口与使者绑定的口径待 P3 统一后再补。
             //
-            // 【技巧点口径】这里对应的是原版「外交命令·劝降」成功：
-            //   s11_sys_person_order_diplomacy.cpp:1474 `force_add_tech_point(actor_force, 200, self->actor)`
             //   入口减半 ⇒ 实际 +100。
-            // 原版另有一条 s11_game_week.cpp:1150 的 +1000，属于周事件 Game::annexation()
             //（AI 势力互相吞并，受益方是吞并方 AI，与使者无关），不是本命令的第二段奖励。
-            // 两条路径不能叠加到同一次劝降里，否则玩家一次劝降会拿到 +300（原版只有 +100）。
+            // 两条路径不能叠加到同一次劝降里，否则玩家一次劝降会拿到 +300。
             Sender.GainTechniquePoint(DiplomacyRules.AnnexTechGain);
 
-            // 【原版对齐】出使武将本人功绩：
-            //   s11_sys_person_order_diplomacy.cpp:1476 `person_add_kouseki(self->actor, 4000)`
+            // 出使武将本人功绩：
             // 给的是**使者**，不是全势力；数值走 GainPlace.AnnexSuccessMerit（剧本设置可调）。
             if (Diplomat != null)
             {
@@ -300,7 +281,6 @@ namespace Sango.Core
                 if (dest == null || dest.BelongForce != Sender)
                     continue;
 
-                // 【投降君主先降级】对齐原版 force_ruin 的投降分支（s11_sys_scen_force.cpp:976-982）：
                 //     if (person->is_kunshu()) person->set_mibun(Mibun_Totoku);
                 //     person_change_force(person, by, new_kunshu, PersonForceChangeReason_Surrendered);
                 // Recruit 内部有"在职君主不可被收编"的护栏（防止君主被登庸流程误收编），
@@ -316,8 +296,7 @@ namespace Sango.Core
             Sango.Log.Info($"@外交@{Sender.Name} 劝降 {Receiver.Name} 成功：" +
                            $"接收 {movedCities} 座据点、{movedPersons} 名武将");
 
-            // ③ 投降君主交出玉玺 / 铜雀（原版 force_ruin 末尾的
-            // `person_lose_special_items(kunshu, dest_kunshu)`，s11_sys_scen_force.cpp:997-1000；
+            // `person_lose_special_items(kunshu, dest_kunshu)`
             // 投降分支 dest_kunshu = 受降方君主，所以是"移交"而不是"销毁"）。
             // 必须在 Ruin 之前做：Ruin 里同一句调用传的是空接收者 = 销毁。
             ItemGrantRules.TransferSpecialItems(Receiver.mGovernor, Sender.mGovernor);

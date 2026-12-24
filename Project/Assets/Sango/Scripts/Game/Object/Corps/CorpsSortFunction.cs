@@ -266,7 +266,7 @@ namespace Sango.Core
         };
 
         /// <summary>
-        /// 军团委任方针下拉选项(与Corps.AppointType枚举语义一一对应:0无方针/1攻略势力/2攻略都市/3委任)
+        /// 军团委任方针下拉选项(与Corps.AppointType枚举语义一一对应无方针/1攻略势力/2攻略都市/3委任)
         /// </summary>
         static readonly List<DataEditOption> CorpsAppointOptions = new List<DataEditOption>
         {

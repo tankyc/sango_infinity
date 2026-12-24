@@ -4,9 +4,9 @@ using System.Collections.Generic;
 namespace Sango.Core.Player
 {
     /// <summary>
-    /// 劝降（城池菜单命令）—— 对应原版 `PersonOrderId_Annex`（0x13）。
+    /// 劝降（城池菜单命令）
     ///
-    /// 【与原版一致】劝降**不花金钱**，只要求行动力与"存在满足硬条件的目标势力"；
+    /// 劝降**不花金钱**，只要求行动力与"存在满足硬条件的目标势力"
     /// 硬条件链（势力数 / 年数 / 城数比 / 兵力比 / 相邻 / 宁死不降）由
     /// <see cref="DiplomacyActionAnnex.CanPerform"/> 判定，菜单只做粗筛。
     /// </summary>

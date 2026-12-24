@@ -43,8 +43,8 @@ namespace Sango.Core.Player
                     if (x.BelongForce != TargetForce || x.IsPrisoner)
                         return;
                     // 身份必须是 都督 / 太守 / 一般 —— 君主不在其中，天然被排除；
-                    // 军师若挂着普通身份则**同样可被流放**（原版不排除军师）。
-                    // 对齐 can_banish_command（s11_sys_person_order_kunshu.cpp:1189-1192）。
+                    // 军师若挂着普通身份则**同样可被流放**。
+                    // 对齐 can_banish_command。
                     if (x.state != (int)PersonStateType.Commander
                         && x.state != (int)PersonStateType.Leader
                         && x.state != (int)PersonStateType.Normal)
@@ -111,7 +111,7 @@ namespace Sango.Core.Player
                 Person person = person_list[i];
 
                 // 技巧点增减：`Σ五维 / 100 + 5`，**流放武将扣、释放俘虏加**。
-                // 对齐 exec_banish_command（s11_sys_person_order_kunshu.cpp:1255-1288）。
+                // 对齐 exec_banish_command。
                 int statSum = (person.command != null ? person.command.baseValue : 0)
                             + (person.strength != null ? person.strength.baseValue : 0)
                             + (person.intelligence != null ? person.intelligence.baseValue : 0)

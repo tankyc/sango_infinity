@@ -172,14 +172,7 @@ namespace Sango.Core
         /// <summary>
         /// 治安巡查的产出量。
         ///
-        /// 对齐出处：Open311 `s11_sys_person_order_city.cpp:1365-1367`：
-        /// <code>
-        /// security += Σ统率 / 28 + 2
-        /// 敌军来袭时 result /= 2
-        /// 超过 max_public_order 时截断
-        /// </code>
         /// 原实现是 `Σ v^(0.5/i) - 10`（随设施等级变化的另一套曲线），
-        /// 与原版完全不同，本次整体替换 —— 推荐与执行从此走同一公式。
         /// </summary>
         /// <param name="sumCommand">执行武将的统率之和</param>
         /// <returns>治安增量（至少 1）</returns>
@@ -201,15 +194,8 @@ namespace Sango.Core
         /// <summary>
         /// 征兵的产出量。
         ///
-        /// 对齐出处：Open311 `s11_sys_scen_city.cpp:582-607`：
-        /// <code>
-        /// 基准 = 1000 + (治安 + 20) × Σ魅力 × 5 / 100
-        /// 最终 = 基准 × 名声系数 × 兵营系数
-        ///        名声系数：有特技"名声"为 1.5，否则 1
-        ///        兵营系数：Lv1 1.0 / Lv2 1.2 / Lv3 1.5
-        /// </code>
         /// 原实现是 `(1000+6×Σ魅力) × 兵营系数`，等价于"治安恒为 100"的特例；
-        /// 本次把治安项补进来，治安下降时征兵量随之下降（原版每点 −0.5%）。
+        /// 本次把治安项补进来，治安下降时征兵量随之下降。
         /// <para>
         /// 【特技】"名声"的 ×1.5 **不在本方法里**：它由 <c>Features.json</c> 中
         /// Id=80 的 `CityImproveJobResult`（value=150, jobIds=[6]）通过
@@ -239,13 +225,7 @@ namespace Sango.Core
         /// <summary>
         /// 训练的产出量（气力提升）。
         ///
-        /// 对齐出处：Open311 `s11_sys_person_order_military.cpp:131-156`：
-        /// <code>
-        /// energy += 3 + (Σ武力 + max武力) / min(20 + troops/2000, 100)
-        /// 有训练所 → 再 ×1.5
-        /// 截断到 max_energy
-        /// </code>
-        /// 原实现是 `sqrt(Σ武力) + sqrt(max武力)`，与原版完全不同，本次整体替换。
+        /// 原实现是 `sqrt(Σ武力) + sqrt(max武力)`
         /// </summary>
         /// <param name="sumStrength">执行武将的武力之和</param>
         /// <param name="maxStrength">其中武力最高者的武力</param>

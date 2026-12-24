@@ -508,7 +508,6 @@ namespace Sango.Core
         /// <summary>
         /// 城特产（0 枪 / 1 戟 / 2 弩 / 3 马 / 4 兵器 / 5 水军 / 6 大都市）。
         ///
-        /// 对齐出处：Open311 `s11_enum_scen.h:105-112` 的 TokusanEnum 与 `City::get_tokusan()`。
         /// 数据来源：剧本 `Scenario.json` 里每座城的 "specialty" 字段（一直是有的，
         /// 此前 City 类没有同名字段，Newtonsoft 反序列化时被静默丢弃）。
         /// 用途：最低内政设施配置（兵器→工房、马→厩舍、水军→造船厂）、
@@ -520,12 +519,10 @@ namespace Sango.Core
         /// <summary>
         /// 粮价指数（30~70，**越大粮越便宜**）。
         ///
-        /// 对齐出处：Open311 `City::rate_`（s11_scen.h:483）与
-        /// `System::city_update_rate`（s11_sys_scen_city.cpp:110-179）。
+        /// `System::city_update_rate`。
         /// 用途：商人 AI 的惜售判断（`get_rate() &gt; 50` 即粮便宜时不出售）、交易价格的分母。
         /// <para>
         /// 【方向】它是交易公式的分母：rate 越大，同样粮食换到的金越少（粮越便宜）。
-        /// 原版季节表 7 月 60~70（秋收前反而便宜）、疫病/蝗虫 30~40（灾年贵）都符合这个方向。
         /// </para>
         /// <para>
         /// 注意与 <c>hasBusiness</c> 的区别：后者是"商人兑换比例"（剧本固定值，
@@ -533,7 +530,7 @@ namespace Sango.Core
         /// </para>
         /// </summary>
         /// <summary>
-        /// 灾害类型。对齐 Open311 `DisasterType_Enum`（s11_enum_scen.h:129-142）。
+        /// 灾害类型
         /// </summary>
         public enum DisasterType : int
         {
@@ -549,13 +546,10 @@ namespace Sango.Core
 
         /// <summary>
         /// 本城当前灾害位集（bit N = <see cref="DisasterType"/> 的 N 号灾害）。
-        /// 对齐出处：Open311 `City::disaster_`（s11_scen.h:495）。
         /// <para>
         /// 【当前状态】位集、读写 API、粮价修正已就位，**灾害触发也已实现**：
         /// 传播 / 转正 / 自愈 / 丰收全部在 <see cref="CityDisasterCycle"/> 里
-        /// （对齐 s11_game_disaster.cpp 与 s11_game_month.cpp:337-398）。
         /// 特技侧有两个入口：
-        ///   · 原版 98 号风水 → <see cref="CityStateFlag.FengShui"/>（传染减半 / 50% 不爆发）；
         ///   · 汉土扩展 → <see cref="GetDisasterRateReduce"/>（按百分比再降，叠乘）。
         /// </para>
         /// </summary>
@@ -564,14 +558,12 @@ namespace Sango.Core
 
         /// <summary>
         /// 下月灾害位集（月末转正为 <see cref="disasterBits"/>）。
-        /// 对齐出处：Open311 `City::next_disaster_`（s11_scen.h:496）。
         /// </summary>
         [JsonProperty("nextDisaster")]
         public int nextDisasterBits;
 
         /// <summary>
         /// 是否处于某类灾害中。
-        /// 对齐出处：s11_scen_obj_city.cpp 的 `has_disaster`。
         /// </summary>
         /// <param name="type">灾害类型</param>
         /// <returns>处于该灾害返回 true</returns>
@@ -586,7 +578,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 设置 / 清除某类灾害。
-        /// 对齐出处：s11_scen_obj_city.cpp 的 `set_disaster` / `set_next_disaster`。
         /// </summary>
         /// <param name="type">灾害类型</param>
         /// <param name="value">true = 置位，false = 清除</param>
@@ -600,7 +591,7 @@ namespace Sango.Core
             // 【不要在这里做"免疫拦截"】
             // 灾害的"发生率"由 CityDisasterCycle.Denpa 抽样决定，那里才是概率闸门；
             // 若在 SetDisaster 直接吞掉置位，一是会破坏"转正 / 邻城传染"等既有链路，
-            // 二是与已实现的 CityStateFlag.FengShui（原版 98 号风水：传染减半 / 50% 不爆发）
+            // 二是与已实现的 CityStateFlag.FengShui
             // 形成两套互相打架的机制。汉土"不容易出现蝗灾/瘟疫"统一走 Denpa 的概率修正。
             if (next)
             {
@@ -617,11 +608,9 @@ namespace Sango.Core
         /// <summary>
         /// 城内武将提供的"灾害发生率降低"百分比（0 = 无修正，100 = 完全不发生）。
         ///
-        /// 【与原版风水的关系】原版 98 号风水走的是 <see cref="CityStateFlag.FengShui"/>：
         /// 邻城传染概率减半、季度爆发抽样 50% 跳过。本方法提供的是**汉土设计表**
         /// 里"降低 X%"这种可配数值（<c>PersonAddModifier type=2</c>），
         /// 在 <c>CityDisasterCycle.Denpa</c> 的概率闸门里叠加，两者可以共存：
-        /// 风水特技本身仍按原版规则生效，额外的降低量由配置给出。
         /// </summary>
         /// <returns>0..100 的百分比</returns>
         public int GetDisasterRateReduce()
@@ -666,7 +655,7 @@ namespace Sango.Core
         /// <summary>
         /// 粮价的可读文本（供玩家提示 / UI 绑定使用）。
         ///
-        /// 【方向】`rate` 越大粮越**便宜**（原版交易公式的分母，见 <see cref="JobTradeFood"/> 注释）：
+        /// 【方向】`rate` 越大粮越**便宜**（见 <see cref="JobTradeFood"/> 注释）
         /// rate=1 时 100 粮要 1000 金，rate=100 时只要 10 金。
         /// </summary>
         /// <returns>形如「粮价 55（平稳）」</returns>
@@ -724,16 +713,15 @@ namespace Sango.Core
             }
         }
 
-        /// <summary>粮价下限 —— 对齐原版 clamp(rate, 30, 70)</summary>
+        /// <summary>粮价下限</summary>
         public const int MinRate = 30;
 
-        /// <summary>粮价上限 —— 对齐原版 clamp(rate, 30, 70)</summary>
+        /// <summary>粮价上限</summary>
         public const int MaxRate = 70;
 
         /// <summary>
         /// 粮价月度预设表：{ 平准, 步长, 档数 }，取值 = 平准 + 步长 × rand(档数)。
         ///
-        /// 对齐出处：s11_sys_scen_city.cpp:120-133（原版是函数内静态表，无分配）。
         /// 【为什么提成字段】原实现把它写在 <see cref="UpdateRate"/> 里，每次调用都要
         /// new 一个 12×3 的 int[,]（约 192 字节）；该方法每月对每座城调用一次，
         /// 是月度刷新里最大的 GC 来源。
@@ -757,13 +745,12 @@ namespace Sango.Core
         /// <summary>
         /// 更新粮价。
         ///
-        /// 对齐出处：s11_sys_scen_city.cpp:110-179 city_update_rate。
         /// 两条路径：
         ///   · <paramref name="usePreset"/> = true：按月份预设表取值（开局 / 剧本载入时用）；
         ///   · false：按灾害与随机漂移（每月结算时用）。
         /// <para>
         /// 灾害修正已接通（疫病 / 蝗虫 → 30~40，丰收 → 60~70），
-        /// 但**灾害本身不会被触发** —— 触发属于独立的灾害子系统（原版在月度结算里抽样置位），
+        /// 但**灾害本身不会被触发** —— 触发属于独立的灾害子系统
         /// 本项目尚未实现，因此 `disasterBits` 目前恒为 0，该分支暂不会命中。
         /// </para>
         /// </summary>
@@ -776,7 +763,7 @@ namespace Sango.Core
                 if (month < 1 || month > 12)
                     return;
 
-                // 表格结构 {平准, 步长, 档数}，取值 = 平准 + 步长 × rand(档数) —— :120-133
+                // 表格结构 {平准, 步长, 档数}，取值 = 平准 + 步长 × rand(档数)
                 //
                 // 【性能】原写法把这张表当场 new 出来：12×3 的 int[,] 每次调用都要分配
                 // 约 192 字节（数组头 + 36 个 int）。本方法由 Scenario.UpdateCityRate
@@ -788,10 +775,8 @@ namespace Sango.Core
                 return;
             }
 
-            // 灾害修正 —— :140-147
-            // 注意：原版把「丰收」也列进灾害枚举，且丰收时粮价反而取 60~70（偏高）。
-            // 这段按原版**逐字**对齐，未按常识反向修正 —— 若实跑发现粮价走势怪，
-            // 问题在原版数据语义，不在这里。
+            // 灾害修正
+            // 注意
             if (HasDisaster(DisasterType.Ekibyou) || HasDisaster(DisasterType.Inago))
             {
                 rate = 10 * (3 + GameRandom.Range(0, 2));           // 30..40
@@ -856,7 +841,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 本城领地内的"贼格"——地图数据里标了 <see cref="MapGrid.GridState.Thief"/> 的格子，
-        /// 即原版 <c>hex.is_nejiro()</c> 的候选位（根城只会在这些格上生成）。
         ///
         /// 【怎么收集】城池初始化范围时，<see cref="AddAreaCell"/> 逐格判 <see cref="Cell.IsThief"/>，
         /// 是贼格就记进来。该标记来自地图 bin（`terrainState` 的 bit3），
@@ -918,7 +902,7 @@ namespace Sango.Core
             areaCellList.Add(cell);
 
             // 【初始化范围时收集贼格】cell.IsThief 读的是地图数据里的 GridState.Thief
-            // （原版 hex.is_nejiro() 的候选位），与建筑加载顺序无关，开局 / 读档都能一次收全。
+            // 与建筑加载顺序无关，开局 / 读档都能一次收全。
             // 之后清剿判断只查这份清单（见 FindRaiderCampFor），不再做空间搜索。
             if (cell != null && cell.IsThief)
                 RegisterRaiderCampCell(cell);
@@ -1078,7 +1062,7 @@ namespace Sango.Core
         /// 也可以由外部在数据变更后主动调用（例如事件直接改武将特技）。
         ///
         /// 【口径】看的是 <see cref="allPersons"/>（所属关系），不是 <see cref="freePersons"/>：
-        /// 仁政的持有者带兵出征时依然保护本城，与原版一致。
+        /// 仁政的持有者带兵出征时依然保护本城
         /// </summary>
         public void RefreshStateFlags()
         {
@@ -1173,21 +1157,17 @@ namespace Sango.Core
         /// 于是一直在外的部队会从城市面板与 AI 统计里消失，直到它回城一次 ——
         /// 表现就是 allTroops 的数量比实际少。
         ///
-        /// 【原版对齐】原版没有这份缓存：System::get_service_unit_list(const Building*)
-        /// 每次都是遍历 unit 池现算（见 s11_sys_scen_unit.cpp）。本项目为了性能保留缓存，
-        /// 用"剧本准备完成 + 势力回合开始"两个时机重建，逼近原版的"永远现算"语义。
+        /// 每次都是遍历 unit 池现算。本项目为了性能保留缓存
         ///
         /// 【归属口径】只认 <see cref="Troop.BelongCity"/>（主将的所属城，实时派生），
         /// **不看部队当前站在哪个格子** —— allTroops 是"本城派出的部队"，不是"停在城里的部队"。
         /// </summary>
         /// <summary>
-        /// 留守负责人（对齐原版 `KyotenInfo.guard`，`s11_scen.h:3487`）。
+        /// 留守负责人。
         ///
-        /// 【语义】原版是"据点治安/怀柔负责人"，**优先给有异民族抑制特技的武将**；
-        /// AI 抽人出征、抽人求援时一律避开此人（`s11_game_ai_kyoten_cmd_mil.cpp:214-217`），
+        /// AI 抽人出征、抽人求援时一律避开此人
         /// 抽到就把它清成 -1。
         ///
-        /// 【为什么不序列化】原版存在 AI 表里、不进存档，读档后每回合重算；
         /// 这里同样作为运行期派生状态，由 <see cref="ForceAI.SetGuards"/> 每回合刷新。
         /// </summary>
         public int guardId = -1;
@@ -1196,11 +1176,9 @@ namespace Sango.Core
         /// 该城所属的**异族范围**（0 = 普通；1~4 = 羌 / 山越 / 乌丸 / 南蛮，
         /// 取值同 <see cref="BarbarianConfig.Tribe"/>）。
         ///
-        /// 【用途】对应原版的 `SuppressedSkillCity` 12 城表（`s11_db.cpp:243-248`）：
         /// 范围内的城会孕育对应异族的根城，且**需要配备拥有对应"亲×"特技的守将**，
-        /// 否则该区域会持续刷异族（原版 `GameAI::set_guard` 的第一轮）。
+        /// 否则该区域会持续刷异族。
         ///
-        /// 【为什么放进数据而不是代码常量】原版是硬编码的 12 座城；项目的地图与城表
         /// 可以被 Mod 改动，写死 Id 会在换地图后全部错位。做成字段后，
         /// 剧本/编辑器可以直接改，代码只认"这座城属于哪个异族范围"。
         ///
@@ -1395,8 +1373,7 @@ namespace Sango.Core
                 Sango.Log.Error($"调用栈: {new System.Diagnostics.StackTrace(true)}");
                 Sango.Log.Error($"*{Name}{BelongForce?.Name} -> allPersons 添加 {person.Name}{person.BelongForce?.Name} 势力不一致!!");
                 person.BelongCorps = BelongCorps;
-                // 换势力时复位褒赏标记 —— 对齐原版 person_change_force 的 set_bonus_done(false)
-                // （s11_sys_scen_person.cpp:748-753）
+                // 换势力时复位褒赏标记
                 person.SetBonusDone(false);
             }
 
@@ -1471,7 +1448,7 @@ namespace Sango.Core
                 return null;
             }
 
-            // 【归属治理】俘虏处理统一走 PersonStateSystem.ToCaptive（对应 Open311 的 System::capture）。
+            // 【归属治理】俘虏处理统一走 PersonStateSystem.ToCaptive。
             // 原先这里手写了一套"改 state + 摘名册 + 置空部队"的流程，与 Troop.AddCaptive、
             // City.OnFall 的俘虏分支各写一遍，三处口径不一致时就会出现
             // "人在 captiveList 但 state 还是 Normal""部队字段被直接置空留下反向脏引用"。
@@ -1651,7 +1628,6 @@ namespace Sango.Core
             // 之后守将选人、异族刷怪都读这个字段，不再查表。
             BarbarianConfig.FixupCityTribe(this);
 
-            // 粮价按剧本当前月份做一次预设取值（原版 city_update_rate(use_preset=true)
             // 在剧本载入时调用一次，之后每月刷新由 Scenario.UpdateCityRate 承担）。
             // 不初始化的话，开局第一个月之前 rate 会是字段默认值 50，商人 AI 判断会失真。
             int startMonth = scenario.Info != null ? scenario.Info.month : 1;
@@ -1862,7 +1838,7 @@ namespace Sango.Core
             // 保证"没有装配 Action 但数据里确实有人持有特技"的旧存档也能拿到正确标记。
             RefreshStateFlags();
 
-            // 空闲人员判断（对应 Open311 的 is_at_service + is_action_done）
+            // 空闲人员判断
             // 除了"本回合未行动、没有任务、不在部队、不是俘虏"之外，
             // 还必须真的站在本城：出征途中 / 往别城移动中的武将不能派活，
             // 否则会出现"派了人却不在城里干活"，且同一人可能被两座城同时派出。
@@ -1874,7 +1850,6 @@ namespace Sango.Core
                 if (person == null)
                     continue;
                 // 事件武将 / NPC 不进入空闲名单：它们不参与出征、内政、计略等常规命令
-                // （对应 Open311 Unit::can_set_member 的白名单——事件与 NPC 不可编入部队，
                 //   而本项目的空闲名单同时是出征候选池，故在此一并排除）。
                 // 副作用：某城若只剩 NPC，该城会显示"无可用武将"，这是正确行为。
                 if (!person.ActionOver && person.IsFree && !person.IsDead
@@ -1922,8 +1897,7 @@ namespace Sango.Core
         /// 变为野生状态（白城化 / 中立化）。
         ///
         /// 【归属治理】"据点归到无主"也是改旗，必须走唯一入口
-        /// <see cref="CityStateSystem.SetCorps"/>（对应 Open311 的 building_neutralize
-        /// → building_change_district(nullptr)）。
+        /// <see cref="CityStateSystem.SetCorps"/>。
         ///
         /// 原先这里直接给 BelongCorps / BelongForce 赋 null，绕开治理层，后果是：
         ///   · 城内政设施的归属不跟着中立化（SyncBuildings 没跑），
@@ -1995,16 +1969,14 @@ namespace Sango.Core
             }
         }
 
-        #region 据点战斗态 / 邻接（对齐原版 GameAI 的 KyotenInfo）
+        #region 据点战斗态 / 邻接
 
         /// <summary>
         /// 统计本据点**领地内**的敌方部队数。
         ///
-        /// 【原版对应】GameAI::KyotenInfo.enemy_unit_count（D:\open311\s11\s11_game_ai.h:475），
         /// 统计口径是"据点区域（구역）内的敌军"，本项目的等价物是 <see cref="OccupyCellList"/>
         /// （城中心 + 半径内的领土格，见 City.cs:1278-1281）。
         ///
-        /// 【时序差异】原版在势力 AI 开跑前由 load_force_kyoten_data 算一次快照；
         /// 本项目按调用时刻实时统计，判定逻辑一致，只是更能反映"部队刚移动到位"的实况。
         /// </summary>
         public int CountEnemyUnitsInTerritory()
@@ -2027,7 +1999,7 @@ namespace Sango.Core
         /// <summary>
         /// 据点是否处于**战斗状态**。
         ///
-        /// 【原版对应】KyotenState_Battle（s11_enum_scen.h:63）——"区域内有敌军"，
+        /// KyotenState_Battle——"区域内有敌军"
         /// 而 KyotenState_Rear/Middle/Front 是按"与国境的距离"分档，与是否有敌军无关。
         /// 因此这里的判定就是 enemy_unit_count &gt; 0。
         /// </summary>
@@ -2039,7 +2011,7 @@ namespace Sango.Core
         /// <summary>
         /// 两据点是否**相邻**。
         ///
-        /// 【原版对应】ai_table_get_kyoten_distance(a, b, force) == 1（据点图上的距离 1）。
+        /// ai_table_get_kyoten_distance(a, b, force) == 1（据点图上的距离 1）。
         /// 本项目的等价物是 <see cref="NeighborList"/>（手工配置的相邻城市表）。
         /// </summary>
         public bool IsNeighborKyoten(City other)
@@ -2097,7 +2069,7 @@ namespace Sango.Core
 
             GameEvent.OnCityMonthStart?.Invoke(this, scenario);
 
-            // 月度俸禄 / 俘虏伙食结算 —— 原版 Game::on_month（s11_game_month.cpp:486-537）。
+            // 月度俸禄 / 俘虏伙食结算
             // 顺序必须是"先俘虏伙食、后俸禄"：两段共用同一份金，俘虏先付掉的钱不能再拿去付俸禄。
             SettleMonthlyPay(scenario);
 
@@ -2470,9 +2442,9 @@ namespace Sango.Core
             UpdateFightPower();
             JobHealingTroop();
 
-            // 据点被围时的守军逃兵 —— 原版 desertion()（s11_game_week.cpp:905-925）
+            // 据点被围时的守军逃兵
             //   n = sqrt(max(守军, 100) / 100) × 30 + rand(50)
-            // 只在"有敌军围城"时触发（原版 building_has_enemy）。
+            // 只在"有敌军围城"时触发。
             if (troops > 0 && CheckEnemiesIfAlive())
             {
                 int deserters = (int)(System.Math.Sqrt(System.Math.Max(troops, 100) / 100.0) * 30.0);
@@ -2481,7 +2453,7 @@ namespace Sango.Core
                     ChangeTroops(-deserters, null, false);
             }
 
-            // 空闲人员判断（对应 Open311 的 is_at_service + is_action_done）
+            // 空闲人员判断
             // 除了"本回合未行动、没有任务、不在部队、不是俘虏"之外，
             // 还必须真的站在本城：出征途中 / 往别城移动中的武将不能派活，
             // 否则会出现"派了人却不在城里干活"，且同一人可能被两座城同时派出。
@@ -2494,9 +2466,7 @@ namespace Sango.Core
                     continue;
                 // 褒赏标记的复位已移到 Person.OnForceTurnStart（Force 逐武将调用，
                 // 覆盖面是"全势力存活武将"，不限本城 allPersons）。
-                // 那里对应原版 reset_command_flags()（s11_game_week.cpp:166-172）。
                 // 事件武将 / NPC 不进入空闲名单：它们不参与出征、内政、计略等常规命令
-                // （对应 Open311 Unit::can_set_member 的白名单——事件与 NPC 不可编入部队，
                 //   而本项目的空闲名单同时是出征候选池，故在此一并排除）。
                 // 副作用：某城若只剩 NPC，该城会显示"无可用武将"，这是正确行为。
                 if (!person.ActionOver && person.IsFree && !person.IsDead
@@ -2508,7 +2478,6 @@ namespace Sango.Core
             CostFood(scenario);
 
             // 耐久自修复
-            // 【原版出处】s11_game_week.cpp:933-953：每回合（原版为每周）对未满耐久的己方据点恢复耐久，
             // 基础量由太守政治换算；持有技巧「培训工兵」时回复量 ×2.5（由 CityDurabilityRecover 挂载，
             // 数据见 Techniques.json #25），因此这里把固定算式抽成可修正的 OverrideData。
             if (durability < DurabilityLimit)
@@ -2660,13 +2629,12 @@ namespace Sango.Core
             }
         }
 
-        /// <summary>俘虏每人每月的伙食费（原版 horyo_pay_，s11_db.h:188）</summary>
+        /// <summary>俘虏每人每月的伙食费</summary>
         public const int CaptivePay = 50;
 
         /// <summary>
         /// 在职武将的月度俸禄合计，**跳过君主**。
         ///
-        /// 对齐出处：Open311 <c>System::get_pay_sum</c>（s11_sys_scen_building.cpp:1062-1072）
         /// 里的 <c>if (not is_alive(person) or person-&gt;is_kunshu() or person-&gt;is_horyo()) continue;</c>
         /// —— 君主不领俸禄；俘虏也不走俸禄口径（按人头伙食费另计，见 <see cref="CaptivePay"/>）。
         /// </summary>
@@ -2692,7 +2660,6 @@ namespace Sango.Core
         /// <summary>
         /// 计算金钱支出（UI 显示 / AI 收支估算用）：在职俸禄 + 俘虏伙食。
         ///
-        /// 对齐原版 <c>System::get_pay</c>（s11_sys_scen_building.cpp:1050-1060）：
         /// 俘虏按 <c>horyo_pay_</c>（50）计，成员俸禄走 <see cref="SalaryCost"/>（跳过君主）。
         /// </summary>
         /// <param name="scenario">场景对象</param>
@@ -2705,19 +2672,14 @@ namespace Sango.Core
         /// <summary>
         /// 月度俸禄与俘虏伙食结算。
         ///
-        /// 对齐出处：Open311 <c>Game::on_month</c>（s11_game_month.cpp:486-537）。
-        /// <para>原版顺序（不要调换）：</para>
         /// <list type="number">
         /// <item>俘虏伙食：每人 <c>horyo_pay_ = 50</c>。只付得起
         ///   <c>min(gold / 50, 俘虏数)</c> 人，其余按「最高属性降序 → 属性总和降序 → Id 升序」
         ///   排序后保留强者，剩下的 <c>person_release</c> 释放
-        ///   （s11_game_month.cpp:497-524 / 595-633）。</item>
         /// <item>俸禄：<c>get_pay_sum</c>（跳过君主）。<c>gold &lt; pay_sum</c> 时**不扣钱**，
         ///   改走 <c>houroku_mibarai</c>（欠薪）：除君主与君主配偶 / 义兄弟 / 父子 / 亲爱者外，
         ///   忠诚变化 <c>giri - 7</c>（giri ∈ 0..4，即 -7..-3）；付得起才扣款
-        ///   （s11_game_month.cpp:525-533 / 667-688）。</item>
         /// </list>
-        /// <para>两段共用同一份金：俘虏先付掉的钱不会再拿去付俸禄，这正是原版顺序的用意。</para>
         /// </summary>
         /// <param name="scenario">场景对象</param>
         public void SettleMonthlyPay(Scenario scenario)
@@ -2749,8 +2711,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 结算俘虏伙食：能付几个付几个，付不起的释放，并按原势力给出释放报告。
-        ///
-        /// 对齐出处：Open311 s11_game_month.cpp:497-524（人数与释放）与 595-633（horyo_kaihou 报告）。
         /// </summary>
         /// <param name="remain">可动用资金</param>
         /// <returns>实际支付的伙食费</returns>
@@ -2769,12 +2729,11 @@ namespace Sango.Core
             }
             sorted.Sort(CompareCaptiveForKeep);
 
-            // 原版 horyo_kaihou（:597-629）：按"原势力"聚合释放人数，并挑出该势力被释放者里
-            // 官阶最高的一人（原版比 rank_id，越小越高；本项目比 Official.level，0 为最高）。
+            // 官阶最高的一人（越小越高，本项目比 Official.level，0 为最高）。
             Dictionary<Force, Person> highestOfForce = null;
             Dictionary<Force, int> countOfForce = null;
 
-            // 付得起的留下，后面的释放（原版 person_release → 原势力尚存则送回，否则就地落野）
+            // 付得起的留下，后面的释放（否则就地落野）
             for (int i = maxHoryo; i < sorted.Count; i++)
             {
                 Person person = sorted[i];
@@ -2803,12 +2762,11 @@ namespace Sango.Core
                 // `sangoObject as Force`）。原先这里不传参 → as Force 得到 null →
                 // PlayerMessage.OnPersonRelease 里 `releaseForce.IsCurPlayer` 空引用
                 //（线上月度结算崩溃点：PlayerMessage.cs:537）。
-                // 释放方就是本城的所属势力 —— 原版 horyo_kaihou（s11_game_month.cpp:595-633）
+                // 释放方就是本城的所属势力
                 // 也是按"关押方 force"上报的。
                 person.Escape(EscapeType.Released, BelongForce);
             }
 
-            // 原版只对玩家势力播报（force->is_player()），且是"军师报告"。
             // 本项目没有小地图 ping / 势力级军师弹窗，报告统一走消息列表（带音效 38）。
             if (highestOfForce != null)
             {
@@ -2824,8 +2782,7 @@ namespace Sango.Core
                         ? $"{highest.Name}（{highest.Official.Name}）"
                         : highest.Name;
 
-                    // 原版 horyo_kaihou 是"军师开口"（S_PRO_HORYO_KAIHOU_P）：
-                    // 有军师就补一条人物消息做演出，文本消息照旧进历史列表（原版 history_log）。
+                    // 有军师就补一条人物消息做演出，文本消息照旧进历史列表。
                     if (force.mCounsellor != null)
                     {
                         PlayerMessage.AddPersonMessage(
@@ -2847,7 +2804,6 @@ namespace Sango.Core
         /// <summary>
         /// 官阶等级，用于"最高官阶俘虏"比较：
         /// 本项目 <see cref="Official.level"/> 0 = 三公/大将军，10 = 无官职（越大越低）；
-        /// 原版 rank_id 越小官阶越高，方向一致。
         /// </summary>
         /// <param name="person">武将</param>
         /// <returns>官阶等级（无官职按 10 处理）</returns>
@@ -2858,7 +2814,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 俘虏保留优先级：最高属性降序 → 属性总和降序 → Id 升序
-        /// （原版 s11_game_month.cpp:503-521）。
         /// </summary>
         static int CompareCaptiveForKeep(Person a, Person b)
         {
@@ -2894,10 +2849,9 @@ namespace Sango.Core
         /// <summary>
         /// 欠薪处理：**不扣钱**，只有忠诚惩罚。
         ///
-        /// 对齐出处：Open311 <c>Game::houroku_mibarai</c>（s11_game_month.cpp:667-688）：
         /// 君主本人、君主配偶（is_fuufu）、义兄弟（is_gikyoudai）、父子（is_oyako）、
         /// 亲爱（is_like）五类 continue 跳过，其余 <c>person_add_loyalty(person, giri - 7)</c>。
-        /// giri ∈ 0..4（Giri_Worst..Giri_Best，s11_enum_scen.h:352-360），
+        /// giri ∈ 0..4（Giri_Worst..Giri_Best）
         /// 本项目 <c>Argumentation.kind</c> ∈ 1..5，换算 giri = kind - 1，
         /// 因此忠诚变化 = kind - 8 ∈ -7..-3（义理越高扣得越少）。
         /// </summary>
@@ -2924,7 +2878,6 @@ namespace Sango.Core
 
             Sango.Log.Info($"@经济@{Name} 俸禄不足（现有{remain}/应发{paySum}），本月欠薪，{affected}名武将忠诚下降");
 
-            // 原版 houroku_mibarai_report（s11_game_month.cpp:690-718）：
             // 给据点所属的玩家势力播报欠薪。本项目以小地图 ping 缺失，
             // 报告统一走消息列表（AddTextMessage 内部会播音效 38）。
             if (BelongForce != null && BelongForce.IsPlayer)
@@ -2933,7 +2886,6 @@ namespace Sango.Core
                     $"{Name}资金不足，本月俸禄未发（现有{remain}，应发{paySum}），{affected}名武将忠诚下降。",
                     BelongForce, x, y);
 
-                // 原版 houroku_mibarai_report 也是军师开口（S_PRO_BUSHOU_HOUROKU_MIBARAI）
                 if (BelongForce.mCounsellor != null)
                 {
                     PlayerMessage.AddPersonMessage(
@@ -2944,7 +2896,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 欠薪的忠诚豁免（对齐原版 houroku_mibarai 的四个 continue）：
+        /// 欠薪的忠诚豁免
         /// 君主配偶 / 义兄弟 / 父子 / 亲爱。
         /// </summary>
         static bool IsExemptFromArrears(Person person, Person kunshu)
@@ -3038,11 +2990,9 @@ namespace Sango.Core
             bool rs = base.ChangeDurability(num, atk, showDamage);
             if (rs)
             {
-                // 【原版对齐】城陷后耐久补到上限的一半，且是"取较大值"而不是无条件覆盖：
-                //   s11_sys_event_kanraku.cpp:360-362
+                // 城陷后耐久补到上限的一半，且是"取较大值"而不是无条件覆盖：
                 //     int hp = self->get_max_hp() / 2;
                 //     if (self->get_hp() < hp) building_set_hp(self, hp);
-                // 原实现固定写 40%，若 OnFall 内部已把耐久抬得更高会被压低，且比例与原版不符。
                 int halfDurability = DurabilityLimit / 2;
                 if (durability < halfDurability)
                     durability = halfDurability;
@@ -3185,15 +3135,12 @@ namespace Sango.Core
                 return;
 
             // 【关系值：城池陷落惩罚】把双方友好度压到 15 地板
-            // 对齐 s11_sys_event_kanraku.cpp:221-229：
             //   `if (like > 15) set_like(15); else add_like(-1);`
-            // 原版这是"打完还能再谈"的设计：一场战争最多压到 15，反复冲突才继续跌。
             DiplomacyRules.ApplyHostilityPenalty(atk.BelongForce, BelongForce);
 
             Force lastBelongForce = BelongForce;
             Corps lastBelongCorps = BelongCorps;
-            // 【原版对齐】异族 / 贼（非正常势力）攻破城池走"白城"分支，与普通势力占领完全不同：
-            // 对应 kyoten_kanraku 的 by_force->is_normal()（s11_sys_event_kanraku.cpp:343-358）。
+            // 异族 / 贼（非正常势力）攻破城池走"白城"分支，与普通势力占领完全不同：
             //   normal  → building_change_district（占领）+ unit_enter（入城）
             //   非 normal → building_neutralize（白城）+ update_bandits（继续找目标 / 逃跑）
             bool banditFall = atk.BelongForce != null && !atk.BelongForce.IsNormal;
@@ -3213,15 +3160,13 @@ namespace Sango.Core
             // 白城
             if (BelongCorps == null)
             {
-                // 【原版对齐】异族 / 贼不攻击白城（bandit_ignores_empty_kyoten，
-                // s11_sys_unit_action.cpp:222-230）。此分支为防御性：保持白城，不占领。
+                // 异族 / 贼不攻击白城。
                 if (banditFall)
                     return;
                 Sango.Log.Info($"*[城陷]{Name}（无主）被 {atk.BelongForce?.Name ?? "未知"} 占领（攻方部队 {atk.Name}）");
                 BelongCorps = atk.BelongCorps;
                 BelongForce = atk.BelongForce;
-                // 【原版对齐】入城判据是**距离**，不是"技能是否远程"：
-                //   s11_sys_event_kanraku.cpp:347-357
+                // 入城判据是**距离**，不是"技能是否远程"：
                 //     if (map_.range_contains(self->get_pos(),
                 //             self->get_facility_id() == FacilityId_City ? 2 : 1,
                 //             by_unit->get_pos()))
@@ -3261,7 +3206,6 @@ namespace Sango.Core
             // 原逻辑 `escapeCity = BelongForce.CapitalCity` 会把整军团武将的户口
             // 经 ChangeBelongCity 改成首都所属军团（第一军团），这正是玩家看到的
             // "城一丢，武将全回到第一势力"。
-            // 只对玩家势力生效：AI 势力以"势力"为个体单位，保留原版集中到君主据点的口径。
             if (BelongForce != null && BelongForce.IsPlayer
                 && BelongCorps != null && !BelongCorps.IsCaptainCorps)
             {
@@ -3280,8 +3224,7 @@ namespace Sango.Core
             // 君主出征 / 在途时，下方城陷循环会跳过君主（CurrentCity != this）、不迁其户口，
             // 使君主户口仍指向一座已易主的城 —— 此时 CapitalCity 会是"别的势力"的城。
             // 这里加势力一致性兜底：目标城已不属于本势力时，改找最近己方据点。
-            // 对齐 Open311 person_get_nearest_return_point 的 get_force_id() == force_id
-            // 过滤（s11_sys_scen_person.cpp:909），而不是无条件信任"君主据点"。
+            // 过滤，而不是无条件信任"君主据点"。
             if (escapeCity != null && escapeCity.BelongForce != BelongForce)
             {
                 Sango.Log.Warning($"*[城陷]{Name} 撤退目标 {escapeCity.Name} 已不属于 {BelongForce.Name}，改找最近己方据点");
@@ -3290,7 +3233,6 @@ namespace Sango.Core
 
             // 【修复】CapitalCity 为 null（君主死亡/被俘、继承尚未完成）但势力仍有都市时，
             // 不能把 null 误判成"最后一城"走灭亡分支，应改找最近己方据点。
-            // 对齐 Open311 person_get_nearest_return_point 的"君主据点失效 → 最近同势力据点"兜底。
             if (escapeCity == null && BelongForce.CityCount > 0)
             {
                 escapeCity = GetNearnestForceCity();
@@ -3319,10 +3261,10 @@ namespace Sango.Core
 
             // 基础抓捕率（破城）。
             //
-            // 【原版对齐】城陷只算一次抓捕：
-            //   · 势力还有别城时 → capture() 逐人按公式掷骰（s11_sys_event_capture.cpp:445-483）；
-            //   · 最后一城（`not node.remaining`）→ **全员必俘，不掷骰**（:452-456）；
-            //   · 掠夺保留率另有 rate（:264-266），与抓捕无关。
+            // 城陷只算一次抓捕：
+            // · 势力还有别城时 → capture 逐人按公式掷骰
+            //   · 最后一城（`not node.remaining`）→ **全员必俘，不掷骰**
+            //   · 掠夺保留率另有 rate，与抓捕无关。
             // 因此这里只保留"破城抓捕率"一档。原先把 escapeCity == null 分支
             // 也映射到 captureChangceWhenLastCityFall 是无效的 ——
             // 唯一使用点在 escapeCity != null 分支内，那档配置永远读不到（死配置，已移除）。
@@ -3432,10 +3374,10 @@ namespace Sango.Core
                 Person person = allPersons[i];
                 if (person == null)
                     continue;
-                // 【原版对齐】物理不在本城的在途/出征武将，户口也要立即迁到同势力据点，
-                // 不能留在已易主的城。对齐 Open311：
-                //   · 出征者（在部队）→ unit_reset_service（s11_sys_scen_unit.cpp:751）改 service
-                //   · 在途者（非部队）→ person_escape（s11_sys_event_capture.cpp:487）改 service + 返程
+                // 物理不在本城的在途/出征武将，户口也要立即迁到同势力据点，
+                // 不能留在已易主的城
+                // · 出征者（在部队）→ unit_reset_service改 service
+                // · 在途者（非部队）→ person_escape改 service + 返程
                 // 原先这里直接 return，导致户口挂已易主城，污染 CapitalCity（mGovernor?.BelongCity），
                 // 进而让下一座城陷的 escapeCity 选到敌城。
                 if (escapeCity != null && person.CurrentCity != this)
@@ -3449,7 +3391,7 @@ namespace Sango.Core
                 {
                     person.ClearMission();
 
-                    // 【原版对齐/防御】迁城前置检查失败（跨势力 / 目标为空）时不能改户口，
+                    // 迁城前置检查失败（跨势力 / 目标为空）时不能改户口，
                     // 否则会把武将户口改到不属于自己势力的城。此处 escapeCity 必为原势力城，
                     // 正常返回 true；仅做防御性兜底，失败时保留原户口、跳过撤离与俘虏判定。
                     if (!person.OnWillChangeToCity(escapeCity))
@@ -3502,8 +3444,7 @@ namespace Sango.Core
             // OnWillChangeToCity 前置检查失败者也会保留原户口。
             // 漏网者的户口一直指向已易主的城，会污染 Force.GovernorCity / CapitalCity
             // 派生值，让下一座城陷的 escapeCity 选到敌城 —— 与上面逐人调用是同一根因，
-            // 这里按势力全量兜一次底（对齐 s11_sys_scen_building.cpp:603-608 的
-            // "按 service_id 全地图扫部队"口径）。
+            // 这里按势力全量兜一次底（按 service_id 全地图扫部队）。
             //
             // 【位置】必须放在改旗（下方 CityStateSystem.SetCorps）之前：
             // ResolveFallReturnPoint 的"最近己方据点"读 fallCity.BelongForce，
@@ -3521,18 +3462,16 @@ namespace Sango.Core
 
             // 处理建筑
             //
-            // 【原版对齐】内政设施的存留不是掷骰子，而是"按攻方主将魅力买名额"：
-            //   s11_sys_event_kanraku.cpp:278-341
+            // 内政设施的存留不是掷骰子，而是"按攻方主将魅力买名额"：
             //     ① 内政设施（area_city_id = 本城）：已完工 → 收进 dev 候选表；未完工 → 直接摧毁
             //     ② 军事设施（归属守方、area_city_id = 本城）→ 直接摧毁；
-            //        攻方自己的不动，陷阱 / 障碍在 :293-294 就被跳过
+            //        攻方自己的不动，陷阱 / 障碍就被跳过
             //     ③ charisma = max(20, 攻方主将魅力)
             //        shuffle(dev)；n = dev_count - min(dev_count, charisma / 20)
             //        异族 / 贼（by_force 非 normal）→ n = dev_count（全毁）
             //        摧毁 dev 的前 n 个，其余 min(dev_count, 魅力/20) 个随城改属归攻方
             //     即：魅力 100 的主将最多保下 5 座内政设施，其余全部烧掉。
             //
-            // 【未实现】原版对"未完工的雀台"会连带销毁铜雀道具（:308-315）；
             // 本项目没有铜雀台这一设施类型，整段跳过。
             // 先取快照：OnFall 会经由 City.OnBuildingDestroy 从 allBuildings 里移除自己，
             // 直接遍历 allBuildings 会漏掉元素（原来用 ForEach + 内部 OnFall 就有这个隐患）。
@@ -3553,15 +3492,13 @@ namespace Sango.Core
                 if (bt == null)
                     continue;
 
-                // 原版 `if (building->is_general_type()) continue;`（:293-294）——
                 // 陷阱 / 爆炸物 / 障碍属于"通用设施"，城陷时不参与归属结算（它们本就一次性）。
                 if (bt.IsExplosive || bt.IsObstacle)
                     continue;
 
                 if (!bt.IsIntrior)
                 {
-                    // 军事设施：只拆守方在本城辖区内的（原版 :322-330 的 force_id / area_city_id 判定）。
-                    // 原版还有个 `has_builder()` 前置，用来区分"可建造设施"与地图固有设施；
+                    // 军事设施：只拆守方在本城辖区内的。
                     // 本项目 Building.Builder 没有实际写入点（始终为空），照搬会变成死分支，
                     // 因此这里以"归属守方"作为等价判据。
                     if (!bt.IsMilitary)
@@ -3572,14 +3509,14 @@ namespace Sango.Core
                     continue;
                 }
 
-                // 内政设施：已完工的进候选表，未完工的直接拆（原版 :300-317）
+                // 内政设施：已完工的进候选表，未完工的直接拆
                 if (building.isComplate)
                     devList.Add(building);
                 else
                     building.OnFall(atk);
             }
 
-            // 打乱候选表（原版 shuffle(dev.data(), dev_count, 1)）
+            // 打乱候选表
             for (int i = devList.Count - 1; i > 0; i--)
             {
                 int j = GameRandom.Range(0, i + 1);
@@ -3592,7 +3529,7 @@ namespace Sango.Core
             int devDestroyCount;
             if (banditFall)
             {
-                // 异族 / 贼：内政设施全毁（原版 :337-341 的 `if (not by_force->is_normal()) n = dev_count;`）
+                // 异族 / 贼：内政设施全毁（`）
                 devDestroyCount = devCount;
             }
             else
@@ -3638,7 +3575,7 @@ namespace Sango.Core
             {
                 destroyedForce = BelongForce;
 
-                // 【原版对齐】势力灭亡改调独立的 Force.Ruin（对应 System::force_ruin）。
+                // 势力灭亡改调独立的 Force.Ruin。
                 // 之前这段内联在这里，与城陷、战斗结算、演出缠在一起：既无法复用于
                 // 事件灭国 / 编辑器删势力，也容易在新增攻城来源时漏掉某一步。
                 // 返回 true 表示达成天下一统 —— 此时主循环已暂停、终局演出已广播，
@@ -3650,7 +3587,6 @@ namespace Sango.Core
 
             // 处理库存和钱粮,兵力
             //
-            // 【原版对齐·掠夺保留率】s11_sys_event_kanraku.cpp:264-277
             //   int rate = 5;
             //   if (is_alive(by_leader))
             //       rate = max(rate, by_leader->get_stat(PersonStatType_Charisma) / 10);
@@ -3662,13 +3598,10 @@ namespace Sango.Core
             //
             // 要点：
             //   · 只结算金 / 粮 / 兵力 / 兵装四项，**农业与商业开发值不参与掠夺**。
-            //     原版在被攻陷时只会摧毁内政设施（:280-341），城市开发度本身保留，
             //     因此这里不再按随机权重缩放 agriculture / commerce。
             //   · 保留率不是随机数，只由攻方主将的魅力决定（最高 100/10 = 10%）。
-            //     原版如此，所以守方几乎什么都留不下，这也是"打大城很赚"的来源之一。
             //
-            // 【异族 / 贼攻破】kyoten_kanraku:346 building_neutralize → building_empty
-            // （s11_sys_scen_building.cpp:935-955）：只清 gold/food/troops/装备/energy，
+            // 只清 gold/food/troops/装备/energy
             // **不清** 农业与商业开发值，故此处同步去掉对两者的清零。
             if (banditFall)
             {
@@ -3688,9 +3621,8 @@ namespace Sango.Core
                 food = food * keepPercent / 100;
                 troops = troops * keepPercent / 100;
 
-                // 兵装逐项按同一保留率结算（原版对 EquipmentId 全表循环）
+                // 兵装逐项按同一保留率结算
                 // 使用 Set 精确赋值而不是 Split 折算，避免"按拆走量取整"与
-                // 原版"按保留量取整"的 1 点误差。
                 List<int> storeKindIds = new List<int>(itemStore.Items.Keys);
                 for (int i = 0; i < storeKindIds.Count; i++)
                 {
@@ -3702,17 +3634,15 @@ namespace Sango.Core
             }
 
             // 【归属治理】城本体改旗（军团归并 / 中立化）走统一入口，
-            // 对应 Open311 的 building_change_district(self, by_district) 与 building_neutralize(self)。
             //
-            // 【位置】必须放在掠夺之后。原版 kyoten_kanraku 的执行顺序是
-            //   :264-277 掠夺 → :278-341 内政设施处理 → :343-346 改旗/中立化 → :347-358 部队入城/异族
-            // 先前这里把改旗提前到了掠夺之前，顺序与原版相反。
+            // 【位置】必须放在掠夺之后
+            //   掠夺 → 内政设施处理 → 改旗/中立化 → 部队入城/异族
             // 掠夺只写本据点的金/粮/兵力/兵装，改旗只写归属与军团，两者数据上互不影响，
             // 但表现层（小地图 / 战略地图归属色、势力账本、设施跟随）会在改旗那一刻刷新，
             // 提前刷新会让玩家在"还没看到掠夺结算"之前就看到城市变成我方颜色。
             //
             // 它还负责：势力与军团同步、新旧势力的城市账本全量重算（幂等，不用再做增量加减）、
-            // 城内**内政设施**跟随改旗（SyncBuildings，对应原版 building_get_force_id 的动态继承）。
+            // 城内**内政设施**跟随改旗（SyncBuildings）。
             // 原先这里是"裸赋两个字段 + 手工 CityBaseCount++/CityCount++/CityList.Add"，
             // 增量维护一旦在某个 return 分支被跳过就会永久漂移，无法自愈。
             if (banditFall)
@@ -3736,7 +3666,6 @@ namespace Sango.Core
 
             // 解救俘虏
             // 【归属治理】同势力俘虏直接归顺本城，统一走 PersonStateSystem.Recruit
-            //（对应 Open311 的 person_change_force）。
             // 原先这里手写"改 state -> 赋三字段 -> AddPerson"，顺序颠倒时
             // AddPerson 的"军团不一致"校验会刷错误日志，且漏掉部队字段与在途命令的清理。
             // 倒序遍历 + 逐个移除是安全的（ForEach 内部从后往前扫）。
@@ -3754,10 +3683,9 @@ namespace Sango.Core
                 }
             }
 
-            // 【原版对齐】异族 / 贼不占领、不入城（kyoten_kanraku:347-358 走 update_bandits 而非 unit_enter）。
+            // 异族 / 贼不占领、不入城。
             //
             // 入城判据是**距离**，不是"技能是否远程"：
-            //   s11_sys_event_kanraku.cpp:347-357
             //     if (map_.range_contains(self->get_pos(),
             //             self->get_facility_id() == FacilityId_City ? 2 : 1,
             //             by_unit->get_pos()))
@@ -3797,8 +3725,8 @@ namespace Sango.Core
             else if (atk.BelongCorps != null)
                 CityStateSystem.SetCorps(this, atk.BelongCorps);
 
-            // 【原版对齐】异族 / 贼攻破后，重定向异族部队：找同城区域下一个正常势力据点
-            // 继续攻略，找不到则逃跑解散（System::update_bandits，s11_sys_event_kanraku.cpp:99-152）。
+            // 异族 / 贼攻破后，重定向异族部队：找同城区域下一个正常势力据点
+            // 继续攻略，找不到则逃跑解散（System::update_bandits）。
             if (banditFall)
                 UpdateBanditsAfterFall(this, atk);
 
@@ -3837,8 +3765,6 @@ namespace Sango.Core
         /// <summary>
         /// 城陷时是否免于被俘。
         ///
-        /// 【原版对齐】Open311 的 capture() 在逐人掷骰之前先做两条豁免：
-        ///   s11_sys_event_capture.cpp:457-461
         ///     `if (person_has_item_type(person, ItemType_EliteHorse)
         ///          or person->has_skill(SkillId_Kyouun))
         ///          { escaped.push_back(person); continue; }`
@@ -3849,8 +3775,7 @@ namespace Sango.Core
         /// 见 <see cref="Person.RefreshMarks"/>），不再在本方法里各判一遍 —— 否则装备效果启用标记位后，
         /// 城陷路径会漏判，出现"单挑免俘、城陷被俘"的分裂。
         ///
-        /// 【为什么不判血路（#34）】原版只在**部队击破**路径判 `SkillId_Ketsuro`
-        /// （s11_sys_scen_unit.cpp 击破分支的捕获前提），城陷分支不判 ——
+        /// 城陷分支不判
         /// 血路是"部队溃灭时同部队武将不被俘"，与据点被攻陷无关。
         /// 本项目血路同样只在部队层生效（TroopChangeEscapeFactor 把逃跑系数拉满）。
         /// </summary>
@@ -3862,10 +3787,6 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 异族 / 贼攻破据点后，处理异族部队（对齐原版 System::update_bandits，
-        /// s11_sys_event_kanraku.cpp:99-152）。
-        ///
-        /// 原版区分两种据点（:104-129）：
         ///   - 城被攻陷（city_id &gt;= 0）：目标在该城区域的异族部队走空分支后**解散自毁**
         ///     （unit_disband_with_message）；
         ///   - 港关被攻陷（city_id == -1）：异族部队 get_bandit_next_target 转攻同城区域
@@ -3903,7 +3824,7 @@ namespace Sango.Core
 
                 if (cityFall)
                 {
-                    // 【原版对齐】城陷 → 异族部队解散自毁（unit_disband_with_message）
+                    // 城陷 → 异族部队解散自毁（unit_disband_with_message）
                     Sango.Log.Info($"*[异族]{troop.Name} 攻破 {fallenCity.Name} 后自毁解散");
                     troop.Clear();
                     continue;
@@ -3925,10 +3846,6 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 找被攻陷据点所在城区域内、最近的可达正常势力据点（对齐原版 get_bandit_next_target，
-        /// s11_sys_event_kanraku.cpp:68-97）。
-        ///
-        /// 原版只找 building->get_area_city_id() == target_city_id 且 is_normal_force() 的据点；
         /// 本项目"同城区域" = 都市 + 其下属港关（港关 BelongCity 指向父城）。
         /// </summary>
         /// <param name="scenario">剧本</param>
@@ -4009,7 +3926,7 @@ namespace Sango.Core
 
             City from = person.BelongCity;
 
-            // 【原版对齐】到达 = 入城（对应 Open311 的 person_enter）：
+            // 到达 = 入城
             // 迁户口 -> 同步势力/军团 -> 维护在籍名册 -> 太守重算。
             // 原先这里只改所在地（CurrentCity），户口仍停在出发城，
             // 于是"人在本城、名册在别城"，太守任命与本城人才列表都会漏掉他。
@@ -4068,8 +3985,6 @@ namespace Sango.Core
             goldNeed = overrideData.ValueAndRecycle;
 
             // 【外交府：亲善资金减半】
-            // 原版 `exec_donate_command` 里 `donate_gold_cost` 在有外交府时减半
-            // （`s11_sys_person_order_diplomacy.cpp` 的 AP / 资金减半段）。
             // 放在 override 之后：MOD 若显式改了金额，仍按改后的值打折。
             if (cityJobType == CityJobType.SendGift
                 && CityFacilityRequirement.HasGovFacility(this, InteriorFacilityKind.DiplomaticOffice))
@@ -4129,7 +4044,7 @@ namespace Sango.Core
             building.ChangeDurability(GameUtility.Method_TroopBuildAbility(builder), null);
 
             // 【军事府：领地内建军事设施 8 折】
-            // 对齐 get_facility_gold_cost（s11_sys_scen_unit.cpp:1607-1614）：
+            // 对齐 get_facility_gold_cost
             // 部队在本城领地内建造时，造价 × 8/10。
             int troopBuildCost = buildingType.cost;
             if (CityFacilityRequirement.HasGovFacility(this, InteriorFacilityKind.MilitaryOffice))
@@ -4485,7 +4400,6 @@ namespace Sango.Core
             // 剧本/Mod 换过兵装表、或存档里残留了已删除的兵装 Id 时会是 null，
             // 后面的 itemType.p1 / storeKind / TransformLimit 全部空引用
             //（同型实测栈：Person.UpdateMission:2104 → City.DoJobCreateMachine:4055）。
-            // 原版无对应判空（s11_sys_person_order_city.cpp 在该处直接解引用兵装类型），
             // 这里属于本项目的健壮性补充：先清空执行武将的任务，避免他们永远停在"生产船只"状态。
             if (itemType == null)
             {
@@ -4507,7 +4421,6 @@ namespace Sango.Core
             ScenarioVariables variables = scenario.Variables;
             int jobId = (int)CityJobType.CreateBoat;
             int meritGain = JobType.GetJobMeritGain(jobId);
-            // 技巧点在产出算完后按原版公式赋值（min(产出/300+1, 10)，见下方技巧点事件前）
             int techniquePointGain = 0;
 
 
@@ -4541,8 +4454,7 @@ namespace Sango.Core
             totalValue = overrideData.Value;
 
 
-            // 【原版对齐】即时生产兵装：min(产出/300 + 1, 10)
-            //（s11_sys_person_order_city.cpp:774，exec_instant_produce_command：
+            // 即时生产兵装：min(产出/300 + 1, 10)
             //  `force_add_tech_point(force, std::min(n / 300 + 1, 10), city)`）
             techniquePointGain = System.Math.Min(totalValue / 300 + 1, 10);
 
@@ -4751,7 +4663,6 @@ namespace Sango.Core
             // 剧本/Mod 换过兵装表、或存档里残留了已删除的兵装 Id 时会是 null，
             // 后面的 itemType.p1 / storeKind / TransformLimit 全部空引用
             //（实测栈：Person.UpdateMission:2104 → City.DoJobCreateMachine:4055）。
-            // 原版无对应判空（s11_sys_person_order_city.cpp 在该处直接解引用兵装类型），
             // 这里属于本项目的健壮性补充：先清空执行武将的任务，避免他们永远停在"生产器械"状态。
             if (itemType == null)
             {
@@ -4774,7 +4685,6 @@ namespace Sango.Core
             ScenarioVariables variables = scenario.Variables;
             int jobId = (int)CityJobType.CreateMachine;
             int meritGain = JobType.GetJobMeritGain(jobId);
-            // 技巧点在产出算完后按原版公式赋值（min(产出/300+1, 10)，见下方技巧点事件前）
             int techniquePointGain = 0;
 #if SANGO_DEBUG
             StringBuilder stringBuilder = new StringBuilder();
@@ -4805,8 +4715,8 @@ namespace Sango.Core
             GameEvent.OnCityJobResult?.Invoke(this, jobId, personList, overrideData);
             totalValue = overrideData.Value;
 
-            // 【原版对齐】即时生产兵装：min(产出/300 + 1, 10)
-            //（s11_sys_person_order_city.cpp:774，exec_instant_produce_command）
+            // 即时生产兵装：min(产出/300 + 1, 10)
+            //（exec_instant_produce_command）
             techniquePointGain = System.Math.Min(totalValue / 300 + 1, 10);
 
             overrideData.Value = techniquePointGain;
@@ -4885,9 +4795,8 @@ namespace Sango.Core
             }
 
             int meritGain = JobType.GetJobMeritGain(jobId);
-            // 【原版对齐】开垦不给技巧点。
-            // 出处：s11_sys_person_order_city.cpp 全文的 force_add_tech_point 只有 5 处
-            //   —— 征兵(:518)、即时生产兵装(:774)、工期生产完成(:893)、巡查(:1323)、建筑完成(:228)，
+            // 开垦不给技巧点。
+            //   征兵、即时生产兵装、工期生产完成、巡查、建筑完成
             //   exec_farm_command 内没有任何技巧点调用。
             // 保留 OnCityJobGainTechniquePoint 事件，mod 想加值仍可覆盖。
             int techniquePointGain = 0;
@@ -4985,8 +4894,8 @@ namespace Sango.Core
             }
 
             int meritGain = JobType.GetJobMeritGain(jobId);
-            // 【原版对齐】开发不给技巧点：exec_develop_command 内无 force_add_tech_point
-            //（s11_sys_person_order_city.cpp 全文仅 5 处技巧点产出，见 JobFarming 的注释）。
+            // 开发不给技巧点：exec_develop_command 内无 force_add_tech_point
+            //（见 JobFarming 的注释）。
             int techniquePointGain = 0;
 
 #if SANGO_DEBUG
@@ -5195,11 +5104,10 @@ namespace Sango.Core
         /// <summary>
         /// 某武将当前是否可被褒赏。
         ///
-        /// 对齐出处：Open311 `can_bonus`（`s11_sys_person_order_personnel.cpp:1187-1210`）：
         /// <list type="bullet">
         /// <item>存活、属于本势力；</item>
-        /// <item>非事件武将 / NPC / 异族（原版 `is_event() or is_iminzoku() or is_bandit()`）；</item>
-        /// <item>身份为 都督 / 太守 / 一般，<b>不含君主</b>（原版 `test_mibun({Totoku, Taishu, Ippan})`）；</item>
+        /// <item>非事件武将 / NPC / 异族；</item>
+        /// <item>身份为 都督 / 太守 / 一般，<b>不含君主</b>；</item>
         /// <item><b>不在部队中</b>（`is_unitize()`）—— 出征 / 运输的武将必然编入部队，由本条挡住；</item>
         /// <item>不处于"任务计时器在跑、任务却为空"的异常态。</item>
         /// <item>本回合未被褒赏（`is_bonus_done()`）；</item>
@@ -5226,16 +5134,12 @@ namespace Sango.Core
                 && person.state != (int)PersonStateType.Leader
                 && person.state != (int)PersonStateType.Normal)
                 return false;
-            // 【出征 / 运输者由本条挡住】原版 `is_unitize()`（s11_scen_obj_person.cpp:697-705）
             // 判定"此人是某个部队的成员"；出征与运输都必须先编入部队，所以这里一刀切掉，
             // 不需要再按 missionType 单独判断。
             if (person.mBelongTroop != null)
                 return false;
-            // 原版：`is_absent() and get_order_id() < 0` → 不可褒赏。
             // is_absent() 的真义是 order_timer_ != 0（任务倒计时未归零，
-            // 见 s11_scen_obj_person.cpp:1383-1386），不是"人不在城里"。
             // 因此这条挡的是"倒计时在跑、任务 Id 却为空"的脏数据组合。
-            // 单独移动（不带兵，order_id >= 0）的武将不受此条限制 —— 与原版一致。
             if (person.missionCounter != 0 && person.missionType == (int)MissionType.None)
                 return false;
             // 本回合已褒赏过
@@ -5247,24 +5151,17 @@ namespace Sango.Core
             return true;
         }
 
-        /// <summary>褒奖的忠诚提升基数 —— 对齐原版 `4 + rand(魅力系数) + (75-相性)/15`</summary>
+        /// <summary>褒奖的忠诚提升基数</summary>
         public const int RewardLoyaltyBase = 4;
 
-        /// <summary>褒奖的忠诚提升上限 —— 对齐原版 `min(n, 13)`</summary>
+        /// <summary>褒奖的忠诚提升上限</summary>
         public const int RewardLoyaltyMax = 13;
 
         /// <summary>
         /// 褒奖（花钱）的忠诚提升量。
         ///
-        /// 对齐出处：Open311 `exec_bonus_command`（`s11_sys_person_order_personnel.cpp:1145-1160`）：
-        /// <code>
-        /// charisma_coef = max(2, 君主魅力 / 17);          // 2..5
-        /// n = 4 + rand_int(charisma_coef) + (75 − 相性) / 15;
-        /// n = min(n, 13);
-        /// </code>
         /// 其中"相性"是目标武将与**本势力君主**的相性距离。
         /// <para>
-        /// 【注意】原版有两条容易混淆的命令：
         ///   · `PersonOrderId_Bonus`（0xd，포상）= **花钱褒奖** ← 本方法对齐的就是它；
         ///   · `PersonOrderId_Reward`（0xe，수여）= 授予道具，忠诚 += `item.value`，是另一套。
         /// </para>
@@ -5330,10 +5227,9 @@ namespace Sango.Core
                 totalValue += person.BaseSecurityAbility;
             }
 
-            // 最终数值 —— 对齐原版 `Σ统率/28 + 2`（s11_sys_person_order_city.cpp:1365-1367）
+            // 最终数值
             totalValue = GameUtility.Method_SecurityAbility(totalValue);
             // 兵临城下时巡查效果减半 —— 对齐 calc_patrol_public_order
-            // （s11_sys_person_order_city.cpp:1366-1367：`if (building_has_enemy(self)) n /= 2;`）
             if (HasEnemyNearby())
                 totalValue /= 2;
             // 【性格】按执行武将的性格效率折算（多人取平均）
@@ -5361,12 +5257,10 @@ namespace Sango.Core
             }
 
             int meritGain = JobType.GetJobMeritGain(jobId);
-            // 技巧点 = 治安变化 × 5/7 + 5 —— 对齐原版 s11_sys_person_order_city.cpp:1323
+            // 技巧点 = 治安变化 × 5/7 + 5
             // （原实现取数据表的固定值 20）
             //
-            // 注意原版用的是 city_add_public_order 的**返回值**（受 100 上限夹取后的实际变化量，
-            // 见 :1306 `int change = system_->city_add_public_order(city, public_order_change);`），
-            // 不是计算值。治安快满时两者差很多，这里按同一口径先算实际增量。
+            // 取实际增量而不是计算值。治安快满时两者差很多，这里按同一口径先算实际增量。
             int securityBefore = security;
             int securityAfter = System.Math.Min(securityBefore + totalValue, securityLimit);
             int securityChange = securityAfter - securityBefore;
@@ -5422,7 +5316,7 @@ namespace Sango.Core
         {
             if (!GameUtility.IsValidPersonArray(personList)) return 0;
 
-            // 没有兵就无从训练 —— 对齐原版 can_drill_command 的 `troops != 0`
+            // 没有兵就无从训练
             if (troops <= 0) return 0;
             if (morale >= MaxMorale) return 0;
             Scenario scenario = Scenario.Cur;
@@ -5444,7 +5338,6 @@ namespace Sango.Core
                 return 0;
             }
 
-            // 原版口径：Σ武力 + max武力（s11_sys_person_order_military.cpp:131-156）
             // 旧实现把"最高者的值"重复累加了 n-1 次，与参与者的实际武力无关，属计算错误。
             int sumStrength = 0;
             int maxStrength = 0;
@@ -5478,11 +5371,10 @@ namespace Sango.Core
             }
 
             int meritGain = JobType.GetJobMeritGain(jobId);
-            // 技巧点 = 气力变化 / 2 + 5 —— 对齐原版 s11_sys_person_order_military.cpp:95
+            // 技巧点 = 气力变化 / 2 + 5
             // （原实现取数据表的固定值 20）
             //
-            // 原版 energy_change 是 calc_energy_change 的返回值（受上限夹取后的实际变化量，
-            // 见 :88-95），所以这里也按实际增量算，士气将满时不会虚高。
+            // 按实际增量算，士气将满时不会虚高。
             int moraleBefore = morale;
             int moraleAfter = System.Math.Min(moraleBefore + totalValue, MaxMorale);
             int energyChange = moraleAfter - moraleBefore;
@@ -5533,8 +5425,6 @@ namespace Sango.Core
         /// <summary>
         /// 两个据点是否属于同一个"据点群"（都市 + 其下属港关）。
         ///
-        /// 等价于原版 <c>building->get_area_city_id()</c> 相等判据
-        /// （s11_sys_person_order_personnel.cpp:752）。原版正是用它决定登用是
         /// "就地结算" 还是 "派人出使"，本项目此前用 City 对象相等（`destCity == CurrentCity`），
         /// 把主城与其下属港关误判成两个不同的城。
         /// </summary>
@@ -5580,7 +5470,7 @@ namespace Sango.Core
         public bool JobRecruitPerson(Person person, Person dest, out bool dispatched)
         {
             dispatched = false;
-            // 【执行前防御】对应 Open311 的 validate_recruit_command：
+            // 【执行前防御】对应 validate_recruit_command
             //   · 双方武将必须有效；
             //   · 执行者必须挂在本城的空闲名册里（否则会白白从别的城盗走一个人）；
             //   · 目标不能是本势力的人（登用只针对他势力 / 在野）。
@@ -5589,8 +5479,7 @@ namespace Sango.Core
             if (!freePersons.Contains(person)) return false;
             if (dest.BelongForce == BelongForce) return false;
 
-            // 【君主不可登用】原版 get_employable_person_list 的候选身份里没有 Mibun_Kunshu
-            // （s11_sys_person_order_personnel.cpp:904-954），执行前也必须拦一次：
+            // 执行前也必须拦一次
             // 候选列表只是 UI 过滤，剧本事件 / AI 直调 / 旧存档仍可能直接点名君主。
             if (dest.IsActiveGovernor)
             {
@@ -5598,7 +5487,6 @@ namespace Sango.Core
                 return false;
             }
 
-            // 【禁止仕官前置】被本势力禁止仕官的人不该进入登用流程（对应原版
             // get_employable_person_list 在候选阶段就过滤 banned_kunshu）。
             //
             // 【要解决的现网问题】人材府（BuildingWorking.OnCityTurnEnd）的自动登用
@@ -5636,7 +5524,6 @@ namespace Sango.Core
             }
 
             freePersons.Remove(person);
-            // 【同城判据】对齐原版 area_city_id（s11_sys_person_order_personnel.cpp:752）：
             // 都市与其下属港关是同一个据点群、人才池共享，登用就地结算，不派出使任务。
             // 原实现用 `destCity == person.CurrentCity`（City 对象相等），
             // 会让"主城登用港关在野武将"被误判为异城，白走 distance*2+6 回合的出使。
@@ -5676,8 +5563,7 @@ namespace Sango.Core
         /// <summary>
         /// 褒奖武将（批量）。
         ///
-        /// 【返回值改为"实际褒赏人数"】原版 <c>exec_bonus_command</c> 会用 <c>count</c>
-        /// 组装答谢台词（s11_sys_person_order_personnel.cpp:1164-1170），
+        /// 组装答谢台词
         /// 界面侧需要它来区分"褒赏 1 人 / 多人"的演出文本。
         /// 只有 <c>CityReward.DoJob</c> 调用本方法，改签名不会影响其它调用方。
         /// </summary>
@@ -5709,7 +5595,7 @@ namespace Sango.Core
             {
                 Person person = persons[i];
                 if (person == null) continue;
-                // 执行前逐项校验 —— 与界面共用同一口径（对齐原版 can_bonus）
+                // 执行前逐项校验 —— 与界面共用同一口径
                 if (!CanBeRewarded(person)) continue;
 
                 if (rewarded >= affordable)
@@ -5750,7 +5636,7 @@ namespace Sango.Core
         {
             if (person == null)
                 return true;
-            // 执行前逐项校验 —— 与界面共用同一口径（对齐原版 can_bonus）
+            // 执行前逐项校验 —— 与界面共用同一口径
             if (!CanBeRewarded(person))
                 return false;
 
@@ -5861,9 +5747,7 @@ namespace Sango.Core
         /// <summary>
         /// 把"可被探索到"的人追加进目标列表。
         ///
-        /// 对齐原版 can_be_searched（s11_sys_person_order_personnel.cpp:510-529）的排除链：
-        /// 死亡 / 事件与 NPC / 异族（原版 `is_event() or is_iminzoku() or is_bandit()`），
-        /// 以及"任务正在进行中"（原版 `is_absent() and order_id != -1`，
+        /// 死亡 / 事件与 NPC / 异族
         /// 其中 `is_absent()` 的真义是 order_timer_ != 0 而非"不在城"）。
         /// 本项目 <see cref="Person.IsSpecialPerson"/> 正好覆盖前两类三选。
         /// </summary>
@@ -5881,8 +5765,7 @@ namespace Sango.Core
                     continue;
                 if (p.IsSpecialPerson)
                     continue;
-                // 原版 `is_absent() and get_order_id() != -1` —— is_absent() 是
-                // order_timer_ != 0（任务倒计时未归零，s11_scen_obj_person.cpp:1383-1386），
+                // order_timer_ != 0（任务倒计时未归零）
                 // 即"任务正在进行中"的人不可被搜索到。
                 if (p.missionCounter != 0 && p.missionType != (int)MissionType.None)
                     continue;
@@ -5906,11 +5789,11 @@ namespace Sango.Core
             ScenarioVariables variables = scenario.Variables;
             int jobId = (int)CityJobType.Searching;
             int meritGain = JobType.GetJobMeritGain(jobId);
-            // 【原版对齐】搜索只有"有结果"才给技巧点，普通失败不给：
-            //   发现人才 +20（s11_sys_person_order_personnel.cpp:553 on_search_success）
-            //   搜到宝物 / 装备 +2（同文件 :609 on_search_failure_get_item）
-            //   搜到金钱 +2（同文件 :634 on_search_failure_get_money）
-            //   什么都没找到 0（on_search_failure :567-585 无技巧点调用）
+            // 搜索只有"有结果"才给技巧点，普通失败不给：
+            // 发现人才 +20
+            //   搜到宝物 / 装备 +2
+            //   搜到金钱 +2
+            //   什么都没找到 0（on_search_failure 无技巧点调用）
             int techniquePointGain = 0;
             // 走本城口径：人才府可让探索 AP 减半
             int apCost = GetJobCostAP(CityJobType.Searching);
@@ -5922,8 +5805,7 @@ namespace Sango.Core
             BelongCorps.ReduceActionPoint(apCost);
 
             // 支持发现港关人才，并按"可被搜索"过滤。
-            // 对齐原版 can_be_searched（s11_sys_person_order_personnel.cpp:510-529）：
-            //   排除事件 / NPC / 异族（原版 `is_event() or is_iminzoku() or is_bandit()` 一条链），
+            // 排除事件 / NPC / 异族
             //   排除已死亡、以及"出征且有任务"的人。
             // 本项目的 invisiblePersons 本身已是"本据点未发现"的子集，所以"据点匹配 + 未发现"天然满足。
             List<Person> invisible = new List<Person>();
@@ -5931,7 +5813,7 @@ namespace Sango.Core
             for (int i = 0; i < subCities.Count; i++)
                 CollectSearchablePersons(subCities[i].invisiblePersons, invisible);
 
-            // 发现人才 —— 对齐原版 calc_search_chance（s11_sys_person_order_personnel.cpp:491-508）：
+            // 发现人才
             //   province = 10；本城所属州与执行者出身州相同 → 11
             //   chance = (min(候选数, 5) × 3 + 7) × 政治 × province / 300
             //   "眼力"特技 → 100%（由 Features.json#86 的 CityChangeSearchingWild override 叠加）
@@ -5963,7 +5845,7 @@ namespace Sango.Core
                     target.CurrentCity.RemoveInvisiblePerson(target);
                     target.CurrentCity.AddWildPerson(target);
 
-                    // 搜索成功必得技巧点 —— 对齐原版 on_search_success 的 force_add_tech_point(force, 20)
+                    // 搜索成功必得技巧点
                     BelongForce?.GainTechniquePoint(20);
 
                     person.merit += meritGain;
@@ -5993,8 +5875,7 @@ namespace Sango.Core
                     Sango.Log.Info($"@内政@[{BelongForce.Name}]<{Name}>的{person.Name}发现了{foundItem.Name}");
 #endif
 
-                    // 【原版对齐】搜到宝物 / 装备 → +2
-                    //（s11_sys_person_order_personnel.cpp:609 on_search_failure_get_item）
+                    // 搜到宝物 / 装备 → +2
                     BelongForce?.GainTechniquePoint(2);
 
                     person.merit += meritGain;
@@ -6012,7 +5893,7 @@ namespace Sango.Core
             probality = ApplyPersonalitySearchChance(probality, person);
             if (!person.ActionOver && GameRandom.Chance(probality))
             {
-                // 金额 —— 对齐原版：`min(rand(魅力), 80)`，低于 30 视为空手（什么都不给）
+                // 金额
                 int findGold = System.Math.Min(GameRandom.Range(0, System.Math.Max(person.Glamour, 1)), 80);
                 if (findGold >= 30)
                 {
@@ -6024,8 +5905,7 @@ namespace Sango.Core
                     AddGold(findGold);
                     Render?.ShowInfo(findGold, (int)InfoType.Gold);
 
-                    // 【原版对齐】搜到金钱 → +2
-                    //（s11_sys_person_order_personnel.cpp:634 on_search_failure_get_money）
+                    // 搜到金钱 → +2
                     BelongForce?.GainTechniquePoint(2);
 
                     person.merit += meritGain;
@@ -6054,7 +5934,7 @@ namespace Sango.Core
                 person.ActionOver = true;
             }
 
-            // 【原版对齐】什么都没找到 → 0 技巧点（on_search_failure 内无 force_add_tech_point）。
+            // 什么都没找到 → 0 技巧点（on_search_failure 内无 force_add_tech_point）。
             // 保留事件以便 mod 覆盖。
             techniquePointGain = 0;
             Tools.OverrideData<int> overrideData = Tools.OverrideData<int>.Create(techniquePointGain);
@@ -6141,17 +6021,15 @@ namespace Sango.Core
 
             }
 
-            // 对齐原版：基准含治安项 `(治安+20) × Σ魅力 × 5/100`（s11_sys_scen_city.cpp:582-607）
             // "名声"的 ×1.5 由 Features.json#80 的 CityImproveJobResult override 后续叠加
             totalValue = GameUtility.Method_RecruitTroops(
                 totalValue, security, barracks.BuildingType.level);
 
             // 兵临城下时征兵量减半 —— 对齐 get_recruit_troops
-            // （s11_sys_person_order_city.cpp:602-603：`if (building_has_enemy(self)) n /= 2;`）
             if (HasEnemyNearby())
                 totalValue /= 2;
 
-            // 技巧点 = min(1 + 征兵数/300, 10) —— 对齐原版（数据表里写死 20 的不适用）
+            // 技巧点 = min(1 + 征兵数/300, 10)
             int techniquePointGain = System.Math.Min(1 + totalValue / 300, 10);
             // 【性格】按执行武将的性格效率折算（多人取平均）
             totalValue = ApplyPersonalityDomesticScale(totalValue, personList, CityJobType.RecruitTroops);
@@ -6323,7 +6201,7 @@ namespace Sango.Core
 
             totalValue = GameUtility.Method_CreateItems(totalValue, building.BuildingType.level);
 
-            // 兵器 / 船只每次固定产出 1 件 —— 对齐 Open311 `s11_sys_scen_building.cpp:1092-1093`
+            // 兵器 / 船只每次固定产出 1 件
             int storeKind = itemType.storeKind;
             if (storeKind == (int)ItemStoreKindType.Helepolis
                 || storeKind == (int)ItemStoreKindType.Catapult
@@ -6345,7 +6223,6 @@ namespace Sango.Core
             }
 
             int meritGain = JobType.GetJobMeritGain(jobId);
-            // 技巧点在产出算完后按原版公式赋值（min(产出/300+1, 10)，见下方技巧点事件前）
             int techniquePointGain = 0;
 
 #if SANGO_DEBUG
@@ -6370,8 +6247,8 @@ namespace Sango.Core
 
             int exsistNumber = itemStore.Add(itemType.Id, totalValue);
 
-            // 【原版对齐】即时生产兵装：min(产出/300 + 1, 10)
-            //（s11_sys_person_order_city.cpp:774，exec_instant_produce_command）
+            // 即时生产兵装：min(产出/300 + 1, 10)
+            //（exec_instant_produce_command）
             techniquePointGain = System.Math.Min(totalValue / 300 + 1, 10);
 
             overrideData = Tools.OverrideData<int>.Create(techniquePointGain);
@@ -6400,7 +6277,6 @@ namespace Sango.Core
         /// <summary>
         /// 【交易粮食·汇率】买入方向：花费 <paramref name="goldNum"/> 金能买到的粮数。
         ///
-        /// 对齐原版 s11_sys_person_order_city.cpp:1490-1529 的 calc_merchant：
         ///   pol_coef = 450 - 政治；粮 = 金 × rate × 400 / (pol_coef × 10)
         /// 其中 rate 是"粮价倒数"（越大粮越便宜）。
         ///
@@ -6426,7 +6302,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 【交易粮食·汇率】卖出方向：卖出 <paramref name="foodNum"/> 粮能换到的金数。
-        /// 原版 calc_merchant 卖出分支：金 = 粮 × 3200 / (pol_coef × rate)。
         /// </summary>
         /// <param name="foodNum">卖出的粮数（&lt;=0 返回 0）</param>
         /// <param name="rate">粮价</param>
@@ -6543,8 +6418,8 @@ namespace Sango.Core
             int jobId = (int)CityJobType.TradeFood;
 
             int meritGain = JobType.GetJobMeritGain(jobId);
-            // 【原版对齐】交易粮食不给技巧点：exec_trade_command 内无 force_add_tech_point
-            //（s11_sys_person_order_city.cpp 全文仅 5 处技巧点产出，见 JobFarming 的注释）。
+            // 交易粮食不给技巧点：exec_trade_command 内无 force_add_tech_point
+            //（见 JobFarming 的注释）。
             int techniquePointGain = 0;
 
             Person person = personList[0];
@@ -6558,13 +6433,11 @@ namespace Sango.Core
             freePersons.Remove(person);
             person.ActionOver = true;
 
-            // 原版交易价格（s11_sys_person_order_city.cpp:1490-1529 的 calc_merchant）：
             //   pol_coef = 450 - 政治
             //   买：gold = food × pol_coef × 10 / (rate × 400)
             //   卖：gold = food × -3200 / (pol_coef × rate)
             // 其中 rate 是"粮价倒数"（越大粮越便宜）：
             //   原文注释的对照表为 rate=1 时 100 粮要 1000 金、rate=100 时只要 10 金。
-            // 原版按"粮数"下单，本项目接口按"金"下单（买），卖出时 goldNum 已是粮数（负），
             // 因此买入方向用反算。
             //
             // 【统一公式】换算收敛到 CalcTradeFoodByGold / CalcTradeGoldByFood，
@@ -6686,15 +6559,15 @@ namespace Sango.Core
         /// <summary>
         /// 获取城池的防御力（部队攻城时作为伤害公式的"防守方防御力"）。
         ///
-        /// 【原版出处】get_ability（D:\open311\s11\s11_sys_damage.cpp:1384-1402）：
+        /// get_ability
         ///     有太守：def = max(太守统率 - 25, 40)
         ///     无太守：def = 30
-        /// 取带伤后的当前统率（原版读 get_stat，同样是当前值，不是满值）。
+        /// 取带伤后的当前统率（同样是当前值，不是满值）。
         ///
         /// 【历史】旧实现是
         ///     Math.Max(70, (Leader?.Intelligence ?? 70 * 3000 + Leader?.Command ?? 70 * 7000) / 10000)
         /// `??` 的优先级低于 `+`，实际恒等于 70（有太守时 智力/10000 = 0；无太守时 490000/10000 = 49），
-        /// 太守是谁完全不影响攻城伤害。已按原版修正。
+        /// 太守是谁完全不影响攻城伤害。
         /// </summary>
         public override int GetDefence()
         {
@@ -6753,10 +6626,8 @@ namespace Sango.Core
         /// <summary>
         /// 本据点周边是否还有**可站立部队**的空地块。
         ///
-        /// 对齐出处：Open311 `has_empty_place`（s11_sys_person_order_military.cpp:358-363）：
         /// 以据点为中心扫一圈，**都市半径 2 格、关隘港口半径 1 格**。
         /// <para>
-        /// 【比原版严格一处】原版只判 `hex.is_empty()`（无部队、无建筑），
         /// 但据点可能贴着山岭或海面 —— 那些格子在 <c>is_empty</c> 意义上也是"空"的，
         /// 部队却站不上去。因此这里额外要求地形 `moveable`（<see cref="Cell.CanMove"/>），
         /// 否则会出现"界面没置灰、点进去却建不出队"的情况。
@@ -6829,12 +6700,12 @@ namespace Sango.Core
         /// <summary>
         /// 本城执行某工作时的**实际行动力消耗**（已计入建筑减半效果）。
         ///
-        /// PK 版新增的四座幕僚建筑都有一项"某项工作 AP 减半"的效果，原版各自写在自己的命令里：
+        /// PK 版新增的四座幕僚建筑都有一项"某项工作 AP 减半"的效果
         /// <list type="bullet">
-        /// <item>**军事府**：训练 / 出阵 —— `s11_sys_person_order_military.cpp:114-124`、`:365-375`</item>
-        /// <item>**人才府**：探索 / 登用 —— `s11_sys_person_order_personnel.cpp:471-473`、`:899-901`</item>
-        /// <item>**计略府**：破坏 / 协作 / 流言 —— `s11_sys_person_order_strategy.cpp`（各命令 AP 计算处）</item>
-        /// <item>**外交府**：外交八项 —— `s11_sys_person_order_diplomacy.cpp:359,371,699,950,1224,1546,1899,2328`</item>
+        /// <item>**军事府**：训练 / 出阵
+        /// <item>**人才府**：探索 / 登用
+        /// <item>**计略府**：破坏 / 协作 / 流言
+        /// <item>**外交府**：外交八项
         /// </list>
         /// 本项目原先所有命令都直接调 `JobType.GetJobCostAP`，完全没有这层判断。
         /// 收敛到本方法后，各命令只需把 `JobType.GetJobCostAP((int)job)` 换成
@@ -6888,7 +6759,6 @@ namespace Sango.Core
         /// <summary>
         /// **兵临城下**：敌军是否在地图半径内。
         ///
-        /// 对齐出处：Open311 `building_has_enemy`（s11_sys_scen_building.cpp:1259-1269）：
         /// 以据点为中心**按地图格距**扫一圈，都市半径 3、关隘港口半径 2。
         /// 用途：被围时禁止开发 / 交易 / 研究 / 拆除 / 移动 / 召唤，征兵与巡查减半，并触发逃兵。
         /// <para>
@@ -6897,12 +6767,11 @@ namespace Sango.Core
         /// <list type="bullet">
         /// <item>
         /// <b>本方法（兵临城下）</b>：纯地图距离，只看格子坐标，与"城属于谁、区域怎么划"无关。
-        /// 这是原版 `building_has_enemy` 的语义，所有命令前置都用它。
         /// </item>
         /// <item>
         /// <b><see cref="IsEnemiesRound"/></b>：数据源是 <see cref="PrepareEnemiesInfo"/> 遍历
         /// <c>areaCellList</c>（本城直辖区域格）得到的快照 —— 敌军站在半径内、但不在本城区域内时
-        /// **不会**被它计入。这个语义更接近原版的 `map_has_enemy`（AI 态势用，半径 5/4）。
+        /// **不会**被它计入。
         /// </item>
         /// </list>
         /// <para>
@@ -6910,7 +6779,6 @@ namespace Sango.Core
         /// 导致被围时命令仍可点、逃兵不触发。本次改为独立的地图半径扫描。
         /// </para>
         /// <para>
-        /// 【注意】原版**没有**"据点被完全围死（所有邻格被占）"这个独立概念，
         /// `encircling` 是外交上的"包围网"事件，与据点走投无路无关。因此这里只有半径判定。
         /// </para>
         /// </summary>
@@ -6921,20 +6789,14 @@ namespace Sango.Core
             if (center == null)
                 return false;
 
-            // 【半径】原版 `building_has_enemy` 写死 `MapRangeIterator(pos, 1, 3)`
-            // （城 3 / 港关 2，`s11_sys_scen_building.cpp:1263`）—— 因为原版据点体积固定。
             // 本项目的体积由数据驱动（`BuildingType.radius`），所以改成
-            // 「占地半径 + 1 格」：城 radius=2 → 3，港/关 radius=1 → 2，与原版取值一致；
+            // 「占地半径 + 1 格」：城 radius=2 → 3，港/关 radius=1 → 2
             // 若以后有更大的据点（如 radius=3 的大城），判定会自动跟着扩大，
             // 不会出现"城变大了、兵临判定还停在外圈"的漏判。
-            // 兜底：`BuildingType` 缺失时沿用原版的硬编码值。
             //
             // 【为什么是 +2 而不是 +1】实测数据：都市 `radius = 1`、港 `radius = 0`
-            // （`BuildingTypes.json`），而原版判定是距中心 **3 / 2**。
             // 说明本项目的 `radius` 是"占地外圈半径"（都市 = 中心 + 1 圈），
-            // 要让判定落在原版的 3 / 2，必须再外扩 2 格：
             //     都市 1 + 2 = 3 ✓   港 0 + 2 = 2 ✓
-            // 若只 +1 会得到 2 / 1，比原版各少 1 格，出现"敌军贴着城墙、命令却仍可点"的漏判。
             int radius = BuildingType != null
                 ? BuildingType.radius + 2
                 : (IsCity() ? 3 : 2);
@@ -6945,13 +6807,11 @@ namespace Sango.Core
         /// <summary>
         /// 以指定格为中心、按指定半径逐环扫描是否存在敌方部队。
         ///
-        /// 对齐原版 <c>map_has_enemy</c>（s11_sys_scen_building.cpp:126-134）：
         /// <c>MapRangeIterator(pos, 1, radius)</c> 逐环 + <c>map_has_enemy_pred</c>（unit is_enemy）。
-        /// 供 <see cref="HasEnemyNearby"/>（据点中心 3/2）与"建设位周边 3 格"（原版 kyoten_develop
         /// 的 <c>map_has_enemy(param.pos, 3)</c>）共用。
         /// </summary>
         /// <param name="center">扫描中心格</param>
-        /// <param name="radius">扫描半径（原版需求：3/2 与 5/4 两档）</param>
+        /// <param name="radius">扫描半径</param>
         /// <returns>半径内存在敌方部队返回 true</returns>
         public bool HasEnemyInRange(Cell center, int radius)
         {
@@ -6962,7 +6822,6 @@ namespace Sango.Core
             // 得到的深度是"**路径可走到的跳数**"而不是坐标距离：
             // 城池贴山、半岛、隔水时，几何上只差 1~2 格的敌军可能因为绕路而被算成 4~5 跳，
             // 从而**漏判兵临城下**（城被围着却还能开发 / 交易 / 召唤）。
-            // 原版 `building_has_enemy` 用的是 `range_contains(pos, 1, 3)` —— 纯坐标距离，不看地形。
             // 这里改为按六边形邻格逐环展开，与坐标距离严格一致。
             //
             // 【半径 5 的修复】原实现是手写三层嵌套（radius >= 2 / >= 3 各一层），
@@ -7038,7 +6897,7 @@ namespace Sango.Core
         /// 因此港关一律按归属都市推导。
         /// </para>
         /// 说明：该方法原来在已删除的 CityEstablishment 里（人才部署体系），
-        /// 现收归 City 自身 —— 它读的就是 <see cref="borderLine"/>，与原版
+        /// 现收归 City 自身 —— 它读的就是 <see cref="borderLine"/>
         /// outpost distance_from_border 是同一个概念。
         /// </summary>
         /// <returns>圈层</returns>
@@ -7244,10 +7103,9 @@ namespace Sango.Core
         /// <summary>
         /// 据点级 AI：被军团调度到时，按当前据点状态跑一遍命令队列。
         ///
-        /// 对齐出处：Open311 s11_game_ai_kyoten.cpp:5-23 的 据点主流程。
         /// 与原 <see cref="DoAI"/> 的区别：
         ///   · DoAI 是"本城本回合的全部命令一次跑完"（旧模型的回合制命令链）；
-        ///   · DoOutpostAI 是"军团分给我多少行动力，我就花多少"（原版的预算模型），
+        /// · DoOutpostAI 是"军团分给我多少行动力，我就花多少"
         ///     同回合内可能被调用一次；命令内部的 <c>OutpostRuntime.actionPoint</c> 决定能花多久。
         /// </summary>
         /// <param name="scenario">场景对象</param>
@@ -7415,19 +7273,16 @@ namespace Sango.Core
         /// <summary>
         /// 更新太守。
         ///
-        /// 【选人优先级】对齐 Open311 的 <c>building_appoint_taishu</c>
-        /// （s11_sys_scen_building.cpp:1000-1008）：
+        /// 【选人优先级】对齐 <c>building_appoint_taishu</c>
         ///   1. 君主（Mibun_Kunshu）
-        ///   2. 都督（Mibun_Totoku）—— 原版允许都督兼太守，`Building::taishu_id_` 与
+        /// 2. 都督（Mibun_Totoku）
         ///      `Person::mibun_` 是两个独立字段，所以这里会让 mComander 当 Leader，
         ///      但其 state 保持 Commander（<see cref="Person.SetStateLeader"/> 对 Commander 直接 return）
         ///   3. 其余在籍武将：官阶高 → 统率高
         ///
-        /// 【第 3 档的已知近似】原版第 3 档走 `select_leader` → `person_leader_comp`
-        /// （s11_sys_scen_person.cpp:2722-2747），末级还有 武力 → 功绩 → 编号 三级兜底；
+        /// 末级还有 武力 → 功绩 → 编号 三级兜底
         /// 本项目只比到统率，完全同分时保留本城名册里靠前的那个。
         ///
-        /// 【与原版的小差异】原版第 1、2 档是同一个 `mibun &lt;= Mibun_Totoku` 循环、
         /// 取遍历到的**最后**一个（顺序依赖 person_pool）；本项目拆成两轮并明确
         /// "君主优先于都督"，结果确定。同一座城里同时有君主和都督属罕见情形。
         /// </summary>
@@ -7525,7 +7380,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 是否具备担任本城太守的资格（对应 Open311 的 Person::can_be_taishu）。
+        /// 是否具备担任本城太守的资格。
         ///
         /// 必须同时满足：活着、不是俘虏、属于本城、且"人在本城待命"。
         /// 出征中的部队成员、正在城与城之间移动的武将、被关在别处的俘虏都不能当太守
@@ -7650,9 +7505,7 @@ namespace Sango.Core
         /// <summary>
         /// 本城内政设施的总等级。
         ///
-        /// 【为什么需要这个】原版判断"内政是否建满"用的是**设施数量**（
         /// `city->get_facility_count() >= city->get_dev_count()`），
-        /// 而原版有**吸收合并**（3 座同类低级合成 1 座高级）—— 合并会让数量**下降**，
         /// 于是"建满"之后仍能通过合并腾出空位、继续循环发展。
         /// <para>
         /// 本项目没有吸收合并，建筑只能单座升级（`BuildingType.nextId`），**数量永不下降**。

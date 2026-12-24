@@ -10,10 +10,8 @@ namespace Sango.Core.Action
     /// kinds：建筑类型（1 都市 / 2 关 / 3 港）
     /// 接入事件：OnCityCalculateDurabilityRecover（由 City.OnForceTurnStart 的耐久自修复段派发）
     ///
-    /// 【原版出处】s11_game_week.cpp:943-953
     ///   持有 TechId_Kouheiikusei 时，据点周回复量 = clamp(政治×9/2, 150, 450)；
     ///   未持有时 = 同一 clamp 值 ×2/5（60~180），即技巧效果为「回复量 ×2.5」。
-    ///   原版每周结算一次；本项目在势力回合开始（每回合一次）结算，频率口径一致。
     /// </summary>
     public class CityDurabilityRecover : ForceBuildingActionBase
     {

@@ -7,11 +7,9 @@ namespace Sango.Render.TerrainSango
     /// Sango 地形的四叉树 LOD 选择。
     ///
     /// 【结构来源】
-    /// 与 314 的 TerrainLodSelectionMath 同构：以"到节点的平面距离"决定是否继续分裂，
     /// 层级越高覆盖面积越大；叶子固定 64×64 格。与 314 的差异见下面两条注释。
     ///
     /// 【差异 1：树是按需遍历，不预建节点表】
-    /// 314 的节点表来自原版资源（19 层共几十万节点）。本项目的地形是规则网格，
     /// 父子关系可以由 (Level, GridX, GridZ) 直接推导（父 = 坐标右移一位），
     /// 因此这里不预建节点数组，遍历时现算，内存占用为 0。
     ///
@@ -44,7 +42,7 @@ namespace Sango.Render.TerrainSango
         /// <summary>迟滞系数：已经分裂的节点要退到更远才合并，避免相机微动时反复切换。</summary>
         public float Hysteresis = 1.15f;
 
-        /// <summary>单帧最多选多少个 patch（对齐 314 的 SelectionCapacity）。</summary>
+        /// <summary>单帧最多选多少个 patch。</summary>
         public int Capacity = 1024;
 
         /// <summary>
@@ -60,7 +58,6 @@ namespace Sango.Render.TerrainSango
         ///   0 = 叶层（满精度，本图 256 个 patch，顶点间距 = QuadSize）；
         ///   LevelCount - 1 = 根层（本图 level 4，整图 1 个 patch，顶点间距 16 个源格）。
         ///
-        /// 【原版无对应实现】Open311 的地形是分块静态 mesh（MapTerrain 按 64×64 顶点切块、
         ///   每层一个 MeshRenderer），没有 LOD 选择器，因此不存在"强制级别"的对应物。
         ///   本字段是为新管线的验收/调试新增的设计，不承担任何业务语义，
         ///   默认值 -1 保证运行时行为与没有该字段时完全一致。
@@ -191,7 +188,7 @@ namespace Sango.Render.TerrainSango
                 });
             }
 
-            // 选择完成后做视锥剔除（对齐 314：先选后剔）
+            // 选择完成后做视锥剔除
             // 边界标记必须在剔除之后、返回之前算：用完整选中集（含被剔除的），
             // 保证视锥边界的 patch 拿到的邻居关系稳定，不会逐帧翻转
             CullPatches(source);
@@ -252,7 +249,7 @@ namespace Sango.Render.TerrainSango
         /// 视锥剔除：给完全不在视锥内的 patch 打上 Culled 标记。
         ///
         /// 抽成独立方法是为了让"自动 LOD"与"强制级别"两条路径共用同一套剔除口径
-        /// （对齐 314 的"先选后剔"：选择阶段不看视锥，只在选完之后剔除）。
+        /// （只在选完之后剔除）。
         /// </summary>
         private void CullPatches(TerrainSangoSource source)
         {

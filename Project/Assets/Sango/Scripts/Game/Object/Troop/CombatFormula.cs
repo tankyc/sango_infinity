@@ -19,8 +19,8 @@ namespace Sango.Core
      * 配置位置（从粗到细）：
      *   1. ScenarioVariables.troopDamageMethod / garrisonDamageMethod / durabilityDamageMethod（全局）
      *   2. 兵种级覆盖见 TroopType（后续按需接入）
-     *   3. 名字为空或找不到 → 自动回落到 Open311 默认实现，**绝不返回 null**
-     */
+     * 3. 名字为空或找不到 → 自动回落到默认实现，**绝不返回 null**
+*/
 
     /// <summary>
     /// 战斗公式基类。TContext 是一次结算用到的全部输入，避免公式去读全局可变状态。
@@ -150,8 +150,6 @@ namespace Sango.Core
 
     /// <summary>
     /// 部队打部队的兵力伤害公式。
-    /// 当前默认实现 Open311TroopDamageMethod 逐行对齐原版 calc_troops_damage
-    /// （D:\open311\s11\s11_sys_damage.cpp:1404-1440）。
     /// </summary>
     public abstract class TroopDamageMethod : CombatFormula<TroopDamageContext>
     {
@@ -176,8 +174,6 @@ namespace Sango.Core
 
     /// <summary>
     /// 部队打据点（城/关/港）守军的兵力伤害公式。
-    /// 当前默认实现对齐原版 calc_attack_damage 的建筑分支
-    /// （D:\open311\s11\s11_sys_damage.cpp:438-467）。
     /// </summary>
     public abstract class GarrisonDamageMethod : CombatFormula<GarrisonDamageContext>
     {
@@ -200,8 +196,6 @@ namespace Sango.Core
 
     /// <summary>
     /// 部队打建筑的耐久伤害公式。
-    /// 当前默认实现对齐原版 calc_hp_damage / calc_shousha_hp_damage
-    /// （D:\open311\s11\s11_sys_damage.cpp:1531-1553）。
     /// </summary>
     public abstract class DurabilityDamageMethod : CombatFormula<DurabilityDamageContext>
     {
@@ -232,13 +226,9 @@ namespace Sango.Core
     public static class CombatFormulaMath
     {
         /// <summary>
-        /// 原版 calc_troops_damage 的逐行复刻（D:\open311\s11\s11_sys_damage.cpp:1404-1440）。
-        ///
-        /// 【形参说明】原版的 troops / target_troops 实际传入的是 get_command()
         /// （= min(官职带兵上限, 兵力)，见 1375-1382），满编与残兵时都等于实际兵力；
         /// 本项目没有单独的 command 概念，直接用兵力。
         ///
-        /// 【顺序不能动】原版全程整型运算、除法向零截断，先算谁后算谁都会影响尾数：
         ///     n  = sqrt(troops_atk * 64)
         ///     n += max((兵力 - 敌兵力) / 2000, 0)
         ///     n += max((max(atk,40)² - max(def,40)²) / 300, 0)
@@ -270,10 +260,9 @@ namespace Sango.Core
             n = n + System.Math.Max((attackerTroops - targetTroops) / troopsNeed, 0);
             n = n + System.Math.Max((a - b) / 300, 0);
             n = n + 50.0;
-            // 原版 (buffed + 10)：buffed 是"周围 3 格内有本方太鼓台"，本次不接入，恒按 10
             n = n * 10.0;
 
-            // 兵力比系数：原版 a/b 先各自 /100，再折算成百分比
+            // 兵力比系数
             int aa = (atkStat + 50) * (atkStat + 50) * (attackerTroops / 100 + 300) / 100;
             int bb = (defStat + 50) * (defStat + 50) * (targetTroops / 100 + 300) / 100;
             int sum = aa + bb;
@@ -296,9 +285,6 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// **建筑打部队**的兵力伤害 —— 逐行复刻原版 calc_troops_damage(Building*, Unit*)
-        /// （D:\open311\s11\s11_sys_damage.cpp:1442-1482）。
-        ///
         ///     max_hp = max(建筑最大耐久, 1)
         ///     cur_hp = max(当前耐久, max_hp / 2)             ← 半血保护：残血设施不掉伤害
         ///     n  = cur_hp / max_hp
@@ -307,8 +293,8 @@ namespace Sango.Core
         ///     n /= 132
         ///     n += rand(0, troopAtkBonus)
         ///
-        /// 【与原版一致】只有阵 400 / 砦 600 / 城塞 800 / 箭楼 300 / 连弩楼 500 / 投石台 900
-        /// 在攻击表里。**城 / 关 / 港 原版不在表里**，但本项目 0.0.75 起把据点也做成会
+        /// 只有阵 400 / 砦 600 / 城塞 800 / 箭楼 300 / 连弩楼 500 / 投石台 900
+        /// 在攻击表里
         /// 自主攻击（自建玩法，见 BuildingBase.OnForceTurnStart）—— 据点走下面的等效攻击力
         /// 分支，公式结构不变，避免另造一套伤害口径。
         /// </summary>
@@ -320,7 +306,7 @@ namespace Sango.Core
             if (type == null) return 0;
 
             // 【城 / 关 / 港的等效攻击力】
-            // 据点数据里 troopAtk 恒为 0（原版没有这张表项），若直接返回 0，
+            // 据点数据里 troopAtk 恒为 0，若直接返回 0
             // 触发条件恢复后也只会打出 0 伤害。这里给一个与阵(400)/城塞(800)同档的等效值：
             //   300 + 太守攻击力 × 6（City.GetAttack 由太守武力/统率派生，通常 10~25）
             // 若策划在 BuildingTypes.json 里显式配了 troopAtk / troopAtkBonus，则优先用配置值。
@@ -351,7 +337,7 @@ namespace Sango.Core
             return System.Math.Max(damage, 0);
         }
 
-        /// <summary>难度系数：原版只对玩家生效（s11_sys_damage.cpp:470-471）</summary>
+        /// <summary>难度系数</summary>
         public static float GetDifficultyFactor(Force force, ScenarioVariables vars)
         {
             if (force != null && force.IsPlayer) return vars.DifficultyDamageFactor;

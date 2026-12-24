@@ -19,7 +19,7 @@ namespace Sango.Core
                 // （抵达后由进城流程接管）。在这里一味判完成，会把"去占空城"的部队
                 // 半路打回去，属于功能性倒退。
                 //
-                // 贼 / 异族占不了城（原版 bandit_ignores_empty_kyoten，s11_sys_unit_action.cpp:222-230），
+                // 贼 / 异族占不了城
                 // 对着白城继续攻击没有任何意义：本项目 City.ChangeTroops 对无主城是直接
                 // return false（City.cs:2365-2367「白城直接占领」），兵力扣不掉、
                 // 也永远不会触发 OnFall —— 这正是玩家反馈的"对着空港口反复鞭尸"。
@@ -31,7 +31,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 是否为贼 / 异族势力（<see cref="Force.IsNormal"/> 的否定，对齐原版 <c>Force::is_normal()</c>）。
+        /// 是否为贼 / 异族势力（<see cref="Force.IsNormal"/> 的否定）。
         /// 这两类势力无法占领城池，遇白城只能撤离。
         /// </summary>
         /// <param name="troop">待判定的部队</param>
@@ -53,7 +53,6 @@ namespace Sango.Core
             // 会继续打下去 —— 港关兵力少、攻城回合短，最容易在这个窗口里被拿下，
             // 也就是玩家看到的"禁止攻击的委任军团打下了港湾"。
             //
-            // 【原版无对应实现】原版没有军团委任这一层，属本项目护栏。
             if (TroopAIUtility.IsAttackForbidden(troop))
             {
                 Sango.Log.Info($"{troop.Name} 所属军团已禁止攻击，放弃攻打{TargetCity?.Name}，返回所属城");
@@ -139,9 +138,7 @@ namespace Sango.Core
             if (score <= 0)
                 return score;
 
-            // 【严格对齐原版】Open311 评分体系下，分值完全由 get_target_score +
-            // get_attack_damage_score + 动作常量决定，不再叠加任务特有加成
-            // （打大部队加权 / 主目标倍率 / 原地或贴脸加成，原版都没有）。
+            // （打大部队加权 / 主目标倍率 / 原地或贴脸加成）。
             if (AIConfig.Instance.useOpen311ScoreFormula)
                 return score;
 
@@ -176,7 +173,7 @@ namespace Sango.Core
 
             // 【修复·抵达即占领】已站在无主据点格上：直接入城。
             // Troop.EnterCity 对 BelongForce == null 的据点是先 CityStateSystem.SetCorps 换旗、
-            // 再走正常入城流程（Troop.cs:3394-3409，对齐原版 unit_enter 的 force_id == -1 分支）。
+            // 再走正常入城流程（Troop.cs:3394-3409）。
             // 本类此前完全没有这一步，导致"攻占"任务永远不会真正把白城拿下来。
             if (troop.cell != null && troop.cell.building == TargetCity && TargetCity.BelongForce == null)
             {

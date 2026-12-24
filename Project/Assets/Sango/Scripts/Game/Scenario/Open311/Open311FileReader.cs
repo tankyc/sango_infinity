@@ -6,10 +6,6 @@ using System.Text;
 namespace Sango.Core
 {
     /// <summary>
-    /// 原版（三国志11）剧本 / 存档文件的读取器。
-    ///
-    /// 【出处】D:\open311\s11\s11_file.cpp（FileReader / FileIO::Header）
-    ///
     /// 文件结构：
     ///   0x00  Header（0x5a 字节）
     ///   0x5a  正文：按固定顺序逐段的二进制记录（Building → Person → Item → …）
@@ -26,7 +22,7 @@ namespace Sango.Core
     /// </summary>
     public class Open311FileReader
     {
-        // ---------- 文件类型（s11_enum.h:29-49） ----------
+        // 文件类型
         public const int FileType_Scen = 2;
         public const int FileType_Scenario = 4;
         public const int FileType_SysSave = 5;
@@ -60,7 +56,6 @@ namespace Sango.Core
         readonly Open311FileRng mRng = new Open311FileRng();
 
         /// <summary>打开一个剧本 / 存档文件（读入全部字节并完成解压）</summary>
-        /// <returns>false = 不是合法的原版文件</returns>
         public bool Open(string path)
         {
             if (!File.Exists(path)) return false;
@@ -113,7 +108,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// zlib 解压（s11_file.cpp:183-226）。
+        /// zlib 解压。
         /// 签名不匹配时视为"未压缩"，回退 4 字节继续顺序读。
         /// </summary>
         void Decompress()
@@ -133,7 +128,6 @@ namespace Sango.Core
             byte[] src = ReadRawBytes(compressedSize);
             byte[] dst = new byte[decompressedSize];
 
-            // 原版用 zlib（inflateInit），数据带 2 字节 zlib 头，DeflateStream 需要跳过
             using (MemoryStream ms = new MemoryStream(src, 2, src.Length - 2))
             using (DeflateStream ds = new DeflateStream(ms, CompressionMode.Decompress))
             {
@@ -237,7 +231,7 @@ namespace Sango.Core
             return BitConverter.ToSingle(BitConverter.GetBytes(v), 0);
         }
 
-        /// <summary>读定长字符串（逐字符解密，与原版 read_string(char*, n) 一致）</summary>
+        /// <summary>读定长字符串（逐字符解密）</summary>
         public string ReadString(int byteLength, Encoding encoding = null)
         {
             if (byteLength <= 0) return string.Empty;

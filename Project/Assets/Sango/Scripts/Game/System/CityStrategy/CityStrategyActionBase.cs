@@ -29,8 +29,7 @@ namespace Sango.Core
 
     /// <summary>
     /// 城市计略的结算结果。
-    /// 四态来自原版流言结算钩子的返回值约定（解密脚本 721 AI优化-流言.cpp:19-50 标注"原游戏写法"：
-    /// 0 成功未发现 / 1 成功被发现 / 2 失败 / 3 失败被捕），驱虎吞狼的"反被所捕"文案（s11msg01.cpp:8821）
+    /// （0 成功未发现 / 1 成功被发现 / 2 失败 / 3 失败被捕），驱虎吞狼的"反被所捕"文案
     /// 说明"被捕"是这一类计略共有的结果维度，因此放在基类而不是只给流言用。
     /// 该枚举只存在于单次结算的调用栈内，不写入存档。
     /// </summary>
@@ -204,14 +203,14 @@ namespace Sango.Core
                 return CityStrategyResult.Failed;
             }
 
-            // 险胜即露馅：以成功率而非效果量作暴露判据，等价于原版用 wisdom_diff 大小区分 0/1 两态
+            // 险胜即露馅：以成功率而非效果量作暴露判据
             return rate < Scenario.Cur.Variables.cityStrategyDetectedRateLine
                 ? CityStrategyResult.SucceededDetected
                 : CityStrategyResult.SucceededUndetected;
         }
 
         /// <summary>
-        /// 失败时使者是否会被收押。默认 false：原版只有针对具体据点/具体武将的计略（流言、驱虎吞狼）
+        /// 失败时使者是否会被收押。默认 false
         /// 才有"反被所捕"的表现，二虎竞食只是挑拨关系，不存在潜入现场被抓的环节。
         /// </summary>
         /// <returns>可能被捕返回 true</returns>
@@ -222,7 +221,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 计算失败时的被捕概率（百分比），并做"只降不增"的智力减免与豁免判定。
-        /// 原版脚本的被捕判据方向自相矛盾（抵抗值越高反而越易被捕，见 721:49 与 01 破坏:183），
         /// 故本实现改为按使者自身智力给减免：智力越高越不容易失手被擒，低于起算线不额外加罚，
         /// 并且始终保留一个概率下限，避免流言退化成零成本指令。
         /// </summary>
@@ -232,7 +230,6 @@ namespace Sango.Core
             if (Diplomat == null)
                 return 0;
 
-            // 原版三条豁免（721:47）：君主亲往不会被俘、持强运、骑名马。
             // 后两条统一走标记位（Person.IsCaptureImmune ← PersonMarkType.IgnoreCapture），
             // 与城陷 / 部队溃灭 / 单挑同源：以后装备效果启用该标记位时，这里自动跟随，
             // 不会出现"流言漏判、单挑免俘"的分裂；君主本身也不可被收押（City.AddCaptive 会拒绝）
@@ -270,14 +267,12 @@ namespace Sango.Core
             // 主项：E²/(E²+D²) 天然收敛，对等智力得 coefficient/2，双倍智力优势约 4/5 coefficient
             int rate = variables.cityStrategyRateCoefficient * diplomatValue * diplomatValue / squareSum;
             int edge = diplomatValue - resistanceValue;
-            // 修正：领先按 1/系数 加分，落后按 系数 减分，保留原版"落后代价更大"的非对称方向
             rate += edge > 0 ? edge / variables.cityStrategyIntelligenceFactor : edge * variables.cityStrategyIntelligenceFactor;
             return Math.Max(variables.cityStrategyRateMin, Math.Min(variables.cityStrategyRateMax, rate));
         }
 
         /// <summary>
         /// 取本次计略的抵抗者：军师 → 目标据点太守 → 君主，第一个存活的有效者。
-        /// 原版流言的识破者就是这条回退链（721:34-40 与 01 破坏:165-174 完全一致），
         /// 而不是"据点内最高智力"；无军师时也不能直接按 0 计，否则抵抗强度会被腰斩。
         /// </summary>
         /// <param name="force">被施计势力，可为空</param>

@@ -19,11 +19,11 @@ namespace Sango.Core
     {
         // ============================== 静态配置值（入档） ==============================
 
-        /// <summary>全势力武将带兵上限加成（对齐原版军制改革 gunseikaikaku_command_）</summary>
+        /// <summary>全势力武将带兵上限加成</summary>
         [JsonProperty]
         public int troopsLimit;
 
-        /// <summary>全势力部队/据点士气上限加成（对齐原版熟练兵 jukurenhei_energy_）</summary>
+        /// <summary>全势力部队/据点士气上限加成</summary>
         [JsonProperty]
         public int moraleLimit;
 

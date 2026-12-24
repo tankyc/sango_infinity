@@ -56,7 +56,7 @@ namespace Sango.Core.Player
         {
             get
             {
-                // 敌军兵临则禁止人员调动 —— 对齐原版 validate_move_command 的 building_has_enemy
+                // 敌军兵临则禁止人员调动
                 if (TargetCity.HasEnemyNearby())
                     return false;
                 // 需要至少两座城
@@ -89,7 +89,6 @@ namespace Sango.Core.Player
 
         public override void DoJob()
         {
-            // 【失败必须可见】原版 exec 先走 can_/validate_ 并把错误文案回传给玩家；
             // 这里原先两条 `return` 都是静默的，玩家点确认后界面直接关掉、什么也没发生。
             if (personList.Count == 0)
             {

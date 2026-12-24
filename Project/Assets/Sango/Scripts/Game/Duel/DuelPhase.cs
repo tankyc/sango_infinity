@@ -1,12 +1,11 @@
 /*
  * 文件名：DuelPhase.cs
- * 描述：单挑流程阶段状态机，由 s11_sys_duel_phase.cpp 翻译而来
+ * 描述：单挑流程阶段状态机
  *
  * 说明：
  *   1. 每个阶段都是一个 step 驱动的有限状态机：每调用一次推进一帧（或一步），返回 true 表示单挑结束
- *   2. C++ 中阶段函数通过成员函数指针表分派，C# 中改用 Func<int, bool> 委托数组
  *   3. view 为 false（纯逻辑推演、无表现层）时 IsIdle 恒为 true，数值在动画函数中立即结算
- */
+*/
 
 using System;
 
@@ -41,7 +40,7 @@ namespace Sango.Core.Duel
             return m_phaseFuncs;
         }
 
-        /// <summary>空阶段：什么都不做（原版多数阶段函数都是空实现）</summary>
+        /// <summary>空阶段：什么都不做</summary>
         public void None()
         {
         }

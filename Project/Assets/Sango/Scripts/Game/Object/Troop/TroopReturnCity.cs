@@ -82,8 +82,7 @@ namespace Sango.Core
             for (int i = 0; i < Troop.tempCellList.Count; ++i)
             {
                 Cell road = Troop.tempCellList[i];
-                // 【对齐原版 hostile_target + 寻路代价】路径上的中立建筑（陷阱 / 障碍 / 无主设施）
-                // 原版不会引发攻击，只有敌对方建筑才值得停下评估。详见 TroopMovetoCell 同处说明。
+                // 路径上的中立建筑（陷阱 / 障碍 / 无主设施）
                 // 这条正是"工程队刚把陷阱修好、返城时顺手把它引爆"的触发点：
                 // 陷阱建成即中立（Building.cs:484 OnCompleted 清 BelongForce），
                 // 旧写法 !IsSameForce 恒成立 → 触发全量 PriorityAction → 选中身边这座陷阱。

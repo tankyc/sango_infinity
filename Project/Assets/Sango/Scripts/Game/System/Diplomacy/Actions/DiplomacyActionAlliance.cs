@@ -39,7 +39,6 @@ namespace Sango.Core
             if (!CanPayDispatchCost())
                 return false;
 
-            // 【原版对齐】原版 can_alliance_command（s11_sys_person_order_diplomacy.cpp:438-473）
             // 的前置只有三条：行动力、金 ≥ 1000、存在未同盟势力。
             // **没有"友好度必须达到某阈值"这道门槛** —— 友好度只进判定公式（(110 - like) * 2），
             // 关系太差时自然算不过线。
@@ -50,9 +49,8 @@ namespace Sango.Core
             if (Sender.HasActiveAgreement(Receiver))
                 return false;
 
-            // 【原版对齐】`get_high_value_horyo`（`:150`、`:183`）：对方手里握着我方俘虏时，
+            // `get_high_value_horyo`：对方手里握着我方俘虏时
             // 同盟谈判直接失败 —— 自己人都没要回来，对方不可能先跟你结盟。
-            // 原版按"功绩最高"筛选，这里简化为"只要关押着我方俘虏就否决"（偏严格）。
             if (HasOwnCaptiveHeldBy(Receiver, Sender))
                 return false;
 
@@ -60,7 +58,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 对方是否关押着发起方的俘虏（对应原版 `get_high_value_horyo`）。
+        /// 对方是否关押着发起方的俘虏。
         /// </summary>
         static bool HasOwnCaptiveHeldBy(Force holder, Force owner)
         {
@@ -83,7 +81,7 @@ namespace Sango.Core
         /// <returns>成功率（0-100）</returns>
         public override int CalculateSuccessRate()
         {
-            // 【原版对齐】try_alliance（s11_sys_person_order_diplomacy.cpp:709-738）：
+            // try_alliance
             //   n = 政治 - 相性/5 + 金/150 + rel_coef(1,-1,1)*10，再乘难度系数
             //   n > (110 - like) * 2 → 成功；(100 - like) * 2 → 舌战
             // 旧实现用的是 0~10000 关系尺度的自造公式，已整体替换。
@@ -119,13 +117,12 @@ namespace Sango.Core
             // 计算成功率
             CalculateSuccessRate();
 
-            // 原版 try_alliance 返回 Debate → 确定性进入舌战（不掷骰、不落地失败）
             if (TryHandOverToDebate()) return false;
 
             // 判断是否成功
             if (!GameRandom.Chance(SuccessRate))
             {
-                // 失败走统一出口：广播事件（舌战可接管）。（原版同盟失败不扣友好度）
+                // 失败走统一出口：广播事件（舌战可接管）。
                 PerformWithoutCheck(false);
                 return false;
             }
@@ -149,7 +146,6 @@ namespace Sango.Core
             Sender.AllianceList.Add(alliance);
             Receiver.AllianceList.Add(alliance);
 
-            // 【原版成功奖励】`s11_sys_person_order_diplomacy.cpp:611-632`：
             //   force_add_like(actor, target, +10) + 技术点 +50
             // 旧实现走的是 raw 尺度（±5000）的关系增量配置（该配置已删除），
             // 与 like 口径（0~100）不是一回事，已换掉。
@@ -172,7 +168,7 @@ namespace Sango.Core
         {
             if (!success)
             {
-                // 【原版失败处理】`:633-646`：**不扣友好度**，只做两件事：
+                // **不扣友好度**，只做两件事
                 //   ① 广播失败事件（DebateTrigger 订阅它 → 按概率转舌战）；
                 //   ② 目标是玩家时，给发起方设 9 周禁谈期。
                 // 旧实现走 OnFailed()，它按 0~10000 关系尺度扣值，与重构后的 like 口径冲突，已替换。
@@ -204,7 +200,6 @@ namespace Sango.Core
             Sender.AllianceList.Add(alliance);
             Receiver.AllianceList.Add(alliance);
 
-            // 【原版成功奖励】`s11_sys_person_order_diplomacy.cpp:611-632`：
             //   force_add_like(actor, target, +10) + 技术点 +50
             // 旧实现走的是 raw 尺度（±5000）的关系增量配置（该配置已删除），
             // 与 like 口径（0~100）不是一回事，已换掉。

@@ -25,8 +25,8 @@ namespace Sango.Core.Player
             if (actionCell.building == null || !actionCell.building.IsCityBase()) return false;
 
             // 【盟友 / 停战据点不可攻占】只有"敌对"或"无主"的据点才可攻击。
-            // 判定按 Open311 `move_to_building` 的
-            // `target->get_force_id() == -1 or unit->is_enemy(target)`（s11_sys_unit_order.cpp:176-181）：
+            // 判定按`move_to_building` 的
+            // `target->get_force_id == -1 or unit->is_enemy(target)`
             // 本项目 <see cref="SangoObject.IsEnemy(Force, Force)"/> 对同盟、停战、同势力都返回 false，
             // 对无主（BelongForce == null）返回 true，正好覆盖"白城可打、盟友与停战不可打"。
             // 非敌对据点改由 <see cref="TroopInteractiveMoveToCell"/> 提供"移动"入口。

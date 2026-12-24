@@ -1,38 +1,33 @@
 /*
+
  * 文件名：AbilityStudySystem.cs
  * 描述：势力级"能力研究"与"能力培育"，消费 <see cref="Ability"/> 数据表。
  *
- * 对齐出处：Open311（D:\open311\s11）
- *   · 能力研究     —— s11_game_ai_force_cmd.cpp:754-817 force_research_ability
- *   · 培育总入口   —— s11_game_ai_force_cmd_learn.cpp:5-35 force_learn
- *   · 基础能力培育 —— 同上 :37-93  force_learn_base_stat
- *   · 兵种适性培育 —— 同上 :95-135
- *   · 特技培育     —— 同上 :137-200 force_learn_skill
+ * · 能力研究
+ * · 培育总入口
+ *   · 基础能力培育 —— 同上 force_learn_base_stat
+ *   · 兵种适性培育 —— 同上
+ *   · 特技培育 —— 同上 force_learn_skill
  *
- * 【两层结构（与原版一致）】
+ * 【两层结构】
  *   ① 研究：势力花金 + 行动力，把一条 Ability 从"未掌握"变为"已掌握"
- *           （原版 get_researching_ability_id 记录进行中，完成进 learned_abilities_）
+ * （完成进 learned_abilities_）
  *   ② 培育：从"已掌握"的能力里，找符合条件的武将逐个学会
- *           （原版 get_learnable_ability_list 过滤已掌握 + 学习次数未满）
  *
  * 【基础能力的三档区间】由 <see cref="Ability.maxStat"/> 反查，
- * 沿用原版 StatTable 的固定对应：70→56~65 / 80→66~75 / 95→76~90。
  * 注意：档位区间与"非前线只培育政治"都只属**势力 AI 挑人**口径
- * （s11_game_ai_force_cmd_learn.cpp:64-77、:68-73）；玩家侧走原版 System::can_learn
- * （s11_sys_scen_ability.cpp:37-67），二者都不判。
+ * 二者都不判。
  *
  * 【单 actor 门禁：已对齐】
- * 原版三条培育指令（LearnBaseStat / LearnHeishuTekisei / LearnSkill）各自是"势力级指令槽"，
  * can_learn_*_command 用 find_actor 判"本势力已有 1 人在执行该指令"，非空即整条指令不可用
- * （s11_sys_person_order_kunshu.cpp:1643-1653 / :1787-1798 / :1929-1940）。
- * find_actor 按 person->get_order_id() 精确匹配（s11_sys_person_order_utils.cpp:598-607），
+ * find_actor 按 person->get_order_id 精确匹配
  * 所以三条槽互不影响 —— 每条指令同期 1 人，全局同期最多 3 人。
  *
  * 本项目把三条指令合并进 MissionType.PersonStudyAbility 的 3 旬 Mission（见 StudyTurns），
  * 用 <see cref="AbilityStudySystem.HasStudyingActor"/> 按 ability.category 还原三条槽：
  * 三段入口（LearnBaseStat / LearnTroopAptitude / LearnSkill）与玩家侧 CanStudy 都先过这道门禁，
- * 因此每条槽同期只有 1 人，与原版一致。此前"同一条指令可并发多人、约三倍速"的差异已消除。
- */
+ * 因此每条槽同期只有 1 人
+*/
 
 using System.Collections.Generic;
 
@@ -46,38 +41,35 @@ namespace Sango.Core
         // 研究与培育的金钱 / 行动力消耗、单次提升点数、触发概率、培育上限
         // 统一走 GainValueConfig 的 AbilityStudy* 段（存放在 Scenario.Cur.Variables.abilityStudyGain），
         // 可在剧本设置界面"能力研究与培育"分区调整 —— 项目规范禁止硬编码成长数值。
-        // 各键默认值均已对照原版 PersonOrderManager 成员默认值（s11_sys_person_order.h:1364-1372）。
 
-        /// <summary>研究一条能力的金钱消耗（原版 research_ability_gold_cost_ = 300）</summary>
+        /// <summary>研究一条能力的金钱消耗</summary>
         public static int ResearchGoldCost { get { return GainValueConfig.AbilityStudy(GainPlace.AbilityStudyResearchGoldCost); } }
 
-        /// <summary>研究一条能力的行动力消耗（原版 research_ability_action_point_cost_ = 20；AI 预检门槛为该值 ×2，s11_game_ai_force_cmd.cpp:769）</summary>
+        /// <summary>研究一条能力的行动力消耗（AI 预检门槛为该值 ×2）</summary>
         public static int ResearchActionPointCost { get { return GainValueConfig.AbilityStudy(GainPlace.AbilityStudyResearchActionPointCost); } }
 
-        /// <summary>培育一次的金钱消耗（原版 learn_gold_cost_ = 0，培育不花钱）</summary>
+        /// <summary>培育一次的金钱消耗（培育不花钱）</summary>
         public static int LearnGoldCost { get { return GainValueConfig.AbilityStudy(GainPlace.AbilityStudyLearnGoldCost); } }
 
-        /// <summary>培育一次的行动力消耗（原版 learn_action_point_cost_ = 20，三段培育统一扣减，s11_sys_person_order_kunshu.cpp:1717/1861/2003）</summary>
+        /// <summary>培育一次的行动力消耗（三段培育统一扣减）</summary>
         public static int LearnActionPointCost { get { return GainValueConfig.AbilityStudy(GainPlace.AbilityStudyLearnActionPointCost); } }
 
-        /// <summary>培育一次最多提升的能力点数（原版 n = min(maxStat - pure, 5) 的字面上限，s11_sys_person_order_kunshu.cpp:1749）</summary>
+        /// <summary>培育一次最多提升的能力点数（上限 5）</summary>
         public static int StatGain { get { return GainValueConfig.AbilityStudy(GainPlace.AbilityStudyStatGain); } }
 
-        /// <summary>培育触发概率百分比（原版 rand_bool(50)）</summary>
+        /// <summary>培育触发概率百分比</summary>
         public static int LearnChance { get { return GainValueConfig.AbilityStudy(GainPlace.AbilityStudyLearnChance); } }
 
-        /// <summary>培育累计经验上限（原版 max_person_learning_stat_exp_ = 2000，s11_db.h:183）。
+        /// <summary>培育累计经验上限。
         /// 【口径】点数 × 每人所需经验：默认 20 点 × 250 = 5000。
-        /// 原版 exp_per_stat = 100 时 2000 恰为 20 点；本项目 AttributeExpLevelNeed 默认 250，
         /// 配置值不能再照抄 2000（否则只剩 8 点，老将几年后就被彻底堵死）。
-        /// 达到后该属性不可再培育（s11_sys_scen_ability.cpp:51 的 can_learn 判定），非培育途径仍可涨到总上限。</summary>
+        /// 达到后该属性不可再培育，非培育途径仍可涨到总上限。</summary>
         public static int LearnExpCap { get { return GainValueConfig.AbilityStudy(GainPlace.AbilityStudyLearnExpCap); } }
 
         /// <summary>
         /// 培育通道还能给某条属性加多少点。
         ///
         /// 口径：<c>(培育经验上限 - 当前属性经验) / 每人所需经验</c>，向下取整。
-        /// 对齐出处：s11_sys_scen_ability.cpp:51 的 can_learn ——
         /// <c>stat_exp &gt;= max_person_learning_stat_exp_</c> 即不可再培育。
         /// 抽成方法是为了三处（AI 基础能力 / 玩家列表 / 玩家下单）用同一口径，
         /// 避免"列表里能选、点了却失败"这类分叉。
@@ -100,7 +92,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 推进当前研究：每势力每回合调一次。
-        /// 对齐出处：force_research_ability 完成时把能力并入 learned_abilities_。
         /// </summary>
         /// <param name="force">势力</param>
         /// <param name="scenario">场景对象</param>
@@ -121,26 +112,25 @@ namespace Sango.Core
             int abilityId = force.researchingAbilityId;
             Ability ability = GetAbility(scenario, abilityId);
 
-            // ① 标记研究完成 —— :1424-1426
+            // ① 标记研究完成
             force.researchingAbilityId = -1;
             force.researchingTurnsLeft = 0;
             if (force.learnedAbilityIds == null)
                 force.learnedAbilityIds = new HashSet<int>();
             force.learnedAbilityIds.Add(abilityId);
-            // 该能力的学习计数清零 —— :1425（set_learning_counter(0)）；
+            // 该能力的学习计数清零 —— （set_learning_counter(0)）
             // 不清会导致重研究同名能力后因旧计数耗满而永远无法培育
             if (force.abilityLearnCounters != null)
                 force.abilityLearnCounters.Remove(abilityId);
 
             Sango.Log.Info($"*[能力研究]{force.Name} 完成研究「{ability?.Name ?? abilityId.ToString()}」");
 
-            // ② 隐藏能力激活：刚研究出来的前置可能让某条隐藏能力达标 —— :1442-1455
-            //    与原版"开局随机填槽"不同，这里是达成制：激活只写槽位 + 打"待播动画"标记，
+            // ② 隐藏能力激活：刚研究出来的前置可能让某条隐藏能力达标
             //    玩家下一次打开研究界面才看到"从格子里出现"的演出。
             TryActivateHiddenAbilities(force, scenario);
 
-            // ③ 玩家势力强提示 —— 原版研究完成发生在君主命令计时结束时
-            //    （s11_sys_person_order_kunshu.cpp:1417-1455），这里补一次演出 + 消息栏播报
+            // ③ 玩家势力强提示
+            // 这里补一次演出 + 消息栏播报
             if (force.IsPlayer)
                 NotifyResearchComplete(force, ability, abilityId);
 
@@ -185,7 +175,6 @@ namespace Sango.Core
         /// <summary>
         /// 某条能力当前是否可被研究。
         ///
-        /// 对齐出处：s11_sys_scen_ability.cpp:5-30 is_ability_researchable：
         ///   · 能力有效；
         ///   · 势力尚未研究出它；
         ///   · 隐藏能力（`hiddenSlot >= 0`）必须已进入势力的隐藏槽位；
@@ -210,7 +199,6 @@ namespace Sango.Core
         /// <summary>
         /// 挑一条能力开始研究。
         ///
-        /// 对齐出处：force_research_ability（force_cmd.cpp:754-817）：
         ///   · 已在研究中 → 不重复开始
         ///   · 君主所在城金 ≥ 研究消耗、军团行动力 ≥ 消耗 × 2
         ///   · 候选 = 未掌握 + 前置满足
@@ -234,14 +222,12 @@ namespace Sango.Core
             if (city == null)
                 return false;
 
-            // 资金口径（已核对原版 s11_game_ai_force_cmd.cpp:764-766）：
-            //   原版 gold = min(building.gold, building.gold + gold_income) —— 收入非负时恒等于城内金，
-            //   且执行处（s11_sys_person_order_kunshu.cpp:1358）同样只判 building.gold。
-            //   即原版口径本就是"只看城内金"，本项目与此一致。
+            // 资金口径
+            // 且执行处同样只判 building.gold。
             if (city.gold < ResearchGoldCost)
                 return false;
 
-            // 行动力预检门槛 = 研究行动力消耗 ×2 —— :769（原版 ap_cost = 20，本项目独立配置）
+            // 行动力预检门槛 = 研究行动力消耗 ×2 —— （本项目独立配置）
             if (city.BelongCorps != null && city.BelongCorps.ActionPoint < ResearchActionPointCost * 2)
                 return false;
 
@@ -305,7 +291,7 @@ namespace Sango.Core
             city.BelongCorps.ReduceActionPoint(ap);
 
             force.researchingAbilityId = ability.Id;
-            // 研究耗时：timeCost 单位是"月"，原版按 turn(旬) 计时要 ×3 —— :1402
+            // 研究耗时：timeCost 单位是"月"
             force.researchingTurnsLeft = System.Math.Max(ability.timeCost * 3, 1);
 
             Sango.Log.Info($"*[能力研究]{force.Name} 在 {city.Name} 开始研究「{ability.Name}」，预计 {force.researchingTurnsLeft} 回合");
@@ -314,7 +300,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 取"可研究"的能力：未掌握 + 前置满足。
-        /// 对齐出处：Open311 `get_researchable_ability_list(force)`。
         /// </summary>
         /// <param name="force">势力</param>
         /// <param name="scenario">场景对象</param>
@@ -335,7 +320,7 @@ namespace Sango.Core
                     continue;
                 if (force.HasAbility(ability.Id))
                     continue;
-                // 隐藏能力：未发现则不可研究 —— 对齐 is_ability_researchable（s11_sys_scen_ability.cpp:12-13）
+                // 隐藏能力：未发现则不可研究 —— 对齐 is_ability_researchable
                 if (ability.hiddenSlot >= 0 && !force.HasHiddenAbility(ability.Id))
                     continue;
                 if (!ability.IsPrerequisiteMet(force.learnedAbilityIds))
@@ -357,10 +342,8 @@ namespace Sango.Core
         /// <summary>
         /// 确保 Ability 表里有 Skill 类条目（隐藏能力槽的填充源）。
         ///
-        /// 对齐说明：原版这些条目是剧本数据（Ability 表的 <c>hidden_slot</c> + <c>skill_id</c>），
         /// 本项目 `Abilities.json` 只手工填了基础能力与兵种适性，
         /// 因此这里按"**每个偏向（Feature.kind）铺满该偏向下的全部特技**"动态生成候选，
-        /// 每个隐藏槽一组 —— 与原版"每槽 4~5 条候选、开局随机抽一条填槽"的结构一致。
         /// <para>
         /// 之所以必须"一组候选"而不是"每槽一条"：只有多候选，
         /// <see cref="TryActivateHiddenAbilities"/> 的随机抽签才有意义；
@@ -467,7 +450,6 @@ namespace Sango.Core
         /// 10 个隐藏槽位各自的种类（<see cref="AbilityStatKind"/>），下标 = 槽位号。
         ///
         /// <para>
-        /// 对齐出处：<c>force_init_hidden_ability</c>（s11_sys_scen_force.cpp:739-765）按势力最弱维挑选可用槽位 ——
         /// 统率 → {1, 6}、武力 → {0, 4, 5}、智力 → {3, 9}、政治 → {2, 7, 8, 3, 9}。
         /// 槽位 3 / 9 同时出现在政治与智力两组里，但落到具体能力上，每个槽的候选维度仍唯一。
         /// 本项目 <c>Abilities.json</c> 里每个槽的 4~5 条候选 statKind 完全一致，与上表逐项吻合：
@@ -476,7 +458,6 @@ namespace Sango.Core
         /// <para>
         /// 用途：隐藏能力**只能落在同种类的位置上**（界面上即同一种底色的格子），
         /// 激活时用它做一次校验，防止 Json 里有人把异类能力塞进某个槽。
-        /// 槽位坐标与原版研究界面 10 个隐藏位一一对应（水神/血路/指导/反计/疾驰/神将/飞将/微收/仁政/神算）。
         /// </para>
         /// </summary>
         static readonly int[] HiddenSlotStatKinds = { 0, 1, 2, 3, 0, 0, 1, 2, 2, 3 };
@@ -498,8 +479,7 @@ namespace Sango.Core
         /// 清理"不符合达成制"的隐藏槽内容 —— 只用于旧存档迁移。
         ///
         /// <para>
-        /// 【为什么需要】激活制改造之前，槽位沿用原版 <c>force_init_hidden_ability</c>
-        /// （s11_sys_scen_force.cpp:701-802）的"开局随机预填 5 个槽"，槽里可能躺着一条
+        /// 的"开局随机预填 5 个槽"，槽里可能躺着一条
         /// **前置根本没研究**的能力。旧存档读进来后槽内容原样保留，
         /// 界面（<see cref="Sango.UI.UIAbilityStudyArea"/> → <c>FilterHiddenSlots</c>）
         /// 按"槽内容"把它画出来 —— 玩家就会看到一条自己既没研究前置、也点不动的隐藏能力。
@@ -560,8 +540,7 @@ namespace Sango.Core
         /// 尝试激活隐藏能力：把"前置已全部研究完成"的隐藏能力**随机**写进它所属的空槽位。
         ///
         /// <para>
-        /// 【与原版的差异】原版在开局用 <c>force_init_hidden_ability</c>
-        /// （s11_sys_scen_force.cpp:701-802）按"最弱维偏好"随机预填 5 个槽，玩家一开局就能看到这些
+        /// 按"最弱维偏好"随机预填 5 个槽，玩家一开局就能看到这些
         /// 隐藏能力（只是不可研究）。本项目改为**达成制**：槽位初始全空，只有当某条隐藏能力的
         /// 前置被全部研究出来时才激活；激活只写槽位 + 打"待播动画"标记，
         /// 真正的"出现"演出等玩家下一次打开研究界面才播（见 UIAbilityStudyArea）。
@@ -687,25 +666,21 @@ namespace Sango.Core
         /// <summary>
         /// 本势力当前是否已有武将正在研习指定大类的能力。
         ///
-        /// 【原版对齐：一条培育指令同时只能有 1 名执行者】
-        /// Open311 的三条培育指令各自是"势力级指令槽"：
         /// <c>can_learn_base_stat_command</c> / <c>can_learn_heishu_tekisei_command</c> /
         /// <c>can_learn_skill_command</c> 都用 <c>find_actor(force_id, order_id)</c> 判
         /// "本势力已有 1 人在执行该指令"，非空即整条指令不可用
-        /// （s11_sys_person_order_kunshu.cpp:1643-1653 / :1787-1797 / :1929-1940）。
         /// <c>find_actor</c> 按 <c>person->get_order_id() == order_id</c> 精确匹配
-        /// （s11_sys_person_order_utils.cpp:598-607），三条槽互不影响 ——
+        /// 三条槽互不影响
         /// 所以是"**每条指令**同一时刻 1 人、三槽合计同期最多 3 人"，不是全势力只能 1 人。
         ///
         /// 本项目把三类合并进同一个 <see cref="MissionType.PersonStudyAbility"/>，
         /// 这里靠 <c>missionParams1</c>（ability.Id，注意不是 missionTarget —— 那是出资城 Id）
         /// 取回 ability 的 category，还原"该武将属于哪条指令"。
         /// 不加这层门禁时，AI 每回合每段都能再派 1 人，3 旬窗口内会滚到 9 人同时在研习，
-        /// 是原版的 3 倍速；玩家侧则可以一次性把半个城的人塞进去。
         /// </summary>
         /// <param name="force">势力</param>
         /// <param name="scenario">场景对象</param>
-        /// <param name="category">能力大类（对应原版的三条指令之一）</param>
+        /// <param name="category">能力大类</param>
         /// <returns>该大类已有执行者返回 true</returns>
         public static bool HasStudyingActor(Force force, Scenario scenario, AbilityCategory category)
         {
@@ -769,17 +744,13 @@ namespace Sango.Core
         /// <summary>
         /// 基础能力培育：给"属性基础值落在某档区间"的武将培育提升。
         ///
-        /// 对齐出处：force_learn_base_stat（force_cmd_learn.cpp:37-93）+ 培育执行段
-        /// （s11_sys_person_order_kunshu.cpp:1690-1753）：
         ///   · 候选能力 = 已掌握 + BaseStat 类 + 学习次数未满
         ///   · 区间由该能力的档位上限反查（70→56~65 / 80→66~75 / 95→76~90）
-        ///   · 非前线据点只培育政治（原版 :68-73）
+        /// · 非前线据点只培育政治
         ///   · can_learn 门槛：培育累计经验 ≥ 上限 或 基础值 ≥ maxStat → 不可培育
-        ///     （s11_sys_scen_ability.cpp:51，对应 max_person_learning_stat_exp_ = 2000）
-        ///   · 命中后 50% 概率执行（:77 rand_bool(50)）
-        ///   · 提升走"能力经验"通道：n = min(maxStat - 基础值, 单次上限)（:1749），
-        ///     加 n × AttributeExpLevelNeed 经验（原版 exp_per_stat × n），不直接改基础值
-        ///   · 金钱消耗原版为 0（learn_gold_cost_ = 0），行动力消耗 20（:1717）
+        ///   · 命中后 50% 概率执行（rand_bool(50)）
+        ///   · 提升走"能力经验"通道：n = min(maxStat - 基础值, 单次上限)
+        /// 加 n × AttributeExpLevelNeed 经验，不直接改基础值
         /// </summary>
         /// <param name="force">势力</param>
         /// <param name="scenario">场景对象</param>
@@ -789,8 +760,8 @@ namespace Sango.Core
             if (force == null || scenario == null)
                 return false;
 
-            // 【原版对齐】can_learn_base_stat_command 的 find_actor 门禁
-            // （s11_sys_person_order_kunshu.cpp:1643-1653）：该指令槽已有人 → 整条指令不可用。
+            // can_learn_base_stat_command 的 find_actor 门禁
+            // 该指令槽已有人 → 整条指令不可用。
             if (HasStudyingActor(force, scenario, AbilityCategory.BaseStat))
                 return false;
 
@@ -798,7 +769,7 @@ namespace Sango.Core
             if (abilities.Count == 0)
                 return false;
 
-            // 每点能力所需经验（原版 exp_per_stat = 100；本项目统一由规则 30 的节奏键承担）
+            // 每点能力所需经验（本项目统一由规则 30 的节奏键承担）
             int expPerStat = scenario.Variables.AttributeExpLevelNeed;
             if (expPerStat <= 0)
                 return false;
@@ -808,7 +779,7 @@ namespace Sango.Core
                 Person person = scenario.personSet[i];
                 if (person == null || !person.IsAlive || person.BelongForce != force)
                     continue;
-                // can_learn_order（s11_sys_person_order_kunshu.cpp:1602-1637）在本项目的口径
+                // can_learn_order在本项目的口径
                 // = IsFree（无部队/无任务/非俘虏/存活）+ IsHealthy（无伤病），见 Person.IsFree 注释。
                 if (!person.IsFree || !person.IsHealthy)
                     continue;
@@ -817,19 +788,16 @@ namespace Sango.Core
                 if (city == null || city.gold < LearnGoldCost)
                     continue;
 
-                // 【原版对齐】can_learn_base_stat_command 的第一道门禁：
+                // can_learn_base_stat_command 的第一道门禁：
                 // district->get_action_point() < get_learn_action_point_cost() → 整条指令不可用
-                // （s11_sys_person_order_kunshu.cpp:1633-1642）。
                 // AI 侧的"发起建筑"就是 actor 的所属城（force_learn_base_stat 传
-                // actor->get_service_id()，s11_game_ai_force_cmd_learn.cpp:87），故判该城军团行动力。
-                // 不足时与原版 exec 失败同口径：本段直接放弃，不另找他人。
+                // actor->get_service_id
                 Corps corps = city.BelongCorps;
                 if (corps != null && corps.ActionPoint < LearnActionPointCost)
                     return false;
 
                 OutpostInfo info = OutpostRuntime.Find(city.Id);
-                // 交战据点整人跳过 —— 原版 get_learnable_person_list 公共段
-                // （s11_game_ai_force_cmd_learn.cpp:408-409）：
+                // 交战据点整人跳过
                 // `kyoten_[...].state == KyotenState_Battle` → continue（三段共用）。
                 if (info != null && info.state == OutpostState.Battle)
                     continue;
@@ -838,10 +806,9 @@ namespace Sango.Core
                 for (int a = 0; a < abilities.Count; a++)
                 {
                     Ability ability = abilities[a];
-                    // 原版 System::can_learn（s11_sys_scen_ability.cpp:48-53）对基础能力**没有**
                     // "该武将已学过这条 ability"的判定，只判 exp 上限与 pure < maxStat，
                     // 因此同一条能力可以对同一人反复培育，直到触及上限。
-                    // 非前线只培育政治 —— :68-73
+                    // 非前线只培育政治
                     if (!isFront && ability.personStatType != 3)
                         continue;
 
@@ -849,7 +816,7 @@ namespace Sango.Core
                     if (stat == null)
                         continue;
 
-                    // can_learn：基础值达能力上限 → 不可再培育 —— s11_sys_scen_ability.cpp:51
+                    // can_learn：基础值达能力上限 → 不可再培育
                     int pure = stat.baseValue;
                     if (pure >= ability.maxStat)
                         continue;
@@ -864,13 +831,12 @@ namespace Sango.Core
                     if (!GameRandom.Chance(LearnChance))
                         continue;
 
-                    // 单次提升点数：受"能力上限剩余空间""单次上限""培育经验剩余额度"三重约束 —— :1749
+                    // 单次提升点数：受"能力上限剩余空间""单次上限""培育经验剩余额度"三重约束
                     int gain = System.Math.Min(ability.maxStat - pure, StatGain);
                     gain = System.Math.Min(gain, remainPoints);
                     if (gain <= 0)
                         continue;
 
-                    // 【任务制】原版培育是武将任务（person_set_order_timer(actor, 3) + action_done），
                     // 这里只发起任务并扣费；属性在 3 旬后由 FinishStudyMission 结算。
                     // gain 预先算好放进 missionParams2，避免完成时条件变化导致重算偏差。
                     city.AddGold(-LearnGoldCost);
@@ -887,8 +853,7 @@ namespace Sango.Core
         /// <summary>
         /// 兵种适性培育：把某兵种的适性提到表里的目标等级。
         ///
-        /// 对齐出处：force_cmd_learn.cpp:95-135（兵种适性培育段）；
-        /// 挑人前置来自 get_learnable_person_list（s11_game_ai_force_cmd_learn.cpp:392-427）：
+        /// 挑人前置来自 get_learnable_person_list
         /// 据点在前线 + 当前武力 ≥ 70，否则该武将跳过。
         /// </summary>
         /// <param name="force">势力</param>
@@ -899,8 +864,8 @@ namespace Sango.Core
             if (force == null || scenario == null)
                 return false;
 
-            // 【原版对齐】can_learn_heishu_tekisei_command 的 find_actor 门禁
-            // （s11_sys_person_order_kunshu.cpp:1787-1797）：该指令槽已有人 → 整条指令不可用。
+            // can_learn_heishu_tekisei_command 的 find_actor 门禁
+            // 该指令槽已有人 → 整条指令不可用。
             if (HasStudyingActor(force, scenario, AbilityCategory.TroopAptitude))
                 return false;
 
@@ -921,15 +886,12 @@ namespace Sango.Core
                 if (city == null || city.gold < LearnGoldCost)
                     continue;
 
-                // 【原版对齐】can_learn_heishu_tekisei_command 的第一道门禁：
+                // can_learn_heishu_tekisei_command 的第一道门禁：
                 // district->get_action_point() < get_learn_action_point_cost() → 整条指令不可用
-                // （s11_sys_person_order_kunshu.cpp:1777-1786）。
                 Corps corps = city.BelongCorps;
                 if (corps != null && corps.ActionPoint < LearnActionPointCost)
                     return false;
 
-                // 原版 get_learnable_person_list 的兵种适性段
-                // （s11_game_ai_force_cmd_learn.cpp:415-418）：
                 // `kyoten_[...].state != KyotenState_Front or person->get_stat(Strength) < 70` → 跳过。
                 // 注：`get_stat` 是含经验加成的当前值，对应本项目 Person.Strength（非 baseValue）。
                 OutpostInfo info = OutpostRuntime.Find(city.Id);
@@ -941,7 +903,6 @@ namespace Sango.Core
                 for (int a = 0; a < abilities.Count; a++)
                 {
                     Ability ability = abilities[a];
-                    // 原版 System::can_learn 的适性分支（s11_sys_scen_ability.cpp:54-58）
                     // 只判"当前适性是否仍差目标一档"，无 person 级"已学"锁 ——
                     // 达到目标档后由下面的 baseValue 判定自然拦住。
 
@@ -969,16 +930,13 @@ namespace Sango.Core
         /// <summary>
         /// 特技培育（完整移植 force_learn_skill）。
         ///
-        /// 对齐出处：s11_game_ai_force_cmd_learn.cpp:137-396。
         /// <para>
-        /// 两个阶段照搬原版：
         /// ① 先从"已研究且仍可学"的特技里挑**一条** target ——
         ///    三级比较键 势力内没人有 &gt; 剩余学习名额多 &gt; 50% 掷骰
         ///    （<see cref="FeatureLearnRule.IsPreferredAbility"/>）；
         /// ② 再对这条特技给全势力武将打分取最高（同分 50% 掷骰）。
         /// </para>
         /// <para>
-        /// 【打分差异已消除】原版按特技 Id 分支的 30 多套公式，本项目已搬到 Features.json：
         /// 分数口径 / 兵种适性 / 是否要求前线 / 驻在都市或关港 / 都市设施 / 兵力下限
         /// 全部来自 <see cref="Feature"/> 的 learnXxx 字段，代码里**不含任何特技 Id 判断**
         /// （见 <see cref="FeatureLearnRule.TryCalcScore"/>）。
@@ -992,8 +950,8 @@ namespace Sango.Core
             if (force == null || scenario == null)
                 return false;
 
-            // 【原版对齐】can_learn_skill_command 的 find_actor 门禁
-            // （s11_sys_person_order_kunshu.cpp:1929-1940）：该指令槽已有人 → 整条指令不可用。
+            // can_learn_skill_command 的 find_actor 门禁
+            // 该指令槽已有人 → 整条指令不可用。
             if (HasStudyingActor(force, scenario, AbilityCategory.Skill))
                 return false;
 
@@ -1002,7 +960,7 @@ namespace Sango.Core
             if (abilities.Count == 0)
                 return false;
 
-            // 阶段一：选一条待培育特技 —— :151-186
+            // 阶段一：选一条待培育特技
             HashSet<int> ownedSkillIds = FeatureLearnRule.CollectOwnedSkillIds(force, scenario);
             Ability target = null;
             for (int a = 0; a < abilities.Count; a++)
@@ -1020,7 +978,7 @@ namespace Sango.Core
             if (feature == null)
                 return false;
 
-            // 阶段二：给 target 打分选人 —— :189-386
+            // 阶段二：给 target 打分选人
             Person best = null;
             City bestCity = null;
             int bestScore = int.MinValue;
@@ -1031,7 +989,6 @@ namespace Sango.Core
                 if (person == null || !person.IsAlive || person.BelongForce != force)
                     continue;
                 // can_learn_order（本项目口径 = IsFree）+ 健康 + 已拥有该特技
-                // —— s11_sys_person_order_kunshu.cpp:1602-1637
                 if (!person.IsFree || !person.IsHealthy)
                     continue;
                 // 【查重用数据口径】AI 批量挑人这一步同样必须把"已有但未解锁"算作已拥有，
@@ -1039,14 +996,13 @@ namespace Sango.Core
                 if (person.HasFeature(target.skillId, true))
                     continue;
                 // 不判 FeatureList == null：无特技武将正是"最该学第一个特技"的对象，
-                // 原版 can_learn 对空列表返回可学（s11_sys_scen_ability.cpp:60-64）。
 
                 City city = person.BelongCity ?? person.CurrentCity;
                 if (city == null || city.gold < LearnGoldCost)
                     continue;
 
-                // 交战据点整人跳过 —— 原版 get_learnable_person_list 公共段
-                // （s11_game_ai_force_cmd_learn.cpp:408-409）：三段共用，连内政类特技也不在战斗中培育。
+                // 交战据点整人跳过
+                // 三段共用，连内政类特技也不在战斗中培育。
                 OutpostInfo info = OutpostRuntime.Find(city.Id);
                 if (info != null && info.state == OutpostState.Battle)
                     continue;
@@ -1055,7 +1011,7 @@ namespace Sango.Core
                 if (!FeatureLearnRule.TryCalcScore(person, feature, city, out score))
                     continue;
 
-                // 取最高分；同分 50% 掷骰替换 —— :379-385
+                // 取最高分；同分 50% 掷骰替换
                 if (best == null || bestScore < score
                     || (bestScore == score && GameRandom.Chance(50)))
                 {
@@ -1067,10 +1023,9 @@ namespace Sango.Core
             if (best == null)
                 return false;
 
-            // 【原版对齐】can_learn_skill_command 的第一道门禁：
+            // can_learn_skill_command 的第一道门禁：
             // district->get_action_point() < get_learn_action_point_cost() → 整条指令不可用
-            // （s11_sys_person_order_kunshu.cpp:1919-1928）。
-            // 判的是选定 actor 的服务城军团（原版 exec 的 param.building = actor->get_service_id()）。
+            // 判的是选定 actor 的服务城军团。
             Corps corps = bestCity.BelongCorps;
             if (corps != null && corps.ActionPoint < LearnActionPointCost)
                 return false;
@@ -1089,19 +1044,16 @@ namespace Sango.Core
         /// <summary>
         /// 取某武将当前可研习的能力列表（玩家界面用）。
         ///
-        /// 判定口径严格按原版**玩家侧**链路，不是 AI 挑人那套：
         /// <c>can_learn_base_stat_command</c> / <c>can_learn_skill_command</c>
-        /// （s11_sys_person_order_kunshu.cpp:1627-1688、:1913-1974）
-        /// → <c>PersonOrderManager::get_learnable_person_list</c>（同文件 :1583-1602）
-        /// → <c>PersonOrderManager::can_learn_order</c>（同文件 :1604-1625）
-        /// → <c>System::can_learn</c>（s11_sys_scen_ability.cpp:37-67）。
+        /// → <c>PersonOrderManager::get_learnable_person_list</c>
+        /// → <c>PersonOrderManager::can_learn_order</c>
+        /// → <c>System::can_learn</c>。
         /// <para>
-        /// 【与 AI 口径的差异】原版下列判定**只存在于势力 AI 挑人段**
-        /// （s11_game_ai_force_cmd_learn.cpp），玩家侧一条都没有：
+        /// 玩家侧一条都没有
         /// <list type="number">
-        /// <item>非前线只培育政治（:68-73）</item>
-        /// <item>基础能力档位区间 56~65 / 66~75 / 76~90（:64-77）</item>
-        /// <item>特技的驻在地 / 据点兵力 / 前线 / 都市设施 / 适性 B 档（:189-386、:392-427）</item>
+        /// <item>非前线只培育政治</item>
+        /// <item>基础能力档位区间 56~65 / 66~75 / 76~90</item>
+        /// <item>特技的驻在地 / 据点兵力 / 前线 / 都市设施 / 适性 B 档</item>
         /// </list>
         /// 本项目原先把这套 AI 口径直接套到玩家界面，其中"前线"还依赖
         /// <see cref="OutpostRuntime"/> 这张"单势力、AI 准备阶段"的快照表 ——
@@ -1122,12 +1074,12 @@ namespace Sango.Core
             List<Ability> result = new List<Ability>();
             if (person == null || !person.IsAlive || scenario == null)
                 return result;
-            // can_learn_order 口径（s11_sys_person_order_kunshu.cpp:1604-1625）：
+            // can_learn_order 口径
             // 无部队 / 无任务 / 非俘虏（IsFree）。放在方法内部而不是交给调用方，
             // 避免将来新增调用方漏判 → "列表能选、点了必失败"。
             if (!person.IsFree)
                 return result;
-            // 健康判据 —— 原版 can_learn_order（同文件 :1622-1623）：
+            // 健康判据
             // 带伤的人不该出现在可选列表里，避免"列表能选、点了必失败"。
             if (!person.IsHealthy)
                 return result;
@@ -1157,26 +1109,25 @@ namespace Sango.Core
                     return;
                 if (!force.HasAbility(ability.Id))
                     return;
-                // 原版无 person 级"已学该 ability"锁（见 System::can_learn）：
                 // 基础能力靠 exp / pure 上限自然收敛，特技靠下面的 HasFeature 拦。
                 if (force.GetAbilityLearnCount(ability.Id) >= ability.LearningLimitCount)
                     return;
 
                 if (ability.IsBaseStat)
                 {
-                    // 玩家口径 —— 原版 System::can_learn（s11_sys_scen_ability.cpp:48-53）：
+                    // 玩家口径
                     // 培育经验未达上限 且 基础值 < 该能力上限，两条即可学。
                     PersonAttributeValue stat = GetAttribute(person, ability.personStatType);
                     if (stat == null || stat.baseValue >= ability.maxStat)
                         return;
-                    // 培育通道剩余点数为 0 → 已到培育上限（原版 can_learn 不通过）
+                    // 培育通道剩余点数为 0 → 已到培育上限
                     if (GetRemainingLearnPoints(stat, scenario) <= 0)
                         return;
                     if (aiPerspective)
                     {
-                        // ↓ 两条均为势力 AI 挑人专属，原版 System::can_learn 没有：
-                        //   ① 非前线只培育政治 —— s11_game_ai_force_cmd_learn.cpp:68-73
-                        //   ② 档位区间 56~65 / 66~75 / 76~90 —— 同文件 :64-77
+                        // ↓ 两条均为势力 AI 挑人专属
+                        // ① 非前线只培育政治
+                        //   ② 档位区间 56~65 / 66~75 / 76~90
                         if (!isFront && ability.personStatType != 3)
                             return;
                         GetTierRange(ability.maxStat, out int rangeMin, out int rangeMax);
@@ -1192,7 +1143,7 @@ namespace Sango.Core
                         return;
                     if (aiPerspective)
                     {
-                        // AI 挑人专属（s11_game_ai_force_cmd_learn.cpp:415-418）：
+                        // AI 挑人专属
                         // 据点必须处在前线，且当前武力 ≥ 70 —— 与 LearnTroopAptitude 同口径
                         if (!isFront || person.Strength < 70)
                             return;
@@ -1206,8 +1157,7 @@ namespace Sango.Core
                     // 于是同一条特技被学第二次，解锁后两份效果叠加。
                     if (ability.skillId <= 0 || person.HasFeature(ability.skillId, true))
                         return;
-                    // 【无特技不等于数据无效】原版 person->has_skill() 对空列表返回 false
-                    // （s11_sys_scen_ability.cpp:60-64），空表正是"可学新特技"的起点。
+                    // 空表正是"可学新特技"的起点。
                     // 旧实现在这里判 FeatureList == null 直接跳过，导致无特技武将
                     // 在培育界面里一条特技都选不到（"培育特技"对他是死路）。
                     // 【剧本上限】特技已满的武将不再出现在候选里 ——
@@ -1217,10 +1167,10 @@ namespace Sango.Core
                     Feature skillFeature = scenario.GetObject<Feature>(ability.skillId);
                     if (skillFeature == null)
                         return;
-                    // 玩家口径 —— 原版 System::can_learn（s11_sys_scen_ability.cpp:60-64）
+                    // 玩家口径
                     // 的 case AbilityType_Skill 只判"未拥有该特技"，上面已判完即可学。
                     // 驻在地 / 据点兵力 / 前线 / 都市设施 / 适性 B 档全是 AI 挑人专属
-                    // （s11_game_ai_force_cmd_learn.cpp:189-386、:392-427），玩家侧一律不判。
+                    // 玩家侧一律不判。
                     if (aiPerspective)
                     {
                         int skillScore;
@@ -1241,7 +1191,6 @@ namespace Sango.Core
         /// 界面用它来决定"节点是否可点 / 确定键是否高亮"，因此这里必须能给出**具体原因**。
         ///
         /// 判定口径与 <see cref="GetLearnableAbilitiesFor"/> 的玩家分支一致
-        /// （原版 can_learn_order + System::can_learn），
         /// **不套用 AI 挑人专属的前线 / 档位区间 / 驻在地 / 设施 / 兵力 / 适性 B 档**。
         /// </summary>
         /// <param name="person">要研习的武将</param>
@@ -1277,7 +1226,7 @@ namespace Sango.Core
                 reason = "数据无效";
                 return false;
             }
-            // can_learn_order 口径（s11_sys_person_order_kunshu.cpp:1604-1625、:1634-1635）
+            // can_learn_order 口径
             if (!person.IsAlive)
             {
                 reason = "武将已阵亡";
@@ -1294,7 +1243,7 @@ namespace Sango.Core
                 return false;
             }
 
-            // 不判 person 级"已学该 ability"：原版 System::can_learn 没有这条，
+            // 不判 person 级"已学该 ability"
             // 同一人可以对同一条基础能力/适性反复培育，直到数值或经验触及上限。
             Force force = person.BelongForce;
             if (force == null)
@@ -1303,9 +1252,9 @@ namespace Sango.Core
                 return false;
             }
 
-            // 【原版对齐】每条培育指令同一时刻只允许 1 名执行者：
+            // 每条培育指令同一时刻只允许 1 名执行者：
             // can_learn_base_stat_command / can_learn_heishu_tekisei_command / can_learn_skill_command
-            // 里的 find_actor 门禁（s11_sys_person_order_kunshu.cpp:1643-1653 / :1787-1797 / :1929-1940）。
+            // 里的 find_actor 门禁。
             // 玩家侧与 AI 侧走同一判定，保证"按钮能点"与"点了能成"同源。
             // actorAlreadyChecked = 调用方已在循环外判过，这里跳过全武将池扫描（见 CanStudyCore 注释）。
             if (!actorAlreadyChecked && HasStudyingActor(force, scenario, (AbilityCategory)ability.category))
@@ -1338,9 +1287,8 @@ namespace Sango.Core
 
             if (ability.IsBaseStat)
             {
-                // 原版玩家侧 System::can_learn（s11_sys_scen_ability.cpp:48-53）只判两条：
                 // 培育经验未达上限、基础值 < 该能力上限。
-                // AI 的"档位区间 56~65 / 66~75 / 76~90"（s11_game_ai_force_cmd_learn.cpp:64-77）不适用。
+                // AI 的"档位区间 56~65 / 66~75 / 76~90"不适用。
                 PersonAttributeValue stat = GetAttribute(person, ability.personStatType);
                 if (stat == null)
                 {
@@ -1352,7 +1300,7 @@ namespace Sango.Core
                     reason = "该属性已达到本条能力的上限";
                     return false;
                 }
-                // 培育通道剩余点数（经验达上限即 0，等同原版 can_learn 不通过）
+                // 培育通道剩余点数（经验达上限即 0）
                 int remainPoints = GetRemainingLearnPoints(stat, scenario);
                 if (remainPoints <= 0)
                 {
@@ -1385,7 +1333,6 @@ namespace Sango.Core
             else if (ability.IsSkill)
             {
                 // 【只判 skillId】不能判 FeatureList == null —— "没有特技"是合法状态，
-                // 原版 can_learn 的特技分支（s11_sys_scen_ability.cpp:60-64）只判 has_skill，
                 // 空列表时 has_skill 返回 false，即"可学"。
                 // HasFeature / IsFeatureFull 自身都已兼容 null，无需在这里提前拦截。
                 if (ability.skillId <= 0)
@@ -1408,10 +1355,9 @@ namespace Sango.Core
                     return false;
                 }
 
-                // 原版玩家侧 System::can_learn（s11_sys_scen_ability.cpp:60-64）的
                 // case AbilityType_Skill 只判"未拥有该特技"，上面已判完。
                 // 驻在地 / 据点兵力 / 前线 / 都市设施 / 适性 B 档均为 AI 挑人专属
-                // （s11_game_ai_force_cmd_learn.cpp:189-386、:392-427），玩家侧一律不判。
+                // 玩家侧一律不判。
                 if (scenario.GetObject<Feature>(ability.skillId) == null)
                 {
                     reason = "特技数据无效";
@@ -1457,7 +1403,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 剩余可学习次数 = 学习次数上限 - 本势力已学次数。
-        /// 对齐出处：Open311 `Ability::get_learning_limit_count()` 与 `Force::get_learning_counter()` 的差值。
         /// </summary>
         /// <param name="force">势力</param>
         /// <param name="ability">能力</param>
@@ -1485,7 +1430,6 @@ namespace Sango.Core
         /// <see cref="CityAbilityLearn"/> 二级菜单与候选列表判 —— 那里本来就有
         /// "暂无可培育的武将"的提示，体验不变。
         ///
-        /// 【与原版的差异】原版 can_learn_base_stat_command 等用
         /// <c>get_learnable_person_list(force, ...)</c> 判空（含执行者判定）；
         /// 这里刻意只看"目标是否还有剩余" —— 玩家点开后由界面给出无人可学的原因。
         /// </summary>
@@ -1553,7 +1497,7 @@ namespace Sango.Core
         // ==================== 培育任务（第三层：任务结算） ====================
 
         /// <summary>
-        /// 培育闭关时长（旬）。对齐 Open311 的 <c>person_set_order_timer(actor, 3)</c>（默认 3 旬）。
+        /// 培育闭关时长（旬）
         /// 数值走 GainValueConfig.AbilityStudyMissionTurns，可在剧本设置界面"能力研究与培育"分区调；
         /// 下限钳到 1 —— 配成 0 会让任务在发起当回合就结算，等于没有闭关。
         /// </summary>
@@ -1666,7 +1610,6 @@ namespace Sango.Core
             if (expPerStat <= 0 || gain <= 0)
                 return false;
             // 闭关 3 旬期间数值可能已被别处推高 → 落地时按当前状态重新钳制。
-            // 原版在 exec_learn_base_stat_command（s11_sys_person_order_kunshu.cpp:1749）
             // 里是即时算 n = min(maxStat - pure, 上限)，等价口径。
             gain = System.Math.Min(gain, ability.maxStat - stat.baseValue);
             gain = System.Math.Min(gain, GetRemainingLearnPoints(stat, scenario));
@@ -1709,8 +1652,6 @@ namespace Sango.Core
         /// <summary>结算特技授予</summary>
         static bool ApplySkill(Person person, Ability ability, City city, Force force, Scenario scenario)
         {
-            // 原版 System::can_learn 的特技分支只判 has_skill，对应的就是下面的 HasFeature。
-            // 【查重必须用数据口径】原版没有"解锁"概念，has_skill 一查就是全量；本项目有了
             // 槽位解锁后，若用效果口径（跳过未解锁）就会把"已经有但还没解锁"判成"没有"，
             // 于是同一条特技被 Add 第二次，解锁后两份效果同时生效。
             if (ability.skillId <= 0)
@@ -1750,7 +1691,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 取"已掌握且该类型、学习次数未满"的能力。
-        /// 对齐出处：Open311 `get_learnable_ability_list(force, type)`。
         /// </summary>
         /// <param name="force">势力</param>
         /// <param name="scenario">场景对象</param>
@@ -1845,7 +1785,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 档位上限反查区间（沿用原版 StatTable 的固定对应）。
+        /// 档位上限反查区间。
         /// 70 → 56~65 / 80 → 66~75 / 95 → 76~90。
         /// </summary>
         /// <param name="maxStat">档位上限</param>
@@ -1889,7 +1829,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 势力四维总和的排位（0 = 最强维，3 = 最弱维）。
-        /// 对齐出处：force_research_ability（force_cmd.cpp:774-799）。
         /// </summary>
         /// <param name="force">势力</param>
         /// <param name="scenario">场景对象</param>
@@ -1949,7 +1888,7 @@ namespace Sango.Core
 
         /// <summary>
         /// 四维强弱 → 能力打分用的 statRank（对齐 AbilityStatKind 的 5 个维度）。
-        /// 越弱的维度给越高分（原版 study 里弱维更容易被选中）。
+        /// 越弱的维度给越高分。
         /// </summary>
         /// <param name="force">势力</param>
         /// <param name="scenario">场景对象</param>

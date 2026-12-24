@@ -11,7 +11,7 @@ namespace Sango.Core
     /// ESC/右键返回、父窗口隐藏与恢复都由系统栈统一处理。
     /// 打开技巧编辑时父窗口（势力编辑）会走 OnExit 隐藏，返回时走 OnBack 恢复。
     ///
-    /// 【与原版的关系】Open311 没有可对齐的技巧编辑界面（技巧表绘制在 exe 内部），
+    /// 没有可对齐的技巧编辑界面（技巧表绘制在 exe 内部）
     /// 本系统是项目自研的编辑器功能，技巧数据仍走 <see cref="Force.GainTechnique"/> /
     /// <see cref="Force.RemoveTechnique"/>，保证运行期列表、存档字段与被动效果一致。
     ///

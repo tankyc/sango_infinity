@@ -4,7 +4,7 @@ using Newtonsoft.Json.Linq;
 namespace Sango.Core.Action
 {
     /// <summary>
-    /// 特技 #53 护卫：本部队的武将不会战死（三国志11 口径："同部队的武将不会战死、负伤"）。
+    /// 特技 #53 护卫：本部队的武将不会战死。
     ///
     /// 【拦截点为什么放在战死接口上】
     ///   战场死亡统一走 <see cref="Person.DeadInBattle"/>（单挑落败身死等），

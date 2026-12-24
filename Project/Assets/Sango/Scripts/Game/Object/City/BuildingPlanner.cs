@@ -68,9 +68,6 @@ namespace Sango.Core
             if (city.IsInteriorBuildFull())
                 return null;
 
-            // 【原版权重表优先】对齐 Open311 的 dev_ai_select_facility_id
-            // （s11_game_ai_kyoten_cmd_dev_ai.cpp:372-653）。
-            // 原版按"城特产 + 据点四态 + 已有设施数 vs 硬上限 + 金够不够"做加权随机，
             // 与本类原先的"粮 / 金缺口驱动"是两套判据。
             // 本项目不实现选址（内政地按顺序填），但"建什么"完全可对齐。
             if (AIConfig.Instance.useOutpostBuildRule)
@@ -78,8 +75,6 @@ namespace Sango.Core
                 BuildingType byRule = PickNextBuildingByOutpostRule(city, scenario);
                 if (byRule != null)
                     return byRule;
-                // 原版规则判定"当前没有该建的"（钱不够 / 全到上限 / 禁建）→ 直接返回，
-                // 不再回退到缺口驱动，否则等于绕过原版的 max 压制。
                 return null;
             }
 
@@ -99,22 +94,20 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 按 Open311 的据点内政权重表选"下一个该建什么"。
+        /// 按据点内政权重表选"下一个该建什么"。
         ///
-        /// 对齐出处：s11_game_ai_kyoten_cmd_dev_ai.cpp:372-653 dev_ai_select_facility_id。
         /// 三段结构照搬：
         ///   ① 金 &lt; 200 且能建黑市且月份 ≤ 8 → 直接建黑市
         ///   ② 内政未达最低配置 → 只在缺项里加权挑（weight = 最低配置 − 现有数）
         ///   ③ 已达最低配置 → 常规权重表 + 7 项修正 + max 压制 + 金过滤 → 加权随机
         /// <para>
-        /// 【未搬的两处】原版"邻域已满则禁建同类、改为升级"依赖自由选址的邻接统计，
         /// 本项目内政地按顺序填、没有邻域概念，改用"同类数量 ≥ 2 即视为到顶"；
         /// 城特技（指导 / 论客）相关的加成未接（需先把 Feature 语义固化）。
         /// </para>
         /// </summary>
         /// <param name="city">城市对象</param>
         /// <param name="scenario">场景对象</param>
-        /// <returns>要建的建筑类型；原版判定不该建时返回 null</returns>
+        /// <returns>要建的建筑类型</returns>
         public static BuildingType PickNextBuildingByOutpostRule(City city, Scenario scenario)
         {
             if (city == null || scenario == null || city.BelongForce == null)
@@ -129,7 +122,7 @@ namespace Sango.Core
             // 不再参与黑市特批与"缺项加权随机"，避免与拆迁逻辑形成拆建循环。
             bool capacityLimited = CityFacilityRequirement.IsCapacityLimited(city);
 
-            // ---- ① 黑市：金 <200 且够造价、空位比最低配置多、月份 ≤8 —— :386-401
+            // ① 黑市：金 <200 且够造价、空位比最低配置多、月份 ≤8
             const int kindBlackMarket = (int)InteriorFacilityKind.BlackMarket;
             if (!capacityLimited && city.gold < 200)
             {
@@ -141,7 +134,6 @@ namespace Sango.Core
                     int minSum = 0;
                     for (int i = 0; i < minTmp.Length; i++)
                         minSum += minTmp[i];
-                    // 原版判据：黑市数量 < 内政地总数 − 最低配置总数
                     // （意思是"建了黑市之后，剩下的地还够把必需设施补齐"）
                     int devCount = city.interiorCellList != null ? city.interiorCellList.Count : 0;
                     if (count[kindBlackMarket] < devCount - minSum)
@@ -155,7 +147,7 @@ namespace Sango.Core
 
             int[] weight = new int[CityFacilityRequirement.KindArraySize];
 
-            // ---- ② 内政未达最低配置：只在缺项里挑 —— :404-437
+            // ② 内政未达最低配置：只在缺项里挑
             if (!CityFacilityRequirement.MeetsMinGovFacilityCount(city))
             {
                 // 【P2 · 容量不足】内政地 < 8 时标准配置不可能凑齐，
@@ -171,12 +163,12 @@ namespace Sango.Core
                         continue;
                     weight[i] = 1;
                 }
-                // 钱不够的剔除（对应 check_gold_cost）
+                // 钱不够的剔除
                 ClearUnaffordable(weight, city, scenario);
                 return ChooseWeighted(weight, scenario);
             }
 
-            // ---- ③ 常规权重表 —— :439-652
+            // ③ 常规权重表
             int[] max = new int[CityFacilityRequirement.KindArraySize];
             for (int i = 0; i < max.Length; i++)
                 max[i] = -1;                    // -1 = 不限
@@ -218,7 +210,7 @@ namespace Sango.Core
             weight[(int)InteriorFacilityKind.FishMarket] = 10;
             weight[(int)InteriorFacilityKind.MilitaryFarm] = 10;
 
-            // 城特产修正 —— :508-517
+            // 城特产修正
             switch (city.specialty)
             {
                 case 0:     // 枪
@@ -241,21 +233,19 @@ namespace Sango.Core
             }
 
             // 【符节台按俘虏数量加权】
-            // 【偏离原版】原版（s11_game_ai_kyoten_cmd_dev_ai.cpp:519-521）是
             // "有俘虏即 +9"，不随数量变化。
             // 本项目把符节台的效果收窄为"**仅影响俘虏的掉忠**"之后，
             // 它的价值与关押人数直接相关，因此改为按数量加权：
-            // 每名俘虏 +3、封顶 +15（3 人时即为原版的 +9 强度，6 人封顶）。
+            // 每名俘虏 +3、封顶 +15（6 人封顶）。
             int captiveCount = city.captiveList != null ? city.captiveList.Count : 0;
             if (captiveCount > 0)
                 weight[(int)InteriorFacilityKind.TallyOffice] += System.Math.Min(captiveCount * 3, 15);
 
-            // 已有造船厂 → 炼兵所 +3 —— :561-563
+            // 已有造船厂 → 炼兵所 +3
             if (count[(int)InteriorFacilityKind.Shipyard] > 0)
                 weight[(int)InteriorFacilityKind.TrainingSchool] += 3;
 
-            // ---- max 压制 —— :565-616
-            // 原版判"Lv3 已有 或 Lv1/Lv2 邻域已满"；本项目无邻域，等价为"已有 2 座即到顶"
+            // max 压制
             if (count[(int)InteriorFacilityKind.Barracks] >= 2)
                 max[(int)InteriorFacilityKind.Barracks] = 0;
             if (count[(int)InteriorFacilityKind.Smith] >= 2)
@@ -267,17 +257,15 @@ namespace Sango.Core
             bool isRear = info != null && info.state == OutpostState.Rear;
             bool isFront = info != null && info.state == OutpostState.Front;
 
-            // 后方且非特产地：不建厩舍 / 工房 —— :580-586
+            // 后方且非特产地：不建厩舍 / 工房
             if (isRear && city.specialty != 3)
                 max[(int)InteriorFacilityKind.Stable] = 0;
             if (isRear && city.specialty != 4)
                 max[(int)InteriorFacilityKind.Workshop] = 0;
 
-            // 无港口 → 不建造船厂 / 鱼市 —— :588-601
+            // 无港口 → 不建造船厂 / 鱼市
             //
-            // 【为什么鱼市也要压】原版权重表里鱼市 weight = 10、max = 1（:483 / :503），
             // 看着像"任何城都能建"，实际落地时还要过 `can_build_facility`：
-            //   s11_sys_scen_city.cpp:276-280
             //     case FacilityId_FishMarket:
             //       if (not city->has_port() or has_facility(...)) return false;
             // 本项目这条权重表路径**没有**那道落地校验（直接把类型交给 BuildOne），
@@ -289,25 +277,25 @@ namespace Sango.Core
                 max[(int)InteriorFacilityKind.FishMarket] = 0;
             }
 
-            // 非前线 → 不建军事府 / 炼兵所 —— :603-608
+            // 非前线 → 不建军事府 / 炼兵所
             if (!isFront)
             {
                 max[(int)InteriorFacilityKind.MilitaryOffice] = 0;
                 max[(int)InteriorFacilityKind.TrainingSchool] = 0;
             }
 
-            // 兵力 <15000 → 不建军屯农 —— :610-612
+            // 兵力 <15000 → 不建军屯农
             if (city.troops < 15000)
                 max[(int)InteriorFacilityKind.MilitaryFarm] = 0;
 
-            // 无谷仓 + 农场 ≥3 → 谷仓权重拉到 10 —— :614-616
+            // 无谷仓 + 农场 ≥3 → 谷仓权重拉到 10
             if (count[(int)InteriorFacilityKind.Garner] == 0 && count[(int)InteriorFacilityKind.Farm] >= 3)
                 weight[(int)InteriorFacilityKind.Garner] = 10;
 
-            // 玩家军团设置 —— :629-631（原版按委任关掉某些项）
+            // 玩家军团设置
             CheckPlayerCorpsSetting(weight, max, city);
 
-            // 已达上限的种类清零 —— :639-644
+            // 已达上限的种类清零
             // 【硬约束】这一步之后，需求修正**不能**把被清零的项救回来。
             for (int i = 0; i < weight.Length; i++)
             {
@@ -315,11 +303,7 @@ namespace Sango.Core
                     weight[i] = 0;
             }
 
-            // ---- 需求修正：把 Sango 的缺口驱动叠加到原版权重上 ----
-            // 【为什么只改市场 / 农场】原版这两项 max = -1（无上限）、权重恒为 10，
-            // 实际唯一决定因素就是"内政地还没满" —— 这是原版权重表最粗的一处。
             // 其余 17 项都有 max 与特产加权，描述的是"这座城该有什么"，属结构性偏好，
-            // 按缺口去改会让兵器特产的城在缺粮时跑去建农场，破坏原版设计。
             //
             // 【边界】只缩放仍 > 0 的项；0 权重（被 max / 禁建清掉的）不会被救回。
             if (AIConfig.Instance.useDemandCorrection)
@@ -337,7 +321,7 @@ namespace Sango.Core
                 }
             }
 
-            // 钱不够的清零 —— :646-647
+            // 钱不够的清零
             ClearUnaffordable(weight, city, scenario);
 
             return ChooseWeighted(weight, scenario);
@@ -345,7 +329,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 按缺口给权重乘一个系数。缺口越大越优先，绝对富余时降权（但不归零 ——
-        /// 原版市场 / 农场无上限，只靠权重决定，降到 0 会让"地很多但暂时不缺"的城停止建设）。
         /// </summary>
         /// <param name="need">年缺口（&gt; 0 表示缺）</param>
         /// <param name="stock">现有存量</param>
@@ -376,7 +359,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 把"钱不够造价"的种类权重清零。对齐 dev_ai.cpp:683-690 的 check_gold_cost。
+        /// 把"钱不够造价"的种类权重清零
         /// </summary>
         /// <param name="weight">权重数组</param>
         /// <param name="city">城市对象</param>
@@ -394,7 +377,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 玩家子军团按委任关掉对应设施。对齐 dev_ai.cpp:692-763 的 check_player_district_settings。
+        /// 玩家子军团按委任关掉对应设施
         /// </summary>
         /// <param name="weight">权重数组（此处只清 max）</param>
         /// <param name="max">上限数组</param>
@@ -427,7 +410,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 加权随机选一个种类。对齐 dev_ai.cpp:870-889 的 ai_table_choice。
+        /// 加权随机选一个种类
         /// </summary>
         /// <param name="weight">权重数组</param>
         /// <param name="scenario">场景对象</param>

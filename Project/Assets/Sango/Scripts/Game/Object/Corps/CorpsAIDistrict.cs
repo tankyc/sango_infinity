@@ -2,18 +2,16 @@
  * 文件名：CorpsAIDistrict.cs
  * 描述：军团级 AI —— 行动力分配与据点轮转调度（CorpsAI 的 partial 分支）。
  *
- * 对齐出处：Open311（D:\open311\s11）
- *   · 军团主流程   —— s11_game_ai_district.cpp:5-41   district_ai
- *   · 军团数据装载 —— s11_game_ai_district.cpp:43-64  load_district_data
- *   · 军团数据更新 —— s11_game_ai_district.cpp:66-133 update_district_data
- *   · 军团命令调度 —— s11_game_ai_district_cmd.cpp:5-54 district_command
+ * · 军团主流程
+ * · 军团数据装载
+ * · 军团数据更新
+ * · 军团命令调度
  *
  * 关键概念（与旧实现的差别）：
  *   旧版 CorpsAI 只是"遍历自己的城，逐个调 DoAI"，没有任何预算概念，
  *   于是每座城都会把当回合所有能做的事全做一遍。
- *   原版是"军团有一笔行动力预算 → 按据点优先级切成若干份 → 逐据点花到花完为止"，
  *   据点之间是**争抢**关系，这才是两家 AI 行为差异的根源。
- */
+*/
 
 using System;
 using System.Collections.Generic;
@@ -27,11 +25,7 @@ namespace Sango.Core
         /// <summary>
         /// 军团 AI 第一段：装载军团数据并分配本回合的行动力预算。
         ///
-        /// 对齐出处：s11_game_ai_district.cpp:43-64 load_district_data
-        /// <code>
-        /// district->set_action_point(std::max(n, city_count * 2 * 20));   // 仅对非玩家军团
-        /// </code>
-        /// 注意：原版这里对**玩家**军团不做兜底，玩家军团的行动力来自 AddActionPoint 的自然增长；
+        /// 注意
         ///       AI 军团的行动力则每回合被强行拉到 city_count*40 —— 这是"AI 不会因为没钱而瘫掉"的保险。
         /// </summary>
         /// <param name="corps">当前军团</param>
@@ -52,11 +46,9 @@ namespace Sango.Core
                     cityCount++;
             }
 
-            // AI 军团行动力兜底：对齐 s11_game_ai_district.cpp:52-62
-            // 原版这里写死 `city_count * 2 * 20`（每城 40 点）；本项目把 40 提到剧本配置
+            // AI 军团行动力兜底
             // （剧本参数 → AI参数 → AI行动力基础值，默认 40），便于按剧本规模调 AI 节奏。
             //
-            // 【只对 AI 势力兜底】原版对玩家军团（含委任军团）不做兜底，玩家军团的行动力
             // 只来自 AddActionPoint 的自然增长，必须严格受「行动力上限」和「行动力加成」约束。
             // 旧判定用 !IsPlayerControl 只排除了主军团，玩家的委任军团会被这里的兜底直接覆盖，
             // 既可能突破剧本的行动力上限，也不受行动力加成影响。
@@ -82,8 +74,7 @@ namespace Sango.Core
         /// <summary>
         /// 军团 AI 第二段：按据点优先级切分行动力，并生成据点执行顺序。
         ///
-        /// 对齐出处：s11_game_ai_district.cpp:66-133 update_district_data。
-        /// 优先级算法（原版原样）：
+        /// 优先级算法
         ///   n = 状态值(0~3)；都市再 +1；收支为负 +1；人数超过最小需求 +1；治安 &lt; 90 +1。
         /// 行动力切分：按 idle_person_count 占比，向下取整到 20 的倍数；
         ///   都市只要有人就至少给 20；分配完即停（剩余 &lt;= 0 时中断）。
@@ -113,7 +104,7 @@ namespace Sango.Core
                 if (info == null)
                     continue;
 
-                // 优先级累加：对齐 s11_game_ai_district.cpp:80-93
+                // 优先级累加
                 int n = (int)info.state;
                 if (city.IsCity())
                 {
@@ -122,7 +113,6 @@ namespace Sango.Core
                         n++;
                     if (info.personCount > info.minPersonCount)
                         n++;
-                    // 原版 city->get_public_order() 对应本项目 City.security（治安）
                     if (city.security < 90)
                         n++;
                 }
@@ -149,7 +139,7 @@ namespace Sango.Core
             if (all.Count == 0)
                 return true;
 
-            // 排序：优先级降序，同优先级按 Id 升序 —— s11_game_ai_district.cpp:99-105
+            // 排序：优先级降序，同优先级按 Id 升序
             all.Sort((a, b) =>
             {
                 OutpostInfo ai = OutpostRuntime.Get(a.Id);
@@ -159,7 +149,7 @@ namespace Sango.Core
                 return a.Id.CompareTo(b.Id);
             });
 
-            // 如果既没有据点也没有可下令武将，原版直接不切分行动力，
+            // 如果既没有据点也没有可下令武将
             // 但仍然把据点放进列表（行动力保持 0）。
             if (totalIdle <= 0)
             {
@@ -176,11 +166,11 @@ namespace Sango.Core
                 City city = all[i];
                 OutpostInfo info = OutpostRuntime.Get(city.Id);
 
-                // 按可下令人数占比切分 —— s11_game_ai_district.cpp:114-115
+                // 按可下令人数占比切分
                 int n = corps.ActionPoint * info.idlePersonCount / totalIdle;
                 n = n / unit * unit;
 
-                // 都市只要有人就至少 20 —— s11_game_ai_district.cpp:122-124
+                // 都市只要有人就至少 20
                 if (city.IsCity() && info.idlePersonCount > 0 && n < unit)
                     n = unit;
 
@@ -199,16 +189,6 @@ namespace Sango.Core
         /// <summary>
         /// 军团 AI 第三段：按顺序让每个据点花掉自己的行动力配额。
         ///
-        /// 对齐出处：s11_game_ai_district_cmd.cpp:5-54 district_command。
-        /// <code>
-        /// while (据点列表.size()) {
-        ///     building = front(); erase front;
-        ///     n = district->action_point - Σ(尚未执行的据点的 action_point);
-        ///     action_point_ = min(max(n, outpost[building].action_point), district->action_point);
-        ///     据点主流程(building);
-        ///     if (not district->action_point) break;
-        /// }
-        /// </code>
         /// 这段的语义：**先跑的据点可以吃掉后面据点的配额**（因为 n 会随着剩余据点减少而变大），
         /// 所以排序（优先级）决定了谁能抢到预算。
         /// </summary>
@@ -235,7 +215,6 @@ namespace Sango.Core
             }
 
             // 兜底采集：玩家势力的 Force.DoAI 不会执行（Force.Run 里 `if (!IsPlayer)`），
-            // 但玩家的下属军团仍要走原版调度，因此这里补一次据点态势采集。
             if (OutpostRuntime.force != corps.BelongForce)
             {
                 // 玩家势力没有经过 Force.AIPrepare 的 RefreshForce，快照里的本势力切片可能已陈旧；
@@ -254,18 +233,17 @@ namespace Sango.Core
 
             OutpostRuntime.corps = corps;
 
-            // ---- 玩家子军团专属两段：对齐 s11_game_ai_district_cmd.cpp:10-30 ----
-            // 原版只对"玩家势力且非 1 号军团"执行：先把军团预算用于派人补空城、赏赐忠诚低的武将，
+            // 玩家子军团专属两段
             // 剩下的才是各据点的经济预算。AI 势力的这两件事由据点级 Move / Bonus 命令承担。
             if (corps.BelongForce.IsPlayer && corps.number != 1)
             {
-                // 先按方针算出"出击据点 / 运输源 / 守将" —— 对齐 s11_game_ai_district.cpp:135-225
+                // 先按方针算出"出击据点 / 运输源 / 守将"
                 UpdatePlayerSubDistrictData(corps, scenario);
 
                 OutpostRuntime.actionPoint = corps.ActionPoint;
                 DistrictMove(corps, scenario);
 
-                // 剩余额度 = 军团预算 - 尚未执行的据点配额之和 —— :18-24
+                // 剩余额度 = 军团预算 - 尚未执行的据点配额之和
                 int remain = corps.ActionPoint;
                 for (int i = 0; i < outpostList.Count; i++)
                 {
@@ -314,7 +292,6 @@ namespace Sango.Core
                 }
 
                 // 注意：这里不能用 clamp 统一处理。outpost.action_point 可能大于军团总预算，
-                // 原版显式分两步手写（s11_game_ai_district_cmd.cpp:43-44）。
                 OutpostRuntime.actionPoint = System.Math.Min(System.Math.Max(n, info.actionPoint), corps.ActionPoint);
 
                 if (!city.DoOutpostAI(scenario))
@@ -337,7 +314,6 @@ namespace Sango.Core
         /// <summary>
         /// 玩家子军团的方针落地：算出"出击据点 / 运输源"。
         ///
-        /// 对齐出处：s11_game_ai_district.cpp:135-225 update_player_sub_district_data。
         /// 三段：
         ///   ① 都市攻略（appoint = OccupyCity）→ 辖下离目标最近的都市 = 出击据点
         ///   ② 开启输送（appointSetting[Transport] = 1）→ 辖下有富余资源且够 18 回合的据点 = 运输源
@@ -350,7 +326,6 @@ namespace Sango.Core
         /// <para>
         /// 【② 的富余量】直接复用 <see cref="CityAI.GetExtraResource"/> ——
         /// 与据点级运输命令同一份口径（兵 / 粮 / 金 / 9 类兵装），
-        /// 发车阈值按原版 :189-201 的十项判定。
         /// </para>
         /// </summary>
         /// <param name="corps">军团</param>
@@ -378,7 +353,7 @@ namespace Sango.Core
             if (cities.Count == 0)
                 return true;
 
-            // ① 都市攻略：辖下离目标最近的都市 —— :143-159
+            // ① 都市攻略：辖下离目标最近的都市
             if (corps.appoint == (int)Corps.AppointType.OccupyCity && corps.appoint_target > 0)
             {
                 City target = scenario.citySet.Get(corps.appoint_target);
@@ -402,17 +377,15 @@ namespace Sango.Core
                 }
             }
 
-            // ② 物资输送：辖下有富余资源的据点 —— :160-209
-            // 原版判定：`district->has_setting(DistrictSetting_Transport)`（s11_game_ai_district.cpp:160），
-            // 开关位非 0 即启用；目的地另由 `transport_dest_building_` 提供（同文件 :162）。
+            // ② 物资输送：辖下有富余资源的据点
+            // 开关位非 0 即启用；目的地另由 `transport_dest_building_` 提供。
             // 用 `!= 0` 而非 `== 1`，兼容尚未迁移的旧存档（城池 Id 被写进开关位）。
-            // 【本项目补充】"禁止运输"（TransportDisable，本项目新增的委任项，原版无此项）
+            // 【本项目补充】"禁止运输"（TransportDisable，本项目新增的委任项）
             // 优先于"已指定目的地"：玩家勾了禁止后，即使 transport_dest 还存着旧目的地，
             // 也不应再派军团级运输队。此前该项只钳制了战场补给队，据点级 / 军团级运输全部漏掉。
             if (corps.GetAppointValue(Corps.AppointContentType.TransportDisable) != 1
                 && corps.GetAppointValue(Corps.AppointContentType.Transport) != 0)
             {
-                // 运输终点按原版两级口径解析（指定据点 → 旧存档的目标军团都督据点），
                 // 详见 Corps.GetTransportDestCityId；
                 // 与据点级 AITransport 的玩家运输路径共用同一份口径。
                 int destId = corps.GetTransportDestCityId(scenario);
@@ -430,25 +403,25 @@ namespace Sango.Core
                             continue;
                         if (city.troops <= 0 || city.food <= 0)
                             continue;
-                        // 内政未达标 → 不往外运 —— :176
+                        // 内政未达标 → 不往外运
                         if (city.IsCity() && !CityFacilityRequirement.MeetsMinGovFacilityCount(city))
                             continue;
 
                         int turnCount = info != null && info.state == OutpostState.Front ? 20 : 10;
                         if (city.food < ForceAI.CalcExpectedFoodUse(city.troops, turnCount))
                             continue;
-                        // 18 回合冷却 —— :181
+                        // 18 回合冷却
                         if (GetTurnsSinceLastTransport(city, scenario) < 18)
                             continue;
 
-                        // 富余量：复用据点命令的精确口径 —— :187-188
+                        // 富余量：复用据点命令的精确口径
                         int extraTroops, extraFood, extraGold;
                         int[] extraEquipment;
                         if (!CityAI.GetExtraResource(city, out extraTroops, out extraFood,
                                 out extraGold, out extraEquipment))
                             continue;
 
-                        // 发车阈值 —— :189-201（兵 / 粮 / 金 / 四项基础兵装 / 器械 / 船只）
+                        // 发车阈值 —— （兵 / 粮 / 金 / 四项基础兵装 / 器械 / 船只）
                         if (extraTroops >= 10000
                             || extraFood >= 50000
                             || extraGold >= 5000
@@ -460,7 +433,6 @@ namespace Sango.Core
                             || GetEquipment(extraEquipment, ItemStoreKindType.Catapult) >= 1
                             || GetEquipment(extraEquipment, ItemStoreKindType.Boat) >= 1)
                         {
-                            // 原版 :206-207 的行为是收集所有达标据点后取
                             // `building_list[building_list.size()]` —— 下标等于 size() 属越界读
                             // （std::vector::operator[] 不做边界检查，是未定义行为）。
                             // 这里取**首个**达标据点，不复制该缺陷。
@@ -520,7 +492,6 @@ namespace Sango.Core
         /// <summary>
         /// 军团级派人：把人多据点的富余武将调去没人驻守的据点。
         ///
-        /// 对齐出处：s11_game_ai_district_cmd.cpp:56-112 district_move。
         /// 只服务玩家子军团（AI 势力的同类动作由据点级 Move 命令承担）。
         /// </summary>
         /// <param name="corps">军团</param>
@@ -529,7 +500,6 @@ namespace Sango.Core
         static bool DistrictMove(Corps corps, Scenario scenario)
         {
             // 【委任钳制 · 人材】"人材"关闭时不派人（军团级调动也是人才调动）。
-            // 【原版差异】原版 district_move（s11_game_ai_district_cmd.cpp:56-112）不检查
             // DistrictSetting_Personnel；本条为本项目按玩家要求补充，
             // 与据点级 AIMove / AISummon 保持同一把闸门。
             if (corps.GetAppointValue(Corps.AppointContentType.Person) == 1)
@@ -546,7 +516,7 @@ namespace Sango.Core
                 corps.GetAppointValue(Corps.AppointContentType.PortGateGarrison) == 1;
 
             int cost = JobType.GetJobCostAP((int)CityJobType.TransformPerson);
-            // 行动力不足 —— :60-61
+            // 行动力不足
             if (OutpostRuntime.actionPoint < cost)
                 return true;
 
@@ -563,13 +533,13 @@ namespace Sango.Core
                     continue;
                 OutpostInfo info = OutpostRuntime.Get(city.Id);
 
-                // 没人 → 待补 —— :69-73
+                // 没人 → 待补
                 if (info.personCount <= 0)
                 {
                     destList.Add(city);
                     continue;
                 }
-                // 有 2 人以上、且都不忙、且近处无敌人 → 可作为输出方 —— :74-75
+                // 有 2 人以上、且都不忙、且近处无敌人 → 可作为输出方
                 if (!info.existEnemy3 && info.personCount >= 2 && info.idlePersonCount >= 2)
                     srcList.Add(city);
             }
@@ -585,7 +555,7 @@ namespace Sango.Core
                 if (OutpostRuntime.actionPoint < cost)
                     break;
 
-                // 取人最多的输出方 —— :83-85
+                // 取人最多的输出方
                 City src = null;
                 int bestCount = -1;
                 for (int s = 0; s < srcList.Count; s++)
@@ -603,7 +573,7 @@ namespace Sango.Core
                 if (src == null)
                     break;
 
-                // 从该据点挑一个空闲武将 —— :88-91
+                // 从该据点挑一个空闲武将
                 Person person = null;
                 for (int p = 0; p < src.freePersons.Count; p++)
                 {
@@ -619,7 +589,7 @@ namespace Sango.Core
                     continue;
                 }
 
-                // 走"有行程的调动"（与原版 district_move 共用同一个 move 命令）：
+                // 走"有行程的调动"
                 // 距离即天数，归零后由 Person.UpdateMission 落位。
                 int days = src.Distance(dest);
                 if (days <= 0)
@@ -637,7 +607,7 @@ namespace Sango.Core
                 if (AIConfig.Instance.logOutpostAI)
                     Sango.Log.Info($"*[军团AI]{corps.BelongForce.Name} 军团{corps.Index} 派人 {src.Name} → {dest.Name}（{person.Name}）");
 
-                // 输出方人数不足 2 → 移出候选 —— :101-106
+                // 输出方人数不足 2 → 移出候选
                 if (srcInfo.personCount < 2)
                 {
                     srcList.Remove(src);
@@ -651,7 +621,6 @@ namespace Sango.Core
         /// <summary>
         /// 军团级赏赐：把忠诚偏低的武将按"最低优先"补赏。
         ///
-        /// 对齐出处：s11_game_ai_district_cmd.cpp:114-160 district_bonus。
         /// 只服务玩家子军团。
         /// </summary>
         /// <param name="corps">军团</param>
@@ -670,7 +639,7 @@ namespace Sango.Core
                     return true;
             }
 
-            // 收集"忠诚未满、且所在城有钱赏"的武将 —— :126-139
+            // 收集"忠诚未满、且所在城有钱赏"的武将
             List<Person> personList = new List<Person>();
             for (int i = 0; i < scenario.personSet.Count; i++)
             {
@@ -686,7 +655,7 @@ namespace Sango.Core
                 if (service == null || service.gold < goldCost)
                     continue;
 
-                // 太守以上要求更高忠诚 —— :134-135
+                // 太守以上要求更高忠诚
                 int loyaltyLine = IsLeaderOrHigher(person) ? 96 : 90;
                 if (person.loyalty >= loyaltyLine)
                     continue;
@@ -700,7 +669,7 @@ namespace Sango.Core
                 if (personList.Count == 0)
                     break;
 
-                // 忠诚最低的先赏 —— :143-145
+                // 忠诚最低的先赏
                 Person pick = null;
                 for (int j = 0; j < personList.Count; j++)
                 {

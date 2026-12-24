@@ -166,7 +166,7 @@ namespace Sango.Core.Player
             man.AddSpouse(woman);
             woman.AddSpouse(man);
 
-            // 【特技 100 内助】持有该特技的武将结婚时，双方五维永久 +2（原版 SkillId_Naijo）。
+            // 【特技 100 内助】持有该特技的武将结婚时，双方五维永久 +2。
             // 写进 baseValue 而不是 PersonAttributeValue.extra_value：后者不在序列化字段里（
             // PersonAttributeValue 是 OptIn 序列化，ToArray 只存 5 个字段），读档会丢。
             if (man.HasFeature(FeatureIdNeijo) || woman.HasFeature(FeatureIdNeijo))
@@ -185,7 +185,7 @@ namespace Sango.Core.Player
         /// <summary>
         /// 五维基础值各 +value。
         /// 口径与 PersonSortFunction / UIPersonEdit / PersonAddAttributeEffect 一致：
-        /// 改 baseValue 后调用 UpdateNoAge 重算派生值；上限按 100 封顶（原版五维上限）。
+        /// 改 baseValue 后调用 UpdateNoAge 重算派生值；上限按 100 封顶。
         /// </summary>
         static void AddAllAttributes(Person person, int value)
         {

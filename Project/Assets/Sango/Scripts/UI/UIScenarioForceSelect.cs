@@ -116,7 +116,7 @@ namespace Sango.UI
         /// 安全取剧本对象：集合为 null / 内部数组为 null / Id 越界 / 对象缺失，一律返回 null。
         ///
         /// 【为什么必须这样取】剧本三家集合（forceSet / personSet / citySet）在数据不完整时
-        /// 会缺项 —— 原版剧本摘要只登记君主与军师（见 ShortScenario.AddSummaryPerson），
+        /// 会缺项
         /// 势力若没有君主就查不到人；普通剧本也可能缺项。直接写 <c>personSet[force.Governor]</c>
         /// 会拿到 null（或抛越界），紧接着 <c>governor.Name</c> 就是 NullReferenceException
         /// （实测栈：UIScenarioForceSelect.SetSelectedForceName 第 91 行）。

@@ -56,7 +56,6 @@ namespace Sango.Core.Action
 
         protected virtual bool CheckTroop(Troop defencer, SangoObject atker)
         {
-            // 【陷阱】调用方已按原版 calc_trap_damage 自行完成特技修正（藤甲 / 火神 / 踏破 / 爆药），
             // 这里不能再套一层 TroopChangeDamage / TroopSetDamage，否则藤甲的火系 ×2 会被 -50% 抵回 ×1。
             if (IsDamageModifierSuppressed)
                 return false;
@@ -90,13 +89,11 @@ namespace Sango.Core.Action
                 // 整个 FireDamageEvent 被 RenderEventQueue 丢弃 —— 表现为"火焰伤害打不出来"，
                 // 控制台刷屏 "[演出]FireDamageEvent 执行异常，已丢弃并继续"。
                 //
-                // 语义上也应当拒绝 —— 原版把"战斗伤害"和"火焰伤害"拆成了两个互不叠加的函数：
-                //   · 战斗伤害 calc_attack_damage（s11_sys_damage.cpp:278），藤甲在 :527-531 做
+                // 语义上也应当拒绝
                 //     `damage.troops_damage /= 2`；
-                //   · 火焰伤害 calc_fire_damage（s11_sys_damage.cpp:991），藤甲在 :1019-1034 做
+                // · 火焰伤害 calc_fire_damage，藤甲做
                 //     `damage.troops_damage *= 2`；
-                //   · 火格移动伤害 get_movement_damage（:5），藤甲在 :15-16 做 `*= 2`。
-                // 火焰伤害根本不进 calc_attack_damage，所以不会吃到那个 `/ 2`。
+                //   · 火格移动伤害 get_movement_damage，藤甲做 `*= 2`。
                 // 本项目若让火焰也走 TroopChangeDamage（挂在 OnTroopChangeTroops 上，普攻/战法/火焰共用），
                 // 「藤甲」（Features.json Id 32：TroopChangeDamage -50 + TroopModifyFireDamage 200）
                 // 会算成 ×0.5×2 = ×1，火攻翻倍的效果正好被抵消。

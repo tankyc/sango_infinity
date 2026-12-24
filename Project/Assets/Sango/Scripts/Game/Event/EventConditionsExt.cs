@@ -1255,7 +1255,6 @@ namespace Sango.Core.Event
     /// <summary>
     /// 汉室是否尚存（读 Scenario.emperorPersonId 与皇帝武将存活）。
     ///
-    /// 对齐 Open311 的 <c>get_emperor_id() &gt;= 0</c> 判定：皇帝武将存在且存活即「汉室尚存」，
     /// 否则「汉室衰微」。用于称帝 / 称王 / 汉帝授予这类爵位事件的条件分支。
     /// </summary>
     public class EmperorAliveCheck : Condition
@@ -1292,7 +1291,6 @@ namespace Sango.Core.Event
     /// <summary>
     /// 势力是否保护皇帝（皇帝所在城的归属势力）。
     ///
-    /// 对齐 Open311 的 <c>Force::is_protecting_the_emperor</c>（派生自皇帝所在城归属）：
     /// 皇帝武将所在城（BelongCity）的归属势力即「保护皇帝势力」。
     /// </summary>
     public class ForceProtectingEmperorCheck : Condition

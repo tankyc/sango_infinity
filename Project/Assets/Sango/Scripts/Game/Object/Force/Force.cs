@@ -11,10 +11,9 @@ using System.Linq;
 namespace Sango.Core
 {
     /// <summary>
-    /// 势力类型。对齐 Open311 的 `Force::is_normal()` / `is_iminzoku()` / `is_bandit()`
-    /// （s11_scen.h:711-715，字段在 :912 `type_`）。
+    /// 势力类型
+    /// （字段在 `type_`）。
     /// <para>
-    /// 原版大量 AI 分支以此为前置条件，例如"普通势力且国力排名 &lt;50 才走弱国保守策略"，
     /// 异民族与贼势力不参与这类判断。
     /// </para>
     /// </summary>
@@ -34,7 +33,6 @@ namespace Sango.Core
     /// 【用途】有些"势力已经掌握某种能力"的事实无法从技巧列表直接反查：
     /// 技巧体系（<see cref="Force.Techniques"/>）只保证被动效果注册进了 actionList，
     /// 而业务侧（如 AI 造陷阱选点）需要知道"这个势力究竟会不会神火计"。
-    /// 与之对应，原版把这类能力记在势力 / 科技的状态位上，判断方读状态位而不是每次重算。
     ///
     /// 【扩展约定】新增能力时在末尾追加 <c>1 &lt;&lt; n</c>，不要复用旧位值 ——
     /// 老存档里没有对应位的含义，复用会让旧档凭空获得新能力。
@@ -47,7 +45,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 神火计（技巧 #30，Build/Content/Data/Common/Techniques.json 中 Id = 30）。
-        /// 原版神火计科技：火计可及 3 区格；造陷阱选点时直接采用首个正分，
         /// 不要求引爆者能靠近（见 TroopAIUtility.GetTrapBuildPosScore）。
         /// </summary>
         DivineFire = 1 << 0,
@@ -81,7 +78,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 势力类型（<see cref="ForceType"/>）。
-        /// 原版剧本数据带这个字段；本项目剧本 forceSet 没有对应键，
         /// 默认 0（普通），并在 <see cref="IsBarbarian"/> 里对"君主属于异民族部落"做兜底推导。
         /// </summary>
         [JsonProperty] public int forceType;
@@ -95,7 +91,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 是否普通势力（既非异民族也非贼）。
-        /// 对齐 Open311 `Force::is_normal()`，是大量"弱国保守策略"分支的前置条件。
         /// </summary>
         public bool IsNormal => !IsBarbarian && !IsBandit;
 
@@ -126,7 +121,7 @@ namespace Sango.Core
         {
             get
             {
-                // 【与原版对齐】Open311 的 Force::is_alive() 只判"是否还有君主"（kunshu_ >= 0），
+                // Force::is_alive 只判"是否还有君主"（kunshu_ >= 0）
                 // 与城池无关。原实现额外要求 mGovernor.BelongCity != null，
                 // 会把以下三种正常状态误判成"势力已灭亡"：
                 //   · 君主正在城与城之间移动（在途时户口/所在地可能短暂为空）；
@@ -153,8 +148,8 @@ namespace Sango.Core
         public bool HasCapital => mGovernor != null && mGovernor.BelongCity != null;
 
         /// <summary>
-        /// 势力是否还有据点（对应 Open311 的 force_is_not_empty 的城池部分）。
-        /// 与 IsAlive 解耦：原版靠它 + "有武将"共同判定势力是否该灭亡。
+        /// 势力是否还有据点。
+        /// 与 IsAlive 解耦
         /// </summary>
         public bool HasCity => CityCount > 0 || CityBaseCount > 0;
 
@@ -184,7 +179,7 @@ namespace Sango.Core
         /// "回都城"类逻辑（Person.Escape 的释放分支、PersonStateSystem.ReturnHome）送到敌方城里，
         /// 撞上 Enter 的"外势力在职武将不得入城"拦截并反复刷错误日志。
         ///
-        /// 君主据点无效时，按原版 `unit_reset_service`（s11_sys_scen_unit.cpp:751-844）
+        /// 君主据点无效时
         /// 的三级优先选城：① 同军团都督据点 → ② 君主据点（仍有效时）→ ③ 最近据点。
         /// </summary>
         public City CapitalCity
@@ -307,7 +302,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 国号 id（存档数值），读取 Nation 时按需解析。
-        /// 对齐 Open311 的 `force->nation_id`；0 表示未定国号。
         /// </summary>
         [JsonProperty("Nation")]
         public int NationId;
@@ -538,7 +532,6 @@ namespace Sango.Core
         /// <summary>
         /// 据点守将表：key = 据点（City）Id，value = 守将（Person）Id。
         ///
-        /// 对齐出处：Open311 `s11_game_ai_force.cpp:214-219` 的 `context_->outpost[i].guard`。
         /// 那份数据存在 ScenarioAI 里跨回合保留，是据点 AI 里唯一需要持久化的字段
         /// （其余如 state / action_point / exist_enemy3 等每回合由 势力据点态势装载 重算）。
         /// </summary>
@@ -548,7 +541,6 @@ namespace Sango.Core
         /// <summary>
         /// 各据点"上次派出运输队的回合号"：key = 据点（City）Id，value = 剧本回合数。
         ///
-        /// 对齐出处：Open311 s11_game_ai_kyoten_cmd_mil_transport.cpp:45 的
         /// <c>ai_table_get_turns_since_last_transport(building_id) &lt; 18</c> —— 同一据点 18 回合内不重复发车，
         /// 避免 AI 把同一座城的库存反复抽干。
         /// </summary>
@@ -558,8 +550,7 @@ namespace Sango.Core
         /// <summary>
         /// 本势力"当前锁定为敌人"的势力 Id 集合。
         ///
-        /// 对齐出处：Open311 `s11_game_ai_force.cpp:432-462` 的 set_hostile_force 写入的
-        /// AI 敌对势力表。原版这张表只影响 AI 的决策优先级（先打谁、跟谁求和），
+        /// AI 敌对势力表
         /// **不改变** IsEnemy 的同盟/敌对判定 —— 这里保持同样语义。
         /// </summary>
         [JsonProperty]
@@ -568,7 +559,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 本势力"当前视为友好"的势力 Id 集合（同盟或敌人的敌人）。
-        /// 对齐出处：同上，set_friendly_force（`s11_game_ai_force.cpp:464-522`）。
         /// </summary>
         [JsonProperty]
         [JsonConverter(typeof(HashSetIntJsonConverter))]
@@ -577,17 +567,14 @@ namespace Sango.Core
         /// <summary>
         /// 本势力最后一次"派兵出征"的回合号。
         ///
-        /// 对齐出处：Open311 `s11_sys_scen_ai.cpp:468-472` 的 ai_table_update_last_attack_turn
-        /// （在攻击出阵 / 防御出阵成功时写入），以及 `:1039-1044` 的取回合差。
-        /// 用途：`set_friendly_force` 用它判断"是否已经 18 回合没动过手"（s11_game_ai_force.cpp:467-474）。
-        /// 初值 0 与原版一致（开局即视为"很久没打"）。
+        /// （在攻击出阵 / 防御出阵成功时写入），以及 的取回合差。
+        /// 用途：`set_friendly_force` 用它判断"是否已经 18 回合没动过手"。
         /// </summary>
         [JsonProperty]
         public int lastAttackTurn = 0;
 
         /// <summary>
         /// 记录"本势力刚派出部队出征"。
-        /// 对齐出处：s11_sys_scen_ai.cpp:468-472。
         /// </summary>
         /// <param name="scenario">场景对象</param>
         public void MarkAttackTurn(Scenario scenario)
@@ -597,7 +584,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 距最后一次出征的回合数。
-        /// 对齐出处：s11_sys_scen_ai.cpp:1039-1044。
         /// </summary>
         /// <param name="scenario">场景对象</param>
         /// <returns>回合数（≥0）</returns>
@@ -610,22 +596,20 @@ namespace Sango.Core
         // ==================== 能力研究 / 培育 ====================
 
         /// <summary>
-        /// 隐藏能力槽位数量 —— 对齐 Open311 <c>Force::MaxHiddenAbilityCount</c>（s11_scen.h:695）。
+        /// 隐藏能力槽位数量
         /// </summary>
         public const int MaxHiddenAbilityCount = 10;
 
         /// <summary>
-        /// 隐藏能力槽位（对齐 Open311 <c>Force::hidden_ability_[10]</c>，s11_scen.h:905；-1 = 空）。
+        /// 隐藏能力槽位（-1 = 空）。
         /// <para>
-        /// 【激活制的差异】原版开局按"最弱维偏好"随机填 5 个槽
-        /// （<c>force_init_hidden_ability</c>，s11_sys_scen_force.cpp:701-802），
+        /// （<c>force_init_hidden_ability</c>）
         /// 本项目**不再随机预填**：槽位初始全 -1，只有在势力把某条隐藏能力的**前置全部研究完成**
         /// 之后，由 <see cref="Sango.Core.AbilityStudySystem.TryActivateHiddenAbilities"/> 激活写入。
-        /// 这样隐藏能力在图上"初始不显示、达成条件才出现"，与原版演出观感一致，但不依赖开局随机。
+        /// 这样隐藏能力在图上"初始不显示、达成条件才出现"
         /// </para>
         /// <para>
         /// 只有 <c>Ability.hiddenSlot &gt;= 0</c> 且已进槽的能力才能被研究
-        /// （对齐 s11_sys_scen_ability.cpp:12-13 的 is_ability_researchable 门）。
         /// </para>
         /// <para>老存档无此字段 → 反序列化后保持初始值（全 -1 = 无隐藏能力），行为与历史存档一致。</para>
         /// </summary>
@@ -681,7 +665,7 @@ namespace Sango.Core
             hiddenAbilityNewFlags[index] = false;
         }
 
-        /// <summary>取指定下标的隐藏能力 Id（越界返回 -1，对齐 s11_scen_obj_force.cpp:490-495）</summary>
+        /// <summary>取指定下标的隐藏能力 Id（越界返回 -1）</summary>
         public int GetHiddenAbilityId(int index)
         {
             if (hiddenAbilityIds == null || index < 0 || index >= hiddenAbilityIds.Length)
@@ -689,7 +673,7 @@ namespace Sango.Core
             return hiddenAbilityIds[index];
         }
 
-        /// <summary>写入指定下标的隐藏能力 Id（越界忽略，对齐 s11_scen_obj_force.cpp:497-503）</summary>
+        /// <summary>写入指定下标的隐藏能力 Id（越界忽略）</summary>
         public void SetHiddenAbilityId(int index, int abilityId)
         {
             if (hiddenAbilityIds == null || index < 0 || index >= hiddenAbilityIds.Length)
@@ -697,7 +681,7 @@ namespace Sango.Core
             hiddenAbilityIds[index] = abilityId;
         }
 
-        /// <summary>该能力是否在本势力隐藏槽位中（对齐 s11_scen_obj_force.cpp:505-513 get_hidden_ability_index）</summary>
+        /// <summary>该能力是否在本势力隐藏槽位中</summary>
         public bool HasHiddenAbility(int abilityId)
         {
             if (hiddenAbilityIds == null || abilityId < 0)
@@ -713,7 +697,6 @@ namespace Sango.Core
         /// <summary>
         /// 本势力已掌握（研究完成）的能力 Id 集合。
         ///
-        /// 对齐出处：Open311 的 `forces_[id].learned_abilities_` 与
         /// `has_ability()` / `get_researchable_ability_list()` 的前置判断。
         /// </summary>
         [JsonProperty]
@@ -722,7 +705,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 各能力在本势力内已被学习的次数（key = Ability Id）。
-        /// 对齐出处：Open311 `Force::get_learning_counter(ability_id)`，
         /// 与 `Ability::get_learning_limit_count()` 比较决定还能不能再学。
         /// </summary>
         [JsonProperty]
@@ -730,7 +712,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 正在研究的能力 Id（-1 表示空闲）。
-        /// 对齐出处：Open311 `Force::get_researching_ability_id()`。
         /// </summary>
         [JsonProperty]
         public int researchingAbilityId = -1;
@@ -741,7 +722,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 本势力是否已掌握某条能力。
-        /// 对齐出处：Open311 `Force::has_ability()`。
         /// </summary>
         /// <param name="abilityId">能力 Id</param>
         /// <returns>已掌握返回 true</returns>
@@ -752,7 +732,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 取某条能力在本势力内已被学习的次数。
-        /// 对齐出处：Open311 `Force::get_learning_counter()`。
         /// </summary>
         /// <param name="abilityId">能力 Id</param>
         /// <returns>已学次数</returns>
@@ -1086,13 +1065,11 @@ namespace Sango.Core
         [JsonProperty]
         public Dictionary<int, int> DiplomacyImmunityTime = new Dictionary<int, int>();
 
-        // ================= 原版外交计时器（对齐 Open311 s11_scen.h:882-900）=================
         //
-        // 原版三套计时器都以「周」为单位并逐周递减（s11_game_week.cpp:259-319）；
         // 本项目一个回合 = 一旬，这里统一按「回合」递减，语义等价（换算只影响显示文案）。
 
         /// <summary>
-        /// 我方请求援军的对象势力 Id（-1 = 无请求）。对应 Open311 的 request_force_。
+        /// 我方请求援军的对象势力 Id（-1 = 无请求）
         /// 只有「援军请求」成功时写入，到期或被撤回时清回 -1。
         /// </summary>
         [JsonProperty] public int requestForceId = -1;
@@ -1104,15 +1081,13 @@ namespace Sango.Core
 
         /// <summary>
         /// 外交禁令剩余回合数：我方（玩家）提案被 AI 拒绝后进入禁谈期，期间 AI 不再受理我方提案。
-        /// 对应 Open311 的 diplomacy_ban_timer_（失败分支里的 force_set_diplomacy_ban_timer(9)）。
         /// </summary>
         [JsonProperty] public int diplomacyBanTimer = 0;
 
         /// <summary>
-        /// 对指定势力的友好度（0~100，50 = 中立）。对齐 Open311 的 Force::get_like。
+        /// 对指定势力的友好度（0~100，50 = 中立）
         ///
         /// 【存储口径】Scenario.RelationMap **直存 like**（0~100、双向对称写入），
-        /// 与 Open311 的 Force::like_ 完全同尺度，读取不做任何换算。
         /// 旧版本（raw -5000~5000）的存档在 Scenario.Init 里由值域探测自动迁移，
         /// 见 Scenario.Init 的「关系值尺度迁移」段。
         /// </summary>
@@ -1125,12 +1100,12 @@ namespace Sango.Core
             Scenario scenario = Scenario.Cur;
             if (scenario == null) return DiplomacyRules.DefaultLike;
 
-            // RelationMap 与 Open311 的 Force::like_ 同尺度，直接返回，不做换算。
+            // RelationMap 与 Force::like_ 同尺度，直接返回，不做换算。
             return scenario.GetRelation(this, other);
         }
 
         /// <summary>
-        /// 设置友好度（0~100），直接写入 Scenario.RelationMap。对应 Open311 的 Force::set_like。
+        /// 设置友好度（0~100），直接写入 Scenario.RelationMap
         /// </summary>
         /// <param name="other">目标势力</param>
         /// <param name="like">目标友好度，超出 0~100 会被截断</param>
@@ -1152,7 +1127,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 增减友好度（双向对称写入）。对应 Open311 的 force_add_like（s11_sys_scen_force.cpp:120-134）。
+        /// 增减友好度（双向对称写入）
         /// </summary>
         /// <param name="other">目标势力</param>
         /// <param name="delta">变化量，可为负</param>
@@ -1266,7 +1241,7 @@ namespace Sango.Core
             if (Techniques_list != null && Techniques_list.Length > 0 && Techniques.Count == 0)
                 Techniques.FromArray(Techniques_list);
 
-            // 隐藏能力槽：**不再开局随机填槽**（原版 force_init_hidden_ability 的行为已按需求移除）。
+            // 隐藏能力槽：**不再开局随机填槽**。
             // 改为按前置激活：开局时前置必然不满足 → 一个都不填。
             //
             // ① 先清理：旧存档带着"随机预填制"时期的槽内容（前置可能根本没研究），
@@ -1278,7 +1253,7 @@ namespace Sango.Core
 
         /// <summary>
         /// 隐藏能力槽是否全空。
-        /// <para>注意：激活制改造后这个方法**不再用于初始化判断**（原版"槽全空则随机填 5 个"的入口已移除），
+        /// <para>注意：激活制改造后这个方法**不再用于初始化判断**
         /// 仅作为调试/工具用的状态查询保留。</para>
         /// </summary>
         /// <returns>全空返回 true</returns>
@@ -1496,7 +1471,7 @@ namespace Sango.Core
         ///
         /// 【为什么需要单独实现】<see cref="GainTechnique"/> 的注释里说明了技巧必须同步
         /// Techniques 运行期列表、Techniques_list 存档字段、被动 action 注册与派生数据；
-        /// 移除方向同样要处理这四件事，而 Open311 没有提供"撤销技巧"的接口
+        /// 移除方向同样要处理这四件事，而没有提供"撤销技巧"的接口
         /// （见 EventEffectsDiplomacy 的"明确不支持 ForceRemoveTechnique"说明）。
         ///
         /// 【被动 action 的处理】InitActions 注册进 actionList 的实例没有"来源技巧"标记，
@@ -1689,12 +1664,7 @@ namespace Sango.Core
         /// <summary>
         /// 势力灭亡时处置名下**城外设施**（地图建筑 Building）。
         ///
-        /// 【原版对齐】`force_ruin` 在武将 / 军团结算之前先分派建筑
-        /// （s11_sys_scen_force.cpp:958-961）：
-        /// <code>
-        /// if (surrendered and by) force_surrender_all_buildings(self, by);
-        /// else                    force_empty_all_kyotens(self);
-        /// </code>
+        /// `force_ruin` 在武将 / 军团结算之前先分派建筑
         /// 投降合并 → 设施随势力整体移交受降方；彻底灭亡 → 设施清空。
         ///
         /// 【本项目为什么必须显式做】
@@ -1991,7 +1961,7 @@ namespace Sango.Core
             return (bits[word] & (1UL << (other.Id & 63))) != 0;
         }
 
-        // HasActiveTradeAgreement 已删除：原版没有通商命令，AllianceType.Trade 随之移除。
+        // HasActiveTradeAgreement 已删除
 
         /// <summary>
         /// 判断是否与另一势力有任何协议
@@ -2065,7 +2035,6 @@ namespace Sango.Core
         /// <summary>
         /// 取与另一势力之间**仍然生效**的盟约（同盟优先于停战）。
         ///
-        /// 【为什么需要这一层】原版把同盟与停战分成两张独立协议，
         /// 本项目统一存在 <see cref="AllianceList"/> 里，靠 <see cref="Alliance.leftCount"/> 计时
         /// （每回合 -1，见 <see cref="Alliance.OnTurnStart"/>）。现有三个入口都凑不出
         /// "是哪种盟约 + 还剩几回合"：
@@ -2239,14 +2208,12 @@ namespace Sango.Core
         //    return building;
         //}
 
-        /// <summary>军团编号上限 —— 原版 `Force::MaxDistrictCount = 8`（s11_scen.h:693）</summary>
+        /// <summary>军团编号上限</summary>
         public const int MaxCorpsNumber = 8;
 
         /// <summary>
-        /// 是否允许新建军团 —— 严格对齐 Open311 `can_district_new_command`
-        ///（s11_sys_person_order_kunshu.cpp:172-238）。
+        /// 是否允许新建军团
         ///
-        /// 原版四道门槛：
         /// <list type="number">
         /// <item>有空余军团编号（1..8）</item>
         /// <item>第 1 军团存在</item>
@@ -2280,7 +2247,7 @@ namespace Sango.Core
             if (first == null)
                 return false;
 
-            // ② 空余编号（原版 1..8）
+            // ② 空余编号
             if (usedNumbers >= MaxCorpsNumber)
                 return false;
 
@@ -2431,18 +2398,17 @@ namespace Sango.Core
             LogisticsPlanner.Plan(this, scenario, snap);
             if (!TeamDeployment.Enabled(this)) PersonnelPlanner.Plan(this, scenario, snap);
 
-            // 【据点态势采集】对齐 Open311 normal_force_ai 的第一步 load_force_data
-            // （s11_game_ai_force.cpp:145-155）：在势力做任何决策前，先把全势力据点的
+            // 【据点态势采集】对齐normal_force_ai 的第一步 load_force_data
+            // 在势力做任何决策前，先把全势力据点的
             // 状态（前/中/后/战斗）、收支、距国境距离、守将算出来。
             // 后面的军团调度（CorpsAI.AIDistrictCommand）与据点命令队列（CityAI.UpdateOutpostData）
             // 全都依赖这份数据，必须排在最前面。
             if (AIConfig.Instance.useOutpostStateOrder)
                 AICommandList.Add(ForceAI.AIPrepareForceData);
 
-            // 【势力级命令】严格按 Open311 force_command 的九步顺序排：
+            // 【势力级命令】严格按force_command 的九步顺序排
             //   banish → ranks → strategist →（districts）→ personnel →
             //   diplomacy → research_tech → research_ability → learn
-            // 见 s11_game_ai_force_cmd.cpp:127-201。
             AICommandList.Add(ForceAI.AIForceBanish);       // ① 流放俘虏
             AICommandList.Add(ForceAI.AIForceRanks);        // ② 封官（每 3 回合错峰）
             AICommandList.Add(ForceAI.AIForceStrategist);   // ③ 军师任命（决定行动力倍率）
@@ -2452,7 +2418,6 @@ namespace Sango.Core
             //    授宝改造为"按性格 favoriteItemIds 授予"，见 AIForceReward。
             AICommandList.Add(ForceAI.AIForceReward);
 
-            // 外交 AI：已按原版 7 命令重写（同盟 / 送礼 / 停战三项落地，见 ForceAI.AIDiplomacy）。
             // 排在计略 AI 之前：先决定"要不要拉盟友/求和"，再决定是否用流言、二虎竞食。
             AICommandList.Add(ForceAI.AIDiplomacy);         // ⑥ 外交
             // 城市计略AI: 排在被屏蔽的外交界之后, 只处理"流言记仇报复""二虎竞食后的破盟"这类与计略直接相关的决策,
@@ -2464,7 +2429,6 @@ namespace Sango.Core
             AICommandList.Add(ForceAI.AIForceLearn);           // ⑨ 能力培育（基础能力 / 兵种适性）
 
             // 【已移除】人才部署（DeploymentShadow / Solver / Executor）与资源调度（ResourceDispatcher）
-            // 两套自建系统按"严格对齐原版"的要求删除。它们的职责回到原版对应命令：
             //   · 人才调动 → 据点级 移动命令 / 召唤命令（见 CityAIOutpostCommand.cs）
             //                + 军团级 district_move（见 CorpsAIDistrict.cs）
             //   · 物资运输 → 据点级 运输命令 / 支援命令（见 CityAIOutpostCommand.cs）
@@ -2479,7 +2443,7 @@ namespace Sango.Core
         /// <returns>是否成功执行</returns>
         public override bool OnForceTurnStart(Scenario scenario)
         {
-            // 【外交计时器】每回合递减（对齐 Open311 的 s11_game_week.cpp:287-319）。
+            // 【外交计时器】每回合递减。
             //
             // 这三个字段都是"剩余回合数"，**只写不减会永久生效**：
             //   · diplomacyBanTimer 不归零 → AIDiplomacy 第一行就 return，该势力永远不再外交；
@@ -2488,7 +2452,7 @@ namespace Sango.Core
             if (diplomacyBanTimer > 0)
                 diplomacyBanTimer--;
 
-            // 据点留守负责人：每回合重算一次（原版 GameAI::set_guard）。
+            // 据点留守负责人：每回合重算一次。
             // 放在最前面 —— 之后的抽人（出征 / 援军求援）都会避开 guard。
             ForceAI.SetGuards(this, scenario);
 
@@ -2498,7 +2462,6 @@ namespace Sango.Core
                 if (requestTimer <= 0)
                 {
                     // 请求到期：清掉对象，并**撤回为此派出的援军部队**
-                    // （原版 s11_game_week.cpp:292-311：把 request_force_id 指向本势力
                     //  的所有部队清空、命令改回 Retreat）。
                     Scenario currentScenario = Scenario.Cur;
                     if (currentScenario != null && currentScenario.troopsSet != null)
@@ -2560,9 +2523,8 @@ namespace Sango.Core
             CleanupThreatTroops();
 
             // 【能力研究推进】研究是"势力级计时器"，与势力是否由 AI 控制无关。
-            // 原版推进由君主命令的 order timer 驱动（s11_sys_person_order_kunshu.cpp:1417-1455
             // on_research_ability_timer_finished），玩家势力与 AI 势力走同一条路径；
-            // 而 force_research_ability（s11_game_ai_force_cmd.cpp:754-817）只负责"发起研究"。
+            // 而 force_research_ability只负责"发起研究"。
             // 早期实现把推进写在 AI 命令里，导致**玩家势力的研究永远不完成**
             // （researchingAbilityId 一直挂着 → 能力进不了 learnedAbilityIds → 谁也学不了）。
             // 这里下沉到势力回合开始，每势力每回合推进一次。
@@ -2640,7 +2602,6 @@ namespace Sango.Core
                     if (!GameRandom.Chance(baseProbability + intelligenceFactor, 10000))
                         continue;
 
-                    // 每座敌军出发城每回合只提醒一次，保持原版节流口径。
                     City troopCity = troop.BelongCity;
                     if (troopCity == null)
                         continue;
@@ -2659,7 +2620,7 @@ namespace Sango.Core
 
             // 【已删除】PrepareCityPersonHole（旧的"缺几人"标量模型）、
             // DeploymentSolver（岗位编制求解）与 DeploymentState.BeginForceTurn（部署回合号）
-            // 均随人才部署系统移除。人员调动的判定回到原版据点级命令。
+            // 均随人才部署系统移除。
 
             return base.OnForceTurnStart(scenario);
         }
@@ -2718,7 +2679,6 @@ namespace Sango.Core
         /// 但 <see cref="ScenarioVariables.GetAIAddValues"/> 此前**全项目没有任何调用者** ——
         /// 参数只存不用，玩家反馈的「高难度 AI 不加资源」就是这一条。
         ///
-        /// 【原版】Open311 没有对应实现，这是本项目为难度平衡自建的补强项，
         /// 按规则第 5 条自主设计：
         ///   · 金 / 粮：按城补，受 <see cref="City.GoldLimit"/> / <see cref="City.FoodLimit"/> 钳制；
         ///   · 兵：按城补，受 <see cref="City.TroopsLimit"/> 钳制；
@@ -3155,7 +3115,6 @@ namespace Sango.Core
         /// <returns>是否成功执行</returns>
         public override bool OnMonthStart(Scenario scenario)
         {
-            // 原版：俘虏每月都可能掉忠（在仕武将只有换季才结算，见 OnSeasonStart）
             ForceCaptiveLoyaltyChange();
             return base.OnMonthStart(scenario);
         }
@@ -3182,7 +3141,6 @@ namespace Sango.Core
         /// 势力武将换季掉忠计算。
         ///
         /// 顺序：
-        ///   1) 原版"必不掉忠"资格判定（君主 / 亲爱 / 夫妻 / 义兄弟 / 亲子 / 相性与义理野心 / 城内有仁政），
         ///      见 PersonLoyaltyRules.CanLoseLoyalty —— 不通过就直接跳过；
         ///   2) 通过者每人各掷一次掉忠值（原来只掷一次、全势力共用）；
         ///   3) 扣忠之前再发 GameEvent.OnForcePersonLoyaltyChange 征询监听者：
@@ -3194,7 +3152,6 @@ namespace Sango.Core
             // TODO: 武将换季掉忠（掉忠量本身仍是占位公式）
             ForEachPerson(person =>
             {
-                // 原版免掉忠条件：命中则本季不进入掉忠结算。
                 // 「仁政」走城市标记位（City.hasRenZheng），O(1)，不再遍历武将列表。
                 if (!PersonLoyaltyRules.CanLoseLoyalty(this, person)) return;
 
@@ -3202,7 +3159,6 @@ namespace Sango.Core
                 int v = GameRandom.RandomWeightIndex(loyaltyWeight, 9);
 
                 // 【符节台】**只对俘虏生效**：关押的城建有符节台时，掉忠量 +2。
-                // 原版 s11_game_month.cpp:1491-1494 的 `n += 2` 落在 loyalty_change 的
                 // "俘虏 / 不满武将"分支里，实际作用对象就是被关押者；普通在职武将不吃这个加成。
                 if (person.IsPrisoner
                     && person.BelongCity != null
@@ -3218,7 +3174,6 @@ namespace Sango.Core
 
                 // 走 AddLoyalty 而不是裸 `-=`：0 忠诚的人被连续扣忠会变成负数，
                 // 而显示层只兜上限不兜下限，脏数据会静默留存（见 Person.AddLoyalty 注释）。
-                // v == 0 是原版分布里的正常结果（rand_int(3)+rand_int(3) 可能掷出 0），
                 // 此时不扣也不打日志 —— 旧实现会打印"忠诚度下降: 0"，
                 // 一个季度几百条这种日志容易被误读成"所有人每月都在掉忠"。
                 if (v <= 0) return;
@@ -3230,7 +3185,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 本势力是否要结算一次掉忠。
-        /// 原版：掌握人心科技有 2/3 概率让武将不进入掉忠计算 —— 数据里给该科技挂一个
         /// value=33 的 ForcePersonLoyaltyChange（它把基础值 100 压成 33），事件一来即生效；
         /// 没有该科技时基础值仍是 100，等于必定结算。
         /// </summary>
@@ -3242,7 +3196,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 本势力被俘武将的月度掉忠（原版：俘虏每月都可能掉忠）。
+        /// 本势力被俘武将的月度掉忠。
         ///
         /// 与换季结算（ForcePersonLoyaltyChange）的区别：
         ///   · 频率：每月（换季是每 3 个月）；
@@ -3413,24 +3367,15 @@ namespace Sango.Core
         /// 增减技巧点数。**所有**技巧点变化都必须走这里，不要直接写 <see cref="TechniquePoint"/>。
         ///
         /// <para>
-        /// 【原版对齐】s11_sys_scen_force.cpp:667-683 <c>System::force_add_tech_point</c>：
-        /// <code>
-        /// if (value > 0)
-        ///     value = std::max(value / 2, 1);          // 正数一律先减半，最少 1
-        /// ...
-        /// int diff = std::clamp(n + value, 0, max) - n; // 夹在 [0, max_force_tech_point_]
-        /// self->set_tech_point(n + diff);
-        /// return diff;
-        /// </code>
         /// 这里的三条规则必须收在统一入口：
-        /// 1) **减半**：原版各获取点（内政 / 战斗 / 外交 / 事件）填的都是"未减半的原始值"，
+        /// 1) **减半**
         ///    例如征兵 <c>min(1 + troops/300, 10)</c>、巡查 <c>change*5/7+5</c>、
         ///    舌战单挑 <c>+50</c>、搜索到人才 <c>+20</c>。如果在各调用点自己除 2，
         ///    一旦有新的调用点忘了除，就会变成双倍收益。
         /// 2) **倍率**：剧本参数 <c>ScenarioVariables.techniquePointGainFactor</c>，
         ///    在减半之后、写值之前乘上去。放在入口是为了让内政 / 战斗 / 外交 / 事件
         ///    同一口径生效；消耗（负值）不经过这一步，不会被缩放。
-        /// 3) **上限**：原版 <c>max_force_tech_point_ = 10000</c>（s11_db.h:173），
+        /// 3) **上限**
         ///    本项目映射为 <c>ScenarioVariables.maxForceTechniquePoint</c>。
         /// </para>
         /// </summary>
@@ -3584,8 +3529,8 @@ namespace Sango.Core
             Scenario.Cur.Add(corps);
             corps.Init(Scenario.Cur);
 
-            // 【原版对齐】非玩家命令路径（AI / 脚本建军团）没有"玩家设置"可覆盖，
-            // 这里按 Open311 create_district（s11_sys_scen_district.cpp:76-84）的语义：
+            // 非玩家命令路径（AI / 脚本建军团）没有"玩家设置"可覆盖，
+            // 这里按create_district的语义
             // number != 1 的支军团继承主军团的方针与中期目标。
             // 玩家通过 UI 建军团/重编军团走的是 CreateCorps(Corps)，那条路径由玩家的设置决定，
             // 不能在这里改（否则又会出现"设置被主军团覆盖"）。
@@ -3608,13 +3553,10 @@ namespace Sango.Core
             Scenario.Cur.Add(corps);
             corps.Init(Scenario.Cur);
 
-            // 【原版对齐 · 为什么这里**不能**继承主军团方针】
             //
-            // Open311 的调用顺序是两段：
-            //   ① System::create_district（s11_sys_scen_district.cpp:68-84）
+            // ① System::create_district
             //      number != 1 时把主军团的 policy / policy_target / mid_objective 填进新军团；
             //   ② PersonOrderManager::exec_district_new_command / exec_district_reform_command
-            //      （s11_sys_person_order_kunshu.cpp:283-308 / 411-436）
             //      **随后用玩家在命令参数里设的 policy / policy_target / setting[] / transport_target
             //      整段覆盖回去**。
             // 也就是说：玩家设置永远是最后生效的那一份，①的继承只是"玩家没动过时的初值"。
@@ -3624,8 +3566,7 @@ namespace Sango.Core
             // 表现为"军团方针过一回合变回默认委任"。
             // 玩家的选择由 corps 自带，这里原样保留，不再覆盖。
 
-            // 【原版对齐】都督所在城必须属于本军团。
-            // Open311 create_district 里有一段：
+            // 都督所在城必须属于本军团。
             //     Building* city_building = city->get_building();
             //     if (not std::ranges::contains(building_list, city_building))
             //         building_list.push_back(city_building);
@@ -3682,9 +3623,9 @@ namespace Sango.Core
                 city.UpdateCorps();
             }
 
-            // 【原版对齐】把"选中都市的附庸港关"一并带走，但排除君主驻守的据点。
+            // 把"选中都市的附庸港关"一并带走，但排除君主驻守的据点。
             //
-            // 证据 1（新建）Open311 exec_district_new_command：
+            // 证据 1（新建）exec_district_new_command
             //     for (i = 0; i < 据点槽位数; i++) {
             //         Building* b = get_building(据点建筑 Id(i));
             //         if (!is_alive(b) || b->get_force_id() != force_id
@@ -3724,7 +3665,7 @@ namespace Sango.Core
                 if (x.BelongCity == null || !cities.Contains(x.BelongCity))
                     continue;
 
-                // ① 君主驻守的据点不参与改编（原版 kunshu->get_service_id() == i）
+                // ① 君主驻守的据点不参与改编
                 if (governorServiceId > 0 && x.Id == governorServiceId)
                 {
                     Sango.Log.Info($"*[军团]{x.Name} 由君主驻守，不参与本次军团改编");
@@ -3732,7 +3673,7 @@ namespace Sango.Core
                 }
 
                 // ② 新建时只带走当前属第一军团的港关
-                //    （原版 district->get_number() != 1 则跳过；重编入口自行放开这个限制）
+                // （重编入口自行放开这个限制）
                 if (x.BelongCorps != null && !x.BelongCorps.IsCaptainCorps)
                     continue;
 
@@ -3740,14 +3681,10 @@ namespace Sango.Core
                 x.UpdateCorps();
             }
 
-            // 【原版第二条：邻接他势力城的港关】
-            // 对齐 s11_game_ai_district_sep.cpp:181-198：
             //   对新军团每座城，若它邻接**他势力**的城，
             //   则把那座邻城的下属港关（仍属本源军团）一并划走。
-            // 原版意图：前线军团要负责边境，边境城旁边的港关跟着走。
             //
             // 【防御】这条会造出"港关归新军团、所属都市仍在老军团"的跨军团状态。
-            // 原版靠 district_appoint_totoku 等机制兜底，本项目没有，因此：
             //   · 只处理仍属本源军团（未被上面第一条带走）的港关；
             //   · 跳过君主驻守；
             //   · 落位后补一次 UpdateCorps，保证在籍武将/建筑随港关一起走。
@@ -3802,9 +3739,8 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 选择继任君主（对应 Open311 的 System::select_successor 的 AI 分支）。
+        /// 选择继任君主。
         ///
-        /// 原版的完整规则是：亲缘关系优先 → 官职 → Id，玩家势力还会弹窗让玩家挑。
         /// 这里简化成"血缘 &gt; 官职等级 &gt; 统率 &gt; Id"，不弹窗（玩家势力也自动选）。
         ///
         /// 【为什么必须有这一步】没有它，君主一死 mGovernor 就悬空，
@@ -3832,7 +3768,6 @@ namespace Sango.Core
                 if (person.BelongForce != this)
                     continue;
 
-                // 原版候选身份：{Kunshu, Totoku, Taishu, Ippan}
                 PersonStateType st = (PersonStateType)person.state;
                 if (st != PersonStateType.Governor
                     && st != PersonStateType.Commander
@@ -3857,9 +3792,8 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 君主继承（对应 Open311 的 System::force_koukei）。
+        /// 君主继承。
         ///
-        /// 顺序照搬原版：
         ///   ① 旧君主降为一般/太守（未死时；已死则跳过）
         ///   ② 新君主升为君主
         ///   ③ 解任新君主的军师身份、清官职
@@ -3911,7 +3845,6 @@ namespace Sango.Core
 
             // ⑤ 军团收编：**保留第 1 军团**，把继任者原所在军团并入它。
             //
-            // Open311 force_koukei：
             //     District* old_district = get_district(successor->get_district_id());  // 继任者原军团
             //     District* new_district = get_district(self->get_district_id());       // 势力第 1 军团
             //     district_dissolve(old_district, new_district);   // 第一参数被解散
@@ -3943,7 +3876,7 @@ namespace Sango.Core
                 firstCorps.Comander = 0;
             }
 
-            // ⑥ 新君主所在城重选太守（原版 building_change_taishu(service, successor) 的等价物）
+            // ⑥ 新君主所在城重选太守
             successor.BelongCity?.NeedUpdateLeader();
 
             Sango.Log.Info($"*[继承]{Name} 主公 {oldGovernor?.Name ?? "无"} -> {successor.Name}");
@@ -3968,7 +3901,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 势力是否还有任何存活武将（对应 Open311 的 force_is_not_empty 的武将部分）。
+        /// 势力是否还有任何存活武将。
         /// </summary>
         /// <returns>是否还有存活武将</returns>
         public bool HasAnyAlivePerson()
@@ -4006,19 +3939,16 @@ namespace Sango.Core
 
         /// <summary>
         /// 投降移交：把本势力全部据点并入胜方的第一军团
-        /// （对应 Open311 的 System::force_surrender_all_buildings）。
         ///
         /// 与 <see cref="Ruin"/> 的区别：
         ///   · Ruin            = 彻底灭亡，城池已被打光，武将全部下野；
         ///   · SurrenderAll    = 劝降合并，城池、武将、资源整体并入胜方。
         ///
-        /// 原版投降分支的顺序是"先移交城池 → 再 person_change_force 把武将转给胜方
         /// （君主先降为都督）→ 最后才标记灭亡"。这里只做第一步，
         /// 因为武将转籍必须走 <see cref="PersonStateSystem.Recruit"/>（要维护
         /// 势力俘虏索引、官职、忠诚、军团名册），由调用方按需逐个处理，
         /// 硬塞进本方法会把两件事的失败半径绑在一起。
         ///
-        /// 【为什么并入第一军团】原版 district_dissolve 的固定目标就是 1 号军团；
         /// 本项目第一军团 = 君主所在军团（CapitalCorps），语义等价。
         /// </summary>
         /// <param name="winner">受降方</param>
@@ -4056,14 +3986,13 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 势力灭亡（对应 Open311 的 System::force_ruin，非投降分支）。
+        /// 势力灭亡（非投降分支）。
         ///
         /// 【为什么独立成方法】原先这段逻辑内联在 <see cref="City.OnFall"/> 的
         /// "最后一城"分支里，与城池陷落、战斗结算、演出回调缠在一起：
         ///   · 无法复用于"事件灭国""编辑器删除势力"等场景；
         ///   · 任何一处漏掉（比如新增一种攻城来源）就会留下半个灭亡的势力。
         ///
-        /// 【处理顺序照搬原版】
         ///   ① 标记灭亡（先置位，后续遍历用 is_alive 过滤就不会再碰到它）
         ///   ② 释放本势力关押的俘虏：只清归属、不销毁对象
         ///   ③ 全势力武将下野（俘虏保留身份，只清归属）
@@ -4073,7 +4002,6 @@ namespace Sango.Core
         ///   ⑦ 判定天下一统
         ///
         /// 注意：城池清空、据点改旗这些**不在这里做**，由调用方（城陷流程）负责 ——
-        /// 原版 force_ruin 里的 force_empty_all_outposts 处理的是"投降时剩余的城"，
         /// 本项目走到这里时已经是最后一座城陷落，城由 OnFall 自己收尾。
         /// </summary>
         /// <param name="by">导致灭亡的势力，可为 null（被火焰/事件灭亡）</param>
@@ -4096,7 +4024,6 @@ namespace Sango.Core
 #endif
 
             // ⓪ 灭亡方获得技巧点奖励（原始值 500，入口减半 → 250）。
-            // 【原版对齐】s11_sys_scen_force.cpp:952-953 <c>force_ruin</c>：
             //   <code>
             //   if (utils::is_alive(by) and by->is_normal() and self->is_normal())
             //       force_add_tech_point(by, 500, self);
@@ -4110,11 +4037,11 @@ namespace Sango.Core
             // ① 标记灭亡
             IsAlive = false;
 
-            // ①' 撤回为本势力出动的援军（原版 `unit_cancel_request_ruin`，`:1329-1353`）：
+            // ①' 撤回为本势力出动的援军
             // 援军是"欠请求方的人情"才出兵的，请求方一亡就没有继续在外作战的理由。
             ReinforcementDispatcher.CancelByRuinedForce(Id, scenario);
 
-            // ② 本势力关押的俘虏：解除归属（原版只清 force/district，不销毁对象）
+            // ② 本势力关押的俘虏：解除归属（不销毁对象）
             if (BeCaptiveList != null)
             {
                 // 【性能】原 ForEach(lambda) 捕获 this，改为按下标遍历 List。
@@ -4165,17 +4092,15 @@ namespace Sango.Core
 
             // ④' 特殊宝物（玉玺 / 铜雀）销毁。
             //
-            // 【原版对齐】force_ruin 末尾 `person_lose_special_items(kunshu, dest_kunshu)`
-            // （s11_sys_scen_force.cpp:997-1000）：投降分支把宝物交给受降方君主
+            // force_ruin 末尾 `person_lose_special_items(kunshu, dest_kunshu)`
+            // 投降分支把宝物交给受降方君主
             // （dest_kunshu = by 的君主），彻底灭亡分支 dest_kunshu 为空 → item_disappear
-            // （s11_sys_scen_person.cpp:1723-1726）。
             // 投降合并已在外交流程里完成移交，走到这里通常已经没有剩货；
             // 城陷灭亡路径则在这里把玉玺 / 铜雀销毁，避免"势力已亡、玉玺还在在野武将身上"。
             ItemGrantRules.TransferSpecialItems(mGovernor, null);
 
             // ④'' 城外设施（地图建筑）随势力一并处置
-            // 【原版对齐】force_ruin 在武将结算之前就做了一次建筑分派
-            // （s11_sys_scen_force.cpp:958-961）：
+            // force_ruin 在武将结算之前就做了一次建筑分派
             //   if (surrendered and by) force_surrender_all_buildings(self, by);
             //   else                    force_empty_all_kyotens(self);
             // 即"投降 → 全部建筑移交受降方；彻底灭亡 → 清空"。
@@ -4234,13 +4159,12 @@ namespace Sango.Core
         /// 把 <paramref name="from"/> 军团的全部据点 / 武将 / 建筑划给 <paramref name="to"/>，
         /// 然后解散 <paramref name="from"/>。
         ///
-        /// 对应 Open311 的 `district_dissolve(self, merge_dest)` 的合并分支：
-        /// 第一参数是被解散方，第二参数是接收方。原版 `force_koukei` 的调用是
+        /// 第一参数是被解散方，第二参数是接收方
         /// `district_dissolve(继任者原军团, 第1军团)` —— **保留第 1 军团**，
         /// 把继任者所在的军团并进去。
         ///
         /// 与 <see cref="DeleteCorps(Corps)"/> 的区别：DeleteCorps 固定收编到**第 1 军团**
-        /// （按 number == 1 查找，对齐 Open311 `get_sub_district_id(1)`），
+        /// （按 number == 1 查找）
         /// 不能指定别的接收方；君主继承这类"目标不是 1 号军团"的场合用本方法。
         /// </summary>
         /// <param name="from">被解散的军团</param>
@@ -4254,9 +4178,9 @@ namespace Sango.Core
             if (scenario == null)
                 return;
 
-            // 【原版对齐】district_dissolve 开头（s11_sys_scen_district.cpp:90-104）：
+            // district_dissolve 开头
             // 都督卸任——身兼太守则保留太守，否则降为一般；君主（Governor）不降级
-            // （对应原版 `mibun <= Mibun_Totoku` 才进入降级分支）；随后立即补任太守。
+            // 随后立即补任太守。
             if (from.mComander != null)
             {
                 Person totoku = from.mComander;
@@ -4271,7 +4195,7 @@ namespace Sango.Core
                 from.mComander = null;
                 from.Comander = 0;
 
-                // 【原版对齐】building_appoint_taishu(service, false)（s11_sys_scen_building.cpp:971）：
+                // building_appoint_taishu(service, false)
                 // 清都督后立即补任太守（重选最优），不等到年度巡检兜底。
                 if (service != null)
                     CityStateSystem.AppointTaishu(service);
@@ -4286,8 +4210,7 @@ namespace Sango.Core
                     CityStateSystem.SetCorps(x, to);
             }
 
-            // 【原版对齐】district_dissolve ②-a 成员改军团 + ②-c 户口兜底
-            //（s11_sys_scen_district.cpp:107-112、120-130）：
+            // district_dissolve ②-a 成员改军团 + ②-c 户口兜底
             // 合并后若成员"军团 != 户口城军团"（户口城不在被解散军团，如出征/在途成员），
             // 把户口改到接收方军团都督据点，恢复"军团 == 户口城军团"不变式。
             City destService = to.mComander != null && to.mComander.IsAlive ? to.mComander.BelongCity : null;
@@ -4306,7 +4229,7 @@ namespace Sango.Core
                 }
             }
 
-            // 【原版无对应实现】内政设施同步：Open311 的 district_dissolve 只移动 is_kyoten 据点，
+            // 内政设施同步
             // 内政设施的 district_ 是"从所属据点派生"的（get_area_city_id），不单独存字段；
             // 本项目把 BelongCorps/BelongForce 存成了字段（denormalized），必须在此显式同步，
             // 否则"城属新军团、城内设施仍属旧军团"会在 SyncBuildings / 读档校验时分裂。
@@ -4394,8 +4317,7 @@ namespace Sango.Core
                 return;
             }
 
-            // 【原版对齐】"不能解散"的判据是**军团编号 == 1**，不是"君主所在军团"。
-            // Open311 exec_district_destroy_command（s11_sys_person_order_kunshu.cpp:480）：
+            // "不能解散"的判据是**军团编号 == 1**，不是"君主所在军团"。
             //     if (not utils::is_alive(self->district) or self->district->get_number() == 1) return false;
             //
             // 原先这里判 `corps == CapitalCorps`，而 CapitalCorps 派生自 mGovernor.BelongCorps。
@@ -4406,9 +4328,8 @@ namespace Sango.Core
             if (corps.IsCaptainCorps)
                 return;
 
-            // 【原版对齐】接收方固定取"第 1 军团"，不是"君主当前所在军团"。
-            // Open311 同一函数（:485 / :502）收编到 force->get_sub_district_id(1)，
-            // 而 get_sub_district_id(1) 是按 `get_number() == 1` 匹配（s11_scen_obj_force.cpp:547-556）。
+            // 接收方固定取"第 1 军团"，不是"君主当前所在军团"。
+            // 而 get_sub_district_id(1) 是按 `get_number == 1` 匹配。
             // 用 CapitalCorps 会在君主挂错军团时把整团并到错误的目标上（本存档解散第四军团
             // 会并进第六军团而不是第一军团）。
             Force owner = corps.BelongForce;
@@ -4441,14 +4362,13 @@ namespace Sango.Core
                 Person x = dissolvePersonArray[i];
                 if (x == null || !x.IsAlive || x.BelongCorps != corps)
                     continue;
-                // 【原版对齐】军团解散只做"成员改挂"，不清官职、不解军师、不降级。
-                // Open311 district_dissolve 对成员只调 person_set_district_id 一步；
+                // 军团解散只做"成员改挂"，不清官职、不解军师、不降级。
                 // 清官职（person_set_rank_id(RankId_None)）属于 person_change_district
                 // 的换势力语义，用在这里会让整团武将无端丢掉官职。
                 x.ChangeCorps(governorCorps);
             }
 
-            // 【原版无对应实现】内政设施同步：见 MergeCorps 同名注释，这里是解散收编到第一军团，
+            // 内政设施同步：见 MergeCorps 同名注释，这里是解散收编到第一军团，
             // 同样因为本项目把归属存成了字段，必须显式双写，避免城与设施归属分裂。
             Building[] dissolveBuildingArray = scenario.buildingSet.objects;
             for (int i = 1; i < dissolveBuildingArray.Length; i++)
@@ -4463,7 +4383,7 @@ namespace Sango.Core
 
             if (corps.mComander != null && corps.mComander.state == (int)PersonStateType.Commander)
             {
-                // 【原版对齐】district_dissolve：都督卸任身兼太守则保留太守，否则降为一般。
+                // district_dissolve：都督卸任身兼太守则保留太守，否则降为一般。
                 Person totoku = corps.mComander;
                 City service = totoku.BelongCity;
                 if (service != null && service.Leader == totoku)
@@ -4471,7 +4391,7 @@ namespace Sango.Core
                 else
                     PersonStateSystem.SetState(totoku, PersonStateType.Normal, PersonChangeReason.DistrictChanged);
 
-                // 【原版对齐】building_appoint_taishu：卸任后立即补任太守（重选最优），不等到年度巡检兜底。
+                // building_appoint_taishu：卸任后立即补任太守（重选最优），不等到年度巡检兜底。
                 if (service != null)
                     CityStateSystem.AppointTaishu(service);
             }

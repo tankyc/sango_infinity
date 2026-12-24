@@ -19,9 +19,8 @@ namespace Sango.Core
         /// 任务是否结束：目标城已易主 / 已不存在。
         ///
         /// 说明：原来这里还会在"目标城兵临城下且守军明显劣势"时提前回撤
-        /// （依赖已删除的 <c>ResourceBalance.IsTargetDoomed</c> 与资源调度的
-        /// <c>doomedDefenseRatio</c> 权重）。原版运输队没有这种撤退判定：
-        /// 运输部队抵达目标城就直接卸货，被打掉就损失。为保持与原版一致，该分支一并移除。
+        /// （依赖已删除的 <c>ResourceBalance.IsTargetDoomed</c> 与资源调度的 <c>doomedDefenseRatio</c> 权重）
+        /// 运输部队抵达目标城就直接卸货，被打掉就损失。
         /// </summary>
         public override bool IsMissionComplete
         {

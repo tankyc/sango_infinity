@@ -21,7 +21,7 @@ namespace Sango.Core.Player
         {
             get
             {
-                // 兵临城下禁止开发 —— 对齐 can_develop_command（s11_sys_person_order_city.cpp:25-33）
+                // 兵临城下禁止开发 —— 对齐 can_develop_command
                 if (TargetCity.HasEnemyNearby())
                     return false;
                 return TargetCity.freePersons.Count > 0

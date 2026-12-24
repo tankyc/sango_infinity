@@ -102,8 +102,7 @@ namespace Sango.Core
         ///
         /// 【缺省值取 1 而不是 0】耐久 0 会被 UI 与战斗公式当成"已损毁"，
         /// 血条还要按 0 做除法；1 是"类型未知"的安全下限，既画得出血条也不会被判成废墟。
-        /// 原版不存在这种状态：建筑类型由 building_id 取值区间决定
-        ///（utils::is_city_building_id 等，s11_db.cpp:1432/1451/1470），没有"查表失败"。
+        ///（utils::is_city_building_id 等），没有"查表失败"。
         /// </summary>
         public virtual int DurabilityLimit => BuildingType?.durabilityLimit ?? 1;
 
@@ -156,10 +155,9 @@ namespace Sango.Core
         /// 这类"孤儿建筑"仍会被 <see cref="Building.OnScenarioPrepare"/> 挂到
         /// <c>CenterCell.building</c> 上（Building.cs:148-157），于是地图上任何遍历地格的地方都会撞上它。
         /// 实测崩溃栈：TroopReturnCity.Prepare (TroopReturnCity.cs:87) → BuildingBase.IsCity()。
-        /// 原版的城市 / 港口 / 关隘判定基于 building_id 的取值区间，不查表、不存在"类型解析失败"这一态：
-        /// utils::is_city_building_id（s11_db.cpp:1432）、is_port_building_id（s11_db.cpp:1470）、
-        /// is_gate_building_id（s11_db.cpp:1451）都是 <c>in_range(...)</c>。
-        /// 故此处把"类型缺失"归为非据点，与原版语义等价，且不会误判任何正常建筑。
+        /// utils::is_city_building_id、is_port_building_id
+        /// is_gate_building_id都是 <c>in_range(...)</c>。
+        /// 故此处把"类型缺失"归为非据点
         /// </remarks>
         public bool IsCity()
         {
@@ -187,7 +185,6 @@ namespace Sango.Core
         ///
         /// 用途：玩家在移动 / 入城确认框里，只对港关提示"装不下会损失多少兵"
         /// （城池容量大、满兵是常态，不额外吓唬玩家）。
-        /// 注意：**入城本身不做容量拦截**，城池与港关一律按原版 clamp 丢弃溢出，
         /// 见 <see cref="Troop.EnterCity"/>。
         /// </summary>
         /// <returns>港口或关隘返回 true</returns>
@@ -217,7 +214,7 @@ namespace Sango.Core
             if (BelongCorpsId > 0)
                 BelongCorps = scenario.corpsSet.Get(BelongCorpsId);
 
-            // 【归属治理 · 与原版对齐】据点的势力由所挂军团派生（Open311: Force <- Corps <- City）。
+            // 据点的势力由所挂军团派生。
             // 存档里可能出现"势力=A、军团=B 势力的军团"的历史脏数据，
             // 这里以军团为锚点纠正，避免读档后整局带着不一致继续跑。
             // 地图建筑（Building）不参与：它的势力是独立记录的 owner_force，
@@ -236,7 +233,7 @@ namespace Sango.Core
             //BuildingType = scenario.CommonData.BuildingTypes.Get(_buildingTypeId);
 
             // 陷阱 / 障碍在存档里可能残留归属（旧存档或编辑器直接赋值）。
-            // 读档时按"建成即中立"纠正一次（对齐 Open311 set_completed 的副作用）。
+            // 读档时按"建成即中立"纠正一次。
             // BuildingType 是懒解析，此处若尚未就绪会返回 null，
             // OnCompleted 内部会安全跳过，由 GovernanceValidator 的年度巡检兜底。
             if (this is Building building && building.isComplate)
@@ -371,7 +368,6 @@ namespace Sango.Core
                 }
 
                 // 【命中即爆】陷阱类设施被攻击命中的瞬间就引爆，并由下面的通用流程销毁。
-                // 对齐 Open311：火球 / 落石在被攻击命中时立即结算范围伤害并自毁。
                 //
                 // 返回 true 时**跳过**常规耐久累加：否则 OnHit 里已置 0 的 durability
                 // 又被加一次 num，中间值变成负数（日志/UI 会显示 -500 之类的脏值）。
@@ -428,7 +424,6 @@ namespace Sango.Core
                     Render?.UpdateRender();
 
                     // 【关系值：设施被摧毁】压到 15 地板
-                    // 对齐 s11_sys_scen_building.cpp:372-382（与城池陷落、部队击破同构）。
                     // 城池（City）不在这里处理 —— 它自己的 `OnFall` 已扣过一次，
                     // 重复调用会把"压到 15"变成"再 -1"，语义错位。
                     // 战法摧毁设施同样要扣敌意值，所以这里用解析后的 atkTroop 而不是原始 atk
@@ -511,7 +506,6 @@ namespace Sango.Core
         ///   · OnComplate 处理"建造者拿到功绩/技巧点"这类带上下文的结算；
         ///   · 本方法处理"设施完成后的归属 / 状态归一"，不依赖建造者是谁。
         ///
-        /// 对应 Open311 的 Building::set_completed 里的副作用
         /// （陷阱 / 障碍建成后清 owner_force）。放在钩子里是因为它有两条触发路径：
         /// 耐久被打满（ChangeDurability）与建造进度推进（Building.Attach）。
         /// </summary>
@@ -581,12 +575,10 @@ namespace Sango.Core
             {
                 if (BuildingType == null)
                     return false;
-                // 原版只有阵/砦/城塞/箭楼/连弩楼/投石台会主动攻击部队（calc_troops_damage 表），
                 // 这几类的 troopAtk 数据里 > 0。
                 //
                 // 【本项目扩展：据点也自主攻击】城池 / 关所 / 港口按 attackMaxRange 射击范围内的敌军，
-                // 这是 0.0.75「城池,港,关,阵增加攻击效果」引入的玩法（原版没有，属自建设计）。
-                // 对齐原版时判定被收窄成 troopAtk > 0，而据点的 troopAtk 数据里恒为 0，
+                // 这是 0.0.75「城池,港,关,阵增加攻击效果」引入的玩法（属自建设计）。
                 // 于是这条行为被整体关掉 —— 这里把据点重新纳入，伤害见
                 // CombatFormula.CalcBuildingTroopsDamage 的据点分支。
                 return BuildingType.attackMaxRange > 0 && (BuildingType.troopAtk > 0 || this is City);

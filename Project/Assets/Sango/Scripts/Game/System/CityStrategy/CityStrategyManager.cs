@@ -100,7 +100,7 @@ namespace Sango.Core
 
             int jobId = (int)action.JobType;
             int goldCost = JobType.GetJobCost(jobId);
-            // 走本城口径：计略府可让计略行动力减半（原版 s11_sys_person_order_strategy.cpp 各命令 AP 处）
+            // 走本城口径：计略府可让计略行动力减半
             int apCost = action.FromCity != null
                 ? action.FromCity.GetJobCostAP(action.JobType)
                 : JobType.GetJobCostAP(jobId);

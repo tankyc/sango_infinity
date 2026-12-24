@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 namespace Sango.Render
 {
     /// <summary>
-    /// 远景地形 Instanced 批渲染器（MapCell 改造版，原版无对应实现）。
+    /// 远景地形 Instanced 批渲染器（MapCell 改造版）。
     ///
     /// 相机拉远（MapRenderLod 触发）后接管全部地形渲染：所有 MapCell 的 MeshRenderer 关闭，
     /// 改由本类以 DrawMeshInstanced 提交 —— 全体块共用同一张平面模板网格与同一个材质实例

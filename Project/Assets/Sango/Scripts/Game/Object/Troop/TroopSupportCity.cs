@@ -14,10 +14,8 @@ namespace Sango.Core
     /// 本任务每回合用 <c>PriorityAction</c> 评估一次出手机会：
     /// 能打就打，打不到就继续推进；连推进都不行时改为歼灭就近敌军（断路兜底）。
     ///
-    /// 【原版对应】原版支援是 DeployType_Transport + UnitOrderId_Move
-    /// （s11_game_ai_kyoten_cmd_mil_support.cpp:189-191），原版 Move 的 run_order
     /// 自带战斗流程；本项目 Move 的直译（<see cref="TroopMovetoCity"/>）没有这一层，
-    /// 故拆出本任务补齐。并兵语义保持不变（对齐 unit_enter）。
+    /// 故拆出本任务补齐。并兵语义保持不变。
     /// </summary>
     public class TroopSupportCity : TroopMissionBehaviour
     {
@@ -72,8 +70,7 @@ namespace Sango.Core
             }
 
             // 【返程条件】断粮 / 兵力过低：把残部带回所属城，不硬送。
-            // 口径对齐 unit_update_order 的撤退判定（s11_game_ai_unit.cpp:132-163）：
-            // food_shortage 或 兵力 ≤ 500。原版对 Move 类部队同样适用，本项目 Move 的直译
+            // food_shortage 或 兵力 ≤ 500
             // 只在 Attack 等分支做撤退，支援队需要单独补这一层。
             if (troop.BelongCity != null
                 && (troop.food < troop.PrepeareFoodCost() || troop.troops <= 500))
@@ -109,7 +106,7 @@ namespace Sango.Core
                 return true;
             }
 
-            // 抵达：进城并兵（对齐原版 unit_enter：支援队抵达己方据点即合流）
+            // 抵达：进城并兵
             if (troop.cell != null && troop.cell.building == TargetCity)
             {
                 troop.EnterCity(TargetCity);
@@ -160,7 +157,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 断路兜底：本回合一步都推不动时，就近找拦路敌军开打；连敌人都没有就退回所属城，
-        /// 避免在原版 Move 的"原地重试"里永久卡死。
         /// </summary>
         /// <param name="troop">行动部队</param>
         /// <returns>始终返回 true（任务已改派或已给出动作）</returns>

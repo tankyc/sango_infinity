@@ -7,8 +7,8 @@ namespace Sango.Core.Action
     ///
     /// <para>
     /// 【验收例】赢单挑后只混乱败军：
-    /// <c>{ "class":"FeatureCombatDuelEffect", "resultType":0, "targetType":0,
-    ///      "buffIds":[1], "buffProbability":10000, "buffTurns":2 }</c>
+    /// <c>{ "class":"FeatureCombatDuelEffect", "resultType", "targetType"
+    ///      "buffIds":[1], "buffProbability", "buffTurns"}</c>
     /// 失败 / 平局 / 败方无部队 / 同势力都不会误触发。
     /// </para>
     /// <para>

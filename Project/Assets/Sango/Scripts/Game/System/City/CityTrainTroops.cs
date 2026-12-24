@@ -52,7 +52,7 @@ namespace Sango.Core.Player
         {
             get
             {
-                // 没有兵就无从训练 —— 对齐原版 can_drill_command 的 `troops != 0`。
+                // 没有兵就无从训练
                 // 这条此前只加在 JobTrainTroops 内部（执行时返回 0），
                 // 而 IsValid / GetInvalidReason 都没有对应项，导致"无兵时按钮仍亮"。
                 return TargetCity.troops > 0 &&

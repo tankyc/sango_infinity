@@ -4,13 +4,11 @@ using System.Collections.Generic;
 namespace Sango.Core
 {
     /// <summary>
-    /// 陷阱爆发效果（对齐 Open311 的 trap_anim / trap_next / fireball_trap_anim / calc_trap_damage / calc_fire_damage）。
+    /// 陷阱爆发效果。
     ///
     /// 【触发时机】命中即爆：由 <see cref="Building.OnHit"/> 在耐久扣减前调用，
-    /// 与 Open311「火球 / 落石被攻击命中时立即结算并自毁」一致。
     /// 非攻击性销毁（势力灭亡清场、中立化、未完工拆除）走 OnFall，不引爆。
     ///
-    /// 【爆发模型】原版陷阱爆炸是「连锁引爆」而非「圆形 AoE」：
     ///   · 被引爆的陷阱只点燃自己那一格，并向外扩散（火种周围一圈 / 火球沿直线滚）；
     ///   · 扩散到的每一格：点燃 + 对上面的部队 / 建筑造成「陷阱爆炸 + 火焰」即时伤害；
     ///   · 若扩散格上还有另一个已完成陷阱，则它连锁引爆（销毁并继续扩散）。
@@ -27,14 +25,13 @@ namespace Sango.Core
     public static class BuildingTrapEffect
     {
         // ==================== 特技 / 科技 Id ====================
-        // 对齐 Open311 s11_enum_preset.h 的 SkillId / TechId
-        /// <summary>「火神」（Features.json Id 63，原版 SkillId_Kashin）</summary>
+        /// <summary>「火神」（Features.json Id 63）</summary>
         const int FeatureId_Kashin = 63;
-        /// <summary>「藤甲」（Features.json Id 32，原版 SkillId_Toukou）</summary>
+        /// <summary>「藤甲」（Features.json Id 32）</summary>
         const int FeatureId_Toukou = 32;
-        /// <summary>「踏破」（Features.json Id 7，原版 SkillId_Touha，陷阱伤害 ×0.1）</summary>
+        /// <summary>「踏破」（Features.json Id 7，陷阱伤害 ×0.1）</summary>
         const int FeatureId_Touha = 7;
-        /// <summary>「炼成炸药」（Techniques.json Id 32，原版 TechId_Bakuyakurensei 爆药炼成，火系 +300/+100）</summary>
+        /// <summary>「炼成炸药」（Techniques.json Id 32，火系 +300/+100）</summary>
         const int TechId_Bakuyakurensei = 32;
 
         /// <summary>
@@ -60,7 +57,7 @@ namespace Sango.Core
             if (type == null || !type.IsExplosive)
                 return false;
 
-            // 堤防是陷阱类型里的例外（原版 is_trap_type 显式排除）：只挡水，不爆炸
+            // 堤防是陷阱类型里的例外：只挡水，不爆炸
             if (type.kind == (int)BuildingKindType.Levee)
                 return false;
 
@@ -104,7 +101,7 @@ namespace Sango.Core
                 Sango.Log.Info($"*陷阱[{building.Name}] 被{who}引爆");
             }
 
-            // ---- 落石：方向性滚动伤害（对齐原版 Rockfall 方向性）----
+            // 落石：方向性滚动伤害
             if (kind == BuildingKindType.Rockfall)
             {
                 if (atk?.AsTroop()?.IsPlayerControl == true && building.Render?.IsEffectVisible() == true)
@@ -127,10 +124,10 @@ namespace Sango.Core
         #region 连锁引爆（trap_anim / trap_next / fireball_trap_anim）
 
         /// <summary>
-        /// 连锁引爆主流程，对齐 Open311：
-        ///   trap_anim（s11_sys_anim_building.cpp:257-352）用 list 做 BFS，
-        ///   trap_next（:354-467）对每个节点「点燃 + 即时伤害 + 陷阱连锁」，
-        ///   fireball_trap_anim（:469-511）火球沿直线滚。
+        /// 连锁引爆主流程
+        /// trap_anim用 list 做 BFS
+        ///   trap_next对每个节点「点燃 + 即时伤害 + 陷阱连锁」
+        ///   fireball_trap_anim火球沿直线滚。
         ///
         /// 本方法用「队列 + visited」等价复现 list 的 BFS。
         /// 注意：第一个陷阱（被直接命中的那个）由 <see cref="Building.OnHit"/> 返回 true、
@@ -150,7 +147,7 @@ namespace Sango.Core
             Queue<TrapNode> queue = new Queue<TrapNode>();
             HashSet<Cell> visited = new HashSet<Cell>();
 
-            // 命中目标数：原版 trap_anim 用 len(damage_list) 累计，既用于放大技巧点，也用于功绩日志。
+            // 命中目标数
             int hitCount = 0;
 
             // 火球 / 落石需要"来源方向"：来源格 → 陷阱格
@@ -158,7 +155,7 @@ namespace Sango.Core
 
             visited.Add(firstCell);
 
-            // 第一个陷阱格点燃（对齐 trap_next:358-359：水面且无部队不点）
+            // 第一个陷阱格点燃
             if (!firstCell.IsWater || firstCell.troop != null)
                 IgniteCell(firstCell, scenario);
 
@@ -204,12 +201,12 @@ namespace Sango.Core
                 }
             }
 
-            // 引爆者的战果结算（原版 trap_anim:325-350 的 unit_add_exp_with_kouseki + force_add_tech_point）
+            // 引爆者的战果结算
             GainTrapperExp(attacker, CombatExpEvent.TrapAttack, hitCount);
         }
 
         /// <summary>
-        /// 按陷阱类型向外扩散，对齐 trap_next 的连锁分支：
+        /// 按陷阱类型向外扩散，对齐 trap_next 的连锁分支
         ///   火种 / 火船       → 半径 1（MapRangeIterator 1,1）
         ///   火焰种 / 业火种   → 半径 2（MapRangeIterator 1,2）
         ///   火球             → 直线 3
@@ -264,7 +261,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 火球沿直线滚，对齐 fireball_trap_anim（s11_sys_anim_building.cpp:469-511）。
+        /// 火球沿直线滚，对齐 fireball_trap_anim。
         /// 方向 = 来源格 → 当前陷阱格（calc_dir(src_pos, pos)），火球朝该方向继续滚 distance 格。
         /// 遇不可通行地形停；遇非陷阱建筑停（据点在业火球里也停；业火球不因内政/军事设施停）。
         /// </summary>
@@ -283,7 +280,7 @@ namespace Sango.Core
 
                 TerrainType terrain = next.TerrainType;
                 if (terrain == null || !terrain.moveable)
-                    break;                                  // 不可通行地形停（对齐 enabled_terrains_ 检查）
+                    break;                                  // 不可通行地形停
 
                 queue.Enqueue(new TrapNode { cell = next, srcCell = pos, kind = kind });
 
@@ -293,7 +290,7 @@ namespace Sango.Core
                     if (!b.BuildingType.IsExplosive)
                     {
                         if (b.IsCityBase())
-                            break;                          // 据点中断（对齐 is_general_type）
+                            break;                          // 据点中断
                         if (kind != BuildingKindType.InfernoBall)
                             break;                          // 业火球不因内政/军事设施中断
                     }
@@ -303,7 +300,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 是否应向该格扩散，对齐 add_trapped（s11_sys_anim_building.cpp:513-527）：
+        /// 是否应向该格扩散，对齐 add_trapped
         /// 「格子非空（有部队 / 建筑）或地形可引燃」。
         /// </summary>
         static bool CanSpreadTo(Cell cell)
@@ -324,7 +321,7 @@ namespace Sango.Core
         #region 伤害计算（calc_trap_damage / calc_fire_damage）
 
         /// <summary>
-        /// 陷阱爆炸伤害，对齐 calc_trap_damage（s11_sys_damage.cpp:1096-1208）。
+        /// 陷阱爆炸伤害，对齐 calc_trap_damage。
         /// </summary>
         /// <param name="kind">陷阱类型</param>
         /// <param name="attacker">引爆部队（可为 null，火焰引燃时无部队）</param>
@@ -389,13 +386,13 @@ namespace Sango.Core
                 }
             }
 
-            // 落石 / 堤防：目标藤甲减半（对齐 :1165-1172）
+            // 落石 / 堤防：目标藤甲减半
             if (kind == BuildingKindType.Rockfall || kind == BuildingKindType.Levee)
             {
                 if (targetTroop != null && HasTroopFeature(targetTroop, FeatureId_Toukou))
                     n /= 2;
             }
-            // 火系：攻击者爆药炼成 +300/+100、火神 ×2；目标藤甲 ×2、目标火神免疫（对齐 :1174-1191）
+            // 火系：攻击者爆药炼成 +300/+100、火神 ×2；目标藤甲 ×2、目标火神免疫
             else
             {
                 if (attacker != null && HasForceTechnique(attacker, TechId_Bakuyakurensei))
@@ -413,7 +410,7 @@ namespace Sango.Core
                 }
             }
 
-            // 踏破（SkillId_Touha）n *= 0.1（对齐 :1193-1197）
+            // 踏破（SkillId_Touha）n *= 0.1
             if (targetTroop != null && HasTroopFeature(targetTroop, FeatureId_Touha))
                 n = (int)(n * 0.1);
 
@@ -421,7 +418,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 火焰伤害，对齐 calc_fire_damage（s11_sys_damage.cpp:991-1043）。
+        /// 火焰伤害，对齐 calc_fire_damage。
         /// </summary>
         static int CalcFireDamage(Troop attacker, Troop targetTroop)
         {
@@ -439,7 +436,7 @@ namespace Sango.Core
                 dmg = atk + RandInt(50);
             }
 
-            // 爆药炼成（TechId_Bakuyakurensei）追加 atk（对齐 :1010-1017）
+            // 爆药炼成（TechId_Bakuyakurensei）追加 atk
             if (attacker != null && HasForceTechnique(attacker, TechId_Bakuyakurensei))
                 dmg += atk;
 
@@ -459,9 +456,9 @@ namespace Sango.Core
 
         /// <summary>
         /// 对扩散格上的部队结算「陷阱爆炸 + 火焰」即时伤害，对齐 trapped_damage_anim
-        /// （s11_sys_anim_building.cpp:529-584）的 unit_add_troops 部分。
+        /// 的 unit_add_troops 部分。
         /// </summary>
-        /// <returns>是否真的结算了伤害（原版 trap_anim 用它累计 hit_count）</returns>
+        /// <returns>是否真的结算了伤害</returns>
         static bool ApplyTroopDamage(BuildingKindType kind, Troop attacker, Troop target, SangoObject atk)
         {
             if (target == null || !target.IsAlive)
@@ -483,11 +480,9 @@ namespace Sango.Core
                 return false;
             }
 
-            // 【抑制伤害修正 Action】CalcTrapDamage / CalcFireDamage 已经按原版
-            // calc_trap_damage（s11_sys_damage.cpp:1096）与 calc_fire_damage（:991）
+            // calc_trap_damage与 calc_fire_damage
             // 把藤甲 / 火神 / 踏破 / 爆药全部算完，这里再让 TroopChangeDamage / TroopSetDamage
             // 插一手就是二次修正：「藤甲」的火系 ×2 会被 -50% 抵回 ×1，落石 /2 会被再 /2。
-            // 原版这两条伤害函数与 calc_attack_damage 互不叠加，所以此处必须屏蔽 Action 修正。
             Sango.Core.Action.TroopActionBase.BeginSuppressDamageModifier();
             try
             {
@@ -499,7 +494,6 @@ namespace Sango.Core
             }
             Sango.Log.Info($"*陷阱引爆命中 {target.Name}，伤害 {total}（陷阱 {trapDmg} + 火焰 {fireDmg}）");
 
-            // 原版 trapped_damage_anim 的混乱（:566-576）：业火种 50% 混乱 1~4 回合、火船 25% 混乱 1~3 回合
             switch (kind)
             {
                 case BuildingKindType.Inferno:
@@ -516,7 +510,7 @@ namespace Sango.Core
 
         /// <summary>
         /// 对扩散格上的非陷阱建筑结算「陷阱爆炸 + 火焰」即时耐久伤害，对齐 trap_next 里
-        /// 的 building_add_hp（s11_sys_anim_building.cpp:439）。
+        /// 的 building_add_hp。
         /// </summary>
         /// <returns>是否真的结算了耐久伤害</returns>
         static bool ApplyBuildingDamage(BuildingKindType kind, Troop attacker, BuildingBase building, SangoObject atk)
@@ -591,7 +585,7 @@ namespace Sango.Core
             {
                 int dmg = CalcTrapDamage(BuildingKindType.Rockfall, attacker, troop);
                 // 【抑制伤害修正 Action】理由同 ApplyTroopDamage：
-                // 落石的「藤甲 /2」已经在 CalcTrapDamage（对齐 calc_trap_damage:1165-1172）里算过，
+                // 落石的「藤甲 /2」已经在 CalcTrapDamage里算过
                 // 不能再被 TroopChangeDamage(-50%) 二次减半。
                 Sango.Core.Action.TroopActionBase.BeginSuppressDamageModifier();
                 try
@@ -617,23 +611,11 @@ namespace Sango.Core
         /// <summary>
         /// 陷阱引爆者的战果结算（功绩 / 能力经验 / 适性经验 / 势力技巧点）。
         ///
-        /// 【原版对齐】s11_sys_anim_building.cpp:325-350 <c>trap_anim</c>：
-        /// <code>
-        /// exp_t exp = Exp_TrapAttack;                       // 按 reason 切换 TrapStrategy / TrapCollision
-        /// int tech_point = unit_add_exp_with_kouseki(by, get_exp(exp), by-&gt;get_equipment_id(), hit_count, off_screen);
-        /// if (hit_count &gt; 0)
-        /// {
-        ///     tech_point /= hit_count;
-        ///     hit_count = std::min(hit_count, 20);
-        ///     tech_point *= (int)(std::sqrt(hit_count) * hit_count);
-        /// }
-        /// force_add_tech_point(force, by-&gt;get_pos(), tech_point, off_screen);
-        /// </code>
         /// 拆开看：功绩 / 属性经验 / 适性经验按行原值给**一次**（不受 hit_count 影响），
         /// 技巧点则是 <c>base * sqrt(min(hit,20)) * min(hit,20)</c>。
         /// 项目 <see cref="Troop.GainEP"/> 的 techniqueMultiplier 只放大技巧点，正好对应。
         /// </summary>
-        /// <param name="attacker">引爆者（火焰引爆时为 null，原版 <c>is_alive(by)</c> 同样跳过）</param>
+        /// <param name="attacker">引爆者（火焰引爆时为 null）</param>
         /// <param name="expEvent">TrapAttack / TrapStrategy / TrapCollision</param>
         /// <param name="hitCount">本次引爆实际受伤的目标数</param>
         static void GainTrapperExp(Troop attacker, CombatExpEvent expEvent, int hitCount)
@@ -701,14 +683,14 @@ namespace Sango.Core
             return troop.ignoreFire || HasTroopFeature(troop, FeatureId_Kashin);
         }
 
-        /// <summary>队内任一武将是否具备指定特技（等价 Open311 的 Unit::has_skill）。</summary>
+        /// <summary>队内任一武将是否具备指定特技。</summary>
         static bool HasTroopFeature(Troop troop, int featureId)
         {
             // 【统一口径】三将判定收敛到 Troop.HasFeature，避免本文件与火焰结算各抄一份、漏判副将。
             return troop != null && troop.HasFeature(featureId);
         }
 
-        /// <summary>势力是否已掌握指定技巧（等价 Open311 的 Force::has_tech）。</summary>
+        /// <summary>势力是否已掌握指定技巧。</summary>
         static bool HasForceTechnique(Troop troop, int techniqueId)
         {
             Force force = troop != null ? troop.BelongForce : null;
@@ -717,7 +699,7 @@ namespace Sango.Core
             return force.Techniques.Contains(techniqueId);
         }
 
-        /// <summary>在指定格子点燃火焰（等价 Open311 的 set_fire_timer）。</summary>
+        /// <summary>在指定格子点燃火焰。</summary>
         static void IgniteCell(Cell cell, Scenario scenario)
         {
             if (cell == null || cell.fire != null || scenario == null)
@@ -736,7 +718,7 @@ namespace Sango.Core
             fire.Init(scenario);
         }
 
-        /// <summary>rand_int(n)：[0, n] 均匀随机整数（对齐 Open311 的 rand_int）。</summary>
+        /// <summary>rand_int(n)：[0, n] 均匀随机整数。</summary>
         static int RandInt(int n)
         {
             return GameRandom.Range(0, n + 1);

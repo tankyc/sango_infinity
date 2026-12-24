@@ -33,8 +33,6 @@ namespace Sango.UI
     /// </para>
     ///
     /// <para>
-    /// 【隐藏能力可见性】对齐原版：隐藏能力（<see cref="Ability.hiddenSlot"/> ≥ 0）只以"槽内容"的身份出现，
-    /// **未进槽的那一格不生成节点**（原版 `get_ability_list` 跳过所有隐藏能力，
     /// `get_researchable_ability_list` 只把槽里的那条加回来）。因此界面上能看到的隐藏位数量
     /// 等于当前势力已激活的槽数，而不是固定的 10 个。
     /// </para>
@@ -259,7 +257,6 @@ namespace Sango.UI
         /// </para>
         /// <para>
         /// 箭头语义是"从这里能走向哪"：取所有**没有前置**的能力（树的入口，如各兵种 A 级、各属性 +5 低），
-        /// 按它们在原点周围的方位去重后点亮 —— 所以原版中心节点并不是恒亮 6 个箭头。
         /// </para>
         /// <para>
         /// 【为什么按 display 而不是全表算】隐藏槽未激活时那一格根本不生成节点，
@@ -482,14 +479,8 @@ namespace Sango.UI
         /// <summary>
         /// 过滤隐藏能力：一个隐藏槽位只保留一条，避免同槽多条候选叠在同一格。
         ///
-        /// <para>对齐原版机制：<c>Force.hiddenAbilityIds[10]</c>（Open311 s11_scen.h:905）**一个槽只装一条**，
-        /// 未进槽的隐藏能力不可研究（<c>is_ability_researchable</c>，s11_sys_scen_ability.cpp:12-13）。</para>
-        ///
-        /// <para>关键对齐点（严格照原版，不做占位）：原版 `get_ability_list`
-        /// （s11_sys_scen_ability.cpp:69-83）**无条件跳过所有 `hidden_slot >= 0` 的能力**，
-        /// `get_researchable_ability_list`（同文件 :102-125）再把"每个槽当前装的那一条"加回来 ——
-        /// 也就是说隐藏能力只以"槽内容"的身份进入界面，**槽里没有它，界面上就没有这一格**。
-        /// 所以本项目同样只在"槽里装的是它"时才生成节点，槽空则该位置空着。</para>
+        /// <para>隐藏能力只以"槽内容"的身份进入界面，未进槽或槽空时该位置不生成节点，
+        /// 也不可研究。</para>
         ///
         /// <para>判定顺序：</para>
         /// <list type="bullet">
@@ -522,7 +513,7 @@ namespace Sango.UI
                 if (force != null)
                 {
                     // 槽里装的就是它 → 显示（这是该隐藏位上唯一会出现的节点）；
-                    // 槽空或装了别的 → 这一格不生成节点，与原版列表口径一致
+                    // 槽空或装了别的 → 这一格不生成节点
                     if (force.GetHiddenAbilityId(ability.hiddenSlot) == ability.Id)
                         result.Add(node);
                     continue;
@@ -612,8 +603,7 @@ namespace Sango.UI
         /// 给"正在研究"的那条能力加闪烁提示（<c>type_1</c> 层做 alpha 呼吸）。
         ///
         /// <para>
-        /// 数据来源是 <see cref="Force.researchingAbilityId"/>（Open311
-        /// <c>get_researching_ability_id()</c>）：-1 表示空闲，此时所有节点都停止闪烁。
+        /// 数据来源是 <see cref="Force.researchingAbilityId"/>：-1 表示空闲，此时所有节点都停止闪烁。
         /// 同一势力同时只能研究一条能力，因此最多只有一个节点在闪。
         /// </para>
         /// </summary>

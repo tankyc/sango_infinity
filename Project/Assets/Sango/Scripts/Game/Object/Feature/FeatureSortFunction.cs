@@ -130,7 +130,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 等级列：Features.json 的 <c>level</c>（原版特技分级，1~4）。
+        /// 等级列：Features.json 的 <c>level</c>（1~4）。
         ///
         /// <para>
         /// 【为什么要单列】特技表原先只有"名字 + 说明"两列，<c>level</c> 与 <c>kind</c>

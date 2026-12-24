@@ -14,7 +14,6 @@
 //   · alpha = _Alpha * _BaseMap.a（远景无顶点色，岸线渐变交给近景 CPU 水网格）；
 //   · 雾（sango_shaderLib:527-536）。
 //
-// 【原版无对应实现】Open311 无独立水面 Instanced 渲染，此为渲染层自主设计。
 Shader "Sango/terrain_cell_water"
 {
     Properties
@@ -232,7 +231,7 @@ Shader "Sango/terrain_cell_water"
                 half4 baseMapVar = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv);
 
                 // 【光照必须补上】近景水面走 sango_shaderLib 的通用光照分支
-                // （:339-368 + :499-501）：diffuse = baseMap.rgb * directDiffuse * _Color.rgb。
+                // （+）：diffuse = baseMap.rgb * directDiffuse * _Color.rgb。
                 // 远景原来只做了 baseMap * _Color，少了光照项，远近视切换时水色会整体跳变
                 // （偏亮/偏灰）。水面法线恒朝上，所以这里用固定 (0,1,0) 复刻同一公式。
                 // 远景水面不参与实时阴影（shadow 视为 1），差异在缩到远景后不可见。

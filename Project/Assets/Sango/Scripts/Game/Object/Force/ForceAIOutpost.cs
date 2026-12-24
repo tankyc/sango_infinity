@@ -2,16 +2,15 @@
  * 文件名：ForceAIOutpost.cs
  * 描述：势力级 AI —— 据点态势采集与守将指派（ForceAI 的 partial 分支）。
  *
- * 对齐出处：Open311（D:\open311\s11）
- *   · 主入口        —— s11_game_ai_force.cpp:145-155  load_force_data
- *   · 据点态势      —— s11_game_ai_force.cpp:157-344  势力据点态势装载
- *   · 势力级更新    —— s11_game_ai_force.cpp:412-430  update_force_data
- *   · 守将指派      —— s11_game_ai_force.cpp:700-761  set_guard
- *   · 守将评分      —— s11_game_ai_force.cpp:797-814  get_guard_stat_score
+ * · 主入口
+ * · 据点态势
+ * · 势力级更新
+ * · 守将指派
+ * · 守将评分
  *
  * 说明：本文件只负责"势力开打之前把情报算清楚"，不含具体命令执行。
  *       命令执行在 CorpsAI（军团层）与 CityAI（据点层）。
- */
+*/
 
 using System;
 using System.Collections.Generic;
@@ -23,16 +22,7 @@ namespace Sango.Core
         /// <summary>
         /// 势力 AI 第一段：采集全势力据点态势。
         ///
-        /// 对齐出处：s11_game_ai_force.cpp:145-155
-        /// <code>
-        /// bool GameAI::load_force_data() {
-        ///     game_-&gt;ai_table_reset_hostile_force(force_id);
-        ///     game_-&gt;ai_table_reset_friendly_force(force_id);
-        ///     势力据点态势装载();
-        ///     load_force_unit_data();
-        /// }
-        /// </code>
-        /// 差异：原版 `load_force_unit_data`（部队出击分组）对应本项目的 Troop 任务系统，
+        /// 差异
         ///       已在 TroopMissionBehaviour 里独立实现，这里不重复搬运。
         /// </summary>
         /// <param name="force">当前势力</param>
@@ -43,13 +33,13 @@ namespace Sango.Core
             if (force == null || scenario == null)
                 return true;
 
-            // 回合级缓存复位：对齐 GameAI::setup()（s11_game_ai.cpp:355-377）
+            // 回合级缓存复位
             OutpostRuntime.Reset();
             OutpostRuntime.force = force;
 
             LoadForceOutpostData(force, scenario);
 
-            // 敌对 / 友好势力表：对齐 update_force_data（s11_game_ai_force.cpp:412-430）
+            // 敌对 / 友好势力表：对齐 update_force_data
             //   ① set_hostile_force —— 本轮重点打谁
             //   ② set_friendly_force —— 本轮拉拢谁
             // 放在据点态势之后：friendly 判定依赖 Front/Battle 据点数。
@@ -62,9 +52,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 采集全势力据点态势。
-        ///
-        /// 对齐出处：s11_game_ai_force.cpp:157-344 势力据点态势装载。
-        /// 处理顺序严格照搬原版：人数 → 部队 → 逐据点 → 敌方本阵/军事设施 → 距国境距离 → 状态归类。
         /// </summary>
         /// <param name="force">当前势力</param>
         /// <param name="scenario">场景对象</param>
@@ -73,7 +60,6 @@ namespace Sango.Core
             int forceId = force.Id;
 
             // ---- 步骤 1：统计每个据点的人数与可下令人数 ----
-            // 原版 s11_game_ai_force.cpp:163-176：遍历武将池，跳过俘虏，按 service_id 归到据点。
             // 【性能】优先用世界快照的"本势力武将"切片（本势力行动前已 RefreshForce），
             // 把"每势力扫全量 personSet"降为"只扫本势力武将"；快照不可用时回退全表。
             List<Person> ownPersons = null;
@@ -113,7 +99,7 @@ namespace Sango.Core
                         continue;
                     if (person.BelongForce != force)
                         continue;
-                    // 俘虏不计入据点人数（原版 person->is_horyo() 跳过）
+                    // 俘虏不计入据点人数
                     if (person.state == (int)PersonStateType.Prisoner)
                         continue;
                     City service = person.BelongCity ?? person.CurrentCity;
@@ -121,14 +107,13 @@ namespace Sango.Core
                         continue;
                     OutpostInfo info = OutpostRuntime.Get(service.Id);
                     info.personCount++;
-                    // 可下令 = 本回合没有任何任务在身（原版 game_->can_receive_order）
+                    // 可下令 = 本回合没有任何任务在身
                     if (person.IsFree)
                         info.idlePersonCount++;
                 }
             }
 
             // ---- 步骤 2：统计每个据点的敌我部队数量 ----
-            // 原版 s11_game_ai_force.cpp:177-206：按部队所在地格的所属据点归并。
             for (int i = 0; i < scenario.troopsSet.Count; i++)
             {
                 Troop troop = scenario.troopsSet[i];
@@ -149,7 +134,7 @@ namespace Sango.Core
                     if (troop.BelongForce == null || force.IsEnemy(troop.BelongForce))
                     {
                         info.enemyUnitCount++;
-                        // 邻接据点的"周边敌军数"：原版 s11_game_ai_force.cpp:197-203
+                        // 邻接据点的"周边敌军数"
                         for (int n = 0; n < owner.NeighborList.Count; n++)
                         {
                             City nb = owner.NeighborList[n];
@@ -162,7 +147,6 @@ namespace Sango.Core
             }
 
             // ---- 步骤 3：逐据点计算战场环境与收支 ----
-            // 原版 s11_game_ai_force.cpp:207-257
             List<City> ownOutpost = new List<City>();
             force.ForEachCityBase(c =>
             {
@@ -181,7 +165,7 @@ namespace Sango.Core
                 city.UpdateActiveTroopTypes();
                 city.UpdateFightPower();
 
-                // 3~5 格内的敌军 —— s11_game_ai_force.cpp:220-221：
+                // 3~5 格内的敌军
                 //     exist_enemy3 = building_has_enemy(building)                // 城 3 / 港关 2
                 //     exist_enemy5 = map_has_enemy(pos, 都市 ? 5 : 4, building)  // **纯地图半径**
                 // 两者共同点：以**据点坐标为中心的地图格距离**，不要求敌军站在本城区域内。
@@ -193,14 +177,13 @@ namespace Sango.Core
                 // 该判 Battle 的城判不出来 → 前线城被当成可运输的后方，
                 // 出现"一边往小城送兵、一边把兵运回主城"的对冲。
                 // HasEnemyNearby（城 3/港 2）与 HasEnemyInRange（城 5/港 4）
-                // 都是纯坐标距离扫描，语义与原版一致。
                 info.existEnemy3 = city.HasEnemyNearby();
                 info.existEnemy5 = city.HasEnemyInRange(city.CenterCell, city.IsCity() ? 5 : 4);
 
-                // 邻接敌方据点数量：原版 s11_game_ai_force.cpp:222-248 的 attack_dest_building_list
+                // 邻接敌方据点数量
                 CountNeighborEnemyOutpost(city, force, info);
 
-                // 收支：原版 get_gold_revenue / get_gold_expenses / get_food_harvest / get_food_use
+                // 收支
                 // 对应本项目 City.BaseGainGold / GoldCost / BaseGainFood / FoodCost
                 info.goldRevenue = city.BaseGainGold;
                 info.goldExpenses = city.GoldCost(scenario);
@@ -209,14 +192,13 @@ namespace Sango.Core
                 info.foodUse = city.FoodCost(scenario);
                 info.foodIncome = info.foodHarvest - info.foodUse;
 
-                // 兵力上限：原版 ai_table_calc_expected_deployable_troops(food, food_income, 20)
-                // 公式见 s11_sys_scen_ai.cpp:318-323 —— (food + food_income) * 10 / turns
+                // 兵力上限
+                // 公式见
                 info.maxTroops = CalcExpectedDeployableTroops(city.food, info.foodIncome, 20);
                 info.maxUnitCount = info.maxTroops / 7500;
             }
 
             // ---- 步骤 4：敌方本阵（阵/砦）与敌方军事设施 ----
-            // 原版 s11_game_ai_force.cpp:258-292
             //   · FacilityId_Den / FacilityId_Base 建在我方城域内 → 记为该据点的 mainCamp
             //   · is_military_type 的敌方建筑 → 所属据点 enemy_facility_count++
             // 本项目把"阵/砦"合并为 BuildingKindType.Camp（见 BuildingKindType.cs:68-71），
@@ -238,18 +220,15 @@ namespace Sango.Core
                     if (building.BuildingType == null)
                         continue;
 
-                    // 【原版对齐】s11_game_ai_force.cpp:266-283：阵 / 砦（根城）记 nejiro。
                     if (building.BuildingType.kind == (int)BuildingKindType.Camp)
                     {
                         info.mainCamp = building.Id;
                     }
-                    // 【原版对齐】s11_game_ai_force.cpp:285-290 的 `is_military_type()`：
                     // **所有**军事类型设施（majorType == Military：阵 / 砦 / 城塞 / 箭楼 /
                     // 连弩楼 / 投石台等）都给归属据点 enemy_facility_count++。
                     // 旧实现只认 Camp 一种，敌方箭楼 / 投石台压境时判不出 Battle，
                     // 该城被当成"和平后方"继续运输，又是一条对冲来源。
-                    // Camp 若数据上就是 Military，这里与上面各记一次，与原版一致
-                    // （原版根城同样既设 nejiro 又因 is_military_type 计一次）。
+                    // Camp 若数据上就是 Military，这里与上面各记一次
                     if (building.BuildingType.IsMilitary)
                     {
                         info.enemyFacilityCount++;
@@ -257,11 +236,10 @@ namespace Sango.Core
                 }
             }
 
-            // ---- 步骤 4b：敌方 / 无主根城（原版 FacilityId_Den / Base）----
-            // 原版 s11_game_ai_force.cpp:258-283 扫的是**全图建筑池**，用
+            // 步骤 4b：敌方 / 无主根城
             // `building->get_area_city_id()` 反查领地城：
             //   · 根城落在我方城域（`city->get_force_id() == src_force_id`）→ 记为该据点的 nejiro；
-            //   · 该城无主或是我方 → 还要把根城记到它下属的关 / 港上（:275-283）。
+            //   · 该城无主或是我方 → 还要把根城记到它下属的关 / 港上。
             // 本项目根城**不进 City.allBuildings**（否则城陷落时会被 ChangeCorps 改归属，
             // 见 BanditCampPlacer.CreateCamp 的注释），所以上面步骤 4 遍历 allBuildings
             // 永远扫不到它们 —— 必须单独扫 buildingSet，否则 mainCamp 恒为 -1，
@@ -274,7 +252,7 @@ namespace Sango.Core
                     if (!BanditCampPlacer.IsRaiderCamp(camp))
                         continue;
 
-                    // 只关心敌方 / 无主的根城（原版 :263）
+                    // 只关心敌方 / 无主的根城
                     Force campOwner = camp.BelongForce;
                     if (campOwner != null && (campOwner == force || !force.IsEnemy(campOwner)))
                         continue;
@@ -287,13 +265,12 @@ namespace Sango.Core
                     {
                         OutpostInfo campInfo = OutpostRuntime.Get(area.Id);
                         campInfo.mainCamp = camp.Id;
-                        // 原版根城（FacilityId_Base / Den）的 facility_type 是 Military，
-                        // 所以紧接着的 `if (building->is_military_type())` 分支（:285-291）
+                        // 所以紧接着的 `if (building->is_military_type)` 分支
                         // 还会再给它所属据点 enemy_facility_count++ —— 这里一并补上。
                         campInfo.enemyFacilityCount++;
                     }
 
-                    // 下属关 / 港（原版 :275-283）
+                    // 下属关 / 港
                     if (area.BelongForce == null || area.BelongForce == force)
                     {
                         MarkCampOnChildren(area.portList, camp.Id, force);
@@ -303,11 +280,9 @@ namespace Sango.Core
             }
 
             // ---- 步骤 5：距国境的距离 ----
-            // 原版 s11_game_ai_force.cpp:293-308：以"有敌邻的据点"为 0，向己方据点扩散最短跳数。
             ComputeDistanceFromBorder(ownOutpost, force);
 
             // ---- 步骤 6：状态归类与补给判定 ----
-            // 原版 s11_game_ai_force.cpp:309-343
             for (int i = 0; i < OutpostRuntime.stateCount.Length; i++)
                 OutpostRuntime.stateCount[i] = 0;
 
@@ -328,13 +303,13 @@ namespace Sango.Core
                     state = OutpostState.Rear;
                 info.state = state;
 
-                // 需要的最小武将数：前线 / 战斗 / 都市 —— s11_game_ai_force.cpp:326-327
+                // 需要的最小武将数：前线 / 战斗 / 都市
                 if (state == OutpostState.Front || state == OutpostState.Battle || city.IsCity())
                     info.minPersonCount = 3 + info.neighborEnemyOutpostCount * 2;
 
                 OutpostRuntime.stateCount[(int)state]++;
 
-                // 前线补给判定 —— s11_game_ai_force.cpp:329-342
+                // 前线补给判定
                 if (state == OutpostState.Front)
                 {
                     int gold = city.gold + info.goldIncome * OutpostRuntime.GoldReserveTurn;
@@ -367,8 +342,6 @@ namespace Sango.Core
         /// <summary>
         /// 指派据点守将。
         ///
-        /// 对齐出处：s11_game_ai_force.cpp:700-761 set_guard。
-        /// 原版先处理"拥有异民族抑制特技但被派到别处"的武将，再处理普通据点，
         /// 最后把空据点统一交给 place_guard 按治安升序补人。本项目的特技分派（set_guard 前半段）
         /// 依赖 ai_table_get_skill_area_building_list，暂无对应索引表，本阶段只实现后半段。
         /// </summary>
@@ -395,7 +368,6 @@ namespace Sango.Core
                     return;
 
                 // 城内挑一个空闲武将（统率越高越优先，避免把猛将钉在城里）
-                // 原版 据点可下令人列表 + get_guard_stat_score
                 Person best = null;
                 int bestScore = int.MinValue;
                 for (int i = 0; i < c.freePersons.Count; i++)
@@ -417,9 +389,8 @@ namespace Sango.Core
             });
 
             // 空据点：按治安升序（治安越差越优先补人），从其它据点的闲置武将里调
-            // 原版 s11_game_ai_force.cpp:763-795 place_guard：
-            //   距离近的优先，距离相同时 get_guard_stat_score 大者在前（:786-788 `a_score >= b_score`）
-            //   —— score 大 = 能力低（s11_game_ai.h:173 "능력치가 높을 수록 낮음"），即不拿猛将守空城
+            //   距离近的优先，距离相同时 get_guard_stat_score 大者在前（`a_score >= b_score`）
+            // score 大 = 能力低，即不拿猛将守空城
             if (emptyList.Count == 0)
                 return;
 
@@ -478,7 +449,7 @@ namespace Sango.Core
                         continue;
                     int distance = from == null ? int.MaxValue : GetCityDistance(city, from);
                     int score = candidateScores[j];
-                    // 距离相同取 score 最大者（能力最低）——对齐原版 place_guard :786-788
+                    // 距离相同取 score 最大者（能力最低）
                     if (distance < pickDistance || (distance == pickDistance && score > pickScore))
                     {
                         pick = p;
@@ -497,16 +468,9 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 守将适配度评分：数值越高越不适合当守将（原版语义如此，取 max 反而选到能力最低的）。
+        /// 守将适配度评分：数值越高越不适合当守将（取 max 反而选到能力最低的）。
         ///
-        /// 对齐出处：s11_game_ai_force.cpp:797-814 get_guard_stat_score。
-        /// <code>
-        /// int n = get_max_person_stat();
-        /// if (leadership &lt; 60) n = leadership + 40;
-        /// for (i in 所有属性) { if (leadership &lt;= 69) continue; n -= max(stat - 69, 0); }
-        /// </code>
-        /// 注意：原版这段有明显可疑处（循环里判断的是 leadership 而不是当前 stat，见 s11_suspicious(2) 注释），
-        /// 这里按原版**实际执行**的逻辑搬运，不做"修正"。
+        /// 注意
         /// </summary>
         /// <param name="person">武将</param>
         /// <returns>评分</returns>
@@ -515,7 +479,6 @@ namespace Sango.Core
             if (person == null)
                 return int.MaxValue;
 
-            // 【性能】原版循环体里判断的是 leadership 而不是当前 stat（见方法注释），
             // 因此"统率 ≤ 69 就整段跳过"与逐项 continue 完全等价，这里提到循环外。
             // 五维直接逐项读取，不再用 int[] 中转：那个临时数组每次调用分配 52 字节，
             // 而本方法在 set_guard / place_guard 的双层循环里是单帧数百次量级的调用，
@@ -538,8 +501,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 据点内可带兵统率之和（取前 N 名武将）。
-        ///
-        /// 对齐出处：s11_sys_scen_ai.cpp:1629-1644 System::ai_table_get_max_command_sum。
         /// </summary>
         /// <param name="city">据点</param>
         /// <param name="maxPersonCount">最多统计的武将数</param>
@@ -572,9 +533,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 按粮食推算可出兵数量。
-        ///
-        /// 对齐出处：s11_sys_scen_ai.cpp:318-323 System::ai_table_calc_expected_deployable_troops。
-        /// <code>if (turns &gt; 0 and (food + food_income) &gt; 0) return (food + food_income) * 10 / turns;</code>
         /// </summary>
         /// <param name="food">现有粮食</param>
         /// <param name="foodIncome">每回合粮食净增</param>
@@ -589,9 +547,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 按粮食推算可供养回合数。
-        ///
-        /// 对齐出处：s11_sys_scen_ai.cpp:325-330 System::ai_table_calc_expected_food_use。
-        /// <code>if (turns &gt; 0) return turns * (troops / 10);</code>
         /// </summary>
         /// <param name="troops">兵力</param>
         /// <param name="turns">回合数</param>
@@ -606,8 +561,6 @@ namespace Sango.Core
         /// <summary>
         /// 统计邻接敌方（含无主）据点数量。
         ///
-        /// 对齐出处：s11_game_ai_force.cpp:222-248。
-        /// 原版用 ai_table_get_attack_dest_building_list(id, 1 + (都市?2:0), false) 取可达邻接据点，
         /// 再按"敌方 / 空城 / 不可达"三种情况累加。本项目直接用 City.NeighborList，
         /// 语义等价（都是地图邻接关系）。
         /// </summary>
@@ -619,10 +572,8 @@ namespace Sango.Core
             if (city.NeighborList == null)
                 return;
 
-            // 原版范围：s11_game_ai_force.cpp:222
             //   ai_table_get_attack_dest_building_list(id, 1 + (都市 ? 2 : 0), false)
             //   —— **都市 3 跳 / 港关 1 跳**，且列表不限阵营（敌方 / 无主都在内）。
-            // 【旧实现 Bug】只扫 1 跳 NeighborList，都市的前线判定比原版窄两圈：
             // 敌人隔着中间据点时，该城判不出 Front，distanceFromBorder 的 BFS 起点也变少，
             // 前线城被误判成"后方"就会往外运兵，与主城的支援形成对冲。
             int maxDepth = city.IsCity() ? 3 : 1;
@@ -651,16 +602,15 @@ namespace Sango.Core
                     dist[nb.Id] = d + 1;
                     queue.Enqueue(nb);
 
-                    // 对齐 :229-246：敌方据点逐个累加，无主据点记布尔最后统一 +1
+                    // 对齐：敌方据点逐个累加，无主据点记布尔最后统一 +1
                     Force nbForce = nb.BelongForce;
                     if (nbForce == null)
                     {
-                        // 无主据点：原版算作"可以打"
+                        // 无主据点
                         empty = true;
                     }
                     else if (nbForce != force && force.IsEnemy(nbForce))
                     {
-                        // 【架构差异】原版在 is_enemy 命中后还要过
                         // ai_table_is_reachable_neighbor（考虑部队阻挡的可达表），
                         // 不可达的记 unreachable_enemy、同样只 +1。本项目没有该表，
                         // NeighborList 邻接即视为可达，unreachable 分支恒不触发。
@@ -675,10 +625,7 @@ namespace Sango.Core
         /// <summary>
         /// 计算各据点距国境的距离（跳数）。
         ///
-        /// 对齐出处：s11_game_ai_force.cpp:293-308：
         /// 有敌邻的据点为 0，其余据点取"到任一 0 号据点的最短跳数"。
-        /// 原版用 据点距离表 的预计算距离表，这里用据点邻接图 BFS，
-        /// 语义一致（都是图上最短路径），差异是原版距离表含地形代价，本阶段用跳数近似。
         /// </summary>
         /// <param name="ownOutpost">本方据点列表</param>
         /// <param name="force">当前势力</param>
@@ -696,7 +643,7 @@ namespace Sango.Core
                 }
             }
 
-            // 说明：原版只对"有敌邻的据点"做 distance=0，且默认 distance 是 int.MaxValue，
+            // 说明
             // 因此完全内陆的势力（没有任何邻接敌人）所有据点都保持 MaxValue → 全部判为 Rear。
             while (queue.Count > 0)
             {
@@ -723,7 +670,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 找出部队当前所在地格归属的据点（原版 <c>hex.get_area_building_id(false)</c>）。
+        /// 找出部队当前所在地格归属的据点。
         /// </summary>
         /// <param name="troop">部队</param>
         /// <param name="scenario">场景对象</param>
@@ -737,14 +684,13 @@ namespace Sango.Core
             if (troop.cell.building is City)
                 return troop.cell.building as City;
 
-            // 辖区归属：对应原版 hex.get_area_building_id(false)（s11_scen_map_hex.cpp:86-89），
+            // 辖区归属
             // Cell.BelongCity 就是那份预计算表。注意这里**不归并到母城** ——
-            // 原版传的是 effective=false，关隘 / 港口辖区的部队就归该关隘。
             return troop.cell.BelongCity;
         }
 
         /// <summary>
-        /// 把根城 Id 记到主城下属的关 / 港据点上，对齐原版 s11_game_ai_force.cpp:275-283：
+        /// 把根城 Id 记到主城下属的关 / 港据点上
         /// 根城在"无主城 / 我方城"的领地里时，该城下属的关港也要跟着进入战斗状态
         /// （否则关港的 AI 看不到自己辖区里的异族老巢，只会在原地不动）。
         /// </summary>

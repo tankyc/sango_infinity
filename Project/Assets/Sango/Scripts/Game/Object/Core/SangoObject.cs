@@ -307,21 +307,6 @@ namespace Sango.Core
         /// <summary>
         /// 判断两个势力是否为敌对关系
         ///
-        /// 【停战也算"非敌对"——对齐原版】
-        /// 原版 s11_scen_obj_force.cpp:571-581：
-        /// <code>
-        /// bool Force::is_enemy(force_id_t force_id) const
-        /// {
-        ///     if (force_id >= 0 and id_ != force_id)
-        ///     {
-        ///         if (not is_normal() or not scenario_->get_force(force_id)->is_normal())
-        ///             return true;
-        ///         if (not is_ally(force_id) and not get_ceasefire_timer(force_id))
-        ///             return true;
-        ///     }
-        ///     return false;
-        /// }
-        /// </code>
         /// 即：**同盟或停战都不算敌人**。
         ///
         /// 本项早前只判了 IsAlliance（仅 AllianceType.Alliance），漏掉 AllianceType.Truce，

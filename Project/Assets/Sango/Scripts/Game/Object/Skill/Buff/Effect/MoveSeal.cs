@@ -9,7 +9,6 @@ namespace Sango.Core
     /// <c>Troop.GetTargetMoveAbility</c> 末尾会乘这个系数，归零后任何寻路都走不动。
     /// 这里保留一个效果类只是为了让 Buff 在表现层能正常挂载 / 显示 / 解除。
     ///
-    /// 【原版说明】原版 UnitState_Ashidome 在 .cpp 里没有任何引用（死枚举），
     /// 所以效果区间是按"足止"字面语义定义的：能打不能走。
     /// </summary>
     public class MoveSeal : BuffEffect

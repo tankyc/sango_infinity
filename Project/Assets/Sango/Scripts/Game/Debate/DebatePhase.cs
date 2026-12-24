@@ -1,14 +1,12 @@
 /*
+
  * 文件名：DebatePhase.cs
- * 描述：舌战(Debate)阶段状态机，由 s11_sys_debate_phase.cpp 翻译而来
+ * 描述：舌战(Debate)阶段状态机
  *
  * 翻译说明：
- *   1. C++ 用函数指针数组（8b32f8 / 8b3320 / 8b3348）分发阶段处理函数；
  *      C# 改为 switch 分发，语义等价且可读性更好。
- *   2. C++ 的 step_++ / next_phase_ = xxx 直接改为对字段 step / nextPhase 的操作。
- *   3. 原 C++ 中被 #if s11_removed 移除的空步骤，这里保留步号以避免改变流程节奏，
  *      并用注释标注。
- */
+*/
 
 using System;
 
@@ -55,7 +53,6 @@ namespace Sango.Core.Debate
             }
 
             // 表现层还在播表现（或消息框没关）时停在当前步骤等它 —— 对应单挑各阶段开头的 if (!IsIdle()) break;。
-            // 原 C++ 是在各阶段的 #if s11_removed 空步骤里空转等待，这里统一到入口处节流，等价且不必处处空转。
             if (!IsIdle())
                 return true;
 
@@ -136,11 +133,9 @@ namespace Sango.Core.Debate
                     step++;
                     break;
                 case 1:
-                    // 原 C++ s11_removed
                     step++;
                     break;
                 case 2:
-                    // 原 C++ s11_removed
                     step++;
                     break;
                 case 3:
@@ -214,7 +209,6 @@ namespace Sango.Core.Debate
                     step++;
                     break;
                 case 1:
-                    // 原 C++ s11_removed
                     step++;
                     break;
                 case 2:
@@ -232,7 +226,6 @@ namespace Sango.Core.Debate
                     step = 0;
                     break;
                 case 4:
-                    // 原 C++ s11_removed
                     step++;
                     break;
                 case 5:
@@ -250,7 +243,6 @@ namespace Sango.Core.Debate
                     step++;
                     break;
                 case 6:
-                    // 原 C++ s11_removed
                     step++;
                     break;
                 case 7:
@@ -337,11 +329,9 @@ namespace Sango.Core.Debate
                     step++;
                     break;
                 case 1:
-                    // 原 C++ s11_removed
                     step++;
                     break;
                 case 2:
-                    // 原 C++ s11_removed
                     step++;
                     break;
                 case 3:
@@ -418,7 +408,6 @@ namespace Sango.Core.Debate
             switch (step)
             {
                 case 0:
-                    // 原 C++ s11_removed
                     step++;
                     break;
                 case 1:

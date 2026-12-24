@@ -118,7 +118,7 @@ float _FogEnabled;
 /// 战争迷雾裁切：按世界坐标采样迷雾纹理，丢弃不该看到的物件像素。
 /// · 未探索(R=0)：全部物件丢弃（地形本身由地形 shader 画羊皮纸）；
 /// · 已探索无视野(R=1,G=0)：丢弃普通物件，仅城池(B=1)保留。
-/// 采样 UV 与地形遮罩（sango_shaderLib 地格段 :373/:431）用同一套 odd-q 半格偏移公式，
+/// 采样 UV 与地形遮罩（sango_shaderLib 地格段）用同一套 odd-q 半格偏移公式
 /// 保证物件脚下的格与地形格严格对齐。
 /// </summary>
 void SangoFogClip(float3 worldPos)

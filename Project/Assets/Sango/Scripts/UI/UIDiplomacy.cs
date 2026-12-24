@@ -24,7 +24,6 @@ using Sango.Core; namespace Sango.UI
         public Button sendGiftButton;
 
         // 请求技术 / 请求兵力 / 通商 / 和亲 / 请求结盟 / 请求停战 的按钮字段已删除：
-        // 原版没有这些命令（`s11_sys_person_order_diplomacy.cpp` 只有 7 个），
         // 保留占位按钮只会让玩家点了没反应。prefab 上对应的对象也应一并移除。
         public Button cancelButton;
 
@@ -134,11 +133,10 @@ using Sango.Core; namespace Sango.UI
                 return;
 
             Force currentForce = Scenario.Cur.CurRunForce;
-            // 【对齐原版】原先显示 raw 关系值（-5000~5000），并用一套自造阈值分档
+            // 原先显示 raw 关系值（-5000~5000），并用一套自造阈值分档
             // （-1000/-500/500/1000 → 敌对/紧张/中立/友好/亲密），
             // 与 `DiplomacyRules.GetYookouLevel` 的 20/40/60/80 完全不一致 ——
             // 同一势力在势力情报界面与这里会显示不同档位。
-            // 现统一走 0~100 友好度 + 原版五档。
             int like = currentForce != null ? currentForce.GetLike(_selectedForce) : DiplomacyRules.DefaultLike;
             relationLabel.text = $"关系值: {like}";
             relationStatusLabel.text = $"关系状态: {DiplomacyRules.GetYookouName(like)}";
@@ -193,7 +191,7 @@ using Sango.Core; namespace Sango.UI
             truceButton.interactable = diplomacyManager.CanPerformDiplomacyAction(DiplomacyActionType.Truce, currentForce, _selectedForce);
             declareWarButton.interactable = diplomacyManager.CanPerformDiplomacyAction(DiplomacyActionType.DeclareWar, currentForce, _selectedForce);
             sendGiftButton.interactable = diplomacyManager.CanPerformDiplomacyAction(DiplomacyActionType.SendGift, currentForce, _selectedForce);
-            // 请求技术 / 请求兵力 / 通商 / 和亲 / 请求结盟 / 请求停战：原版没有这些命令，
+            // 请求技术 / 请求兵力 / 通商 / 和亲 / 请求结盟 / 请求停战
             // 对应的按钮与处理方法已整体删除（占位 UI 只会让玩家点了没反应）。
         }
 

@@ -5,11 +5,8 @@ namespace Sango.Core
     /// <summary>
     /// AI 部队的"改道兜底"规则：盟友城协防不划算时，把部队召回最近的自有城。
     ///
-    /// 【原版无对应实现 —— 规则第 5 条自主设计】
-    /// Open311 的 <c>unit_enter</c> 直接调用 <c>building_add_troops</c>
-    /// （s11_sys_scen_unit.cpp:573），而 <c>building_add_troops</c> 对超上限部分
-    /// 用 <c>clamp</c> 截断、返回实际变化量（s11_sys_scen_building.cpp:1145-1154），
-    /// 调用方不接返回值 —— 也就是说**原版确实会把溢出兵力丢掉**。
+    /// 而 <c>building_add_troops</c> 对超上限部分
+    /// 用 <c>clamp</c> 截断、返回实际变化量
     ///
     /// 本项目按玩家反馈补的规则：
     /// <list type="bullet">
@@ -18,7 +15,6 @@ namespace Sango.Core
     ///
     /// 【已取消】早前还实现过"入城会溢出 → AI 不进港关、改道别处"，现已按需求移除：
     /// 满兵港关必须照常接收自己的部队，否则部队会永远悬在地图上；
-    /// 装不下的部分按原版 clamp 丢弃，并由 <see cref="Troop.EnterCity"/> 打 warning 留痕。
     /// 所有阈值走 <see cref="AIConfig"/>，不硬编码。
     /// </summary>
     public static class TroopAIFallback
@@ -46,7 +42,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 召回最近的自有城（不要求容量：返城解散，容量问题由入城时按原版 clamp 处理）。
+        /// 召回最近的自有城（不要求容量：返城解散）。
         /// </summary>
         /// <param name="troop">部队</param>
         /// <param name="scenario">场景</param>

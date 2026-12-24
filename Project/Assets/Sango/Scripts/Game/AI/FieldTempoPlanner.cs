@@ -9,7 +9,7 @@
  *
  * 接入点：CorpsAI.AITroops 收集部队之前调用 PrepareCorps（每军团每回合一次）。
  * 它只做两件事：
- *   · 提前执行一次部队的 AIPrepare（原版 unit_update_order），把撤退判定前移；
+ * · 提前执行一次部队的 AIPrepare，把撤退判定前移
  *   · 给每支部队算一张本回合的行动票据，供 AITroops 排序使用。
  *
  * 范围边界：
@@ -17,7 +17,7 @@
  *   · 每回合每军团只准备一次（跨帧续跑时直接返回，避免重复改派）；
  *   · 让路只针对"待机 / 守城 / 同目标返城"的占位友军，不打断正在攻城的部队；
  *   · 所有集合均为静态复用，热路径不做全表 LINQ / 闭包分配。
- */
+*/
 
 using System.Collections.Generic;
 
@@ -148,7 +148,6 @@ namespace Sango.Core
 
             CollectCorpsTroops(corps, scenario);
 
-            // ① 提前执行 unit_update_order（撤退判定前移），并计算行动票据。
             for (int i = 0; i < corpsTroops.Count; i++)
             {
                 Troop t = corpsTroops[i];

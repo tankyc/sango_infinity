@@ -2,16 +2,15 @@
  * 文件名：CityAIOutpost.cs
  * 描述：据点级 AI —— 按据点状态生成固定命令队列（CityAI 的 partial 分支）。
  *
- * 对齐出处：Open311（D:\open311\s11）
- *   · 据点主流程   —— s11_game_ai_kyoten.cpp:5-23      据点主流程
- *   · 据点数据装载 —— s11_game_ai_kyoten.cpp:25-38     据点数据装载
- *   · 命令队列生成 —— s11_game_ai_kyoten.cpp:40-228    据点命令表生成
- *   · 命令队列执行 —— s11_game_ai_kyoten_cmd.cpp:5-76  据点命令调度
+ * · 据点主流程
+ * · 据点数据装载
+ * · 命令队列生成
+ * · 命令队列执行
  *
- * 这是整个 AI 行为差异最大的一处：原版据点不做"给每条命令打分排序"，
+ * 这是整个 AI 行为差异最大的一处
  * 而是**按据点状态查一张写死的命令表**，然后照表顺序逐条尝试；每条命令自己判断做不做得了。
  * 谁先谁后完全由表决定，不受个性 / 态势打分影响。
- */
+*/
 
 using System;
 using System.Collections.Generic;
@@ -21,7 +20,7 @@ namespace Sango.Core
     public partial class CityAI
     {
         /// <summary>
-        /// 据点 AI 主流程（对齐 s11_game_ai_kyoten.cpp:5-23）。
+        /// 据点 AI 主流程。
         /// <para>据点数据装载 → 据点命令表生成 → 据点命令调度。</para>
         /// </summary>
         /// <param name="city">据点</param>
@@ -34,8 +33,6 @@ namespace Sango.Core
             if (city == null || scenario == null || city.BelongForce == null)
                 return true;
 
-            // 【玩家直辖军团硬豁免】原版对"玩家 1 军团"是逐条命令豁免的
-            // （如 s11_game_ai_kyoten_cmd_mil_support.cpp:13-15、mil_transport.cpp:14-16）。
             // 本项目在据点 AI 入口再兜一层：只要据点属于玩家亲控军团
             // （Corps.IsPlayerControl = 玩家势力 && 第 1 军团），任何据点命令都不许执行。
             // 理由：运输 / 支援 / 回收命令都会改动据点的兵、粮、金与武将，
@@ -61,8 +58,6 @@ namespace Sango.Core
             {
                 // 兜底：没有经过军团调度（CorpsAIDistrict.AIDistrictCommand 会把预算算好放进来）时，
                 // 给一个最小额度，避免所有命令都被行动力门禁挡掉而"整城不作为"。
-                // 原版对应的是 outpost[i].action_point 在 update_district_data 里至少给都市 20 点
-                // （s11_game_ai_district.cpp:122-124）。
                 if (OutpostRuntime.corps == null && OutpostRuntime.actionPoint <= 0)
                     OutpostRuntime.actionPoint = 20;
 
@@ -108,13 +103,6 @@ namespace Sango.Core
         /// <summary>
         /// 装载据点数据：可下令武将、可用金、可用粮。
         ///
-        /// 对齐出处：s11_game_ai_kyoten.cpp:25-38 据点数据装载。
-        /// <code>
-        /// idle_person_list_ = 可下令人列表(据点 Id);
-        /// gold_ = building->get_gold();  if (gold_income &lt; 0) gold_ += gold_income * 6;
-        /// food_ = building->get_food();  if (food_income &lt; 0) food_ += food_income * 2;
-        /// order_count_ = 0;
-        /// </code>
         /// 语义：收支为负时，可用资源按"撑到储备线"折算，避免 AI 明明会赤字还在花钱。
         /// </summary>
         /// <param name="city">据点</param>
@@ -124,15 +112,14 @@ namespace Sango.Core
             OutpostRuntime.idlePersonList.Clear();
 
             // 【守将排除】可下令池里不能包含本据点的守将。
-            // 对齐 ai_table_get_kyoten_dispatchable_person_list（s11_sys_scen_ai.cpp:422-431）：
-            //   is_dispatchable = 可接令 && 不是本据点的 `guard`（s11_game_ai_force.cpp:214-219）。
+            // 对齐 ai_table_get_kyoten_dispatchable_person_list
+            // is_dispatchable = 可接令 && 不是本据点的 `guard`。
             // 原实现直接装 city.freePersons 全量，导致守将会被 MOV / 运输命令调走，防务出现空缺。
             int guardId = -1;
             Force force = city.BelongForce;
             if (force != null && force.guardPersonIds != null)
                 force.guardPersonIds.TryGetValue(city.Id, out guardId);
 
-            // 原版的可下令人列表接口返回副本，命令体在里面 Remove
             // 来保证"同一个人不会被同一据点的两条命令重复使用"。
             for (int i = 0; i < city.freePersons.Count; i++)
             {
@@ -146,8 +133,7 @@ namespace Sango.Core
 
             OutpostInfo info = OutpostRuntime.Get(city.Id);
 
-            // 原版 idle_person_count 在 势力据点态势装载 里算（s11_game_ai_force.cpp:174-175），
-            // 而 idle_person_list_ 在 据点数据装载 里实时取（s11_game_ai_kyoten.cpp:29）。
+            // 而 idle_person_list_ 在 据点数据装载 里实时取。
             // 两者之间可能隔着若干条命令的执行（人已被派走），这里以实时列表为准回写，
             // 避免用陈旧计数生成一个"没人可派"的满队列。
             info.idlePersonCount = OutpostRuntime.idlePersonList.Count;
@@ -166,7 +152,6 @@ namespace Sango.Core
         /// <summary>
         /// 生成据点命令队列。
         ///
-        /// 对齐出处：s11_game_ai_kyoten.cpp:40-228 据点命令表生成。
         /// 分支顺序严格照搬：
         ///   ① 据点被禁用势力 AI → 只做防御
         ///   ② 三格内有敌军 → 防御 + 都市的募兵/治安/生产/拆除，然后结束
@@ -180,7 +165,7 @@ namespace Sango.Core
             OutpostInfo info = OutpostRuntime.Get(city.Id);
             List<AIOrderId> q = OutpostRuntime.orderQueue;
 
-            // ① 三格内有敌军：无条件防御优先 —— s11_game_ai_kyoten.cpp:50-61
+            // ① 三格内有敌军：无条件防御优先
             if (info.existEnemy3)
             {
                 // 【诊断】这里 return 会把运输命令整条排除，命令体根本没机会执行。
@@ -197,7 +182,7 @@ namespace Sango.Core
                 return;
             }
 
-            // ② 没有可下令武将 —— s11_game_ai_kyoten.cpp:62-63
+            // ② 没有可下令武将
             if (info.idlePersonCount <= 0)
             {
                 if (AIConfig.Instance.logOutpostAI)
@@ -212,7 +197,7 @@ namespace Sango.Core
                 //  常因行动力和空闲武将先被吃掉而轮不到）
                 TryInsertTalentOrders(city, q, info);
 
-                // ---- 都市四态表 —— s11_game_ai_kyoten.cpp:65-165 ----
+                // 都市四态表
                 switch (info.state)
                 {
                     case OutpostState.Rear:
@@ -296,8 +281,6 @@ namespace Sango.Core
                         break;
 
                     case OutpostState.Battle:
-                        // 【诊断】交战状态的都市命令表里没有 Transport（对应原版 kyoten_transport
-                        // s11_game_ai_kyoten_cmd_mil_transport.cpp:41-43 的"战斗中不运输"早退）。
                         if (AIConfig.Instance.logOutpostAI)
                             Sango.Log.Info($"*[运输AI]{city.Name} 本回合不排运输命令：据点处于交战状态");
                         q.Add(AIOrderId.Defense);
@@ -321,9 +304,8 @@ namespace Sango.Core
             }
             else
             {
-                // ---- 关隘 / 港口四态表 —— s11_game_ai_kyoten.cpp:166-226 ----
-                // 原版注释明确：关隘港口不能执行运输命令（s11_game_ai_kyoten.cpp:169-171），
-                // 但表里仍然排了 Transport（原版遗留），由命令体自己 return。
+                // 关隘 / 港口四态表
+                // 但表里仍然排了 Transport，由命令体自己 return。
                 switch (info.state)
                 {
                     case OutpostState.Rear:
@@ -591,13 +573,10 @@ namespace Sango.Core
         /// <summary>
         /// 执行据点命令队列。
         ///
-        /// 对齐出处：s11_game_ai_kyoten_cmd.cpp:5-76 据点命令调度。
         /// <para>
-        /// 【关键差异】原版对每条命令的返回值**不作判断**，一律继续下一条：
         /// <c>(this-&gt;*ai_order_table_[order_id])(building);</c>
         /// 本项目既有的 CityAI 命令返回 false 表示"本步没做完，下次接着做"，
         /// 如果直接沿用会让队列在第一处 false 就断掉，所以这里统一用 <see cref="IgnoreResult"/> 包装，
-        /// 保持"照表跑完"的原版语义。
         /// </para>
         /// </summary>
         /// <param name="city">据点</param>
@@ -630,9 +609,8 @@ namespace Sango.Core
                 if (action == null)
                     continue;
 
-                // 行动力门禁：原版每条据点命令开头都有
+                // 行动力门禁
                 //   if (action_point_ < person_order_->get_xxx_action_point_cost()) return true;
-                // 见 s11_game_ai_kyoten_cmd.cpp:100-101 / 197-198 / 264-265 / 574-575 等。
                 int cost = GetOrderActionPointCost(orderId, city);
                 if (cost > 0 && OutpostRuntime.actionPoint < cost)
                 {
@@ -653,21 +631,17 @@ namespace Sango.Core
                 action(city, scenario);
 
                 // 【行动力扣减：按命令类型分流】
-                // 原版每条据点命令都在自己体内执行 `action_point_ -= <自身成本>`
-                // （如 s11_game_ai_kyoten_cmd_personnel.cpp:31、mil_transport.cpp:192），
-                // 调度器 `kyoten_command` 只负责照表调用，不参与扣减。
                 // <para>
                 // 本项目的据点命令因此分两类：
                 //   · **自扣型**（Move / Summon / Transport / 计策 / 拆建筑…）——
                 //     命令体内已 `actionPoint -=` 并 `MarkExecuted()`，调度器**不再扣**，
-                //     否则成本翻倍、队列比原版早停一半。
                 //   · **委托型**（Develop / Recruit / Patrol / Drill / Attack / Build /
                 //     Search / Employ / Bonus / Produced / Merchant / Merge）——
                 //     由 `CityAI` 的通用实现承担，那是给非据点场景写的，不会动 `actionPoint`。
                 //     它们由 <see cref="IgnoreResult"/> 标记 `delegatedExecuted`，这里补扣一次，
                 //     否则行动力门禁对这批命令永久放行，等于无限行动力。
                 // </para>
-                // 注意：不与 corps.ActionPoint 联动 —— 原版 action_point_ 只是本据点这一批命令的
+                // 注意：不与 corps.ActionPoint 联动
                 // 额度上限（由 district_command 每次重新计算）。
                 if (!OutpostRuntime.commandExecuted
                     && OutpostRuntime.delegatedExecuted
@@ -689,12 +663,12 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 命令编号 → 本项目执行体。对应原版 <c>ai_order_table_</c>（s11_game_ai.cpp:11-40）。
+        /// 命令编号 → 本项目执行体
         /// <para>
-        /// 映射说明（原版命令 → 本项目落点）：
+        /// 映射说明
         /// Develop→AIIntrior、Recruit→AIRecruitTroop、Produce→AICreateItems/Machine/Boat、
         /// Patrol→AISecurity、Merchant/MerchantExtra→AITradeFood、Drill→AITrainTroop、
-        /// 当前映射（24 条命令，覆盖原版全部有执行体的编号）：
+        /// 当前映射（24 条命令）
         /// Develop→AIIntrior、Recruit→AIRecruitTroop、Produce→ProduceAny、Patrol→AISecurity、
         /// Merchant/MerchantExtra→AITradeFood、Drill→AITrainTroop、Defense/Attack→AIAttack、
         /// Build→AIBuildMilitaryBuilding、Support→AISupport、Search→AISearching、SearchMax→AISearchMax、
@@ -702,7 +676,7 @@ namespace Sango.Core
         /// EmployEnemyMax→AIEmployEnemyMax、Bonus→AIRewardPerson、Destroy→AIDestroy、Merge→AIMerge、
         /// Move→AIMove、Summon→AISummon、Transport→AITransport、Strategy→AIStrategy。
         /// <para>
-        /// Disrupt / Collaborate / Rumor 不是队列项：原版 <c>kyoten_strategy</c> 会先过一道概率闸门，
+        /// Disrupt / Collaborate / Rumor 不是队列项
         /// 再在这三者中随机挑一个执行，因此它们由 <c>AIStrategy</c> 内部调用，不单独注册。
         /// 其中 Collaborate（驱虎吞狼）在本项目尚无对应的计略行动类，为唯一空壳分支。
         /// </para>
@@ -738,12 +712,12 @@ namespace Sango.Core
                 case AIOrderId.Destroy: return AIDestroy;
                 case AIOrderId.Merge: return IgnoreResult(AIMerge);
                 case AIOrderId.Bonus: return IgnoreResult(AIRewardPerson);
-                // ---- 人员调动 / 物资运输：按原版据点级命令重写，取代已删除的
+                // 人员调动 / 物资运输
                 //      人才部署（DeploymentShadow 系列）与资源调度（ResourceDispatcher）两套自建系统 ----
                 case AIOrderId.Move: return AIMove;
                 case AIOrderId.Summon: return AISummon;
                 case AIOrderId.Transport: return AITransport;
-                // ---- 计略：原版据点级三选一（离间 / 协助 / 流言）----
+                // 计略
                 // 与势力级的 CityStrategyAI.AICityStrategy 并存：后者负责"被挑拨后的破盟反应"，
                 // 前者负责"主动施计"，职责不重叠。
                 case AIOrderId.Strategy: return AIStrategy;
@@ -752,7 +726,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 把命令体包装成"忽略返回值"的委托，对齐原版 据点命令调度 不判断返回值的做法。
+        /// 把命令体包装成"忽略返回值"的委托
         /// </summary>
         /// <param name="body">命令体</param>
         /// <returns>包装后的委托</returns>
@@ -772,8 +746,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 生产类命令：原版 生产命令 内部按权重在"兵装 / 器械 / 船只"里挑一种生产
-        /// （见 s11_game_ai_kyoten_cmd.cpp:267-479 的 weight 表）。
+        /// 生产类命令
         /// 本项目把三者拆成了独立命令，这里按同样顺序尝试，第一条真正执行的即停止。
         /// </summary>
         /// <param name="city">据点</param>
@@ -781,28 +754,25 @@ namespace Sango.Core
         /// <returns>恒为 true</returns>
         static bool ProduceAny(City city, Scenario scenario)
         {
-            // 对齐原版 kyoten_produce（s11_game_ai_kyoten_cmd.cpp:267-479）：
-            // 原版把"兵装 / 攻城器械 / 船只"放在**同一张权重表**里，
             // 逐项按"是否解锁 / 金是否够 / 是否满仓 / 有无空闲设施 / 现有数量 vs 需求"过滤，
             // 最后用 ai_table_choice 做一次加权随机挑一种生产。
             // 本项目原先按"兵装 → 器械 → 船只"固定顺序尝试，会出现"永远只造兵装"的偏置。
             //
-            // 这里的权重规则（与原版同结构，参数按本项目口径）：
+            // 这里的权重规则（参数按本项目口径）
             //   基础兵装：库存 <5000 → 权重 5；< 需求 → 4；否则 0（满了不再造）
             //   攻城器械：库存 ≤ 人物数/4+1 → 2；否则 0
             //   船只    ：库存 ≤ 人物数     → 1；否则 0
-            //   战斗中的据点不造器械与船只（:467-475）
+            //   战斗中的据点不造器械与船只
             if (city.itemStore == null)
                 return true;
 
             OutpostInfo info = OutpostRuntime.Get(city.Id);
             int personCount = info.personCount;
-            // 【数量级折算】原版器械有 4 种（冲车 / 井阑 / 投石 / 木兽），每种独立计数，
             // 上限各为 person_count/4+1；本项目把它们并成 2 个 ItemStore 分组
             // （Helepolis = 冲车 + 木兽，Catapult = 井阑 + 投石，见 BuildingPlanWeights.cs:214-217），
             // 所以同一分组要容纳两种，上限翻倍。
             int minSiege = (personCount / 4 + 1) * 2;
-            // 同理：原版船只 2 种（楼船 / 斗舰）各自上限 = person_count，
+            // 同理
             // 本项目合并成 1 个 Boat 分组，上限取 2 倍。
             int minVessel = personCount * 2;
 
@@ -864,7 +834,7 @@ namespace Sango.Core
             if (total <= 0)
                 return true;
 
-            // 加权随机 —— 对应原版 ai_table_choice
+            // 加权随机
             int roll = GameRandom.Range(0, total);
             int picked = -1;
             for (int i = 0; i < weight.Length; i++)
@@ -935,9 +905,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 命令的行动力成本。
-        ///
-        /// 对齐出处：PersonOrderManager 的 get_*_action_point_cost（成本字段来自参数表，
-        /// 见 s11_sys_person_order_city.cpp:358-361 等）。本项目对应 JobType.GetJobCostAP。
         /// </summary>
         /// <param name="orderId">命令编号</param>
         /// <param name="city">据点</param>
@@ -978,15 +945,14 @@ namespace Sango.Core
             }
         }
 
-        #region AI 表：据点战斗潜力 / 周边威胁（对齐 System::ai_table_*）
+        #region AI 表：据点战斗潜力 / 周边威胁
 
         /// <summary>
         /// 据点武将的统率总和，只计统率最高的前 <paramref name="maxPersonCount"/> 名。
         ///
-        /// 对齐出处：s11_sys_scen_ai.cpp <c>ai_table_get_max_command_sum(building, max_person_count)</c>：
         /// 把据点武将按统率降序，取前 N 名的统率之和。
         /// 本项目取 <see cref="City.allPersons"/>（含君主/都督/太守/一般），
-        /// 统率用带伤衰减的 <see cref="Person.Command"/>，与原版 <c>get_stat(PersonStatType_Leadership)</c> 同口径。
+        /// 统率用带伤衰减的 <see cref="Person.Command"/>
         /// </summary>
         /// <param name="city">据点</param>
         /// <param name="maxPersonCount">最多计几名武将（<c>int.MaxValue</c> 表示全部）</param>
@@ -1032,13 +998,6 @@ namespace Sango.Core
         /// <summary>
         /// 据点可动员的兵力总量。
         ///
-        /// 对齐出处：s11_sys_scen_ai.cpp:1428-1446 <c>ai_table_get_max_troops</c>：
-        /// <code>
-        /// int n = ai_table_get_max_command_sum(building, INT_MAX);  // 守将统率总和
-        /// n = std::min(n, building->get_troops());                  // 不超过城内兵力
-        /// for (每个同势力、且区域属于该据点的部队)
-        ///     n += unit->get_troops();
-        /// </code>
         /// 本项目"区域属于该据点"用 <see cref="City.areaCellList"/> 判定，
         /// 遍历其中的部队格累加同势力部队兵力。
         /// </summary>
@@ -1071,7 +1030,6 @@ namespace Sango.Core
         /// <summary>
         /// 周边能打过来的最大敌军兵力（同盟合并后取最大势力）。
         ///
-        /// 对齐出处：s11_sys_scen_ai.cpp:1652-1720 <c>ai_table_get_expected_max_enemy_troops</c>：
         /// 遍历相邻据点 → 跳过同势力、跳过"对方到不了我"、只算敌对的正常势力 →
         /// 按势力累加对方的 <c>ai_table_get_max_troops</c> → 同盟合并 → 返回最大者。
         /// 本项目相邻据点用 <see cref="City.NeighborList"/>，
@@ -1129,7 +1087,6 @@ namespace Sango.Core
         /// <summary>
         /// 某势力是否已统一某州。
         ///
-        /// 对齐出处：s11_sys_scen_ai.cpp:394-420 <c>ai_table_is_province_unified</c>：
         /// 该州据点里只要出现"其他势力的据点"或"无主都市"就不算统一；
         /// 无主关隘/港口不破坏统一；该州没有任何据点则返回 false。
         /// </summary>
@@ -1153,10 +1110,10 @@ namespace Sango.Core
                 n++;
                 if (c.BelongForce == force)
                     continue;
-                // 其他势力的据点 —— :409-411
+                // 其他势力的据点
                 if (c.BelongForce != null)
                     return false;
-                // 无主都市 —— :412-414（无主关隘/港口不算）
+                // 无主都市 —— （无主关隘/港口不算）
                 if (c.IsCity())
                     return false;
             }
@@ -1166,7 +1123,6 @@ namespace Sango.Core
         /// <summary>
         /// 某势力已统一的州数。
         ///
-        /// 对齐出处：s11_sys_scen_ai.cpp <c>ai_table_get_province_unified_count(force_id)</c> ——
         /// 遍历所有州，累计 <c>ai_table_is_province_unified</c> 为真的个数。
         /// 本项目没有独立的州对象集合，改为从现存据点的 <see cref="City.ProvinceId"/> 去重得到州列表。
         /// </summary>
@@ -1199,9 +1155,8 @@ namespace Sango.Core
         /// <summary>
         /// 据点所属都市的编号。
         ///
-        /// 对齐出处：s11_sys_scen_ai.cpp <c>Building::get_area_city_id()</c> ——
         /// 都市返回自身，关隘/港口返回其所属都市；找不到所属都市时退回自身。
-        /// 用于判断"跨区进攻"（原版 kyoten_attack:128-130 的 same_area）。
+        /// 用于判断"跨区进攻"。
         /// </summary>
         /// <param name="city">据点</param>
         /// <returns>所属都市编号</returns>

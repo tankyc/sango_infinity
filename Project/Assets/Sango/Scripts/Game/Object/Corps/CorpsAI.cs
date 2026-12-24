@@ -7,7 +7,6 @@ namespace Sango.Core
     /// 军团 AI 命令集合。
     /// <para>
     /// partial 拆分：CorpsAIDistrict.cs 承载"行动力分配 + 据点轮转调度"
-    /// （对齐原版 s11_game_ai_district*.cpp 的 district_ai / district_command）。
     /// </para>
     /// </summary>
     public partial class CorpsAI
@@ -29,13 +28,8 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 部队调度：收集本军团未行动的部队 → 按原版优先级排序 → 逐支执行。
-        ///
-        /// 对齐出处：Open311 `district_unit_ai`（s11_game_ai_unit.cpp:26-80）。原实现直接
-        /// 按 <c>troopsSet</c> 的存储顺序遍历，缺少原版的排序环节；排序会实打实影响结果 ——
         /// 例如"正在移动的补给队"应当先于"原地待命的部队"行动，否则后者可能先占掉格子。
         /// <para>
-        /// 【排序键】原版四级：请求势力 &gt; 指令优先级 &gt; 携带金 &gt; Id。
         /// 第一级已对齐：<see cref="Troop.requestForceId"/> &gt;= 0 的援军部队优先行动。
         /// </para>
         /// </summary>
@@ -44,14 +38,13 @@ namespace Sango.Core
         /// <returns>全部部队执行完毕返回 true</returns>
         public static bool AITroops(Corps corps, Scenario scenario)
         {
-            // ⓪ 战场节奏准备：提前执行 unit_update_order（撤退前移），
             //    并为攻城器械预约通道 / 给占位友军下让路命令。
             using (AIDiagnostics.Measure(AIDiagPhase.FieldTempo))
             {
                 FieldTempoPlanner.PrepareCorps(corps, scenario);
             }
 
-            // ① 收集本军团未行动的部队 —— :31-43
+            // ① 收集本军团未行动的部队
             List<Troop> unitList = new List<Troop>();
             for (int i = 0; i < scenario.troopsSet.Count; ++i)
             {
@@ -63,12 +56,12 @@ namespace Sango.Core
                 }
             }
 
-            // ② 排序 —— :45-68（原版四级：请求势力 > 指令优先级 > 携金 > Id）
+            // ② 排序
             unitList.Sort((a, b) =>
             {
                 // 【新出兵优先】刚组建、还停在城头的部队排最前，先把它送出城再驱动别的部队。
                 // 原因：本项目出兵是异步渲染，同一据点本轮派出的部队在落地前都占着城池中心格，
-                // 不先清空就会互相覆盖 cell.troop（重叠）。原版对应 unit_deploy 后的立即 run_order。
+                // 不先清空就会互相覆盖 cell.troop（重叠）
                 if (a.isNewEmitted != b.isNewEmitted)
                     return a.isNewEmitted ? -1 : 1;
 
@@ -80,7 +73,7 @@ namespace Sango.Core
                 if (at != bt)
                     return bt.CompareTo(at);
 
-                // 第一级：援军部队优先（原版 `a->get_request_force_id() >= 0`）
+                // 第一级：援军部队优先
                 bool aRequest = a.requestForceId >= 0;
                 bool bRequest = b.requestForceId >= 0;
                 if (aRequest != bRequest)
@@ -98,7 +91,7 @@ namespace Sango.Core
                 return a.Id.CompareTo(b.Id);
             });
 
-            // ③ 逐支执行 —— :69-78
+            // ③ 逐支执行
             for (int i = 0; i < unitList.Count; ++i)
             {
                 Troop troop = unitList[i];
@@ -128,11 +121,6 @@ namespace Sango.Core
         /// <summary>
         /// 部队指令优先级。
         ///
-        /// 对齐出处：s11_game_ai_unit.cpp:8-22 的 <c>UnitOrderPriority</c> 表：
-        /// <code>
-        /// 待机 -1 / 移动 5 / 安装 2 / 攻击 3 / 撤退 5 / 咬住 4 /
-        /// 护卫 1 / 攻城 -1 / 修复 2 / 征服 3 / 补给 5
-        /// </code>
         /// 本项目按**任务性质**映射到同名档位（不按枚举值，枚举值只是存储顺序）。
         /// </summary>
         /// <param name="missionType">部队任务类型</param>
@@ -141,7 +129,7 @@ namespace Sango.Core
         {
             switch ((MissionType)missionType)
             {
-                // 待机 / 攻城：原版给 -1（最末）
+                // 待机 / 攻城
                 case MissionType.None:
                 case MissionType.TroopStay:
                     return -1;

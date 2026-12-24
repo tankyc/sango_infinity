@@ -445,7 +445,7 @@ namespace Sango.Core
                         titleList.Add(SortByName);
                         titleList.Add(SortByMissionType);
                         titleList.Add(SortByMissionTarget);
-                        // 剩余天数：在途武将能看到还要走多久（原版有 order_timer，这里按图距现算）
+                        // 剩余天数：在途武将能看到还要走多久（这里按图距现算）
                         titleList.Add(SortByRemainDays);
                         //                        titleList.Add(GetSortByDistanceDay);
                         titleList.Add(SortByAction);
@@ -1320,7 +1320,7 @@ namespace Sango.Core
                 if (x.BelongForce == null || x == x.BelongForce.mGovernor) return "---";
                 // 显示层截断到 100：内部值域是 0..Person.MaxLoyalty(255)，
                 // 配偶/义兄弟(>=150)、亲爱(>=120)、君主(>=250) 这些"死忠"超额的部分
-                // 不对玩家展示（对齐原版：UI 只显示 0~100）。
+                // 不对玩家展示。
                 return System.Math.Min(100, x.loyalty).ToString();
             },
             // 排序仍按内部真实值：同为显示 100 的两个人，死忠应当排在刚好 100 的前面
@@ -1739,7 +1739,7 @@ namespace Sango.Core
             valueObjGet = x => x.BelongForce,
             valueObjSet = (x, v) =>
             {
-                // 势力由军团派生（Open311: Person::get_force_id = district_->force_），
+                // 势力由军团派生
                 // 编辑器改势力只能通过"改挂到目标势力主军团"实现。
                 Force force = v as Force;
                 if (force == null)

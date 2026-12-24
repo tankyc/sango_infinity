@@ -138,10 +138,7 @@ namespace Sango.Core
         /// （跨军团入城 / 城换军团 / 年度巡检补缺）就会把他换掉 ——
         /// 玩家看到的就是"我改过都督，过一会儿又变回别人"。
         ///
-        /// 【与原版的关系】原版 `district_appoint_totoku` 每次都取 `candidates.front()`
-        /// （s11_sys_scen_district.cpp:161-170），并没有"锁定玩家任命"的概念，
-        /// 因此本字段属于**原版无对应实现**的自主设计：只用来让玩家势力的任命能持久，
-        /// AI 势力从不写入（恒为 0），行为与原版一致。
+        /// 并没有"锁定玩家任命"的概念
         /// 指定的武将一旦失效（阵亡 / 被俘 / 调离本军团），该标记会被自动清空；
         /// 若随后的自动推举成功，则把推举出的新都督重新写入本字段，
         /// 避免之后每次 needUpdateCommander 触发都重新择优（"一直重算都督"）。
@@ -149,31 +146,24 @@ namespace Sango.Core
         [JsonProperty]
         public int playerCommanderId;
 
-        ///
-        /// 对齐出处：
         /// <list type="bullet">
-        /// <item>`GameAI::get_player_district_transport_dest`（s11_game_ai_kyoten_cmd_mil_transport.cpp:417-431）：
         ///       只读 `district->get_transport_dest_building_id()`，校验"活着 / 同势力 / 非自身"三条。</item>
-        /// <item>`District::update()`（s11_scen_obj_district.cpp:49-55）：`transport_dest_building_ < 0`
+        /// <item>`District::update`：`transport_dest_building_ < 0`
         ///       且 `transport_dest_district_` 是合法军团编号时，解析为该军团都督所在据点。</item>
         /// </list>
-        /// 回退顺序（与原版一致）：
+        /// 回退顺序
         /// <list type="number">
         /// <item>玩家直接指定的据点（<see cref="transportDestBuildingId"/> = `transport_dest_building_`）；</item>
         /// <item>旧存档只记了军团编号时，目标军团都督所在据点（<see cref="TotokuServiceId"/>）。</item>
         /// </list>
-        /// 原版**没有**"回退到中期目标城"的分支（`mid_objective_target` 与运输目的地是两个独立字段，
-        /// s11_scen.h:1023 与 :1022），此处不再回退。
         /// </summary>
         /// <param name="scenario">场景对象</param>
         /// <returns>终点城 Id；未指定返回 -1</returns>
         public int GetTransportDestCityId(Scenario scenario)
         {
-            // 原版 :422 —— transport_dest_building_ >= 0 直接用，不再看军团编号
             if (transportDestBuildingId > 0)
                 return transportDestBuildingId;
 
-            // 原版 s11_scen_obj_district.cpp:49-55 —— 只有 building < 0 时才解析军团编号
             if (transportDestDistrictNumber > 0 && scenario != null && scenario.corpsSet != null)
             {
                 for (int i = 0; i < scenario.corpsSet.Count; i++)
@@ -192,21 +182,12 @@ namespace Sango.Core
                 }
             }
 
-            // 原版无"回退到中期目标城"分支 —— 未指定就是未指定
             return -1;
         }
 
         /// <summary>
         /// 设置 / 取消"物资输送"目的地（据点）。
         ///
-        /// 对齐出处：Open311 `District::set_setting(district_setting_t, bool, building_id_t)`
-        /// （s11_scen_obj_district.cpp:224-229）：
-        /// <code>
-        /// set_setting(setting, set);
-        /// if (setting == DistrictSetting_Transport)
-        ///     set_transport_dest_building_id(set ? transport_dest_building_id : -1);
-        /// </code>
-        /// 原版把"运输开关"与"运输目的地"写成**一个原子操作**：
         /// 勾选运输 ⇒ `setting_[Transport] = true` 且目的地 = 指定据点；
         /// 取消运输 ⇒ `setting_[Transport] = false` 且目的地 = -1。
         /// 本项目必须同步 `appointSetting[Transport]` 与 `transportDestBuildingId`，
@@ -230,8 +211,7 @@ namespace Sango.Core
 
             bool enable = buildingId > 0;
 
-            // 与"目标军团"互斥：原版新存档只写 transport_dest_building_
-            // （s11_scen_obj_district.cpp:359-368 —— major_version >= 1 时只读 int16 据点，
+            // 与"目标军团"互斥
             //   transport_dest_district_ 仅旧存档分支才会出现），故清空军团编号。
             transportDestDistrictNumber = -1;
             transportDestBuildingId = enable ? buildingId : -1;
@@ -241,11 +221,9 @@ namespace Sango.Core
         /// <summary>
         /// 都督（军团长）所在据点 Id（-1 = 都督不在任何据点）。
         ///
-        /// 对齐出处：Open311 `District::get_totoku_service_id()`（s11_scen_obj_district.cpp:116-122）——
-        /// 原版它是 `totoku_` 的**派生量**，不单独存字段。
         /// 消费者：
-        ///   · 跨军团物资输送的目标据点（`district.cpp:50-55`）
-        ///   · 军团合并时成员的落位据点（`s11_sys_scen_district.cpp:120-128`）
+        /// · 跨军团物资输送的目标据点
+        /// · 军团合并时成员的落位据点
         /// </summary>
         public int TotokuServiceId
         {
@@ -278,7 +256,6 @@ namespace Sango.Core
         /// <summary>
         /// 本军团"出击据点"：辖下离攻略目标最近的那座城。
         ///
-        /// 对齐出处：Open311 `s11_game_ai_district.cpp:143-159` 的 `outpost_` ——
         /// 玩家子军团在"都市攻略"方针下，从离目标最近的据点出兵。
         /// -1 表示未指定。
         /// </summary>
@@ -287,7 +264,6 @@ namespace Sango.Core
         /// <summary>
         /// 本军团"运输源据点"：辖下有富余资源的那座城。
         ///
-        /// 对齐出处：Open311 `s11_game_ai_district.cpp:160-209` 的 `transport_src_`。
         /// -1 表示未指定。
         /// </summary>
         [JsonProperty] public int districtTransportSrcId = -1;
@@ -295,9 +271,7 @@ namespace Sango.Core
         /// <summary>
         /// 玩家指定的"运输终点据点"。
         ///
-        /// 对齐出处：Open311 `District::transport_dest_building_`（s11_scen.h:1023）
-        /// 与 `get_transport_dest_building_id()`（:957）。
-        /// 原版这是玩家在军团设置里单独指定的一项，军团 AI 据此挑运输源；
+        /// 与 `get_transport_dest_building_id`。
         /// 与 `mid_objective_target`（中期目标城）是两个独立字段，不能互相顶替。
         /// -1 表示未指定。
         /// </summary>
@@ -306,8 +280,7 @@ namespace Sango.Core
         /// <summary>
         /// 玩家指定的"运输终点军团编号"（跨军团定向补给）。
         ///
-        /// 对齐出处：Open311 `District::transport_dest_district_`（s11_scen.h:1024）
-        /// 与 `get_transport_dest_district_number()`（:959）。
+        /// 与 `get_transport_dest_district_number`。
         /// -1 表示未指定（只按据点走）。
         /// </summary>
         [JsonProperty] public int transportDestDistrictNumber = -1;
@@ -321,11 +294,8 @@ namespace Sango.Core
         /// <summary>
         /// 委任（军团方针），取值见 <see cref="AppointType"/>。
         ///
-        /// 【与原版的关系】语义上对应 Open311 的 `DistrictPolicyEnum`（s11_enum_scen.h:197-206），
-        /// 但**编号不对应**，不能把原版数值直接写进来：
-        ///   原版 0 = 势力攻略 / 1 = 地方攻略 / 2 = 州攻略 / 3 = 都市攻略 / 4 = 守备 / 5 = 护帝；
+        /// 语义上对应 `DistrictPolicyEnum`
         ///   本项目 0 = 无方针 / 1 = 攻略势力 / 2 = 攻略都市 / 3 = 委任。
-        /// 原版的地方攻略 / 州攻略 / 守备 / 护帝四种方针本项目暂未实现。
         /// </summary>
         [JsonProperty] public int appoint;
 
@@ -342,7 +312,7 @@ namespace Sango.Core
         ///     且 CityAI 攻城时只考虑该目标城；
         ///   · <see cref="DestroyForce"/>：CityAI 攻城时只考虑目标势力的城。
         /// <see cref="Auto"/> 与 <see cref="None"/> 当前没有行为差异，都按"不设限"处理
-        /// （新建军团默认 Auto，对齐 Open311 exec_district_new_command 的默认分支）。
+        /// （新建军团默认 Auto）。
         /// </summary>
         public enum AppointType : int
         {
@@ -364,42 +334,38 @@ namespace Sango.Core
         ///
         /// 【存储形态】<see cref="appointSetting"/> 是 int 数组，**一项一个 int**（不是位掩码），
         /// 取值只有 0 / 1；因此本枚举的值是数组下标，必须与 <see cref="Max"/> 同步增删。
-        /// 原版 `District::setting_` 是 `bitset4&lt;DistrictSetting_Max&gt;`（一个 bit 一位），
         /// 本项目刻意不用位掩码，避免"加一项就撞位号"的隐性错乱。
         ///
         /// 【取值方向 · 逐项不同，务必看每项注释】
         ///   多数项（生产 / 储蓄兵粮 / 充实士兵 / 人材 / 攻击 / 建造 / 运输 / 港关驻军）：
         ///     0 = 重视或允许（默认），1 = 轻视或禁止（关闭）。
-        ///     与原版 `has_setting()` 的 true = 开启**方向相反**（原版存 1 才是开启）。
         ///   例外两项：
-        ///     · <see cref="ConserveGold"/>：0 = 轻视储金，1 = 重视储金（与原版同向）。
-        ///     · <see cref="Transport"/>：0 = 不输送，1 = 启用输送（与原版同向）。
-        /// 默认全 0 = 全部"重视 / 允许 / 不输送"，语义等价原版默认前 11 位为 true。
+        /// · <see cref="ConserveGold"/>：0 = 轻视储金，1 = 重视储金。
+        /// · <see cref="Transport"/>：0 = 不输送，1 = 启用输送。
         /// </summary>
         public enum AppointContentType : int
         {
-            /// <summary>枪生产：0 = 重视（允许），1 = 轻视。原版 DistrictSetting_ProduceSpears（位 5）。</summary>
+            /// <summary>枪生产：0 = 重视（允许），1 = 轻视</summary>
             MakeItem_Spear = 0,
 
-            /// <summary>戟生产：0 = 重视，1 = 轻视。原版 DistrictSetting_ProducePikes（位 6）。</summary>
+            /// <summary>戟生产：0 = 重视，1 = 轻视</summary>
             MakeItem_Halberd,
 
-            /// <summary>弩生产：0 = 重视，1 = 轻视。原版 DistrictSetting_ProduceBows（位 4）。</summary>
+            /// <summary>弩生产：0 = 重视，1 = 轻视</summary>
             MakeItem_Crossbow,
 
-            /// <summary>军马生产：0 = 重视，1 = 轻视。原版 DistrictSetting_ProduceHorses（位 3）。</summary>
+            /// <summary>军马生产：0 = 重视，1 = 轻视</summary>
             MakeItem_Horse,
 
-            /// <summary>兵器生产：0 = 重视，1 = 轻视。原版 DistrictSetting_ProduceWeaponry（位 8）。</summary>
+            /// <summary>兵器生产：0 = 重视，1 = 轻视</summary>
             MakeItem_Machine,
 
-            /// <summary>舰船生产：0 = 重视，1 = 轻视。原版 DistrictSetting_ProduceVessels（位 7）。</summary>
+            /// <summary>舰船生产：0 = 重视，1 = 轻视</summary>
             MakeItem_Boat,
 
             /// <summary>
             /// 储蓄资金：0 = 轻视储金，1 = 重视储金（目标金 ×2）。
             ///
-            /// 原版 DistrictSetting_ConserveGold（s11_enum_scen.h:225，位 0）—— 方向与原版一致（1 = 重视）。
             /// 【历史命名】旧名 `Donot_Store_Gold`（字面"不储金"）与实际语义相反，已改名纠正。
             /// </summary>
             ConserveGold,
@@ -407,52 +373,40 @@ namespace Sango.Core
             /// <summary>
             /// 储蓄兵粮：0 = 重视，1 = 轻视（粮食目标封顶）。
             ///
-            /// 原版 DistrictSetting_ConserveFood（s11_enum_scen.h:226，位 1）—— **方向与原版相反**（原版 1 = 重视）。
             /// 【历史命名】旧名 `Store_Foood`（多打一个 o 的拼写错误），已纠正。
             /// </summary>
             Store_Food,
 
             /// <summary>
             /// 充实士兵：0 = 重视，1 = 轻视（兵力目标封顶、不建兵舍）。
-            ///
-            /// 原版 DistrictSetting_GatherTroops（s11_enum_scen.h:227，位 2）—— 方向与原版相反。
             /// </summary>
             Store_Troops,
 
             /// <summary>
             /// 人材：0 = 允许（搜索 / 登用），1 = 禁止。
-            ///
-            /// 原版 DistrictSetting_Personnel（s11_enum_scen.h:234，位 9）—— 方向与原版相反。
             /// </summary>
             Person,
 
             /// <summary>
             /// 攻击：0 = 允许（主动出击），1 = 禁止。
-            ///
-            /// 原版 DistrictSetting_Attack（s11_enum_scen.h:235，位 10）—— 方向与原版相反。
             /// </summary>
             Attack,
 
             /// <summary>
             /// 物资输送开关：0 = 禁止，1 = 允许。
             ///
-            /// 等价原版 `setting_[DistrictSetting_Transport]`（s11_scen.h:1025，位 11）—— 方向与原版一致。
             /// **目的地不在本项**，而在 <see cref="transportDestBuildingId"/>
-            /// （原版 `transport_dest_building_`，s11_scen.h:1023）；
             /// 两者必须由 <see cref="SetTransportDest"/> 原子写入
-            /// （原版 `District::set_setting`，s11_scen_obj_district.cpp:224-229）。
             /// </summary>
             Transport,
 
             /// <summary>
             /// 建造控制：0 = 允许建造 / 拆除，1 = 禁止（既不建也不拆）。
-            /// 原版无对应位（本项目新增），约束范围见 CityAI.AIBuilding / AIDestroy。
             /// </summary>
             Build,
 
             /// <summary>
             /// 禁止运输：0 = 允许，1 = 禁止据点级 / 军团级运输队发车。
-            /// 原版无对应位（本项目新增），与 <see cref="Transport"/> 是两个独立开关：
             /// 本项是"总闸"，勾选后即使 Transport 仍存着目的地也不再发车。
             /// </summary>
             TransportDisable,
@@ -687,11 +641,9 @@ namespace Sango.Core
         /// 背景：此前界面把玩家选的运输目标城直接写进 `appointSetting[Transport]`
         /// （城池 Id 覆盖了 0/1 开关），而军团侧按 `== 1` 判定开关，
         /// 导致"选了城 = 运输被关掉"。
-        /// 原版这两者本来就是两个字段：
-        /// `setting_[DistrictSetting_Transport]`（s11_scen.h:1025）与
-        /// `transport_dest_building_`（s11_scen.h:1023），
-        /// 并由 `District::set_setting`（s11_scen_obj_district.cpp:224-229）保证同步。
-        /// 这里按原版结构归一：开关归 0/1，目的地归据点 Id。
+        /// `setting_[DistrictSetting_Transport]`与
+        /// `transport_dest_building_`
+        /// 并由 `District::set_setting`保证同步。
         /// </summary>
         void MigrateLegacyTransportSetting(Scenario scenario)
         {
@@ -789,7 +741,6 @@ namespace Sango.Core
             // ResourceDispatcher.RunPlayerCorps 与 DeploymentShadow.RunPlayerCorps）。
             // 玩家下属军团的调度走与 AI 势力完全相同的一条路：
             // Corps.AIPrepare → CorpsAI.AIDistrictPrepare → AIDistrictCommand
-            //   → City.DoOutpostAI → 原版据点命令队列（move / summon / transport / support 等）。
             return true;
         }
 
@@ -867,9 +818,7 @@ namespace Sango.Core
              */
 
             // ============ 行动力回复公式：严格对齐 charge_district_action_point ============
-            // 出处：s11_game.cpp:1252-1284。
             //
-            // 原版公式（逐项对应）：
             //   n  = max(都督统率, 都督魅力) / 5            // 0..20
             //   if (n < 6) n = 6;                          // 下限 6
             //   city_ap = min(城池数, 6) * 10              // 0..60
@@ -879,11 +828,8 @@ namespace Sango.Core
             //
             // 【与本项目旧实现的差异（均已修正）】
             //   · 都督项：旧版用 `40 * (0.65 + 0.025 * max(0, 统率魅力/5 - 6))`，
-            //     数值约为原版的 2 倍（统率 100 时原版 20、旧版 40）；
-            //   · 城池项：旧版 `10 * (城池数 - 1)`，比原版**少 10**（原版第 1 座城就计入）；
             //   · 固定基数 +10：旧版完全没有；
             //   · 武将项：旧版是"前 6 城各自 min(10, 人数) 之和"，
-            //     原版是 `min(城池项, 武将总数)` —— 语义不同，城池少的军团会虚高。
             List<City> cities = new List<City>();
             int cityCount = 0;
             int totalPersonCount = 0;
@@ -898,30 +844,25 @@ namespace Sango.Core
                 {
                     cities.Add(c);
                     // 【口径】allPersons 是"本据点在职武将名册"：出任务、随部队出征、城内待命都计入，
-                    // 在野（wildPersons）与俘虏（captiveList）不在其中 —— 与原版
                     // get_building_member_list(building, { Mibun_Kunshu, Mibun_Totoku, Mibun_Taishu, Mibun_Ippan })
-                    // （s11_scen_obj_district.cpp:299）只统计在职四类身份的语义一致。
+                    // 只统计在职四类身份的语义一致。
                     totalPersonCount += c.allPersons != null ? c.allPersons.Count : 0;
                 }
             });
 
             // ① 都督项：max(统率, 魅力) / 5，下限 6
             //
-            // 【取的是军团都督，不是势力君主】原版 s11_game.cpp:1255 `Person* totoku = get_person(self->get_totoku_id())`，
             // 每个军团（district）按**自己的都督**算，只有第 1 军团由君主亲领时才等于君主。
-            // 本项目对应 Corps.mComander（CityStateSystem.AppointTotoku 对齐 district_appoint_totoku）。
+            // 本项目对应 Corps.mComander。
             //
             // 【第 1 军团的代行】本项目 UpdateCommander 对 IsCaptainCorps 直接 return（Corps.cs:1175），
-            // 主军团的 mComander 常态为 null —— 而原版 district 1 的 totoku 就是君主本人
             // （ForceAICommand.cs:449-450 已按"1 号退化为君主代行"处理）。
-            // 因此这里在主军团、都督字段为空时回落到势力君主，语义等价于原版 district 1 由君主直辖。
             Person totoku = mComander;
             if (totoku == null && IsCaptainCorps)
                 totoku = BelongForce != null ? BelongForce.mGovernor : null;
 
             if (totoku == null || !totoku.IsAlive || totoku.IsDead)
             {
-                // 原版 s11_game.cpp:1256-1260：都督无效时行动力归零并**直接返回**，
                 // 不再进入城市 / 武将 / 军师 / 符节台任何一项的计算。
                 // 同时这也是原实现 `BelongForce.mGovernor.Command` 的空引用防护。
                 actionPoint = 0;
@@ -942,7 +883,7 @@ namespace Sango.Core
             if (BelongForce.mCounsellor != null)
                 n = ((BelongForce.mCounsellor.Intelligence - 60) / 2 + 100) * n / 100;
 
-            // ④ 符节台：每座 +5（不参与军师系数，与原版一致）
+            // ④ 符节台：每座 +5（不参与军师系数）
             int tallyOfficeCount = 0;
             for (int i = 0; i < cities.Count; i++)
             {
@@ -990,7 +931,6 @@ namespace Sango.Core
         {
             // 【据点 AI 记账钩子】
             // 据点命令队列（CityAIOutpost.OutpostCommand）需要知道"这条命令到底执行了没有"，
-            // 才能像原版那样 action_point_ -= cost（见 s11_game_ai_kyoten_cmd.cpp:143 等）。
             // 本项目所有据点指令最终都会走 City 的 JobXxx → 本方法，
             // 因此在这里统一标记，避免在 20 多处 JobXxx 调用点逐个埋点。
             // 判定条件限定"正在跑据点 AI 的那个军团"，玩家手动下指令不会误触发。
@@ -1131,10 +1071,10 @@ namespace Sango.Core
 
             if (AIConfig.Instance.useOutpostStateOrder)
             {
-                // 【行动力预算】对齐 Open311 load_district_data（s11_game_ai_district.cpp:43-64）：
+                // 【行动力预算】对齐load_district_data
                 // AI 军团每回合把行动力兜底到 max(当前值, 城数*2*20)，保证不会因为"没钱"整军团停摆。
                 AICommandQueue.Enqueue(CorpsAI.AIDistrictPrepare);
-                // 【据点轮转】对齐 district_command（s11_game_ai_district_cmd.cpp:5-54）：
+                // 【据点轮转】对齐 district_command
                 // 按据点优先级切分行动力 → 逐据点跑命令队列 → 先跑的据点可以吃掉后面的配额。
                 // 取代原来的 AICities（只是"遍历自己的城逐个 DoAI"，没有任何预算约束）。
                 AICommandQueue.Enqueue(CorpsAI.AIDistrictCommand);
@@ -1179,7 +1119,6 @@ namespace Sango.Core
         ///   · 俘虏释放：回到原军团长的都市，而不是原势力君主据点。
         ///
         /// 只返回**都市**（港关不算），且必须属于本军团并存活；找不到返回 null，
-        /// 由调用方回退到原版"势力君主据点 / 最近己方据点"逻辑。
         /// </summary>
         /// <param name="from">起点（通常是被攻陷的据点 / 关押地），用于取最近城</param>
         public City GetReturnCity(City from = null)
@@ -1284,16 +1223,16 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 重新推举都督（对应 Open311 的 <c>district_appoint_totoku</c>）。
+        /// 重新推举都督。
         ///
         /// 【注意：每次调用都会重新择优】本方法不是"只在缺都督时补一个"，
-        /// 而是无条件重算并把旧都督降级 —— 原版同样是每次重新取 candidates.front()
-        /// （s11_sys_scen_district.cpp:161-170），玩家手动任命的都督会被覆盖，属预期行为。
+        /// 而是无条件重算并把旧都督降级
+        /// 玩家手动任命的都督会被覆盖，属预期行为。
         ///
-        /// 【比较规则】照搬 <c>person_totoku_comp</c>（s11_sys_scen_person.cpp:2699-2720），
+        /// 【比较规则】照搬 <c>person_totoku_comp</c>
         /// 逐级比较、先命中先返回：
         ///   1. 君主优先     —— <c>if (a_is_kunshu != b_is_kunshu) return a_is_kunshu;</c>
-        ///   2. 官阶高者优先 —— 原版先比 <c>get_command()</c>（Rank/Title 给该武将的指挥值）
+        /// 2. 官阶高者优先
         ///                      再比 <c>rank_id</c>；本项目两个概念都落在
         ///                      <see cref="Official"/> 上，统一用 level 表达（level 大 = 官大）
         ///   3. 统率高者优先 —— <c>get_stat(PersonStatType_Leadership)</c>
@@ -1413,17 +1352,13 @@ namespace Sango.Core
                         notifyCity != null ? notifyCity.y : 0);
                 }
 
-                // 【原版对齐】s11_sys_scen_district.cpp:204-209：
-                //   都督身份一变，"谁能当太守"的最优解就变了（原版 building_appoint_taishu
                 //   会优先挑 mibun <= Mibun_Totoku 的人当太守），所以它对本军团**所有据点**
                 //   重跑一次太守任命，而不是只重算都督所在那一座城。
                 AppointAllTaishu();
                 return;
             }
 
-            // 【原版 district_appoint_totoku 兜底：无人可任 → 整军并入主军团】
-            // 对齐 s11_sys_scen_district.cpp:147（district_appoint_totoku）与 `:88-133`（district_dissolve）：
-            // 支军团的都督一旦空缺且军团内再也挑不出合适人选，原版会把整个军团解散、
+            // 支军团的都督一旦空缺且军团内再也挑不出合适人选
             // 城池并回第 1 军团，而不是留下一个"无都督军团"继续挂在势力下 ——
             // 那种悬空军团会让 CorpsAI 每回合空转（没有都督就没有行动力预算来源）。
             // `DeleteCorps` 内部对 number == 1 直接返回，主军团不受影响。
@@ -1448,9 +1383,7 @@ namespace Sango.Core
         /// <summary>
         /// 判断候选 A 是否比候选 B 更适合担任都督。
         ///
-        /// 【原版出处】Open311 `System::person_totoku_comp`（s11_sys_scen_person.cpp:2699-2720），
-        /// 逐级比较、先命中先返回；本项目把原版的 `get_command()` + `rank_id` 两级
-        /// 合并成 `Official.level` 一级（两者在原版里单调同向，都是"官越大值越大"）。
+        /// 合并成 `Official.level` 一级（都是"官越大值越大"）。
         /// </summary>
         /// <param name="a">候选武将 A</param>
         /// <param name="b">当前最优武将 B（null 表示还没选出人）</param>
@@ -1462,37 +1395,29 @@ namespace Sango.Core
             if (b == null)
                 return true;
 
-            // 1. 君主优先 —— person.cpp:2703-2706
-            //    原版不特判"第 1 军团不设都督"，君主在自己军团里就靠这一级胜出；
+            // 1. 君主优先
             //    本项目第 1 军团直接 return（见方法开头），这里只兜住"君主被编进支军团"的情形。
             if (a.IsGovernor != b.IsGovernor)
                 return a.IsGovernor;
 
-            // 2. 官阶高者优先 —— person.cpp:2707-2714
+            // 2. 官阶高者优先
             //    Person.Official 允许为空（未授官 / 读档尚未解析），统一按 0 处理。
             int aLevel = a.Official != null ? a.Official.level : 0;
             int bLevel = b.Official != null ? b.Official.level : 0;
             if (aLevel != bLevel)
                 return aLevel > bLevel;
 
-            // 3. 统率高者优先 —— person.cpp:2715-2718（原版比 PersonStatType_Leadership）
+            // 3. 统率高者优先
             if (a.Command != b.Command)
                 return a.Command > b.Command;
 
-            // 4. 编号小者优先 —— person.cpp:2719
+            // 4. 编号小者优先
             return a.Id < b.Id;
         }
 
         /// <summary>
         /// 对本军团所有据点重跑太守任命。
         ///
-        /// 【原版出处】Open311 `district_appoint_totoku`（s11_sys_scen_district.cpp:204-209）：
-        /// <code>
-        /// for (int i = 0; i &lt; KyotenId_ExMax; i++)
-        ///     if (building->is_kyoten() and building->get_district_id() == self->get_id())
-        ///         building_appoint_taishu(building, false);
-        /// </code>
-        /// 原版的 kyoten 涵盖都市 / 关 / 港，因此这里一次遍历全量筛，
         /// 不拆成 ForEachCity / ForEachGate / ForEachPort 三趟（三次全表扫描）。
         /// </summary>
         void AppointAllTaishu()

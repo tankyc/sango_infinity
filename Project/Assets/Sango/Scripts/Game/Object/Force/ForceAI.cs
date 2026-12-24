@@ -7,7 +7,7 @@ namespace Sango.Core
 {
     /// <summary>
     /// 势力 AI 命令集合。
-    /// <para>partial 拆分：ForceAIOutpost.cs 承载"据点态势采集 + 守将指派"（对齐原版 load_force_data）。</para>
+    /// <para>partial 拆分：ForceAIOutpost.cs 承载"据点态势采集 + 守将指派"。</para>
     /// </summary>
     public partial class ForceAI
     {
@@ -77,17 +77,15 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// AI 外交调度 —— 对齐 Open311 的 `GameAI::force_diplomacy`
-        /// （`s11_game_ai_force_cmd_dip.cpp:5-74`）。
+        /// AI 外交调度
         ///
-        /// 【原版的固定顺序】annex → discard → alliance → donate → ceasefire → exchange → reinforce，
+        /// annex → discard → alliance → donate → ceasefire → exchange → reinforce，
         /// 逐项 try，某项成功即止。第一版实现 **alliance / donate / ceasefire** 三项：
         ///   · annex 需要实力评分与"相邻敌对势力数"统计，放下一版；
         ///   · discard 需要"无战事周数"统计，放下一版；
         ///   · exchange 已并入 <see cref="AICaptives"/>（赎回己方俘虏时可同时交换）；
         ///   · reinforce 需要部队部署系统配合（约定出兵后得真的派兵）。
         ///
-        /// 【开门条件】起手回合（原版 `get_turn() < 9`，现由
         /// <see cref="AIConfig.diplomacyStartTurn"/> 配置）、和平期不外交、
         /// 禁谈期内不外交（`diplomacyBanTimer`）、首都必须有空闲武将可当使者。
         ///
@@ -106,10 +104,10 @@ namespace Sango.Core
             if (force.CapitalCity.freePersons == null || force.CapitalCity.freePersons.Count == 0) return true;
 
             int turn = scenario.TurnCount;
-            if (turn < AIConfig.Instance.diplomacyStartTurn) return true;   // 原版：前 9 回合完全不外交
+            if (turn < AIConfig.Instance.diplomacyStartTurn) return true;
             if (force.diplomacyBanTimer > 0) return true;
 
-            // 【原版结构】没有全局概率，七项各自判频率，成功即止（:7-74）。
+            // 没有全局概率，七项各自判频率，成功即止。
             // 顺序：annex → discard → alliance → donate → ceasefire → exchange → reinforce。
             if (TryAIAnnex(force, scenario, turn)) return true;
             if (TryAIDiscard(force, scenario, turn)) return true;
@@ -123,10 +121,9 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 本方是否有"交战中的据点"（原版 `据点状态计数[Battle] != 0`）。
+        /// 本方是否有"交战中的据点"。
         ///
-        /// 【对应原版】`s11_enum_scen.h:63`：`KyotenState_Battle` = **区域内有敌军**；
-        /// 判定见 `s11_game_ai_force.cpp:317-318`：
+        /// 判定见
         /// <code>
         /// if (kyoten_[i].exist_enemy3 or kyoten_[i].exist_enemy5 or kyoten_[i].enemy_facility_count
         ///     or kyoten_[i].nejiro >= 0 or kyoten_[i].enemy_unit_count)
@@ -136,10 +133,9 @@ namespace Sango.Core
         ///
         /// 【本项目落点】`Troop.CurrentCity` 取的是**所在格子的领地归属城**
         /// （`Cell.BelongCity`，港关折算到母城，见 `Troop.cs:178-190`），
-        /// 所以 `c.BelongForce == force` 已经等价于"敌军在我方领地内"，与原版口径一致。
+        /// 所以 `c.BelongForce == force` 已经等价于"敌军在我方领地内"
         ///
         /// 【本次修正】此前用的是 `IsAlliance` 过滤，漏了**停战**：
-        /// 原版这里判的是 `exist_enemy*`，而这些标记来自 `is_enemy`，
         /// 而 `is_enemy` 里"同盟或停战都不算敌人"。漏判会造成
         /// "签了停战的势力，部队还站在我领地里"被当成交战据点，
         /// 既挡住了结盟/送礼，又骗 AI 走战时停战分支。改用 `IsEnemy` 与之一致。
@@ -166,13 +162,12 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// AI 主动结盟 —— 原版 `can_attempt_alliance`（`s11_game_ai_force_cmd_dip.cpp:317-331`）：
-        /// 友好度 ≥ 70、尚未同盟、且**自己正被威胁**（原版 `has_hostile`）才考虑。
+        /// AI 主动结盟
+        /// 友好度 ≥ 70、尚未同盟、且**自己正被威胁**才考虑。
         /// 本项目用"存在友好度 &lt; 20 的相邻势力"近似"被威胁"，避免依赖未统一的敌对字段。
         /// </summary>
         static bool TryAIAlliance(Force force, Scenario scenario, int turn)
         {
-            // 原版：rand_bool(30)（:234），且**本方没有交战据点**（:236）才谈结盟
             if (HasBattleOutpost(force, scenario)) return false;
             if (!GameRandom.Chance(AIConfig.Instance.diplomacyActionChance)) return false;
 
@@ -187,7 +182,6 @@ namespace Sango.Core
             }
             if (!threatened) return false;
 
-            // 原版 `ai_table_alliance_target_comp` 的择优方向由 `get_aishou_first_chance` 决定：
             //   aishou_first = true  → 挑**君主相性最近**的（重情义）
             //   aishou_first = false → 挑**友好度最高**的（重利益）
             // 旧实现固定按友好度排序，等于把这条分支写死了。
@@ -237,13 +231,11 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// AI 主动送礼 —— 原版 `force_donate`（`s11_game_ai_force_cmd_dip.cpp:334-427`）：
+        /// AI 主动送礼
         /// 送礼是**为结盟铺路**的手段 —— 目标友好度达到 70（同盟门槛）后就不再送。
-        /// 原版还要求 `turn % 5 == force_id % 5` 错峰，这里保留。
         /// </summary>
         static bool TryAIDonate(Force force, Scenario scenario, int turn)
         {
-            // 原版：rand_bool(30)（:340）+ 无交战据点（:342）+ turn % 5 错峰（:346）
             if (HasBattleOutpost(force, scenario)) return false;
             if (!GameRandom.Chance(AIConfig.Instance.diplomacyActionChance)) return false;
 
@@ -253,7 +245,6 @@ namespace Sango.Core
             if (force.NeighborForceList == null || force.NeighborForceList.Count == 0)
                 return false;
 
-            // 原版 `force_donate`：弱势力（power_rank < 50）金门槛 2500，其它 5000
             int rank = GetPowerRank(force, scenario);
             bool weak = rank < 50;
             int minGold = weak ? 2500 : 5000;
@@ -262,7 +253,6 @@ namespace Sango.Core
             if (capital == null || capital.gold < minGold) return false;
 
             // 目标：友好度最高、且还没到"停止赠送"门槛的相邻势力。
-            // 原版停止门槛：已同盟 60，未同盟 70（即结盟线）—— 送礼只为铺路，够线就停。
             Force best = null;
             int bestLike = -1;
             for (int i = 0; i < force.NeighborForceList.Count; i++)
@@ -293,41 +283,34 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// AI 主动停战 —— 原版 `force_ceasefire` / `force_preventive_ceasefire`
-        /// （`s11_game_ai_force_cmd_dip.cpp:442-682`）。
+        /// AI 主动停战
         ///
-        /// 【两条路径，与原版一一对应】
         /// <list type="number">
-        /// <item>有交战据点（`据点状态计数[Battle] != 0`）→ 战时停战（`:442-564`）：
+        /// <item>有交战据点（`据点状态计数[Battle] != 0`）→ 战时停战
         ///       只向"真的打进我领地的那一家"求和。</item>
-        /// <item>没有交战据点 → 预防性停战（`:566-682`）：只在**多面受敌**
+        /// <item>没有交战据点 → 预防性停战：只在**多面受敌**
         ///       （相邻敌势力 ≥ 2）时，向"不是我正在打、也不是 AI 锁定要打、且不比我强"的
         ///       友好势力求和，好腾出手来。</item>
         /// </list>
         ///
         /// 【本次修正】旧实现把两条路径揉成一条：不分战时/平时都取"友好度最低的相邻势力"，
         /// 唯一门槛是 `like &lt; 40` —— 于是**双方根本没打仗**的势力也会派使者递停战协议，
-        /// 正是玩家反馈的"不在交战期也收到停战协议"。原版预防性停战的六道前置
+        /// 正是玩家反馈的"不在交战期也收到停战协议"
         /// （实力排名、使者占用、多面受敌、错峰、AI 敌对/友好表、实力对比）一道都没落，这里逐条补齐。
         /// </summary>
         static bool TryAICeasefire(Force force, Scenario scenario, int turn)
         {
-            // 原版 `:449-453`：没有交战据点 → 直接转预防性停战，不再做战时扫描
             if (!HasBattleOutpost(force, scenario))
                 return TryAICeasefirePreventive(force, scenario, turn);
 
-            // 原版 `:454-455`：已有停战使者在外 → 本回合不再派
             if (HasCeasefireInProgress(force, scenario)) return false;
 
             int rank = GetPowerRank(force, scenario);
 
-            // 原版 `:480-556`：扫描"进入我领地的敌军"，锁定求和对象
             Force target = null;
             int targetLike = 0;
             HashSet<int> attacking = GetAttackingForceIds(force, scenario);
 
-            // 原版 `:530-534`：turn % 21 错峰。
-            // 原版对"玩家控制军团"还有 75% 放宽，本项目 AIDiplomacy 只对非玩家势力调用，
             // 该分支恒为假（死代码），故不实现。
             int warStagger = System.Math.Max(1, AIConfig.Instance.diplomacyCeasefireWarStagger);
             bool warTurn = turn % warStagger == force.Id % warStagger;
@@ -341,31 +324,31 @@ namespace Sango.Core
 
                     Force tf = troop.BelongForce;
                     if (tf == null || tf == force) continue;
-                    if (!tf.IsNormal) continue;                  // `:489-490` 只和正规势力谈
-                    if (!force.IsEnemy(tf)) continue;            // `:504` 必须是敌对（同盟/停战不算）
+                    if (!tf.IsNormal) continue;                  // 只和正规势力谈
+                    if (!force.IsEnemy(tf)) continue;            // 必须是敌对（同盟/停战不算）
 
-                    // `:491-499` 必须处在我方据点区域内
+                    // 必须处在我方据点区域内
                     City c = troop.CurrentCity;
                     if (c == null || c.BelongForce != force) continue;
 
-                    // `:506-520` 我方正主动进攻它 → 不向它求和（原版 defense 标记）
+                    // 我方正主动进攻它 → 不向它求和
                     if (attacking.Contains(tf.Id)) continue;
 
                     if (tf.IsPlayer)
                     {
-                        // `:521-527` 目标为玩家：禁谈期内不谈；按"玩家接壤排名"概率回避
+                        // 目标为玩家：禁谈期内不谈；按"玩家接壤排名"概率回避
                         if (force.diplomacyBanTimer > 0) continue;
                         if (GameRandom.Chance(GetPlayerNeighboredRank(force, scenario))) continue;
                     }
                     else
                     {
-                        // `:530-538` 错峰 + 不向 AI 已锁定要打的势力求和 + 不向强于自己的求和
+                        // 错峰 + 不向 AI 已锁定要打的势力求和 + 不向强于自己的求和
                         if (!warTurn) continue;
                         if (force.hostileForceIds != null && force.hostileForceIds.Contains(tf.Id)) continue;
                         if (rank < GetPowerRank(tf, scenario)) continue;
                     }
 
-                    // `:549-553` 多家入侵时按 enemy_priority_comp 选一家
+                    // 多家入侵时按 enemy_priority_comp 选一家
                     if (target == null || EnemyPriorityCompare(tf, target, force, rank))
                     {
                         target = tf;
@@ -374,11 +357,10 @@ namespace Sango.Core
                 }
             }
 
-            // 【差异说明】原版在 `:474-475` 先找使者、再扫目标；这里把目标放在前面，
             // 避免"根本没有求和对象也先扫一遍武将"。语义等价，只影响开销。
             if (target == null) return false;
 
-            // `:457-459` 期限 = power_rank * 72 / 100，clamp 6..72
+            // 期限 = power_rank * 72 / 100，clamp 6..72
             int weeks = rank * 72 / 100;
             if (weeks < 6) weeks = 6;
             if (weeks > 72) weeks = 72;
@@ -387,39 +369,37 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 预防性停战 —— 原版 `force_preventive_ceasefire`（`s11_game_ai_force_cmd_dip.cpp:566-682`）。
+        /// 预防性停战
         ///
         /// 【语义】"多面受敌时先稳住一家"：敌军还没打进我的据点（无交战据点），
         /// 但相邻有 **≥2 家**敌对势力，于是向 AI 认定为**友好**、且**不比我强**的那一家提议停战。
         ///
-        /// 【重要】原版这条分支**没有友好度下限**，它靠"AI 友好势力表"筛选（`ai_table_is_friendly`）。
         /// 旧实现用 `like &lt; 40`（越差越发）代替这张表，方向正好反了，是误发的直接原因。
         /// </summary>
         static bool TryAICeasefirePreventive(Force force, Scenario scenario, int turn)
         {
             int rank = GetPowerRank(force, scenario);
 
-            // `:571-572` 正规势力且实力排名 < 50 → 不做预防性停战（弱国不主动示好）
+            // 正规势力且实力排名 < 50 → 不做预防性停战（弱国不主动示好）
             if (force.IsNormal && rank < 50) return false;
 
-            // `:577-578` 已有停战使者在外
+            // 已有停战使者在外
             if (HasCeasefireInProgress(force, scenario)) return false;
 
-            // `:580-594` targeted = 我方正在进攻的势力
+            // targeted = 我方正在进攻的势力
             HashSet<int> attacking = GetAttackingForceIds(force, scenario);
 
-            // `:625-627` 相邻敌势力 ≤ 1 → 谈不上"多面受敌"，直接放弃。
-            // 注意原版取的是 `ai_table_get_neighbor_enemy_force_list`，是"相邻**敌**势力"，
+            // 相邻敌势力 ≤ 1 → 谈不上"多面受敌"，直接放弃。
             // 不是全部邻居 —— 这条正是旧实现完全缺失的那道闸门。
             List<Force> neighborEnemies = GetNeighborEnemyForceList(force, scenario);
             if (neighborEnemies.Count <= 1) return false;
 
-            // `:596` 外层总闸：`targeted_count or turn % 21 == force_id % 21`
-            // （原版的 `player and rand_bool(75)` 分支对非玩家势力恒为假，不实现）
+            // 外层总闸：`targeted_count or turn % 21 == force_id % 21`
+            // （不实现）
             int peaceStagger = System.Math.Max(1, AIConfig.Instance.diplomacyCeasefirePeaceStagger);
             if (attacking.Count == 0 && turn % peaceStagger != force.Id % peaceStagger) return false;
 
-            // `:628-634` 相邻敌势力 ≥ 3（被围殴）时再做 turn % 6 错峰
+            // 相邻敌势力 ≥ 3（被围殴）时再做 turn % 6 错峰
             int manyStagger = System.Math.Max(1, AIConfig.Instance.diplomacyCeasefireManyEnemyStagger);
             if (neighborEnemies.Count >= 3 && turn % manyStagger != force.Id % manyStagger) return false;
 
@@ -430,21 +410,21 @@ namespace Sango.Core
                 Force n = neighborEnemies[i];
                 if (n == null || !n.IsAlive) continue;
 
-                // `:637-639` 正在进攻的对象跳过
+                // 正在进攻的对象跳过
                 if (attacking.Contains(n.Id)) continue;
 
                 if (n.IsPlayer)
                 {
-                    // `:640-646` 目标为玩家：禁谈期 + 接壤排名回避
+                    // 目标为玩家：禁谈期 + 接壤排名回避
                     if (force.diplomacyBanTimer > 0) continue;
                     if (GameRandom.Chance(GetPlayerNeighboredRank(force, scenario))) continue;
                 }
                 else
                 {
-                    // `:647-650` 不向 AI 已锁定要打的势力求和
+                    // 不向 AI 已锁定要打的势力求和
                     if (force.hostileForceIds != null && force.hostileForceIds.Contains(n.Id)) continue;
 
-                    // `:651-655` 没有在进攻任何人时：只向"AI 认定为友好"且"不比我强"的求和
+                    // 没有在进攻任何人时：只向"AI 认定为友好"且"不比我强"的求和
                     if (attacking.Count == 0)
                     {
                         if (force.friendlyForceIds == null || !force.friendlyForceIds.Contains(n.Id)) continue;
@@ -461,7 +441,7 @@ namespace Sango.Core
 
             if (target == null) return false;
 
-            // `:599-605` 期限：正在进攻 N 家 → 6 + N*3；否则按实力排名折算
+            // 期限：正在进攻 N 家 → 6 + N*3；否则按实力排名折算
             int weeks = attacking.Count > 0 ? 6 + attacking.Count * 3 : 72 * rank / 100;
             if (weeks < 6) weeks = 6;
             if (weeks > 72) weeks = 72;
@@ -472,8 +452,7 @@ namespace Sango.Core
         /// <summary>
         /// 我方正在进攻的势力 Id 集合。
         ///
-        /// 【对应原版】`deploy_[i].type == DeployType_Attack` 的目标据点归属势力
-        /// （`s11_game_ai_force_cmd_dip.cpp:506-517` 的 defense 判定、`:582-594` 的 targeted 表）。
+        /// `deploy_[i].type == DeployType_Attack` 的目标据点归属势力
         /// 【本项目近似】没有势力级的"攻击部署表"，改用"我方部队当前正处在对方领地内"判定 ——
         /// 部队站在谁的地界上，谁就是我正在打的对象。语义一致，代价是一次 O(部队数) 扫描。
         /// </summary>
@@ -502,8 +481,8 @@ namespace Sango.Core
         /// <summary>
         /// 本势力是否已有停战使者在外。
         ///
-        /// 【对应原版】`ai_table_already_in_progress(force_id, PersonOrderId_Ceasefire)`
-        /// （`s11_game_ai_force_cmd_dip.cpp:454-455`、`:577-578`），它扫的是 `get_actors()`。
+        /// `ai_table_already_in_progress(force_id, PersonOrderId_Ceasefire)`
+        /// 它扫的是 `get_actors`。
         /// 【本项目落点】<see cref="Scenario.Actors"/> 就是在途武将表；
         /// 外交任务的 `missionParams2` 存的是 <see cref="DiplomacyActionType"/>
         /// （见 <see cref="DiplomacyManager.DispatchDiplomat"/> 里的 SetMission 调用）。
@@ -531,7 +510,7 @@ namespace Sango.Core
         /// <summary>
         /// 派使者递交停战协议 —— 两条路径共用的收尾段。
         ///
-        /// 【对应原版】`commander_->ceasefire(&param)`（`:557-562` / `:674-679`）：
+        /// `commander_->ceasefire(&param)`
         /// 真正落地只做一次，目标与期限由前面的筛选给出。
         /// </summary>
         /// <param name="force">发起方势力</param>
@@ -560,7 +539,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// "相性优先"的概率（对应原版 `get_aishou_first_chance`，`s11_sys_scen_ai.cpp:984-998`）：
+        /// "相性优先"的概率
         ///
         /// <code>
         /// n = 4 + 义理 - 野心        // 0..8
@@ -568,7 +547,7 @@ namespace Sango.Core
         /// 否则   → 50 + n*5          // 70..90：义理高，更看重情义（挑友好的）
         /// </code>
         ///
-        /// 义理取 `mArgumentation.kind - 1`（项目 kind 是 1~5，要换算成原版的 0~4），
+        /// 义理取 `mArgumentation.kind - 1`（项目 kind 是 1~5）
         /// 野心直接用 `Person.ambition`（剧本数据里本就是 0~4）。
         /// </summary>
         static int GetAishouFirstChance(Force force)
@@ -587,7 +566,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 外交金预算（对应原版 `ai_table_get_diplomatic_gold_use`，`s11_sys_scen_ai.cpp:861-868`）：
+        /// 外交金预算
         /// AI→AI 固定 1000；AI→玩家 `1000 + 1500 * rand(100-like) / 100`，clamp 1000~2500。
         /// 关系越差，越愿意多花钱。
         /// </summary>
@@ -607,9 +586,8 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 势力实力排名（0~100，越高越强）。对应原版 `context_->force[id].power_rank`。
+        /// 势力实力排名（0~100，越高越强）
         ///
-        /// 【近似口径】原版由 AI 表定期维护，这里按"城数×10 + 兵力/1000"现算并取百分位。
         /// 用于劝降概率、送礼 min_gold（弱势力 2500 / 常规 5000）、停战期限折算。
         /// </summary>
         internal static int GetPowerRank(Force force, Scenario scenario)
@@ -637,7 +615,6 @@ namespace Sango.Core
         /// <summary>
         /// 势力的"玩家接壤排名"（0~100，越高越倾向对玩家强硬）。
         ///
-        /// 对齐出处：Open311 `s11_game_ai.cpp:181-349` 的
         /// `context_->force[id].player_neighbored_rank` 计算。
         /// <code>
         /// 若 场上势力数 &lt; 4 → 全部 100（小局不让 AI 欺负玩家）
@@ -673,7 +650,7 @@ namespace Sango.Core
                 return 0;
             if (aiList.Count == 0)
                 return 100;
-            // 场上势力总数 < 4 → 全部 100 —— :181-189
+            // 场上势力总数 < 4 → 全部 100
             if (aiList.Count + playerCount < 4)
                 return 100;
 
@@ -704,7 +681,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 统计某势力接壤的玩家势力数量。
-        /// 对齐出处：s11_game_ai.cpp:325-335 的 `a_neighbor_player_count`。
         /// </summary>
         /// <param name="force">势力</param>
         /// <returns>接壤的玩家势力数</returns>
@@ -723,19 +699,12 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 守将评分 —— 原版 `GameAI::get_guard_stat_score`（`s11_game_ai_force.cpp:797-814`）。
+        /// 守将评分
         ///
-        /// **分数越高越适合留守**，而原版的打分方向与直觉相反：
-        /// <code>
-        /// n = 全局最大能力值（通常 100）
-        /// 统率 &lt; 60  → n = 统率 + 40        （分数偏低 → 会被派出去打仗）
-        /// 统率 ≤ 69   → 不再扣分            （满分 → 最该留守）
-        /// 统率 ≥ 70   → 五维每超过 69 就扣  （名将分数低 → 被抽去作战）
-        /// </code>
         /// 效果：平庸的人看家，顶级将领都被放出去打仗。
         /// </summary>
         /// <param name="person">武将</param>
-        /// <param name="maxStat">全局最大能力值（原版 get_max_person_stat）</param>
+        /// <param name="maxStat">全局最大能力值</param>
         static int GetGuardStatScore(Person person, int maxStat)
         {
             if (person == null) return 0;
@@ -746,7 +715,6 @@ namespace Sango.Core
             if (leadership < 60)
                 n = leadership + 40;
 
-            // 【性能】原版循环体里判断的是 leadership 而不是当前 stat，
             // 所以"统率 ≤ 69 整段跳过"与逐项 continue 等价，提到循环外。
             // 五维直接逐项读取，不再用 int[] 中转 —— 临时数组每次调用分配 52 字节，
             // 本方法在 set_guard / place_guard / summon_guard 的嵌套循环里被高频调用。
@@ -771,22 +739,17 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 为势力下属各据点指定留守负责人 —— 对齐原版 `GameAI::set_guard`
-        /// （`s11_game_ai_force.cpp:700-761`）。
+        /// 为势力下属各据点指定留守负责人
         ///
         /// 【口径】从本城**未被带走的空闲武将**里按「统率+武力+智力」取最高分者；
         /// 本城没有可下令的武将时置 -1。
         ///
-        /// 【与原版的差异】
-        ///   · 原版第一轮会优先给"异民族抑制"特技（`SkillId_Shinu ~ Shinban`）的城配人，
         ///     项目还没有这套特技映射，先只做常规选人；
-        ///   · 原版本城没人时会从别的据点调人（`place_guard`），那需要调令系统配合，暂不做。
         /// </summary>
         /// <summary>
         /// 该城是否属于「玩家亲控的主军团」。
         ///
         /// 【为什么需要这条判定】<see cref="SetGuards"/> 的跨城补位
-        /// （<see cref="PlaceGuards"/> + <see cref="SummonGuards"/>）是原版 GameAI 的行为，
         /// 对 AI 势力天经地义；但玩家势力的**第 1 军团由玩家指挥**，
         /// AI 擅自把玩家城里的武将调去别的城，玩家看到的就是"人莫名其妙没了"。
         ///
@@ -810,7 +773,6 @@ namespace Sango.Core
         /// 关闭后一律不从该军团抽人、也不往该军团塞人。
         ///
         /// 【适用范围】只对玩家势力有效 —— 委任项是玩家给委任军团的指令，
-        /// 非玩家 AI 势力没有 UI 入口写这些位，按"不受限"处理（与原版
         /// `ai_table_not_player_district_settings` 对非玩家恒返回 false 同口径）。
         /// </summary>
         /// <param name="city">据点</param>
@@ -844,10 +806,8 @@ namespace Sango.Core
                 {
                     Person p = city.freePersons[i];
                     if (p == null || !p.IsAlive) continue;
-                    // 原版 `can_receive_order`：带兵 / 在途任务 / 被俘 都不能接令
                     if (!p.IsFree) continue;
 
-                    // 原版 `get_guard_stat_score`：分数最高者留守（方向见该方法注释）。
                     //
                     // 第一轮特技优先**只对异族范围城生效**：城的 `barbarianTribe`
                     // 决定它需要哪个「亲×」特技（92~95）。非异族范围的城不加成，
@@ -879,7 +839,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 召回守将 —— 对应原版 `GameAI::force_summon_guard`（`s11_game_ai_force_cmd.cpp:379-412`）：
+        /// 召回守将
         ///
         /// <code>
         /// 若某城的 guard 当前不在该城：
@@ -890,7 +850,6 @@ namespace Sango.Core
         ///
         /// 【为什么项目里会出现"守将在外"】<see cref="PlaceGuards"/> 只写 `guardId`，
         /// 人是被"指派"过去的，`BelongCity` 仍指向原城。本方法就是补这最后一步。
-        /// 【清零的原因】原版调过来后把 guard 置 -1，等下一轮 `set_guard` 重新评估
         /// （此刻他已经在城里了，会作为本城空闲武将重新参选）。
         /// </summary>
         static void SummonGuards(Force force, Scenario scenario)
@@ -914,14 +873,13 @@ namespace Sango.Core
 
                 if (guard.BelongCity == city) return;   // 已经在岗
 
-                // 原版 `can_receive_order(guard)`：带兵 / 在途任务 / 被俘 / 已亡 都不能接令。
                 // 项目对应 Person.IsFree（mBelongTroop == null && missionType == None
                 // && !IsPrisoner && !IsDead），与出征抽人同一把尺子。
                 if (!guard.IsFree) return;
                 if (TeamDeployment.Enabled(force) && scenario.aiPlanning?.Cooling(guard.Id,scenario.TurnCount,
                     AIConfig.Instance.personnelMoveCooldownTurns) == true) return;
 
-                // 原城周围有敌 → 不敢把人调走（原版 exist_enemy3）
+                // 原城周围有敌 → 不敢把人调走
                 City from = guard.BelongCity;
 
                 // 【不从玩家主军团抽人】这是玩家反馈"第一军团城里的武将被乱调动到其他城市"
@@ -951,7 +909,6 @@ namespace Sango.Core
                 // 实际调任（会同步城名册、军团与当前城）
                 PersonStateSystem.Enter(guard, city, PersonChangeReason.Employed);
 
-                // 原版：调过来后清位，等下一轮 set_guard 重新评估
                 city.guardId = -1;
 
                 Sango.Log.Info($"@内政@{force.Name} 将 {guard.Name} 调往 {city.Name} 担任留守" +
@@ -960,13 +917,12 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 跨城补位 —— 对应原版 `GameAI::place_guard`（`s11_game_ai_force.cpp:763-795`）：
+        /// 跨城补位
         ///   · 待补的城按**治安升序**（治安越差越先补）；
         ///   · 候选按**距离最近**优先，距离相同则**守将分数低者**优先
         ///     （能力差的去看家，好将领留着打仗）；
         ///   · 一人只补一个坑。
         ///
-        /// 【未对齐】原版调人会扣「军团行动力 + 据点金」，并在**源城周围有敌**
         /// （`kyoten_[old].exist_enemy3`）时禁止把人调出。
         /// 本项目没有独立调令命令，这里只做"源城被敌军踩住就不抽人"这一道保险。
         /// </summary>
@@ -997,7 +953,7 @@ namespace Sango.Core
             {
                 if (c == null || !c.IsAlive) return;
                 if (c.freePersons == null || c.freePersons.Count == 0) return;
-                // 注意：原版 `place_guard` **不做**敌情过滤 —— 那里只按"治安 / 距离 / 分数"选人。
+                // 注意
                 // 敌情检查属于 `force_summon_guard`（召回），见该方法上方的说明。
 
                 // 玩家主军团的城里的人不许被抽走（候选池直接排除该城）
@@ -1010,7 +966,6 @@ namespace Sango.Core
                 {
                     Person p = c.freePersons[i];
                     if (p == null || !p.IsAlive) continue;
-                    // 原版 `can_receive_order`：带兵 / 在途任务 / 被俘 都不能接令
                     if (!p.IsFree) continue;
                     if (p == force.mGovernor) continue;
 
@@ -1046,7 +1001,7 @@ namespace Sango.Core
                         if (d >= 0) dist = d;
                     }
 
-                    // 跨城补位**不加**特技加成：原版 `place_guard` 是"分数低者优先"
+                    // 跨城补位**不加**特技加成
                     //（能力差的去看家），特技优先只发生在 `set_guard` 的第一轮 ——
                     // 那一轮的候选池里**只有**特技持有者，所以加了反而会起反效果。
                     int score = GetGuardStatScore(p, 100);
@@ -1061,7 +1016,6 @@ namespace Sango.Core
 
                 if (best == null) continue;
 
-                // 【不扣行动力】原版 `place_guard` 走的是 `ai_table_set_city_guard`
                 // —— 它是 **AI 表层面的直接指派**，不是玩家命令 `PersonOrderSummon`，
                 // 所以既无 AP 消耗、也没有"源城有敌则禁止"的检查。
                 // 需要扣 20 AP 的是另一个函数 `force_summon_guard`（把守将从外地**召回**本城），
@@ -1073,8 +1027,7 @@ namespace Sango.Core
 
         /// <summary>
         /// "异民族抑制"四类特技（`Features.json`：92 亲乌 / 93 亲羌 / 94 亲越 / 95 亲蛮）。
-        /// 对应原版 `SkillId_Shinu ~ SkillId_Shinban`（`s11_game_ai_force.cpp:704`）。
-        /// 拥有其一者优先担任据点留守负责人（原版 `set_guard` 的第一轮）。
+        /// 拥有其一者优先担任据点留守负责人。
         /// </summary>
         static readonly int[] BarbarianGuardFeatures = { 92, 93, 94, 95 };
 
@@ -1091,24 +1044,22 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 调令行动力成本（原版 `summon_action_point_cost_ = 20`，`s11_sys_person_order.h:1339`）。
-        /// 对应的 `summon_gold_cost_` 是 0 —— 原版调令**不花钱**。
+        /// 调令行动力成本。
+        /// 对应的 `summon_gold_cost_` 是 0
         /// </summary>
         const int SummonActionPointCost = 20;
 
         /// <summary>
         /// 该城是否"兵临城下" —— 直接复用 <see cref="City.HasEnemyNearby"/>。
         ///
-        /// 它已经是原版 `building_has_enemy` 的严格实现：城半径 3 / 港关半径 2，
         /// 按**纯坐标距离**逐环展开（不看地形、不看区域划分），
-        /// 与原版 `kyoten_.exist_enemy3` 同口径。早期版本只看中心格，会漏判"敌军贴着城墙"的情况。
         /// </summary>
         static bool IsCityUnderEnemy(City city, Force force)
         {
             return city != null && city.HasEnemyNearby();
         }
 
-        /// <summary>场上存活势力数（对应原版 `force_list.size()`）</summary>
+        /// <summary>场上存活势力数</summary>
         static int CountAliveForces(Scenario scenario)
         {
             if (scenario == null || scenario.forceSet == null) return 0;
@@ -1123,7 +1074,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// AI 劝降 —— 原版 `force_annex`（`:77-126`）：
+        /// AI 劝降
         /// `turn ≥ 36`、近 18 回合势力数无变化、`rand_bool(power_rank)`。
         /// 本项目没有 `power_rank`，用"本势力城数占全场城数的百分比"近似（越强势越可能劝降）。
         /// </summary>
@@ -1132,12 +1083,9 @@ namespace Sango.Core
             if (turn < AIConfig.Instance.diplomacyAnnexStartTurn) return false;
             if (CountAliveForces(scenario) <= 2) return false;
 
-            // 原版 :86：最近 18 回合内势力数有变化就跳过 —— 局势还在洗牌时不去劝降。
             // 对应 Scenario.GetForceCountHighDiff（惰性记录，首次调用前历史为空返回 0）。
             if (scenario.GetForceCountHighDiff(18) != 0) return false;
 
-            // 原版：`rand_bool(power_rank)` —— 强国更可能劝降。
-            // 旧实现用"城数占全场百分比"，本轮的 GetPowerRank 把兵力也计入，更接近原版实力排名。
             int rank = GetPowerRank(force, scenario);
             if (!GameRandom.Chance(Math.Min(rank, 100))) return false;
 
@@ -1167,8 +1115,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// AI 破弃同盟 —— 原版 `force_discard`（`:128-226`）。
-        /// 原版两条判据：友好度 ≤ `58 - 义理*3`，或"无战事周数 ≥ `72 + 义理*12`"。
+        /// AI 破弃同盟
         /// 本项目没有"无战事周数"统计，先只保留友好度这一条（阈值取中位 58）。
         /// </summary>
         static bool TryAIDiscard(Force force, Scenario scenario, int turn)
@@ -1189,7 +1136,6 @@ namespace Sango.Core
                     Force other = a.ForceList[j];
                     if (other == null || other == force) continue;
 
-                    // 原版 `:161-226`：阈值 = `58 - 义理*3`（义理越高越念旧，越不容易背盟）。
                     // 【改为配置驱动】每档的具体阈值写在 `Argumentations.json` 的
                     // `discardLikeThreshold`（1→55、2→52、3→49、4→46、5→43），
                     // 策划可以直接调，不必再改代码里的系数；
@@ -1212,11 +1158,9 @@ namespace Sango.Core
                     force.AllianceList.Remove(a);
                     other.AllianceList.Remove(a);
 
-                    // 原版破弃：友好度 -50、技术点 -50（:861-898）
                     force.AddLike(other, DiplomacyRules.DiscardLikePenalty);
                     force.GainTechniquePoint(-DiplomacyRules.DiscardTechCost);
 
-                    // 原版同时 force_break_ceasefire：破弃同盟 = 关系回到敌对，停战一并作废
                     BreakTruce(force, other);
 
                     Sango.Log.Info($"@外交AI@{force.Name} 破弃了与 {other.Name} 的同盟");
@@ -1228,7 +1172,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 作废两势力之间的停战协议（对应 Open311 的 `force_break_ceasefire`）。
+        /// 作废两势力之间的停战协议。
         /// 破弃同盟时调用：关系回到敌对，停战不能再留着。
         /// </summary>
         static void BreakTruce(Force a, Force b)
@@ -1250,7 +1194,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// AI 俘虏交换 —— 原版 `force_exchange`（`:684-775`）。
+        /// AI 俘虏交换
         /// 赎回和双方换俘统一由 <see cref="AICaptives"/> 发起，避免同一回合两处派使者。
         /// </summary>
         static bool TryAIExchange(Force force, Scenario scenario, int turn)
@@ -1259,7 +1203,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// AI 请求援军 —— 原版 `force_reinforce`（`:777-906`）：
+        /// AI 请求援军
         /// `rand_bool(30)`、无交战据点、**只对玩家同盟**提出。
         /// </summary>
         static bool TryAIReinforce(Force force, Scenario scenario, int turn)
@@ -1436,7 +1380,6 @@ namespace Sango.Core
                 }
             }
 
-            // 执行撕毁条约：**一次只撕毁一个**（原版每回合最多破弃一次同盟，
             // 否则一个回合能把所有盟友全撕光，外交信誉直接归零）。
             // 原来写成 for 循环 + 首轮 return，编译器会报 CS0162（后续迭代不可达），
             // 这里改成等价但直观的写法。
@@ -1570,7 +1513,6 @@ namespace Sango.Core
                     baseValue = System.Math.Max(2000, System.Math.Min(baseValue, 8000));
                     break;
                 // Marriage / Trade / AllianceRequest 三个分支已删除：
-                // 原版没有这些命令，对应枚举项已移除。
                 default:
                     baseValue = 1000;
                     break;
@@ -2400,7 +2342,7 @@ namespace Sango.Core
                 if (check2 != null) buildAbility += check2.BaseSecurityAbility;
                 if (check3 != null) buildAbility += check3.BaseSecurityAbility;
 
-                // 与执行侧同式（原版 `Σ统率/28 + 2`），推荐结果才与实际产出一致
+                // 与执行侧同式，推荐结果才与实际产出一致
                 buildAbility = GameUtility.Method_SecurityAbility(buildAbility);
 
                 if (buildAbility > maxValue[0])
@@ -2661,7 +2603,6 @@ namespace Sango.Core
                 if (check3 != null) buildAbility += check3.BaseCreativeAbility;
 
                 // 推荐特技优先 —— **只奖励一次**。
-                // 原版 `transport_actor_comp` 是单选场景（挑一个人），不存在"队伍里带特技的人越多越好"的语义；
                 // 若按人头逐个加分，"3 个都带特技"的组合会比"1 个带特技 + 2 个高能力"得分高得多，
                 // 把两支完全不同的队伍拉成同一档，反而挤掉了更合适的组合。
                 // 这里改为：队里**有任一人**满足推荐特技就加一次分，其余名额交回能力排序。
@@ -2923,7 +2864,6 @@ namespace Sango.Core
         /// <summary>
         /// 运输队主将推荐。
         ///
-        /// 对齐出处：Open311 `transport_actor_comp`（s11_game_ai_kyoten_cmd_mil_transport.cpp:433-451）：
         /// <list type="number">
         /// <item>优先带「运搬」特技（<c>SkillId_Unpan</c>）的人；</item>
         /// <item>其次按**五维之和**升序 —— 越弱的人越适合去运粮，把强将留在前线。</item>
@@ -2933,7 +2873,6 @@ namespace Sango.Core
         /// · 本项目 `Features.json` 里没有「运搬」这条特技，第一优先级无法实现，
         ///   因此只做第二优先级（能力最弱）。
         /// · 原实现用 <c>MilitaryAbility</c>（统×2 + max(武,智)×3）作为打分，
-        ///   与原版的五维之和不是同一个量；现改为五维之和，与 `ai_table_get_stat_sum` 对齐。
         /// </para>
         /// </summary>
         /// <param name="personList">候选武将</param>
@@ -2941,7 +2880,6 @@ namespace Sango.Core
         public static Person[] CounsellorRecommendTransportTroop(List<Person> personList)
         {
             // 推荐特技来自 JobTypes.json 的 `recommandFeatures`（运输 → 搬运 = Feature 8）。
-            // 对应原版运输命令传入的 `SkillId_Unpan`（本项目译作「搬运」，不是「运搬」）。
             int[] recommendFeatures = JobType.GetJobRecommendFeatures((int)CityJobType.MakeTansport);
 
             return CounsellorRecommend1Person(personList, (ref int[] maxValue, Person check1) =>
@@ -2951,7 +2889,7 @@ namespace Sango.Core
                                  + check1.Politics + check1.Glamour;
 
                 // 第一优先级：带推荐特技的人 —— 对齐 `transport_actor_comp` 的
-                // `if (a_has_skill != b_has_skill) return a_has_skill;`（mil_transport.cpp:433-441）。
+                // `if (a_has_skill != b_has_skill) return a_has_skill;`。
                 // 用一个远大于五维和（最大 500）的偏移量表达"绝对优先"，
                 // 这样仍然沿用单值比较器，不必为两段优先级另写挑选逻辑。
                 if (recommendFeatures != null)
@@ -3032,7 +2970,7 @@ namespace Sango.Core
         /// 在数据侧（Technique_技术表 / JobTypes.json）从未导出过，取到的永远是 null，
         /// 于是"优先把影响研究的特技持有者选进研究队伍"这条链路整体失效：
         /// 默认推荐的人选永远不含指导持有者，玩家按推荐直接开始研究，费用自然不减半，
-        /// 表现就是"指导特技不生效"。这里按原版行为兜底：城里有指导持有者就优先入队。
+        /// 表现就是"指导特技不生效"。
         /// </summary>
         static readonly int[] defaultResearchRecommandFeatures = new int[] { 85 };
 
@@ -3336,9 +3274,7 @@ namespace Sango.Core
         /// 军师不在位时退回 <see cref="DefaultCounsellorConfidenceThreshold"/>，
         /// 让"没有军师"的小势力仍能按一般人的判断拿到推荐，不至于把功能整块关掉。
         ///
-        /// 【原版无对应实现】Open311（D:\open311\s11）里没有"军师进言 / 推荐"这一层的实现
         /// （全仓检索不到 counsellor / recommend 相关的推荐裁决，只有 person_debut 的仕官介绍人），
-        /// 因此本条为本项目自主设计：门槛取军师智力，是既有城略举荐口径的推广，不是原版搬运。
         /// </summary>
         /// <param name="force">势力</param>
         /// <returns>成功率门槛（百分比）</returns>
@@ -3375,8 +3311,7 @@ namespace Sango.Core
             if (commandFeatures == null || commandFeatures.Length == 0)
                 commandFeatures = JobType.GetJobRecommendFeatures((int)CityJobType.RecruitPerson);
 
-            // 推荐特技持有者里取成功率最高的**一个**（不是"遇到就返回第一个"，
-            // 也不是"多人都算"）。原版 `transport_actor_comp` 同样是"从候选里挑一个人"。
+            // 推荐特技持有者里取成功率最高的**一个**（不是"遇到就返回第一个"，也不是"多人都算"）
             Person bestFeaturePerson = null;
             int bestFeatureProbability = -1;
 
@@ -3420,35 +3355,29 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// AI 封官：按"官职槽"全量重排，复刻 Open311 的封官链路。
+        /// AI 封官：按"官职槽"全量重排，复刻封官链路。
         ///
-        /// 【原版链路】
         /// <list type="number">
-        /// <item><c>GameAI::force_ranks</c>：s11_game_ai_force_cmd.cpp:258-274 —— 黄巾禁则 + 每 3 回合错峰。</item>
-        /// <item><c>PersonOrderManager::auto_ranks</c>：s11_sys_person_order_kunshu.cpp:711-722 —— 转调 RankDialog。</item>
-        /// <item><c>RankDialog::auto_fill(Force*)</c>：s11_sys_ui_rank_dialog.cpp:345-366 —— 选候选、排功绩、判槽位可用。</item>
-        /// <item><c>RankDialog::auto_fill()</c>：s11_sys_ui_rank_dialog.cpp:264-343 —— 清槽回填 + 四轮分配。</item>
-        /// <item><c>PersonOrderManager::exec_ranks_command</c>：s11_sys_person_order_kunshu.cpp:642-695 —— 先全清后全设地提交。</item>
+        /// <item><c>PersonOrderManager::auto_ranks</c>
+        /// <item><c>RankDialog::auto_fill(Force*)</c>
+        /// <item><c>RankDialog::auto_fill</c>
+        /// <item><c>PersonOrderManager::exec_ranks_command</c>
         /// </list>
         ///
-        /// 【为什么要重写】旧实现是"逐人找他够得上的最高官职"，与槽位模型揉在一起，产出三个原版不可能出现的结果：
         /// <list type="number">
         /// <item>只从 <c>Official.NextOfficials</c>（高一级）里挑，而"无官职"（Id 0）的 <c>NextOfficials</c> 为 null
         ///   —— 所以**新招募 / 被免职的武将永远拿不到第一个官职**，AI 势力会长期只有剧本初始那批人当官。</item>
         /// <item>按"人"扫而不是按"官职"扫：功绩第 1 的人随手挑走一个中档官职，功绩第 2 的人再去挑次一档，
-        ///   结果高官空着、低官满员，与原版"先给丞相挑最好的人"的顺序相反。</item>
+        /// 结果高官空着、低官满员
         /// <item>从不降级 / 免职：被顶替者仍挂着旧官职，同一官职会出现两人任职。</item>
         /// </list>
-        /// 现按原版改成"清空槽 → 按官职从高到低四轮挑人 → 先全清后全设地提交"。
         ///
         /// 【未对齐项】
         /// <list type="bullet">
         /// <item><c>force_ranks</c> 264-265 行要求"君主所在据点存活"（<c>get_building(kunshu_service_id)</c>），
         ///   本项目没有"君主任职据点"这一概念，无法对齐。</item>
-        /// <item>原版槽位可用性含势力官爵门槛（<c>rank->required_title_id >= force->title_id</c>，125 行），
         ///   本项目官职表没有该字段，改由 <see cref="Official.meritNeeds"/> 承担门槛 —— 数据模型差异，
         ///   详见 <see cref="Official.RequiredMerit"/> 的说明。</item>
-        /// <item>原版 FirstRanks 硬编码 4 个官职（丞相/司空/太尉/司徒，8-13 行），SecondRanks 硬编码其余 76 个（16-94 行）；
         ///   本项目按 <c>level == 0</c> 取整档作为"顶级"，与官职界面"自动设定"（<c>CityUpgradeOfficial.AutoSet</c>）同一口径。</item>
         /// </list>
         /// </summary>
@@ -3464,7 +3393,7 @@ namespace Sango.Core
             if (scenario.CommonData == null || scenario.CommonData.Officials == null)
                 return true;
 
-            // 黄巾 / 山贼势力不封官（原版 force_ranks 260-261 行的 KokugouId_YellowTurban 禁则）
+            // 黄巾 / 山贼势力不封官
             if (force.IsBandit)
                 return true;
 
@@ -3473,7 +3402,7 @@ namespace Sango.Core
             if (none == null)
                 return true;
 
-            // ── ① 建槽：一个官职一个槽，对齐 RankDialog::slot_（s11_sys_ui.h:75-85）
+            // ── ① 建槽：一个官职一个槽
             Official[] allOfficials = scenario.CommonData.Officials.objects;
             List<Official> officials = new List<Official>(allOfficials.Length);
             for (int i = 0; i < allOfficials.Length; i++)
@@ -3486,7 +3415,7 @@ namespace Sango.Core
             if (officials.Count == 0)
                 return true;
 
-            // 官职从高到低：level 升序（数字小 = 官大），同 level 按 Id 降序（原版 8-94 行的硬编码表序）
+            // 官职从高到低：level 升序（数字小 = 官大），同 level 按 Id 降序
             officials.Sort((a, b) =>
             {
                 if (a.level != b.level)
@@ -3504,11 +3433,9 @@ namespace Sango.Core
 
             Person governor = force.mGovernor;
 
-            // ── ② 回填"不能动"的现任者（s11_sys_ui_rank_dialog.cpp:275-285）
-            // 原版只把 is_horyo / is_unitize 的人放回原槽（280-281 行），其余人的官职一律先收走、统一重排。
+            // ── ② 回填"不能动"的现任者
             //
-            // 【防御性差异】君主不进候选（原版 351 行把君主从 person_list_ 里 erase），
-            // 但原版并未把君主的官职回填到槽位 —— 若数据里君主挂了官职，原版会再给别人发同一个官职。
+            // 【防御性差异】君主不进候选
             // 这里把君主的槽位锁住，杜绝"同一官职两人任职"。
             for (int i = 0; i < scenario.personSet.Count; i++)
             {
@@ -3533,31 +3460,28 @@ namespace Sango.Core
                 slotPerson[index] = person;
             }
 
-            // ── ③ 候选人（s11_sys_ui_rank_dialog.cpp:350-353）
+            // ── ③ 候选人
             List<Person> candidates = new List<Person>();
             for (int i = 0; i < scenario.personSet.Count; i++)
             {
                 Person person = scenario.personSet[i];
                 if (person == null || !person.IsAlive || person.BelongForce != force)
                     continue;
-                // 原版 351 行：君主不进候选
                 if (person == governor)
                     continue;
                 // 身份只认 都督 / 太守 / 一般，且必须未出征
-                // （s11_sys_person_order_kunshu.cpp:598-601 的 test_mibun + not is_unitize）
                 if (!Sango.Core.Player.CityUpgradeOfficial.CanBeOfficialPerson(person))
                     continue;
                 candidates.Add(person);
             }
 
             // 候选为空 = 全势力没有可任免武将（只剩君主 / 全员出征 / 全员被俘）。
-            // 原版 auto_fill(Force*) 在这种情况下返回 false（s11_sys_ui_rank_dialog.cpp:352-353），
             // auto_ranks 随之不提交 —— 也就是说**不会把现有官职清空**。这里必须同样提前退出，
             // 否则下面的"先全清"会把所有人的官职都免掉。
             if (candidates.Count == 0)
                 return true;
 
-            // 功绩降序、同功绩按 Id 升序（原版 355-361 行同口径；有序全序保证结果可复现）
+            // 功绩降序、同功绩按 Id 升序（有序全序保证结果可复现）
             candidates.Sort((a, b) =>
             {
                 if (a.merit != b.merit)
@@ -3565,7 +3489,7 @@ namespace Sango.Core
                 return a.Id.CompareTo(b.Id);
             });
 
-            // ── ④ 四轮分配（s11_sys_ui_rank_dialog.cpp:292-339）
+            // ── ④ 四轮分配
             // 顶级官职先 strict 后非 strict，再轮到其余官职同样两轮 —— 顺序不能变：
             // 先让高官挑走能力达标的人，剩下的人才会落到低官，反向排会把能当丞相的人塞进末位。
             AssignOfficialSlot(slotPerson, officials, candidates, true, true);
@@ -3574,7 +3498,6 @@ namespace Sango.Core
             AssignOfficialSlot(slotPerson, officials, candidates, false, false);
 
             // ── ⑤ 与现状比对，完全一致就不提交
-            // 原版是玩家手动点一次"决定"才提交，AI 每 3 回合跑一次；
             // 若无脑"先全清后全设"，每次都会把全势力武将的官职动作重建一遍（SetOfficial → InitPersonActions）。
             // 比对口径 = "每个人算出来的期望官职" vs "他实际挂着的官职"，一次覆盖三类差异：
             //   · 该有官却没官 / 该没官却挂着官；
@@ -3618,11 +3541,10 @@ namespace Sango.Core
             if (!changed)
                 return true;
 
-            // ── ⑥ 提交：先全清、再按槽设置（s11_sys_person_order_kunshu.cpp:663-672）
+            // ── ⑥ 提交：先全清、再按槽设置
             //
             // 清空范围 = 本势力所有携带官职的武将，排除君主、出征中、被俘。
             //
-            // 【为什么比原版 652-662 行的 mibun 过滤宽一点】原版提交用的 <c>person_set_rank_id</c> 是
             // "直接赋值"，被清的人迟早会被 actors 覆盖，清不清都不影响最终结果；本项目 <c>SetOfficial</c>
             // 是"替换 old → new"，若只清 {都督 / 太守 / 一般}，那些身份不在三类里却仍挂着旧官职的武将
             // （在野残留、未发现、旧存档脏数据）就不会被清，而槽位又把同一官职发给了别人，
@@ -3630,10 +3552,9 @@ namespace Sango.Core
             //
             // 【为什么不清出征 / 俘虏】他们的官职已在 ② 里被锁进槽位，没人会再抢；
             // 若清掉再设回，会让 SetOfficial 中间的 <c>InitPersonActions</c> 重建一次动作，
-            // 对正在生效的部队加成是多余的风险。原版同样不清这两类（659-660 行）。
+            // 对正在生效的部队加成是多余的风险
             //
             // 【遗留脏数据】同一官职挂着两名出征者时，② 只认第一个，第二个的官职保持原样 ——
-            // 原版也保留这条脏数据，本项目不为它付出"清空出征者官职"的代价。
             for (int i = 0; i < scenario.personSet.Count; i++)
             {
                 Person person = scenario.personSet[i];
@@ -3665,16 +3586,14 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 给一批官职挑人（对齐 <c>RankDialog::auto_fill</c> 的单轮循环 + <c>find_best_ranker</c>，
-        /// s11_sys_ui_rank_dialog.cpp:292-339、193-262）。
+        /// 给一批官职挑人。
         ///
         /// 规则：
         /// <list type="bullet">
         /// <item>只处理"本轮对应档位、槽位空闲且未被锁定"的官职；</item>
         /// <item>逐人在候选里按 <see cref="Official.GetAutoSetScore"/> 打分，取最高分；</item>
-        /// <item>原版 255 行是 <c>if (best_score &lt; score)</c>，即**同分保留先出现者**
         ///   —— 候选已按功绩降序排好，等价于"同分取功绩高 / Id 小"；</item>
-        /// <item>选中后立刻从候选里移除，保证一人只占一个官职（原版 302/314/326/338 行的 <c>std::erase</c>）。</item>
+        /// <item>选中后立刻从候选里移除，保证一人只占一个官职。</item>
         /// </list>
         /// </summary>
         /// <param name="slotPerson">
@@ -3683,7 +3602,7 @@ namespace Sango.Core
         /// </param>
         /// <param name="officials">官职表（已按官大→官小排序）</param>
         /// <param name="candidates">候选武将（已按功绩降序）</param>
-        /// <param name="firstRank">true = 顶级档（原版 FirstRanks），false = 其余档（SecondRanks）</param>
+        /// <param name="firstRank">true = 顶级档，false = 其余档（SecondRanks）</param>
         /// <param name="strict">true = 第一轮（要求能力下限），false = 第二轮（只按文武互补性挑选）</param>
         static void AssignOfficialSlot(Person[] slotPerson, List<Official> officials,
             List<Person> candidates, bool firstRank, bool strict)
@@ -3712,7 +3631,7 @@ namespace Sango.Core
                     }
                 }
 
-                // 全员都是 MinValue 时 best 仍为 null（原版 score 停在 INT_MIN，比较永不成立）
+                // 全员都是 MinValue 时 best 仍为 null（比较永不成立）
                 if (best == null)
                     continue;
 

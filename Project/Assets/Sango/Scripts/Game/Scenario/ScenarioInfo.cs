@@ -17,7 +17,7 @@ namespace Sango.Core
         public string tag;
 
         /// <summary>
-        /// 剧本覆盖声明，格式为 "tag:id"（例如 "汉土:1001"），留空/null 表示不覆盖。
+        /// 剧本覆盖声明，格式为 "tag:id"（例如 "汉土"），留空/null 表示不覆盖。
         ///
         /// 【语义】声明了本字段的剧本在启动登记阶段会替换掉 tag/id 匹配的已有剧本：
         /// 被替换者从剧本列表中移除，列表里只保留本剧本（其 FilePath 决定真正加载哪份剧本 JSON）。
@@ -52,7 +52,7 @@ namespace Sango.Core
         public int month;
 
         /// <summary>
-        /// 开局年份（对应 Open311 的 start_year）。
+        /// 开局年份。
         ///
         /// 用途：寿终结算有一道"开局第一年不结算"的门槛，避免剧本里本该已死的武将
         /// 在第一个月就集体去世。老存档没有这个字段 → 读入为 0，
@@ -80,7 +80,7 @@ namespace Sango.Core
         public long dateTime;
 
         /// <summary>
-        /// 剧本级寿命模式（对应 Open311 的 LifeModeEnum）：
+        /// 剧本级寿命模式
         ///   0 史实 / 1 长寿 / 2 虚构 / 3 无死亡 / **-1 未指定**。
         ///
         /// 【为什么放在剧本信息里】寿命模式是剧本的**史实设定**，不是玩家的偏好：

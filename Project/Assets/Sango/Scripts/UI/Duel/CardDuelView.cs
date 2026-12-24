@@ -1389,7 +1389,7 @@ namespace Sango.Core.Duel
 
         /// <summary>
         /// 该必杀要吃掉几格气力（每格 SpiritPipValue=100）。
-        /// 0 表示不占格——原版里只有暗器 / 伪退却是不耗斗志的（代价是要带宝物、一局一次）。
+        /// 0 表示不占格
         /// </summary>
         public virtual int GetSpecialCells(int special)
         {
@@ -1615,12 +1615,12 @@ namespace Sango.Core.Duel
             // 样式一：文本
             if (blowCounterText != null)
             {
-                // 只输出合数本身，单位「合」由界面上的图片承担（与原版一致）
+                // 只输出合数本身，单位「合」由界面上的图片承担
                 blowCounterText.text = blow.ToString();
                 return;
             }
 
-            // 样式二：数字图片（原版做法，十位 + 个位两张图）
+            // 样式二：数字图片（十位 + 个位两张图）
             bool hasDigits = blowCounterDigits != null && blowCounterDigits.Length >= 10;
 
             if (blowCounterTen != null)
@@ -1655,7 +1655,7 @@ namespace Sango.Core.Duel
         /// 这个顺序既是武将条的排布，也是「交替」按钮的下标：
         ///   第 0 位 = 当前出战（自己不用换自己），第 1 位 = 副将位1，第 2 位 = 副将位2。
         ///
-        /// 未入场的副将**不占位置**——按原版规则他还没参战，本来就不该出现在武将条上。
+        /// 未入场的副将**不占位置**
         /// 否则前面挂着一个没入场的副将时，已经上过场的那位会被顶到后面去
         /// （"换下场回不到第一个副将位"就是这么来的）。
         /// </summary>

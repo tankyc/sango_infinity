@@ -7,7 +7,7 @@ namespace Sango.Core
     [JsonObject(MemberSerialization.OptIn)]
     public class Fire : SangoObject
     {
-        /// <summary>「藤甲」（Features.json Id 32，原版 SkillId_Toukou）</summary>
+        /// <summary>「藤甲」（Features.json Id 32）</summary>
         const int FeatureId_Toukou = 32;
 
         /// <summary>
@@ -347,10 +347,9 @@ namespace Sango.Core
 
             int dmg = GameRandom.Random(damage + Math.Max(0, intelligence * 2 - troop.Intelligence - troop.Defence), 0.1f);
 
-            // 【原版对齐】目标持「藤甲」时火焰伤害翻倍：
-            //   calc_fire_damage（s11_sys_damage.cpp:991）的 :1031-1034
+            // 目标持「藤甲」时火焰伤害翻倍：
+            // calc_fire_damage的
             //   `if (target->has_skill(SkillId_Toukou)) damage.troops_damage *= 2;`
-            // 这条 ×2 与战斗伤害的 `/ 2`（:1025-1029）在原版是两条独立路径，不能互相抵消。
             // 本项目的战斗侧 /2 由 TroopChangeDamage(-50) 负责；火焰侧必须在这里补，
             // 否则藤甲站在火里只按普通部队结算（ChangeTroops 已被 Fire 前置拦截，不会再 /2）。
             if (troop.HasFeature(FeatureId_Toukou))
