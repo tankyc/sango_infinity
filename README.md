@@ -56,6 +56,9 @@
 
 官方渠道以这两项原则作为收录条件。独立渠道自愿遵循，GPL-3.0 授予的权利不变。详见[原版模组生态保护规则](ECOSYSTEM.md)。
 
+## 如何使用原版的资源？
+将原版的san11pkres.bin放入Content\Assets即可
+
 ## Unity3D版本以及依赖包
 需要使用**Unity3D 2021.3.40f1**以上版本打开Project文件夹项目，需要导入**2DSprite**, **Universal RP**, **Burst**包。  
 
