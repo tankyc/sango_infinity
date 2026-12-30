@@ -1296,6 +1296,9 @@ namespace Sango.Render
         /// <summary>建筑实例所在层（不带描边，远距离 LOD 用）</summary>
         public static readonly int BuildingNoOutLine = Resolve("BuildingNoOutLine", 20);
 
+        internal static int TroopVisual(int layer) =>
+            layer == Building || layer == BuildingNoOutLine || layer == Map || layer == MapNoOutLine ? 0 : layer;
+
         /// <summary>
         /// 地形拾取用的 LayerMask：Map + MapNoOutLine。
         /// 地形块随时可能在两层之间切换，射线拾取必须同时接受两者。

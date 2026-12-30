@@ -167,6 +167,11 @@ Tools/**/__pycache__/
 /Tools/*
 !/Tools/San11Troops/
 !/Tools/San11Events/
+!/Tools/San11Effects/
+!/Tools/San11Sound/
+/Build/Content/Assets/Effect/San11Effects/
+/Build/CustomEdit/San11Effects/
+/Build/Content/Assets/san11pkres.bin
 /Project/Assets/San11ResDemo2
 /Project/Assets/San11ResDemo
 /Project/Assets/Screenshots

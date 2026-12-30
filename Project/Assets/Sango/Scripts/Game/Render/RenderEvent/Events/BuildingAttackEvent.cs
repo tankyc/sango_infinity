@@ -9,6 +9,8 @@ namespace Sango.Render
         public Cell targetCell;
         private bool isAction = false;
         private float time = 0;
+        const float AttackDuration = 1.2f;
+        bool started;
 
         public void Init(BuildingBase building, Cell targetCell)
         {
@@ -16,24 +18,19 @@ namespace Sango.Render
             this.targetCell = targetCell;
             this.isAction = false;
             this.time = 0;
+            started = false;
             IsDone = false;
         }
         public override void Enter(Scenario scenario)
         {
             isAction = false;
             time = 0;
-            if (IsVisible())
-            {
-                //troop.Render.SetSmokeShow(true);
-            }
+            started = false;
         }
 
         public override void Exit(Scenario scenario)
         {
-            if (IsVisible())
-            {
-                //troop.Render.SetSmokeShow(false);
-            }
+            EndShot(false);
         }
 
         public override bool IsVisible()
@@ -45,26 +42,43 @@ namespace Sango.Render
 
         public override bool Update(Scenario scenario, float deltaTime)
         {
+            if (IsDone) return true;
             if (!IsVisible() || Input.GetMouseButtonDown(0))
             {
+                EndShot(false);
                 Action();
                 IsDone = true;
                 return IsDone;
             }
 
-            if (time <= 0f)
-            {
-                building.Render.CastArrow(targetCell.Position);
-            }
-            if (time > 1.2f)
+            SampleShot();
+            if (time > AttackDuration)
             {
                 Action();
                 IsDone = true;
+                EndShot(true);
             }
             time += deltaTime;
             return IsDone;
         }
 
+        // 瞄准、离弦和命中共用结算时钟，暂停和快进时不会另跑一个协程。
+        void SampleShot()
+        {
+            if (started) return;
+            started = true;
+            try
+            {
+                if (building.Render.IsEffectVisible())
+                    building.Render.CastArrow(targetCell.Position);
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogException(e);
+            }
+        }
+
+        void EndShot(bool impact) { }
 
         public void Action()
         {
@@ -78,7 +92,7 @@ namespace Sango.Render
                 int dmg = Troop.CalculateSkillDamage(building, troop, building.GetAttack());
                 troop.ChangeTroops(-dmg, building, 0);
                 Sango.Log.Info($"{building.BelongForce.Name}的[{building.Name}] 对 {troop.Name} 造成 {dmg} 伤害:, 目标剩余兵力: {troop.GetTroopsNum()}");
-                troop.Render.UpdateRender();
+                troop.Render?.UpdateRender();
             }
             isAction = true;
         }

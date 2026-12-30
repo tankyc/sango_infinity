@@ -9,11 +9,11 @@ namespace Sango.Core
     public class GameMedia : Singleton<GameMedia>
     {
 
-        public string buttonSfx = "Assets/Sound/button.mp3";
-        public string menuClickSfx = "Assets/Sound/btn2.mp3";
-        public string subMenuClickSfx = "Assets/Sound/btn3.mp3";
-        public string cancelSfx = "Assets/Sound/cancel.mp3";
-        public string doactionSfx = "Assets/Sound/doaction.mp3";
+        public string buttonSfx = San11.San11Sound.Resource(0);
+        public string menuClickSfx = San11.San11Sound.Resource(14);
+        public string subMenuClickSfx = San11.San11Sound.Resource(0);
+        public string cancelSfx = San11.San11Sound.Resource(1);
+        public string doactionSfx = San11.San11Sound.Resource(6);
         public string newTrunSfx = "Assets/Sound/new_turn.mp3";
 
         [JsonObject(MemberSerialization.OptOut)]
@@ -79,20 +79,19 @@ namespace Sango.Core
             return -1;
         }
 
-        public int PlaySfx(int id)
-        {
-            if (AudioManager.Instance.SfxVolume <= 0 || id <= 0) return -1;
-            if (MediaData.TryGetValue(id, out var result))
-            {
-                Sango.Log.Info($"播放音效: {result.res}");
-                return AudioManager.Instance.PlaySfx(result.res);
-            }
-            return -1;
-        }
+        public int PlaySfx(int id) => PlaySfx(id, 1f);
+
+        // MediaData 的 10..13 和 14..17 分别是秋、春、夏、冬的音乐和音效。
+        internal static int SeasonBgmId(SeasonType season) => 10 + (int)season;
+        internal static int SeasonSfxId(SeasonType season) => 14 + (int)season;
+        internal void PlaySeasonSfx(SeasonType season) => PlaySfx(SeasonSfxId(season));
+
+        internal AudioManager.PendingClip PrefetchClip(int id) =>
+            MediaData.TryGetValue(id, out var media) ? AudioManager.Instance.PrefetchClip(media?.res) : null;
 
         public int PlaySfxLoop(int id)
         {
-            if (AudioManager.Instance.SfxVolume <= 0 || id <= 0) return -1;
+            if (id <= 0) return -1;
             if (MediaData.TryGetValue(id, out var result))
             {
                 Sango.Log.Info($"播放音效: {result.res}");
@@ -103,18 +102,18 @@ namespace Sango.Core
 
         public int PlaySfx(int id, float volume)
         {
-            if (AudioManager.Instance.SfxVolume <= 0 || id <= 0) return -1;
+            if (AudioManager.Instance.IsSfxMuted || id <= 0) return -1;
             if (MediaData.TryGetValue(id, out var result))
             {
                 Sango.Log.Info($"播放音效: {result.res}");
-                return AudioManager.Instance.PlaySfx(result.res, volume);
+                return San11.San11Sound.PlayResource(result.res, volume);
             }
             return -1;
         }
 
         public int PlayDelayedSfx(int id, float delay)
         {
-            if (AudioManager.Instance.SfxVolume <= 0 || id <= 0) return -1;
+            if (AudioManager.Instance.IsSfxMuted || id <= 0) return -1;
             if (MediaData.TryGetValue(id, out var result))
             {
                 Sango.Log.Info($"延迟播放音效: {result.res}, delay:{delay}");
@@ -124,7 +123,7 @@ namespace Sango.Core
         }
         public void PlayBgm(int id, bool loop = true)
         {
-            if (AudioManager.Instance.BgmVolume <= 0 || id <= 0) return;
+            if (id <= 0) return;
             if (MediaData.TryGetValue(id, out var result))
             {
                 Sango.Log.Info($"播放背景音乐: {result.res}");
@@ -165,14 +164,31 @@ namespace Sango.Core
             AudioManager.Instance.ResumeBgm();
         }
 
+        // 开始菜单、剧本选择和多级菜单会在业务回调中主动播放界面音。
+        // 保留它们的语义，避免同一帧逐层关闭菜单和控件的点击反馈再次叠音。
+        int manualUiFrame = -1;
+
+        int PlayMenuSfx(int id)
+        {
+            if (manualUiFrame == UnityEngine.Time.frameCount) return -1;
+            manualUiFrame = UnityEngine.Time.frameCount;
+            return PlaySfx(id);
+        }
+
+        internal void PlayControlSfx(int id)
+        {
+            if (id > 0 && manualUiFrame != UnityEngine.Time.frameCount)
+                PlaySfx(id);
+        }
+
         public int PlayButtonSfx()
         {
-            return PlaySfx(3);
+            return PlayMenuSfx(3);
         }
 
         public int PlayCancelSfx()
         {
-            return PlaySfx(4);
+            return PlayMenuSfx(4);
         }
 
         public int PlayDoAcitonSfx()
@@ -182,11 +198,11 @@ namespace Sango.Core
 
         public int PlayMenuClickSfx()
         {
-            return PlaySfx(4);
+            return PlayMenuSfx(1);
         }
         public int PlaySubMenuClickSfx()
         {
-            return PlaySfx(4);
+            return PlayMenuSfx(2);
         }
 
         public int PlayNewTurnSfx()
@@ -195,6 +211,15 @@ namespace Sango.Core
         }
 
         float voiceVolume = 2.4f;
+        // Original officer lines may only exist inside the local LINK. A mod's
+        // explicit replacement (including an empty path) always has priority.
+        internal int PlayOfficerVoice(int entry)
+        {
+            string path = $"Assets/Sound/{entry}.ogg";
+            if (MediaData.TryGetValue(entry, out var config) && config?.res != path)
+                return AudioManager.Instance.PlayVoice(config?.res, voiceVolume);
+            return AudioManager.Instance.PlayVoice(path, voiceVolume, () => San11.San11Sound.LoadVoice(entry), ownFallback: true);
+        }
         int[] mapVoice = new int[] { 3, 2, 1, 0, 5, 4, 0, 2 };
         public int PlayPersonSay(Person person, int sayId)
         {

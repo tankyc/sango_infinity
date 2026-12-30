@@ -96,13 +96,15 @@ namespace Sango.Core
         /// </summary>
         public override void Shutdown()
         {
+            SeasonTransition.Cancel();
             //MapRender.Instance.Clear();
             Sango.Log.Info("游戏关闭");
 
             // 存档是后台落盘的：退出前等排队中的写入完成，避免最后一次存档被进程退出截断
             Sango.Core.Scenario.FlushPendingSaves();
 
-            GameEvent.OnGameShutdown?.Invoke();
+            try { GameEvent.OnGameShutdown?.Invoke(); }
+            finally { Sango.Manager.AudioManager.Instance.Shutdown(); }
         }
 
         /// <summary>
@@ -215,6 +217,12 @@ namespace Sango.Core
             //PoolManager.Instance.CheckExpired(deltaTime);
 
             if (!inited) return;
+
+            if (SeasonTransition.Tick())
+            {
+                GameMedia.Instance.Update();
+                return;
+            }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             // F7：开发期快速开关剧本测试模式

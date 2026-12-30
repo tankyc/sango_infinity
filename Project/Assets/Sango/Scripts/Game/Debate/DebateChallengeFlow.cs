@@ -42,6 +42,14 @@ namespace Sango.Core.Debate
         /// <summary>是否正在等待玩家回答对话框</summary>
         public static bool IsPending { get; private set; }
 
+        internal static void ResetPending()
+        {
+            if (IsPending) DebateConsequence.ClearPending();
+            IsPending = false;
+            s_Challenger = null;
+            s_Challenged = null;
+        }
+
         /// <summary>
         /// 是否强制按"不观看"处理。
         ///
@@ -164,39 +172,50 @@ namespace Sango.Core.Debate
             PlayLine(challenger, ChallengeLines);
             PlayLine(challenged, AcceptLines);
 
+            AskWatch(challenger, challenged, watch => StartDebate(watch), null);
+            return true;
+        }
+
+        // Audience branches have their own challenge and response (MSG 5400..5507).
+        // Share the watch prompt without injecting a second pair of generic lines.
+        internal static void AskWatch(Person challenger, Person challenged, System.Action<bool> start, System.Action abandoned)
+        {
             string question = challenger.Name + "与" + challenged.Name + "的舌战即将开始，是否观战？";
 
             if (AskWatchHandler != null)
             {
-                StartDebate(ResolveWithView(AskWatchHandler(question, challenger)));
-                return true;
+                start(ResolveWithView(AskWatchHandler(question, challenger)));
+                return;
             }
 
             if (GameDialog.Instance == null)
             {
                 // 没有对话框可用（编辑器 / 单元测试）：按不观看处理
-                StartDebate(ResolveWithView(false));
-                return true;
+                start(false);
+                return;
             }
 
             IsPending = true;
-            GameDialog.Instance.Open(
+            GameDialog.Instance.OpenWithCleanup(
                 GameDialog.DialogStyle.ChoosePersonSay,
                 question,
                 () =>
                 {
                     // 确定 = 观战：开舌战界面，轮到自己出牌时手动点
                     IsPending = false;
-                    StartDebate(ResolveWithView(true));
+                    start(true);
                 },
                 () =>
                 {
                     // 取消 = 不观看：纯逻辑推演，双方都交给 AI 自动出牌
                     IsPending = false;
-                    StartDebate(ResolveWithView(false));
+                    start(false);
                 },
-                challenger);
-            return true;
+                challenger, () =>
+                {
+                    ResetPending();
+                    abandoned?.Invoke();
+                });
         }
 
         /// <summary>

@@ -26,6 +26,7 @@ namespace Sango.Core
             public int seq;
             public DialogStyle style;
             public System.Action cancelAction;
+            internal System.Action onAbandoned;
             public System.Action sureAction;
             public string content;
             public Person person;
@@ -37,11 +38,13 @@ namespace Sango.Core
             /// 由 UIDialog 按句切换内容，最后一句点确定才关窗口。
             /// </summary>
             public List<TalkData> talks;
+            internal bool audience;
             /// <summary>台词链收尾回调。由 UIDialog 在关闭时执行一次（确定与取消都会执行，避免等待方卡死）。</summary>
             public System.Action talkEndAction;
         }
 
         public List<DialogData> dialogDatas = new List<DialogData>();
+        internal readonly AudienceTranscript audienceTranscript = new();
 
         /// <summary>
         /// 窗口句柄。只用来判断"界面是否真的显示着"，
@@ -66,6 +69,7 @@ namespace Sango.Core
 
         /// <summary>是否已有一条"已准备好数据"的对话在占位。</summary>
         public bool HasCurrent { get { return hasCurrent; } }
+        internal bool IsCurrentAudience(int seq) => hasCurrent && curData.audience && curSeq == seq;
 
         #region Open
 
@@ -97,7 +101,17 @@ namespace Sango.Core
         /// 与"每句一个窗口"相比，不会出现"关掉同一个实例又立刻打开"的翻转，
         /// 也不会因为中途关闭而丢掉收尾回调（取消视为"跳过剩余台词"，同样执行 endAction）。
         /// </summary>
-        public void OpenTalk(List<TalkData> talks, System.Action endAction, DialogStyle style = DialogStyle.ClickPersonSay)
+        public void OpenTalk(List<TalkData> talks, System.Action endAction, DialogStyle style = DialogStyle.ClickPersonSay,
+            System.Action onAbandoned = null)
+            => QueueTalk(talks, endAction, style, onAbandoned, false);
+
+        // Keep presentation attached to the queued dialogue, including the
+        // response after a decision. Ordinary dialogs keep their own behavior.
+        public void OpenAudienceTalk(List<TalkData> talks, System.Action endAction, System.Action onAbandoned = null)
+            => QueueTalk(talks, endAction, DialogStyle.ClickPersonSay, onAbandoned, true);
+
+        void QueueTalk(List<TalkData> talks, System.Action endAction, DialogStyle style,
+            System.Action onAbandoned, bool audience)
         {
             if (talks == null || talks.Count == 0)
             {
@@ -107,11 +121,19 @@ namespace Sango.Core
 
             TalkData first = talks[0];
             Enqueue(style, first.text, null, null, first.person, Input.mousePosition,
-                first.sound, first.bgm, new List<TalkData>(talks), endAction);
+                first.sound, first.bgm, new List<TalkData>(talks), endAction, onAbandoned, audience);
+        }
+
+        internal void OpenWithCleanup(DialogStyle style, string content, System.Action sureAction,
+            System.Action cancelAction, Person person, System.Action onAbandoned)
+        {
+            Enqueue(style, content, sureAction, cancelAction, person, Input.mousePosition,
+                0, 0, null, null, onAbandoned);
         }
 
         void Enqueue(DialogStyle style, string content, System.Action sureAction, System.Action cancelAction,
-            Person person, Vector3 startPoint, int sound, int bgm, List<TalkData> talks, System.Action talkEndAction)
+            Person person, Vector3 startPoint, int sound, int bgm, List<TalkData> talks, System.Action talkEndAction,
+            System.Action onAbandoned = null, bool audience = false)
         {
             // 剧本测试模式：不弹界面，直接记录并执行收尾回调，避免自动测试卡在对话上
             if (ScenarioTestMode.ShouldAutoConfirmDialog)
@@ -145,7 +167,9 @@ namespace Sango.Core
                 sound = sound,
                 bgm = bgm,
                 talks = talks,
+                audience = audience,
                 talkEndAction = talkEndAction,
+                onAbandoned = onAbandoned,
             };
 
             dialogDatas.Add(dialogData);
@@ -162,7 +186,10 @@ namespace Sango.Core
         /// </summary>
         public void Reset()
         {
+            Duel.DuelChallengeFlow.ResetPending();
+            Debate.DebateChallengeFlow.ResetPending();
             dialogDatas.Clear();
+            audienceTranscript.Clear();
             hasCurrent = false;
             curData = default;
             curSeq = 0;
@@ -193,13 +220,7 @@ namespace Sango.Core
             // 这时把队列与当前状态一并丢掉：档已经没了，那些回调指向的目标都已失效。
             if (!CanOpenWindow())
             {
-                dialogDatas.Clear();
-                hasCurrent = false;
-                curData = default;
-                curSeq = 0;
-                curWindowName = null;
-                windowInterface = null;
-                CurInstance = null;
+                Reset();
                 return;
             }
 
@@ -227,7 +248,11 @@ namespace Sango.Core
                     curWindowName = WindowNameOf(curData.style);
                     hasCurrent = true;      // ★ 必须在 Window.Open 之前：重入时才不会递归推进
 
-                    Window.WindowInterface win = Window.Instance.Open(curWindowName, curData);
+                    int openingSeq = curSeq;
+                    Window.WindowInterface win = null;
+                    try { win = Window.Instance.Open(curWindowName, curData); }
+                    catch (System.Exception e) { Sango.Log.Error($"创建对话窗口异常：{e}"); }
+                    if (!hasCurrent || curSeq != openingSeq) continue;
                     windowInterface = win;
 
                     if (win == null || !win.HasValid())
@@ -240,11 +265,10 @@ namespace Sango.Core
                         // 【兜底】这条对话从未显示，但等待方（RenderEvent 里的演出事件）
                         // 在等它的收尾回调——DiplomacyEvent.IsDone 就是在 talkEndAction 里复位的，
                         // 不执行的话事件永远滞留队列，Scenario.Run 每帧提前 return，回合推进停摆。
-                        // 原版演出是同步阻塞式（s11_sys_person_order_diplomacy.cpp:1057-1130），
                         // 没有"回调"可丢；异步化后丢弃对话必须把收尾也补上。
                         // （读档 / 回主菜单不走这里：那条路是 Reset() / OnWindowClosed(invokeAction:false)，
                         //   随后 RenderEvent.Reset 会把整条演出队列清掉。）
-                        System.Action droppedEndAction = curData.talkEndAction;
+                        System.Action droppedEndAction = curData.onAbandoned ?? curData.talkEndAction;
                         hasCurrent = false;
                         curData = default;
                         curSeq = 0;
@@ -335,6 +359,7 @@ namespace Sango.Core
                     else
                         data.cancelAction?.Invoke();
                 }
+                else data.onAbandoned?.Invoke();
             }
             finally
             {
@@ -342,8 +367,7 @@ namespace Sango.Core
                 // 场景销毁中不推进：那样会把队尾那条开成新窗口，挂到正在销毁的 UIRoot 上。
                 if (allowAdvance)
                     TryAdvance();
-                else
-                    Sango.Log.Info("对话框窗口随场景销毁，丢弃队列中未播出的对话", Sango.Log.LogType.UI);
+                else Reset();
             }
         }
 
@@ -383,8 +407,12 @@ namespace Sango.Core
         {
             public string text;
             public Person person;
+            // 台词入队和实际出现在窗口里的时间可能不同，跳过的句子不触发表演。
+            internal System.Action<RawImage> onShown;
             public int sound;
             public int bgm;
+            public int? eveSeId;
+            public string voice;
         }
 
         public static void StartTalk(List<TalkData> talk_content, System.Action endAction)

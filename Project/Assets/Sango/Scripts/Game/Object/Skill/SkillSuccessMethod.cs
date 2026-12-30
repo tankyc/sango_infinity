@@ -310,7 +310,6 @@ namespace Sango.Core
                 int C = target.HasControlBuff() ? 10 : 0;
                 int E = PersonalitySkillMap.GetResistAdd(target.Leader, PersonalitySkillType.Sorcery);
 
-                // 原版公式:浮点运算避免整数除法吞掉精度导致恒为负数
                 float baseV = (100f - target.Intelligence * 0.9f);
                 float V;
                 if (troop.Intelligence >= target.Intelligence)

@@ -106,6 +106,25 @@ namespace Sango.Core
             PickDefaultCaptives();
         }
 
+        /// <summary>指定双方人选时不再从名册中自动补人。零金表示只换人。</summary>
+        public DiplomacyActionExchange(Force sender, Force receiver, Person diplomat, int gold, Person offer, Person request)
+            : base(DiplomacyActionType.Exchange, sender, receiver, diplomat, gold)
+        {
+            SetCaptives(offer, request);
+        }
+
+        /// <summary>随军俘虏由部队关押，部队所在城可能属于第三方。</summary>
+        public static Force GetHolder(Person person)
+        {
+            if (person == null || !person.IsAlive || person.IsDead || !person.IsPrisoner)
+                return null;
+            Troop troop = person.mBelongTroop;
+            if (troop != null)
+                return troop.IsAlive && troop.captiveList?.Contains(person) == true ? troop.BelongForce : null;
+            City city = person.CurrentCity;
+            return city?.captiveList?.Contains(person) == true ? city.BelongForce : null;
+        }
+
         /// <summary>
         /// 收集所属势力为 ownerForce、当前正关押在 holderForce 据点或部队中的全部存活俘虏。
         /// 注意 Force.BeCaptiveList 存的是"本势力在外部沦为俘虏的武将"，并非本势力关押的敌俘。

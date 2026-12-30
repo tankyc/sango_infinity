@@ -1,17 +1,13 @@
 /*
+
  * 文件名：Debate.cs
- * 描述：舌战(Debate)系统主体，由 s11_sys_debate.h + s11_sys_debate.cpp 翻译而来
+ * 描述：舌战(Debate)系统主体
  *
  * 翻译约定：
- *   1. C++ 的 typedef int xxx_t（debate_team_t / debate_card_t 等）统一使用 int，
  *      使 -1 表示无效值的语义得以保留
  *   2. 成员方法由 snake_case 改为 PascalCase
- *   3. C++ 的 std::array 改为 C# 数组；嵌套 struct 改为 class（引用类型，避免值拷贝语义差异）
- *   4. 原 C++ 的 Message / point16 / MilitaryUnitObject 等外部类型改为接口存根（见 DebateExternal.cs）
- *   5. 原 C++ 的话题卡结算方法 wadai() 与本命名空间的 Topic 枚举同名，重命名为 TopicCard()
  *   6. 该类为 partial：AI 决策在 DebateAI.cs，阶段状态机在 DebatePhase.cs
  *
- * 命名对照（C++ 罗马音 -> 英文）：
  *   wadai/topic_t   -> Topic       话题（故事 / 道理 / 时节）
  *   wajutsu         -> Rhetoric    话术（大喝 / 诡辩 / 无视 / 镇静 / 激昂）
  *   性格枚举        -> Personality 性格（胆小 / 冷静 / 刚胆 / 莽撞）
@@ -23,7 +19,7 @@
  *   gyakujou        -> Agitate     激昂
  *   kouseki         -> Merit       功绩
  *   kakunin         -> Confirm     确认
- */
+*/
 
 using System;
 using System.Collections.Generic;
@@ -32,7 +28,7 @@ using System.Diagnostics;
 namespace Sango.Core.Debate
 {
     /// <summary>
-    /// 舌战系统。对应 C++ Debate 类。
+    /// 舌战系统。
     /// </summary>
     public partial class Debate
     {
@@ -67,10 +63,10 @@ namespace Sango.Core.Debate
 
         #region 嵌套类型
 
-        /// <summary>舌战启动参数 / 结算结果。对应 C++ Debate::Param</summary>
+        /// <summary>舌战启动参数 / 结算结果</summary>
         public class Param
         {
-            /// <summary>启动参数中的武将信息。对应 C++ Debate::Param::Character</summary>
+            /// <summary>启动参数中的武将信息</summary>
             public class Character
             {
                 public Person person = null; // 0
@@ -107,7 +103,7 @@ namespace Sango.Core.Debate
             }
         }
 
-        /// <summary>卡组。对应 C++ Debate::Deck</summary>
+        /// <summary>卡组</summary>
         public class Deck
         {
             /// <summary>牌堆（初始全为 -1）</summary>
@@ -125,7 +121,7 @@ namespace Sango.Core.Debate
             }
         }
 
-        /// <summary>舌战中的武将运行时数据。对应 C++ Debate::Character</summary>
+        /// <summary>舌战中的武将运行时数据</summary>
         public class Character
         {
             /// <summary>武将</summary>
@@ -155,10 +151,10 @@ namespace Sango.Core.Debate
             }
         }
 
-        /// <summary>AI 上下文。对应 C++ Debate::AI</summary>
+        /// <summary>AI 上下文</summary>
         public class AI
         {
-            /// <summary>AI 决策表行。对应 C++ Debate::AI::Row</summary>
+            /// <summary>AI 决策表行</summary>
             public class Row
             {
                 /// <summary>决策函数 id（对应 DebateAIRow）</summary>
@@ -241,7 +237,7 @@ namespace Sango.Core.Debate
 
         #region 构造 / 外部访问器
 
-        /// <summary>构造舌战。对应 C++ Debate::Debate(System*, Param*)</summary>
+        /// <summary>构造舌战</summary>
         public Debate(DebateGameSystem system, Param param)
         {
             this.system = system;
@@ -286,22 +282,22 @@ namespace Sango.Core.Debate
         /// <summary>设置当前话题</summary>
         public void SetTopic(int topic) { this.topic = topic; }
 
-        /// <summary>当前话题（对应 C++ wadai_）。表现层用它高亮"与本回合话题一致"的手牌</summary>
+        /// <summary>当前话题。表现层用它高亮"与本回合话题一致"的手牌</summary>
         public int CurrentTopic { get { return topic; } }
 
         /// <summary>
-        /// 当前胜者（对应 C++ winner_）。
+        /// 当前胜者。
         /// 注意与 Param.winner 的区别：后者要等 ClosingPhase 末尾的 ParamSetWinner 才写入，
         /// 而表现层是在 DebateClosing 回调里就要显示胜负的，所以必须读这个。
         /// </summary>
         public int CurrentWinner { get { return winner; } }
 
-        /// <summary>当前胜利方式（对应 C++ win_type_），同样先于 Param.winType 就绪</summary>
+        /// <summary>当前胜利方式，同样先于 Param.winType 就绪</summary>
         public int CurrentWinType { get { return winType; } }
 
         /// <summary>
-        /// 该方这一合还能不能再考（对应 C++ can_rethink_）。
-        /// C++ 里这个标记只被 AI 决策行读（ai_cond_card_rethink），玩家侧漏了判断，
+        /// 该方这一合还能不能再考。
+        /// C++ 里这个标记只被 AI 决策行读（ai_cond_card_rethink），玩家侧漏了判断
         /// 表现层据此把「再考」牌置灰，避免玩家连点同一张再考卡导致出牌→重抽→再出牌的死循环。
         /// </summary>
         public bool CanRethink(int team)
@@ -412,7 +408,7 @@ namespace Sango.Core.Debate
             return DebatePersonality.Fallback;
         }
 
-        /// <summary>设置兴奋计时器（原版：胆小/莽撞 1 回合，冷静/刚胆 4 回合）</summary>
+        /// <summary>设置兴奋计时器（冷静/刚胆 4 回合）</summary>
         public void CharacterSetAngerTimer(Character self)
         {
             if (self == null) return;
@@ -525,7 +521,6 @@ namespace Sango.Core.Debate
             CharacterFillCards(self);
             if (self.angerTimer > 0)
             {
-                // 原版：冷静性格在兴奋时按 40% 几率额外获得一张 3 阶话题卡。
                 // 现在由性格字段 debateAngerFreeTopicCardChance 决定（0 = 不触发）。
                 Sango.Core.Personality p = GetPersonalityData(self);
                 if (p != null && p.debateAngerFreeTopicCardChance > 0
@@ -620,7 +615,6 @@ namespace Sango.Core.Debate
         /// <summary>根据势力判断操作方</summary>
         public void ParamSetControl(Param self)
         {
-            // C++ 的 district 在工程里是军团 Corps：is_player() && get_number()==1 正好等价于 Corps.IsPlayerControl
             Corps corps = system.GetDistrict(self.characters[0].person.GetDistrictId());
             self.characters[0].control = Utils.IsActive(corps) && corps.IsPlayerControl;
             corps = system.GetDistrict(self.characters[1].person.GetDistrictId());
@@ -973,13 +967,13 @@ namespace Sango.Core.Debate
             Sango.Core.Personality selfP = GetPersonalityData(character);
             Sango.Core.Personality oppP = GetPersonalityData(opponentCharacter);
 
-            // "真愤怒"= timer > 0 且性格声明会进入受限状态（原版只有冷静/刚胆）
+            // "真愤怒"= timer > 0 且性格声明会进入受限状态
             bool angered = character.angerTimer > 0 && selfP != null && selfP.debateCountsAsAngered;
             bool opponentAngered = opponentCharacter.angerTimer > 0 && oppP != null && oppP.debateCountsAsAngered;
 
-            // 愤怒时是否仍可出全牌（原版只有冷静为真）
+            // 愤怒时是否仍可出全牌
             bool canActWhileAngered = selfP == null || selfP.debateCanActWhileAngered;
-            // 对手愤怒且"不受限"（原版冷静）：己方部分牌被封锁
+            // 对手愤怒且"不受限"：己方部分牌被封锁
             bool opponentBlocksCards = opponentAngered && oppP != null && oppP.debateCanActWhileAngered;
 
             if (!Utils.InRange(card, 0, (int)DebateCard.DebateCard_Max - 1))
@@ -1075,7 +1069,7 @@ namespace Sango.Core.Debate
                 if (crumbled[i])
                     canRethink[i] = true;
 
-                // 愤怒时可"再考"：原版仅冷静，现由性格字段控制
+                // 愤怒时可"再考"
                 Sango.Core.Personality pRethink = GetPersonalityData(characters[i]);
                 if (characters[i].angerTimer > 0 && pRethink != null && pRethink.debateAngerAllowsRethink)
                     canRethink[i] = true;
@@ -1083,7 +1077,7 @@ namespace Sango.Core.Debate
                 if (!IsTutorial())
                     CharacterFillCards(characters[i]);
 
-                // 愤怒时的话题卡规则：原版仅刚胆，现由性格字段控制
+                // 愤怒时的话题卡规则
                 if (characters[i].angerTimer > 0 && pRethink != null && pRethink.debateAngerLowestTopicCards)
                 {
                     int topicCardCount = 0;
@@ -1153,7 +1147,7 @@ namespace Sango.Core.Debate
         {
             int aPower = GetCardPower(topic, playedCard[0]);
             int bPower = GetCardPower(topic, playedCard[1]);
-            // 愤怒时出牌威力覆盖：原版仅刚胆（覆盖为 100），现由性格字段给出
+            // 愤怒时出牌威力覆盖
             Sango.Core.Personality p0 = GetPersonalityData(characters[0]);
             Sango.Core.Personality p1 = GetPersonalityData(characters[1]);
             if (characters[0].angerTimer > 0 && p0 != null && p0.debateAngerPowerOverride > 0)
@@ -1174,7 +1168,7 @@ namespace Sango.Core.Debate
             int topicCoef = 6;
             if (characters[team].angerTimer > 0)
             {
-                // 愤怒时的"话题系数"：原版胆小/刚胆为 10，其它保持 6；现由性格字段给
+                // 愤怒时的"话题系数"
                 Sango.Core.Personality pAnger = GetPersonalityData(characters[team]);
                 if (pAnger != null && pAnger.debateAngerTopicCoef > 0)
                     topicCoef = pAnger.debateAngerTopicCoef;
@@ -1205,7 +1199,7 @@ namespace Sango.Core.Debate
             int angerCoef = 10;
             if (characters[team].angerTimer > 0)
             {
-                // 愤怒时的"愤怒系数"：原版冷静为 15，其它保持 10；现由性格字段给
+                // 愤怒时的"愤怒系数"
                 Sango.Core.Personality pCoef = GetPersonalityData(characters[team]);
                 if (pCoef != null && pCoef.debateAngerDamageCoef > 0)
                     angerCoef = pCoef.debateAngerDamageCoef;
@@ -1263,7 +1257,7 @@ namespace Sango.Core.Debate
                 engine.DebateShout(this, team, hpDamage, stressDamage);
         }
 
-        /// <summary>话题卡效果（原 C++ topic，因与枚举同名故重命名）</summary>
+        /// <summary>话题卡效果（因与枚举同名故重命名）</summary>
         public void TopicCard(int team, int card, int hpDamage, int stressDamage, bool reflected)
         {
             int targetTeam = reflected ? team : GetOpponentTeam(team);
@@ -1362,7 +1356,7 @@ namespace Sango.Core.Debate
             Character opponentCharacter = GetCharacter(GetOpponentTeam(angering));
             CharacterSetAngerTimer(character);
 
-            // 愤怒瞬间的额外效果：由性格字段决定（原版是"胆小=连击 / 莽撞=直接伤害"）
+            // 愤怒瞬间的额外效果：由性格字段决定
             Sango.Core.Personality p = GetPersonalityData(character);
             if (p == null) return;
 

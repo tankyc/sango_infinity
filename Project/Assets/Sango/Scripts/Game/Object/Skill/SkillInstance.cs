@@ -172,16 +172,17 @@ namespace Sango.Core
         /// </summary>
         [JsonProperty] public SkillTimeline timeline;
 
-        /// <summary>
-        /// 技能时间轴实例
-        /// 负责处理具体的时间控制逻辑
-        /// </summary>
-        private SkillTimelineInstance timelineInstance;
+        // Only non-queued callers of UpdateRender need this compatibility player.
+        SkillTimelineInstance directPerformance;
 
         protected List<SkillEffect> effects;
         protected SkillVisualizer skillVisualizer;
         public int tempCriticalFactor;
         public int tempSuccessFactor;
+        internal bool StrategyBlocked { get; private set; }
+        // Set only on the new instance created by TroopSkillBack. A reflected
+        // scheme has its own opening, independent of the critical roll.
+        internal bool IsCounterScheme { get; set; }
 
         /// <summary>
         /// 本次出手的唯一序号（一次普攻 / 一次战法，含它的多段演出与多目标）。
@@ -213,6 +214,9 @@ namespace Sango.Core
         /// </summary>
         public void BeginNewCast()
         {
+            directPerformance?.Reset();
+            // 同一普攻也用于战法落空和魅惑。援助只在本次出手成功入队后标记。
+            assistAttackFlag = false;
             castSerialSeed++;
             // 溢出回绕：跳过 0，否则刚发号又会被当成"尚未发号"
             if (castSerialSeed <= 0) castSerialSeed = 1;
@@ -241,9 +245,6 @@ namespace Sango.Core
         /// 是否光环连击实例：连击是额外赠送的攻击，不再扣气力、不再触发连击/反击。
         /// </summary>
         public bool isAuraCombo = false;
-
-        // 时间轴事件处理相关
-        private List<Cell> tempTimelineCellList = new List<Cell>();
 
         protected void InitSkillEffects()
         {
@@ -333,7 +334,6 @@ namespace Sango.Core
             InitSkillEffects();
             InitSkillVisualizer();
             InitTimeline();
-            InitTimelineInstance();
             skillCriticalMethod = SkillCriticalMethod.Create(criticalMethod);
             skillSuccessMethod = SkillSuccessMethod.Create(successMethod);
             skillRangeFilterMethod = SkillRangeFilterMethod.Create(rangeFilterMethod);
@@ -344,22 +344,12 @@ namespace Sango.Core
 
         protected void InitTimeline()
         {
+            directPerformance?.Reset();
+            timeline = null;
             if (skill.timelineData != null)
             {
                 timeline = new SkillTimeline();
                 timeline.Init(skill.timelineData);
-            }
-        }
-
-        /// <summary>
-        /// 初始化时间轴实例
-        /// </summary>
-        protected void InitTimelineInstance()
-        {
-            if (timeline != null)
-            {
-                timelineInstance = new SkillTimelineInstance();
-                timelineInstance.Init(timeline, this);
             }
         }
 
@@ -460,6 +450,9 @@ namespace Sango.Core
         /// 否则同一份候选每次评分都会因为随机而落在不同命中集合上，评分失去可比性。
         /// </param>
         public void GetAttackCells(Troop atker, Cell spell, List<Cell> cells, bool applySpellChance = false)
+            => GetAttackCellsFrom(atker, atker?.cell, spell, cells, applySpellChance);
+
+        internal void GetAttackCellsFrom(Troop atker, Cell origin, Cell spell, List<Cell> cells, bool applySpellChance = false)
         {
             // 【防御】Customize 的格式必须是 [type, x1, y1, x2, y2, ...]，长度 1 + 2n（奇数）。
             // 本字段带 [JsonProperty]（第 136 行），会被存档读写；若存档里残留了偶数长度的
@@ -493,7 +486,7 @@ namespace Sango.Core
             {
                 // 特技光环：战法命中波及范围（+格）
                 int[] offset = ExpandAuraAttackOffset(atkOffsetPoint, atker);
-                skill.GetAttackCells(offset, atker, spell, cells, false);
+                skill.GetAttackCellsFrom(offset, origin, spell, cells);
                 return;
             }
 
@@ -596,7 +589,7 @@ namespace Sango.Core
         /// <summary>
         /// 计算「概率递减波及」（<see cref="SkillAttackOffsetType.DecaySpread"/>）的命中格。
         ///
-        /// 【流程】（对应原版连环 s11_sys_anim_unit.cpp:1221-1283）
+        /// 【流程】
         /// <list type="number">
         /// <item>中心格（主目标）恒命中 —— 它已过 CheckSuccess 的 CanSpellToHere 校验。</item>
         /// <item>按圈层由内向外，收集该圈的**有效目标**（见 <see cref="IsValidSpellTarget"/>）。</item>
@@ -618,7 +611,6 @@ namespace Sango.Core
 
             // 【上限钳制】圈数来自配置（下标 1），一旦把概率值错填到这个位置就会变成
             // 数百上千圈的空遍历 —— 每圈都要跑一次 Cell.Ring + CanSpellToHere。
-            // 原版连环只波及 1 圈，10 圈已远超合理范围，超出部分直接截断。
             const int MaxDecayRing = 10;
             int ringCount = atkOffsetPoint[1];
             if (ringCount > MaxDecayRing)
@@ -662,7 +654,6 @@ namespace Sango.Core
                 }
 
                 // 本圈目标顺序打乱后再逐个判定
-                // （与原版 shuffle(ring, ring_count, 1) 后取 ring[0] 同源）
                 for (int i = decayRingBuffer.Count - 1; i > 0; i--)
                 {
                     int j = GameRandom.Range(0, i + 1);
@@ -693,9 +684,8 @@ namespace Sango.Core
         /// 【判定口径】两条同时成立：
         /// <list type="number">
         /// <item>格子上存在可作用的活体对象（部队或建筑）。
-        ///   原版连环的四个分支都从 <c>hex.get_hex_object()</c> 取对象并判 <c>utils::is_alive</c>
-        ///   （s11_sys_anim_unit.cpp:1232 / :1243 / :1253 / :1264），空格不参与波及。</item>
-        /// <item>该格通过 <see cref="CanSpellToHere"/>。它已经把原版各分支的过滤条件
+        /// 空格不参与波及。</item>
+        /// <item>该格通过 <see cref="CanSpellToHere"/>
         ///   表达成了技能数据，不需要在这里再写一遍：
         ///   <code>
         ///   火计      hostile_target  → onlySpellToTeam=false + canDamageTeam=false
@@ -714,7 +704,7 @@ namespace Sango.Core
         /// <param name="atker">施法部队（判敌我的基准）</param>
         /// <param name="cell">待判定的格子</param>
         /// <returns>true = 可作为波及目标</returns>
-        bool IsValidSpellTarget(Troop atker, Cell cell)
+        internal bool IsValidSpellTarget(Troop atker, Cell cell)
         {
             if (cell == null)
                 return false;
@@ -723,7 +713,6 @@ namespace Sango.Core
             if (cellTroop != null)
                 return cellTroop.IsAlive && CanSpellToHere(atker, cell);
 
-            // 无主建筑在原版 hostile_target 里属"非敌对"，由 CanSpellToHere 自己放行
             if (cell.building != null)
                 return CanSpellToHere(atker, cell);
 
@@ -764,6 +753,7 @@ namespace Sango.Core
         /// 且每次使用前都会 Clear()，用完即弃。
         /// </summary>
         static readonly List<Cell> decayRingBuffer = new List<Cell>(16);
+        internal static void ClearScenarioBuffers() => decayRingBuffer.Clear();
 
         /// <summary>
         /// 本次施法已经掷过骰的命中格快照（仅概率递减波及使用）。
@@ -796,7 +786,6 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 转发到 <see cref="Skill.GetCombatExpEvent"/>：取本次施法对应的原版 Exp 表事件行。
         /// 失败流程（<c>TroopSpellSkillFailEvent</c>）也要用它拿 miss 行，所以公开出来。
         /// </summary>
         public CombatExpEvent GetCombatExpEvent(bool hit, bool critical)
@@ -896,7 +885,7 @@ namespace Sango.Core
         ///   · 攻击型且不能误伤己方（火计等）→ 友军目标不可施放，无主建筑放行；
         ///   · <see cref="canDamageTeam"/> 的攻击型（妖术 / 落雷）保留本项目的"误伤"玩法，不拦友军。
         ///
-        /// 【原版对应】get_enabled_strategies（s11_sys_unit_target.cpp:364-389）：
+        /// get_enabled_strategies
         ///   火计看 <c>can_attack</c>（部队 = is_enemy；建筑 = force_id &lt; 0 || is_enemy）；
         ///   消火看 <c>not hostile_target</c>，敌对目标根本不开启该命令。
         ///
@@ -906,6 +895,7 @@ namespace Sango.Core
         /// </summary>
         public bool CanSpellToHere(Troop who, Cell where)
         {
+            if (where == null || who == null) return false;
             if (skillSpellConditionMethod != null)
             {
                 if (!skillSpellConditionMethod.Check(this, this.master, where))
@@ -928,7 +918,6 @@ namespace Sango.Core
 
             if (canDamageBuilding && where.building != null)
             {
-                // 无主建筑（BelongForce == null）在原版 can_attack 里是"可攻击"、在 hostile_target
                 // 里是"非敌对"：两种口径都不算友军，因此这里只对**有主且非敌**的建筑拦截。
                 bool hasOwner = where.building.BelongForce != null;
                 bool isEnemy = hasOwner && where.building.IsEnemy(who);
@@ -949,19 +938,22 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 计算技能的**实际成功率**（百分比，可能超过 100 或低于 0），不含随机判定。
+        /// 计算实际成功率（0 到 100，-100 单独表示识破），不含随机判定。
         ///
         /// 【为什么单独抽出来】AI 评估计略时原先只调用 <see cref="skillSuccessMethod"/> 的裸公式，
         /// 而真正释放走的是下面 <see cref="CheckSuccess"/> 的完整链路（特性「看破 / 洞察 / 虚实」、
         /// 奇谋加倍、光环成功率 / 识破率）。两边口径不一致时，AI 会认为成功率 35% 并反复施放，
         /// 实际却因目标「洞察」等原因恒为 0%，表现为"一直用某个计略、一直失败"。
-        /// AI 侧的 <c>TroopAIUtility.CalcOpen311SuccessChance</c> 必须复用本方法。
+        /// AI 侧的 <c>TroopAIUtility.CalcSuccessChance</c> 必须复用本方法。
         /// </summary>
         public int CalculateSuccessRate(Troop troop, Cell spellCell)
         {
             if (troop == null) troop = master;
-            if (troop == null)
+            if (troop == null || spellCell == null || (skillSpellConditionMethod is SkillSpellConditionMethod.CheckTroop && spellCell.troop == null))
                 return 0;
+            // 预览、AI 与实际释放共用普攻及受控目标的必中规则。
+            if (IsNormal() || (!IsStrategy() && spellCell.troop != null && spellCell.troop.HasControlBuff()))
+                return 100;
 
             int baseSuccessRate = 0;
             Tools.OverrideData<int> overrideData = Tools.OverrideData<int>.Create(baseSuccessRate);
@@ -970,7 +962,7 @@ namespace Sango.Core
 
             // 必中 / 必定失败由特性直接给出，不再走公式
             if (baseSuccessRate >= 100 || baseSuccessRate <= -100)
-                return baseSuccessRate;
+                return baseSuccessRate >= 100 ? 100 : -100;
 
             if (skillSuccessMethod == null)
                 return 0;
@@ -990,7 +982,7 @@ namespace Sango.Core
                     baseSuccessRate -= AuraManager.GetValue(auraTarget, AuraActionBase.AURA_SKILL_RESIST);
             }
 
-            return baseSuccessRate;
+            return Mathf.Clamp(baseSuccessRate, 0, 100);
         }
 
         /// <summary>
@@ -1002,8 +994,10 @@ namespace Sango.Core
         public bool CheckSuccess(Cell spellCell)
         {
             tempSuccessFactor = 1;
+            StrategyBlocked = false;
 
             // 普通攻击,必中
+            if (spellCell == null) return false;
             if (IsNormal()) return true;
 
             // 除开计略,目标只有有控制状态,必中
@@ -1021,6 +1015,7 @@ namespace Sango.Core
             }
             else if (baseSuccessRate <= -100)
             {
+                StrategyBlocked = IsStrategy();
                 tempSuccessFactor = 0;
                 return false;
             }
@@ -1087,6 +1082,7 @@ namespace Sango.Core
                 return tempCriticalFactor;
             }
 
+            overrideData.Recycle();
             int basCriticalRate = skillCriticalMethod.Calculate(this, troop, spellCell);
             overrideData = Tools.OverrideData<int>.Create(basCriticalRate);
             GameEvent.OnTroopAfterCalculateSkillCritical?.Invoke(troop, this, spellCell, overrideData);
@@ -1112,93 +1108,30 @@ namespace Sango.Core
         }
 
 
-        // 落雷技能Id与结算时序:第二段特效序列 519(1.775~4.575s)→522(2.15~3.45s)→521×3(上2.205/中2.305/下2.405开始,各2.16s)
-        // 三处间隔0.1s消失,下处最晚4.565s结束;伤害结算再提前0.5s到3.82s(雷击连击中段即出数字)
         const int ThunderSkillId = 29;
-        const float ThunderDamageDelay = 3.82f;
-        const float ThunderSkillOverTime = 4.6f;
         const int ThunderDamageMin = 1500;
         const int ThunderDamageMax = 2500;
 
-        // 妖术(Id=30):buff在524特效播放完毕后结算,让负面状态图标与光效视觉联动更紧密
-        // 524时序:startDelay(1.475)+前12帧/9fps(1.333)+后20帧/40fps(0.5)=3.308s
-        const int DemonSkillId = 30;
-        const float DemonEffectDelay = 3.3f;
-        const float DemonSkillOverTime = 4.5f;
+        // 战斗与离线对战共用伤害入口。落雷独立掷点，其余走当前剧本的伤害公式。
+        internal int RollTroopDamage(Troop target, int criticalFactor)
+        {
+            int raw = skill.Id == ThunderSkillId
+                ? GameRandom.Range(ThunderDamageMin, ThunderDamageMax + 1)
+                : Troop.CalculateSkillDamage(master, target, this);
+            return ScaleDamage(raw, criticalFactor);
+        }
+
+        // 伤害修正事件拿到的也是非负伤害。先扩宽乘积，再按原规则截去小数。
+        internal static int ScaleDamage(int raw, int percent)
+        {
+            if (raw <= 0 || percent <= 0) return 0;
+            return (int)System.Math.Min(int.MaxValue, (long)raw * percent / 100);
+        }
 
         public bool UpdateRender(Cell spellCell, Scenario scenario, float time, System.Action action)
         {
-            if (time <= 0f)
-            {
-                master.FaceTo(spellCell);
-                tempTimelineCellList.Clear();
-                // 传 true：概率波及（连环）要在这里先掷骰，Action 结算时复用同一份快照，
-                // 保证特效格与掉血格一致。
-                GetAttackCells(master, spellCell, tempTimelineCellList, true);
-
-                // 重置时间轴实例
-                if (timelineInstance != null)
-                {
-                    timelineInstance.Reset();
-                }
-
-                if (master.Render.IsVisible())
-                {
-                    GameMedia.Instance.PlaySfx(skill.actionSound);
-                }
-            }
-
-            // 使用时间轴实例处理技能表现
-            if (timelineInstance != null)
-            {
-                bool isComplete = timelineInstance.ProcessEvents(master, spellCell, time, action);
-                if (isComplete)
-                {
-                    master.Render.SetAniShow(0);
-                    return true;
-                }
-            }
-            else
-            {
-                // 传统处理方式（兼容旧技能）
-                if (time <= 0f)
-                {
-                    // 播放技能视觉效果
-                    PlaySkillVisual(master, spellCell, tempTimelineCellList);
-                }
-                if (skill.Id == ThunderSkillId)
-                {
-                    if (time > ThunderDamageDelay)
-                        action();
-                    if (time > ThunderSkillOverTime)
-                    {
-                        master.Render.SetAniShow(0);
-                        return true;
-                    }
-                }
-                else if (skill.Id == DemonSkillId)
-                {
-                    // 妖术:buff在525特效结束后结算
-                    if (time > DemonEffectDelay)
-                        action();
-                    if (time > DemonSkillOverTime)
-                    {
-                        master.Render.SetAniShow(0);
-                        return true;
-                    }
-                }
-                else
-                {
-                    if (time > 1.2f)
-                        action();
-                    if (time > 2.5f)
-                    {
-                        master.Render.SetAniShow(0);
-                        return true;
-                    }
-                }
-            }
-            return false;
+            directPerformance ??= new SkillTimelineInstance();
+            return directPerformance.Play(this, spellCell, time, action, false, false);
         }
 
         List<Cell> tempCellList = new List<Cell>();
@@ -1223,11 +1156,10 @@ namespace Sango.Core
         /// <summary>
         /// 强制指定本次结算使用的 Exp 事件行（-1 = 不强制）。
         ///
-        /// 【用途】战法命中率判定失败时，原版仍按普攻打一次，但功绩 / 经验取的是该战法的
+        /// 【用途】战法命中率判定失败时
         /// **未命中行**：<c>get_exp(tactic-&gt;get_exp() + 1 - tactic_hit - critical)</c>，
-        /// <c>tactic_hit = 0</c> ⇒ 组首 + 2（s11_sys_anim_unit.cpp:1090）。
+        /// <c>tactic_hit = 0</c> ⇒ 组首 + 2。
         /// 项目失败流程用 <c>replaceSkill</c>（普攻实例）代为出手，若不覆盖就会拿到 Exp_Attack 的 20 功绩，
-        /// 而原版只给 Exp_*Miss 的 10。
         ///
         /// 只在 <c>TroopSpellSkillFailEvent.Action()</c> 里成对设置 / 复位，切勿跨帧保留 ——
         /// 普攻实例是部队共享的，残留会让之后的普攻全部套用战法 miss 行。
@@ -1239,7 +1171,6 @@ namespace Sango.Core
         ///
         /// 【为什么需要】同一份技能实例可能被两处调用 <see cref="Action"/>：
         /// 渲染事件（TroopSpellSkillEvent.Action）与时间轴（SkillTimelineEvent_ExecuteDamage）。
-        /// 原版 <c>add_strategy_exp</c> 只在结算流程里走一次，这里用一次性标记对齐，
         /// 由 <see cref="Troop"/> 在下一次施法前通过 <see cref="ResetStrategyTechniquePointFlag"/> 复位。
         /// </summary>
         bool strategyTechniquePointGiven;
@@ -1254,8 +1185,11 @@ namespace Sango.Core
             spellRollCell = null;
         }
 
-        public void Action(Cell spellCell, int criticalFactor)
+        public void Action(Cell spellCell, int criticalFactor) => ResolveAction(spellCell,criticalFactor,null);
+
+        internal void ResolveAction(Cell spellCell, int criticalFactor, TroopCast playback, bool secondary = false)
         {
+            playback?.Capture(master,counter:true);
             // 记录本次出手的主目标格。多目标战法在下面循环里逐个结算命中格，
             // 但这里收到的是施法时选中的那一格，不会随循环变化。
             castSpellCell = spellCell;
@@ -1276,13 +1210,11 @@ namespace Sango.Core
             Tools.OverrideData<int> overrideData;
 
             List<SangoObject> activedTargetList = new List<SangoObject>();
-            // 本次结算对应的原版 Exp 表事件行：功绩 / 能力经验 / 适性经验 / 技巧点全部由它决定。
             // 正常情况下走到这里说明命中判定已通过（Action 由 CheckSuccess 之后的事件触发），hit = true；
             // 战法命中率失败、由 TroopSpellSkillFailEvent 用普攻代为出手时，forcedExpEvent 会指向 miss 行。
             CombatExpEvent expEvent = forcedExpEvent >= 0
                 ? (CombatExpEvent)forcedExpEvent
                 : skill.GetCombatExpEvent(true, criticalFactor > 100);
-            // 援助攻击在原版走独立的一格 Exp_Assist，见 s11_sys_anim_unit.cpp:818-822。
             if (isAssistAttack)
                 expEvent = CombatExpEvent.Assist;
             //TODO: 释放技能
@@ -1292,9 +1224,12 @@ namespace Sango.Core
             GetAttackCells(troop, spellCell, tempCellList, true);
             int targetDamage = 0;
             // 本次施法实际造成伤害的目标数（部队 + 建筑）。
-            // 计略技巧点要按命中数放大（原版 add_strategy_exp 的 mul），
+            // 计略技巧点要按命中数放大
             // 但像落雷这种纯伤害计略没有 SkillEffect，不能只靠 DoEffect 的返回计数。
             int damagedTargetCount = 0;
+            int defeatedEnemies = 0;
+            bool costPaid = false;
+            int paidMorale = 0;
             for (int i = 0; i < tempCellList.Count; i++)
             {
                 Cell atkCell = tempCellList[i];
@@ -1327,25 +1262,24 @@ namespace Sango.Core
                     }
 
                     // 落雷:固定伤害1500~2500兵力(每队随机),不受攻防兵力公式影响
-                    int damage;
-                    if (skill.Id == ThunderSkillId)
-                        damage = GameRandom.Range(ThunderDamageMin, ThunderDamageMax + 1) * criticalFactor / 100;
-                    else
-                        damage = Troop.CalculateSkillDamage(troop, beAtkTroop, this) * criticalFactor / 100;
-                    if (damage < 0)
-                        damage = 0;
+                    int damage = RollTroopDamage(beAtkTroop, criticalFactor);
 
                     Tools.OverrideData<int> damage_overrideData = Tools.OverrideData<int>.Create(damage);
                     GameEvent.OnSkillDamageTroop?.Invoke(this, beAtkTroop, damage_overrideData);
-                    damage = damage_overrideData.Value;
+                    damage = System.Math.Max(0, damage_overrideData.ValueAndRecycle);
 
                     // 援助攻击只折算伤害, 其余流程(反击/EP/击杀奖励)与普通攻击完全一致
                     if (isAssistAttack)
-                        damage = damage * Troop.AssistAttackDamagePercent / 100;
+                        damage = ScaleDamage(damage, Troop.AssistAttackDamagePercent);
 
                     Sango.Log.Info($"{troop.BelongForce?.Name}的[{troop.Name} - {troop.TroopType?.Name}] 使用<{this.Name}> 攻击 {beAtkTroop.BelongForce?.Name}的[{beAtkTroop.Name} - {beAtkTroop.TroopType?.Name}], 造成伤害:{damage}, 目标剩余兵力: {beAtkTroop.GetTroopsNum()}");
+                    playback?.Capture(beAtkTroop);
+                    bool hostile = troop.IsEnemy(beAtkTroop);
                     int targetTroopsBefore = beAtkTroop.troops;
-                    beAtkTroop.ChangeTroops(-damage, this, 0);
+                    beAtkTroop.ChangeTroopsFromHit(-damage, this, 0);
+                    // 免伤、援助折扣、伤害上限均已结算。后续吸兵和碰撞只能使用本次实损。
+                    int actualLoss = System.Math.Max(0, targetTroopsBefore - System.Math.Max(0, beAtkTroop.troops));
+                    if (targetTroop == beAtkTroop) targetDamage = actualLoss;
                     damagedTargetCount++;
 
                     // 统一战斗上下文：伤害已结算（无订阅者时不分配）
@@ -1368,28 +1302,27 @@ namespace Sango.Core
                         CombatContext.Return(combat);
                     }
 
-                    // 【原版对齐】受击方经验（功绩 0 / 技巧点 0，只给能力与适性经验）：
-                    //   普攻命中 → Exp_Attacked（s11_sys_anim_unit.cpp:1140）
-                    //   战法命中 → Exp_TacticAttacked（:1112）
+                    // 受击方经验（功绩 0 / 技巧点 0，只给能力与适性经验）：
+                    // 普攻命中 → Exp_Attacked
+                    //   战法命中 → Exp_TacticAttacked
                     //   计略不走这两行（计略的结算在 add_strategy_exp，受方无经验）。
-                    // 原版写的是 `if (utils::is_alive(target_unit))`，所以阵亡的部队不给。
                     if (beAtkTroop.IsAlive && !IsStrategy())
                     {
                         beAtkTroop.GainEP(IsNormal() ? CombatExpEvent.Attacked : CombatExpEvent.TacticAttacked);
                     }
 
-                    if (!beAtkTroop.IsAlive)
+                    if (hostile && !beAtkTroop.IsAlive)
                     {
+                        defeatedEnemies++;
                         troop.GainTargetResource(beAtkTroop);
                     }
 
                     // 传入击破结果，使名声仅在击破敌方部队的本次结算中生效。
-                    // 功绩 / 能力经验 / 适性经验 / 技巧点全部由 expEvent 行给出（原版 Exp 表）。
-                    GainBattleExp(troop, expEvent, !beAtkTroop.IsAlive);
+                    // 功绩 / 能力经验 / 适性经验 / 技巧点全部由 expEvent 行给出。
+                    GainBattleExp(troop, expEvent, hostile && !beAtkTroop.IsAlive);
                     // 反击
-                    if (beAtkTroop.IsAlive && targetTroop == beAtkTroop && !beAtkTroop.HasControlBuff())
+                    if (hostile && beAtkTroop.IsAlive && targetTroop == beAtkTroop && !beAtkTroop.HasControlBuff())
                     {
-                        targetDamage = damage;
                         int hitBack = beAtkTroop.GetAttackBackFactor(this, Scenario.Cur.Map.Distance(troop.cell, spellCell));
                         overrideData = Tools.OverrideData<int>.Create(hitBack);
                         GameEvent.OnTroopCalculateAttackBack?.Invoke(troop, beAtkTroop, this, scenario, overrideData);
@@ -1398,43 +1331,25 @@ namespace Sango.Core
                         // 特技光环：降低被反击概率（百分比）
                         int reduceCounter = AuraManager.GetValue(troop, AuraActionBase.AURA_REDUCE_COUNTER_CHANCE);
                         if (reduceCounter > 0 && hitBack > 0)
-                            hitBack = hitBack * (100 - reduceCounter) / 100;
+                            hitBack = ScaleDamage(hitBack, 100 - reduceCounter);
 
                         if (hitBack > 0)
                         {
-                            if (this.IsRange())
+                            var reply = IsRange() ? beAtkTroop.NormalRangeSkill : beAtkTroop.NormalSkill;
+                            if (reply != null)
                             {
-                                int hitBackDmg = hitBack * Troop.CalculateSkillDamage(beAtkTroop, troop, beAtkTroop.NormalRangeSkill) / 100;
-                                Sango.Log.Info($"{troop.BelongForce?.Name}的[{troop.Name} - {troop.TroopType?.Name}] 受到 {beAtkTroop.BelongForce?.Name}的[{beAtkTroop.Name} - {beAtkTroop.TroopType?.Name}]反击伤害:{hitBackDmg}, 目标剩余兵力: {troop.GetTroopsNum()}");
-                                troop.ChangeTroops(-hitBackDmg, beAtkTroop.NormalRangeSkill, AttackBackInfo.TroopAttackBack(hitBack));
-                                // 反击在原版走普攻的 Exp 行（Exp_Attack），不带本战法的 tech_point。
-                                // 反击方仅在实际击破进攻部队时触发名声。
+                                int hitBackDmg = ScaleDamage(Troop.CalculateSkillDamage(beAtkTroop, troop, reply), hitBack);
+                                Sango.Log.Info($"{troop.Name} 受到 {beAtkTroop.Name} 反击伤害 {hitBackDmg}");
+                                troop.ChangeTroopsFromHit(-hitBackDmg, reply, AttackBackInfo.TroopAttackBack(hitBack));
+                                if (!troop.IsAlive) beAtkTroop.GainTargetResource(troop);
                                 beAtkTroop.GainEP(CombatExpEvent.Attack, !troop.IsAlive);
-                                // 被反击的进攻方拿 Exp_Attacked（原版受击方经验，:1140）。
-                                if (troop.IsAlive)
-                                    troop.GainEP(CombatExpEvent.Attacked);
-                            }
-                            else
-                            {
-                                int hitBackDmg = hitBack * Troop.CalculateSkillDamage(beAtkTroop, troop, beAtkTroop.NormalSkill) / 100;
-                                Sango.Log.Info($"{troop.BelongForce?.Name}的[{troop.Name} - {troop.TroopType?.Name}] 受到 {beAtkTroop.BelongForce?.Name}的[{beAtkTroop.Name} - {beAtkTroop.TroopType?.Name}]反击伤害:{hitBackDmg}, 目标剩余兵力: {troop.GetTroopsNum()}");
-                                troop.ChangeTroops(-hitBackDmg, beAtkTroop.NormalSkill, AttackBackInfo.TroopAttackBack(hitBack));
-                                if (!troop.IsAlive)
-                                {
-                                    beAtkTroop.GainTargetResource(troop);
-                                }
-                                // 反击在原版走普攻的 Exp 行（Exp_Attack），不带本战法的 tech_point。
-                                // 反击方仅在实际击破进攻部队时触发名声。
-                                beAtkTroop.GainEP(CombatExpEvent.Attack, !troop.IsAlive);
-                                // 被反击的进攻方拿 Exp_Attacked（原版受击方经验，:1140）。
-                                if (troop.IsAlive)
-                                    troop.GainEP(CombatExpEvent.Attacked);
+                                if (troop.IsAlive) troop.GainEP(CombatExpEvent.Attacked);
                             }
                         }
                     }
                     if (this.master.IsAlive && beAtkTroop.IsAlive)
                     {
-                        GameEvent.OnSkillDamageTroopAfter?.Invoke(this, beAtkTroop, damage_overrideData);
+                        NotifyTroopLoss(beAtkTroop, actualLoss);
 
                         // 只对主目标呼叫援助, 免得AOE把每个溅射目标都引来一轮集火;
                         // !isAssistAttack 是防递归的关键: 援助自身的伤害结算也会走到这里
@@ -1459,36 +1374,42 @@ namespace Sango.Core
                         continue;
                     activedTargetList.Add(beAtkBuildingBase);
                     damagedTargetCount++;
-                    if (beAtkBuildingBase is City)
+                    City struck = beAtkBuildingBase as City;
+                    int defenders = struck?.troops ?? 0;
+                    int wallBefore = beAtkBuildingBase.durability;
+                    if (struck != null)
                     {
-                        City city = (City)beAtkBuildingBase;
-                        int damage_troops = Troop.CalculateSkillDamageTroopOnCity(troop, city, this) * criticalFactor / 100;
+                        // 城防或驻军归零均可能在 OnFall 中立刻合兵，必须在合兵前扣除本次消耗。
+                        if (!costPaid)
+                        {
+                            paidMorale = PayCastCost(troop);
+                            costPaid = true;
+                        }
+                        City city = struck;
+                        int damage_troops = ScaleDamage(Troop.CalculateSkillDamageTroopOnCity(troop, city, this), criticalFactor);
                         Sango.Log.Info($"{troop.BelongForce?.Name}的[{troop.Name} - {troop.TroopType?.Name}] 使用<{this.Name}> 攻击 {beAtkBuildingBase.BelongForce?.Name}的 [{beAtkBuildingBase.Name}], 造成兵力伤害:{damage_troops}, 目标剩余兵力: {city.troops}");
                         overrideData = Tools.OverrideData<int>.Create(damage_troops);
                         GameEvent.OnSkillDamageBuildingTroops?.Invoke(this, beAtkBuildingBase, overrideData);
-                        damage_troops = overrideData.ValueAndRecycle;
+                        // 伤害回调给出正数伤害量。先截断负值再取反，避免反向增兵和 int.MinValue 溢出。
+                        damage_troops = System.Math.Max(0, overrideData.ValueAndRecycle);
                         if (!city.IsSameForce(troop) && !city.ChangeTroops(-damage_troops, troop, city.BelongForce != null))
                         {
-                            // 原版攻破城池不给额外功绩：功绩只来自本次战法 / 普攻的 Exp 行
-                            // （s11_sys_anim_unit.cpp:1136 的 attack_exp），城内部队溃散才另算击破。
+                            // 城内部队溃散才另算击破。
                             GainBattleExp(troop, expEvent);
                             Sango.Log.Info($"{troop.BelongForce?.Name}的[{troop.Name} - {troop.TroopType?.Name}] 攻破城池: <{beAtkBuildingBase.Name}>");
                             // 城破会提前 return，计略结算必须在这里补一次，否则"计略烧城"这条路径永远拿不到。
-                            ApplyStrategyExp(troop, 0, damagedTargetCount, criticalFactor > 100);
+                            ApplyStrategyExp(troop, 0, damagedTargetCount, criticalFactor > 100, defeatedEnemies);
                             city.OnFall(this);
+                            GameEvent.OnSkillActionOver?.Invoke(this);
                             return;
-                        }
-                        else
-                        {
-                            GainBattleExp(troop, expEvent);
                         }
                     }
 
-                    int damage = Troop.CalculateSkillDamage(troop, beAtkBuildingBase, this) * criticalFactor / 100;
+                    int damage = ScaleDamage(Troop.CalculateSkillDamage(troop, beAtkBuildingBase, this), criticalFactor);
                     Sango.Log.Info($"{troop.BelongForce?.Name}的[{troop.Name} - {troop.TroopType?.Name}] 使用<{this.Name}> 攻击 {beAtkBuildingBase.BelongForce?.Name}的 [{beAtkBuildingBase.Name}], 造成耐久伤害:{damage}, 目标剩余耐久: {beAtkBuildingBase.durability}");
                     overrideData = Tools.OverrideData<int>.Create(damage);
                     GameEvent.OnSkillDamageBuildingDurability?.Invoke(this, beAtkBuildingBase, overrideData);
-                    damage = overrideData.ValueAndRecycle;
+                    damage = System.Math.Max(0, overrideData.ValueAndRecycle);
 
                     // 【攻击来源统一传 this（SkillInstance）】
                     // 早先为了照顾 BuildingTrapEffect 的 `atk as Troop`，陷阱分支特判成传 troop，
@@ -1497,41 +1418,41 @@ namespace Sango.Core
                     // 现在 BuildingBase.ChangeDurability 与 BuildingTrapEffect 都走 SangoObject.AsTroop()
                     // 归一（SkillInstance → master），这里统一传 this 即可，
                     // 陷阱仍能拿到施法部队的 cell 决定滚动方向。
+                    // 同一建筑的驻军和城防属于一次出手，合兵前只给一次收益。
+                    GainBattleExp(troop, expEvent);
                     if (beAtkBuildingBase.ChangeDurability(-damage, this))
                     {
-                        GainBattleExp(troop, expEvent);
 
                         Sango.Log.Info($"{troop.BelongForce?.Name}的[{troop.Name} - {troop.TroopType?.Name}] 破坏建筑: <{beAtkBuildingBase.Name}>");
                     }
                     else
                     {
-                        GainBattleExp(troop, expEvent);
-
                         // 城池反击
                         if (targetBuilding == beAtkBuildingBase)
                         {
                             float hitBack = beAtkBuildingBase.GetAttackBackFactor(this, Scenario.Cur.Map.Distance(troop.cell, atkCell));
                             if (hitBack > 0)
                             {
-                                int atkBack = beAtkBuildingBase.GetAttackBack();
-                                overrideData = Tools.OverrideData<int>.Create(atkBack);
+                                int baseCounter = beAtkBuildingBase.GetAttackBack();
+                                overrideData = Tools.OverrideData<int>.Create(baseCounter);
                                 GameEvent.OnBuildCalculateAttackBack?.Invoke(troop, spellCell, beAtkBuildingBase, this, overrideData);
-                                atkBack = overrideData.ValueAndRecycle;
+                                int atkBack = overrideData.ValueAndRecycle;
 
                                 // 特技光环：降低被建筑反击概率（百分比）
                                 int reduceCounter = AuraManager.GetValue(troop, AuraActionBase.AURA_REDUCE_BUILDING_COUNTER);
                                 if (reduceCounter > 0 && hitBack > 0)
                                     hitBack = hitBack * (100 - reduceCounter) / 100f;
 
-                                if (atkBack > 0)
+                                if (atkBack > 0 && hitBack > 0)
                                 {
-                                    int hitBackDmg = (int)System.Math.Ceiling(hitBack * Troop.CalculateSkillDamage(beAtkBuildingBase, troop, atkBack));
+                                    int hitBackDmg = (int)System.Math.Min(int.MaxValue,
+                                        System.Math.Ceiling(hitBack * Troop.CalculateSkillDamage(beAtkBuildingBase, troop, atkBack)));
+                                    // 建筑射击公式不读取反击力。距离和光环按原规则取整后，只应用一次反击力修正。
+                                    if (baseCounter > 0 && atkBack != baseCounter)
+                                        hitBackDmg = (int)System.Math.Min(int.MaxValue, (long)hitBackDmg * atkBack / baseCounter);
+                                    hitBackDmg = troop.TakeBuildingCounter(hitBackDmg, beAtkBuildingBase, atkBack);
                                     Sango.Log.Info($"{troop.BelongForce?.Name}的[{troop.Name} - {troop.TroopType?.Name}] 受到 {beAtkBuildingBase.BelongForce?.Name}的[{beAtkBuildingBase.Name}]反击伤害:{hitBackDmg}, 目标剩余兵力: {troop.GetTroopsNum()}");
-                                    troop.ChangeTroops(-hitBackDmg, beAtkBuildingBase, AttackBackInfo.BuildingAttackBack(atkBack));
-
-                                    // 【反击落地后的追加效果】拒攻（混乱）/ 蛮弩（负伤）一类挂在这里。
-                                    // 必须在 ChangeTroops 之后，否则"还没挨打就先中状态"。
-                                    if (GameEvent.OnBuildingAttackBackSettled != null)
+                                    if (hitBackDmg > 0 && GameEvent.OnBuildingAttackBackSettled != null)
                                         GameEvent.OnBuildingAttackBackSettled.Invoke(troop, beAtkBuildingBase, hitBackDmg);
                                 }
                             }
@@ -1540,31 +1461,45 @@ namespace Sango.Core
                 }
             }
 
-            DoOffset(troop, targetTroop, targetDamage);
+            ResolveOffset(troop, targetTroop, targetDamage, playback);
+            playback?.CommitHits();
 
             int effectTargetCount = DoEffect(troop, spellCell, tempCellList);
 
-            // 【原版对齐】计略施放成功给施法方势力技巧点：
-            //   s11_sys_anim_unit_strategy.cpp:1323-1329 `add_strategy_exp`：
+            // 计略施放成功给施法方势力技巧点：
             //     `int tech_point = unit_add_exp_with_kouseki(unit,
             //          get_exp(Exp_KakeiMiss + 3 * strategy_id - hit - critical), -1, mul, off_screen);`
             //     `if (tech_point > 0) force_add_tech_point(force, pos, tech_point, off_screen);`
             //   其中 mul = 命中目标数，tech_point 取 Exp 表该计略格的 tech_point（0 / 20 / 30）。
             //   miss 的格恒为 0，所以失败不给 —— 本项目 Action 只在 CheckSuccess 通过后才执行，天然一致。
             // `strategyTechniquePointGiven` 防重：同一次施法可能同时经渲染事件与时间轴两处调到 Action。
-            ApplyStrategyExp(troop, effectTargetCount, damagedTargetCount, criticalFactor > 100);
+            ApplyStrategyExp(troop, effectTargetCount, damagedTargetCount, criticalFactor > 100, defeatedEnemies);
 
-            if (troop.IsAlive && !isAuraCombo)
+            if (!costPaid) paidMorale = PayCastCost(troop);
+            GameEvent.OnSkillActionOver?.Invoke(this);
+            // 特技光环：战法连击（概率追加一次同战法，新实例标记 isAdd 防递归）
+            TryAuraComboAttack(troop, spellCell);
+        }
+
+        internal void NotifyTroopLoss(Troop target, int actualLoss)
+        {
+            if (actualLoss <= 0 || GameEvent.OnSkillDamageTroopAfter == null) return;
+            var amount = Tools.OverrideData<int>.Create(actualLoss);
+            try { GameEvent.OnSkillDamageTroopAfter?.Invoke(this, target, amount); }
+            finally { amount.Recycle(); }
+        }
+
+        internal int PayCastCost(Troop troop)
+        {
+            if (troop != null && troop.IsAlive && !isAuraCombo && forcedExpEvent < 0)
             {
                 // 实际扣气力走 GetCostEnergy，与菜单显示 / CanBeSpell 保持一致；
                 // 光环连击是额外赠送的攻击，不再扣气力。
+                int before = troop.morale;
                 troop.ChangeMorale(-GetCostEnergy(troop), false);
+                return Math.Max(0, before - troop.morale);
             }
-
-            GameEvent.OnSkillActionOver?.Invoke(this);
-
-            // 特技光环：战法连击（概率追加一次同战法，新实例标记 isAdd 防递归）
-            TryAuraComboAttack(troop, spellCell);
+            return 0;
         }
 
         /// <summary>
@@ -1602,12 +1537,6 @@ namespace Sango.Core
         /// <summary>
         /// 结算计略施放成功的功绩 / 能力经验 / 势力技巧点。
         ///
-        /// 【原版对齐】s11_sys_anim_unit_strategy.cpp:1323-1329 <c>add_strategy_exp</c>：
-        /// <code>
-        /// int tech_point = unit_add_exp_with_kouseki(unit,
-        ///     get_exp(Exp_KakeiMiss + 3 * strategy_id - hit - critical), -1, mul, off_screen);
-        /// if (tech_point &gt; 0) force_add_tech_point(force, pos, tech_point, off_screen);
-        /// </code>
         /// 即：功绩 / 能力经验按 Exp 行原值给全队每人一份；技巧点乘 <c>mul</c>（命中目标数）。
         /// 本项目 Action 只在 CheckSuccess 通过后才执行，因此这里等价于"命中才给"（miss 行全 0）。
         ///
@@ -1617,7 +1546,7 @@ namespace Sango.Core
         /// <param name="troop">施法方部队</param>
         /// <param name="effectTargetCount">SkillEffect 实际命中的目标格数</param>
         /// <param name="damagedTargetCount">实际受到伤害的目标数（部队 + 建筑）</param>
-        void ApplyStrategyExp(Troop troop, int effectTargetCount, int damagedTargetCount, bool critical)
+        void ApplyStrategyExp(Troop troop, int effectTargetCount, int damagedTargetCount, bool critical, int defeatedEnemies)
         {
             if (!IsStrategy() || strategyTechniquePointGiven)
                 return;
@@ -1634,14 +1563,14 @@ namespace Sango.Core
             // 计略的功绩差异在暴击行（伪报 / 扰乱 / 伏兵等 200）与命中行（100）；
             // 技巧点两行相同，因此这里只影响功绩。
             CombatExpEvent expEvent = skill.GetCombatExpEvent(true, critical);
-            troop.GainEP(expEvent, false, hitCount);
+            troop.GainCombatRewards(expEvent, hitCount, defeatedEnemies);
         }
 
         /// <summary>
         /// 战斗（普攻 / 战法 / 反击）的 Exp 结算入口。
         ///
         /// 计略**不**从这里走：计略的功绩、能力经验、技巧点统一在 Action 末尾由
-        /// <see cref="ApplyStrategyExp"/> 按命中目标数结算一次（原版 add_strategy_exp 的 mul）。
+        /// <see cref="ApplyStrategyExp"/> 按命中目标数结算一次。
         /// 若这里也放行，火计这种"既有伤害又有 buff"的计略会走伤害分支再算一次，变成双倍。
         /// </summary>
         void GainBattleExp(Troop troop, CombatExpEvent expEvent, bool isDestroyEnemyTroop = false)
@@ -1651,7 +1580,10 @@ namespace Sango.Core
             troop.GainEP(expEvent, isDestroyEnemyTroop);
         }
 
-        public void DoOffset(Troop troop, Troop targetTroop, int targetDamage)
+        public void DoOffset(Troop troop, Troop targetTroop, int targetDamage) =>
+            ResolveOffset(troop,targetTroop,targetDamage,null);
+
+        void ResolveOffset(Troop troop, Troop targetTroop, int targetDamage, TroopCast playback)
         {
             if (targetTroop == null || offsetAction == null || offsetAction.Length <= 0) return;
 
@@ -1677,10 +1609,11 @@ namespace Sango.Core
 
             List<Cell> checkList = new List<Cell>();
             int dir = troop.cell.DirectionTo(targetTroop.cell);
-            for (int k = 0; k < this.offsetAction.Length; k += 2)
+            int cursor = 0;
+            while (SkillOffset.TryRead(offsetAction, ref cursor, out var step))
             {
-                int offsetType = this.offsetAction[k];
-                int offsetLength = this.offsetAction[k + 1];
+                int offsetType = (int)step.Type;
+                int offsetLength = step.Length;
                 int targetDir = dir;
                 int absOffsetLength = Mathf.Abs(offsetLength);
                 if (offsetLength < 0)
@@ -1737,9 +1670,9 @@ namespace Sango.Core
                                         {
                                             int blockDmg = targetDamage * this.blockFactor / 100;
                                             // 【第三个参数传 0】它是"反击强度因子"（0 = 非反击）。位移撞击的
-                                            // 连带伤害在原版不属于反击（原版只有攻击方被目标反击才走反击分支），
                                             // 传 -blockFactor 会让 isAttackBack 误判为 true，
                                             // 使配了 atkBack = 0（仅非反击）的特技错误地作用于撞击伤害。
+                                            playback?.Capture(blockTroop,blocker:true);
                                             blockTroop.ChangeTroops(-blockDmg, this, 0);
                                             if (!blockTroop.IsAlive)
                                             {
@@ -1775,9 +1708,9 @@ namespace Sango.Core
                                         {
                                             int blockDmg = targetDamage * this.blockFactor / 100;
                                             // 【第三个参数传 0】它是"反击强度因子"（0 = 非反击）。位移撞击的
-                                            // 连带伤害在原版不属于反击（原版只有攻击方被目标反击才走反击分支），
                                             // 传 -blockFactor 会让 isAttackBack 误判为 true，
                                             // 使配了 atkBack = 0（仅非反击）的特技错误地作用于撞击伤害。
+                                            playback?.Capture(blockTroop,blocker:true);
                                             blockTroop.ChangeTroops(-blockDmg, this, 0);
                                             if (!blockTroop.IsAlive)
                                             {
@@ -1817,75 +1750,25 @@ namespace Sango.Core
                         }
                         break;
                     case (int)SkillCellOffsetType.MasterRandom:
-                        {
-                            if (troop.IsAlive)
-                            {
-                                // 收集周围可移动的格子
-                                List<Cell> availableCells = new List<Cell>();
-                                troop.cell.GetNeighbors((cell) =>
-                                {
-                                    if (cell.CanStay(troop))
-                                        availableCells.Add(cell);
-                                });
-                                // 随机选择一个格子位移
-                                if (availableCells.Count > 0)
-                                {
-                                    int randomIndex = UnityEngine.Random.Range(0, availableCells.Count);
-                                    Cell targetCell = availableCells[randomIndex];
-                                    troop.UpdateCell(targetCell, troop.cell, true);
-                                }
-                            }
-                        }
-                        break;
                     case (int)SkillCellOffsetType.TargetRandom:
                         {
-                            if (targetTroop.IsAlive)
+                            Troop mover = step.Type == SkillCellOffsetType.MasterRandom ? troop : targetTroop;
+                            if (!mover.IsAlive) break;
+                            mover.cell.GetNeighbors(cell =>
                             {
-                                // 收集周围可移动的格子
-                                List<Cell> availableCells = new List<Cell>();
-                                targetTroop.cell.GetNeighbors((cell) =>
-                                {
-                                    if (cell.CanStay(targetTroop))
-                                        availableCells.Add(cell);
-                                });
-                                // 随机选择一个格子位移
-                                if (availableCells.Count > 0)
-                                {
-                                    int randomIndex = UnityEngine.Random.Range(0, availableCells.Count);
-                                    Cell targetCell = availableCells[randomIndex];
-                                    targetTroop.UpdateCell(targetCell, targetTroop.cell, true);
-                                }
-                            }
+                                if (cell.CanStay(mover)) checkList.Add(cell);
+                            });
+                            if (checkList.Count > 0)
+                                mover.UpdateCell(checkList[GameRandom.Range(checkList.Count)], mover.cell, true);
                         }
                         break;
                     case (int)SkillCellOffsetType.Master指定位置:
-                        {
-                            if (troop.IsAlive && offsetAction.Length > k + 2)
-                            {
-                                // 从offsetAction数组中获取指定位置的坐标
-                                int targetX = offsetAction[k + 2];
-                                int targetY = offsetAction[k + 3];
-                                Cell targetCell = Scenario.Cur.Map.GetCell(targetX, targetY);
-                                if (targetCell != null && targetCell.CanStay(troop))
-                                {
-                                    troop.UpdateCell(targetCell, troop.cell, true);
-                                }
-                            }
-                        }
-                        break;
                     case (int)SkillCellOffsetType.Target指定位置:
                         {
-                            if (targetTroop.IsAlive && offsetAction.Length > k + 2)
-                            {
-                                // 从offsetAction数组中获取指定位置的坐标
-                                int targetX = offsetAction[k + 2];
-                                int targetY = offsetAction[k + 3];
-                                Cell targetCell = Scenario.Cur.Map.GetCell(targetX, targetY);
-                                if (targetCell != null && targetCell.CanStay(targetTroop))
-                                {
-                                    targetTroop.UpdateCell(targetCell, targetTroop.cell, true);
-                                }
-                            }
+                            Troop mover = step.Type == SkillCellOffsetType.Master指定位置 ? troop : targetTroop;
+                            Cell destination = Scenario.Cur?.Map?.GetCell(step.X, step.Y);
+                            if (mover.IsAlive && destination != null && destination.CanStay(mover))
+                                mover.UpdateCell(destination, mover.cell, true);
                         }
                         break;
                 }
@@ -1923,7 +1806,7 @@ namespace Sango.Core
         /// </summary>
         /// <returns>
         /// 实际施放了效果的目标格数量。计略技巧点要按命中数放大
-        /// （原版 s11_sys_anim_unit_strategy.cpp:1326 的 <c>mul</c> 参数），所以这里回传计数。
+        /// 所以这里回传计数。
         /// </returns>
         public int DoEffect(Troop troop, Cell spellCell, List<Cell> atkCellList)
         {
@@ -1942,8 +1825,6 @@ namespace Sango.Core
                         // 【波及 · 有效目标兜底】主目标格由 CanSpellToHere 把关，不必再判；
                         // 被概率递减波及扩出来的邻格必须再过一次同一套判定 —— 否则
                         // 火计会烧到友军、灭火会去灭敌方的火。
-                        //   原版连环·火计分支：`self->hostile_target(target)`（s11_sys_anim_unit.cpp:1233）
-                        //   原版连环·灭火分支：`self->friendly_target(target)`（s11_sys_anim_unit.cpp:1244）
                         if (atkCell != spellCell && !IsValidSpellTarget(troop, atkCell))
                             continue;
 
@@ -1991,10 +1872,12 @@ namespace Sango.Core
 
         public override void Clear()
         {
+            directPerformance?.Reset();
             // 实例会被对象池复用，计略技巧点的一次性标记必须随清理复位，
             // 否则复用后的第一次计略会因为标记残留而拿不到技巧点。
             strategyTechniquePointGiven = false;
             assistAttackFlag = false;
+            IsCounterScheme = false;
             forcedExpEvent = -1;
             // 出手序号同样不能跨实例复用：池化回收后残留旧号，会让新一次出手被去重误判成"已结算"
             castSerial = 0;
@@ -2017,8 +1900,7 @@ namespace Sango.Core
 
         public int GerPersonSay()
         {
-            if (skill.personSound == null || skill.personSound.Length == 0) return 0;
-            return skill.personSound[GameRandom.Range(0, skill.personSound.Length)];
+            return San11.San11Sound.PickLine(skill?.personSound);
         }
 
     }

@@ -34,7 +34,7 @@ namespace Sango.Render
         [SerializeField] float frameFadeIn = 0f;  // 每帧淡入时长(秒):切换帧时从透明→不透明
         [SerializeField] float screenHeightFactor = 0f; // 屏幕关联系数:特效世界宽 = 相机可视高度 × 该系数(>0时启用,每帧随相机缩放自适应)
         [SerializeField] Vector2 pivot = new Vector2(0.5f, 0.5f); // 锚点:主体不在帧中心时用底部中心(0.5,0)钉住落点
-        [SerializeField] int blendMode = 0; // 混合模式:0=Additive加色(黑底素材,黑自动透明), 1=Alpha正常混合(带alpha抠图素材,颜色精确还原原图)
+        [SerializeField] int blendMode = 0; // 混合模式=Additive加色(黑底素材,黑自动透明), 1=Alpha正常混合(带alpha抠图素材,颜色精确还原原图)
         [SerializeField] Color tintColor = new Color(0.55f, 0.55f, 0.55f, 0.55f); // 老粒子 Shader 硬编码 2.0f: 0.55×2≈1.1(传统略提亮); 想精确还原素材设 0.5(2×0.5=1.0)
 
         // 分段缩放曲线:基于当前帧索引对 mTargetScale 再乘一个系数

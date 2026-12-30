@@ -1,12 +1,11 @@
 /*
  * 文件名：DuelPhase.cs
- * 描述：单挑流程阶段状态机，由 s11_sys_duel_phase.cpp 翻译而来
+ * 描述：单挑流程阶段状态机
  *
  * 说明：
  *   1. 每个阶段都是一个 step 驱动的有限状态机：每调用一次推进一帧（或一步），返回 true 表示单挑结束
- *   2. C++ 中阶段函数通过成员函数指针表分派，C# 中改用 Func<int, bool> 委托数组
  *   3. view 为 false（纯逻辑推演、无表现层）时 IsIdle 恒为 true，数值在动画函数中立即结算
- */
+*/
 
 using System;
 
@@ -41,7 +40,7 @@ namespace Sango.Core.Duel
             return m_phaseFuncs;
         }
 
-        /// <summary>空阶段：什么都不做（原版多数阶段函数都是空实现）</summary>
+        /// <summary>空阶段：什么都不做</summary>
         public void None()
         {
         }
@@ -49,6 +48,23 @@ namespace Sango.Core.Duel
         /// <summary>推进一帧</summary>
         /// <returns>true 表示单挑已结束</returns>
         public virtual bool OnPhase(int delta)
+        {
+            bool finished = AdvanceStep(delta);
+            // 对冲已表现命中。按原顺序处理胜负、伤亡、俘虏和剧情覆盖，避免每步停一帧。
+            // 只推进一击必杀与收场，遇到演出等待或输入等待则交回下一帧。
+            while (!finished && (flags & DuelStatusMask.Ftk) != 0 &&
+                   engine is IOpeningPassView pass && pass.ResolveFtkOnContact)
+            {
+                int target = nextPhase >= 0 ? nextPhase : phase;
+                if (target != (int)DuelPhase.DuelPhase_FTK && target != (int)DuelPhase.DuelPhase_Closing) break;
+                int oldPhase = phase, oldStep = step;
+                finished = AdvanceStep(0);
+                if (phase == oldPhase && step == oldStep && nextPhase < 0) break;
+            }
+            return finished;
+        }
+
+        private bool AdvanceStep(int delta)
         {
             if (nextPhase >= 0)
             {
@@ -156,7 +172,7 @@ namespace Sango.Core.Duel
                 case 2:
                     if (IsManual())
                         state = DuelState.DuelState_Command;
-                    SetNextPhase((int)DuelPhase.DuelPhase_TurnStart);
+                    SetNextPhase((int)DuelPhase.DuelPhase_FTK);
                     break;
             }
             return false;
@@ -168,12 +184,14 @@ namespace Sango.Core.Duel
             switch (step)
             {
                 case 0:
+                    if (!IsIdle()) break;
                     step = 1;
                     break;
                 case 1:
                     step = 6;
                     if (!Utils.InRange(ftkTeam, 0, MaxTeamCount - 1))
                         ftkTeam = CalcFtkTeam();
+                    if (!Utils.InRange(ftkTeam, 0, MaxTeamCount - 1)) ftkType = -1;
                     if (Utils.InRange(ftkTeam, 0, MaxTeamCount - 1) && !Utils.InRange(ftkType, 0, (int)DuelFtkType.DuelFtkType_Max - 1))
                         ftkType = CalcFtkType();
                     // 判定演出：不论中不中，都先让表现层播"两卡冲到中间互挤"——
@@ -441,8 +459,8 @@ namespace Sango.Core.Duel
                     step = 1;
                     break;
                 case 1:
-                    // 平局
-                    if (!Utils.InRange(winnerTeam, 0, MaxTeamCount - 1))
+                    // 平局和武将切磋都跳过战死、俘虏判定。
+                    if (param.sparring || !Utils.InRange(winnerTeam, 0, MaxTeamCount - 1))
                     {
                         step = 4;
                         break;
@@ -473,6 +491,16 @@ namespace Sango.Core.Duel
                     break;
                 case 4:
                     UpdateParamResult();
+                    // Resolve scripted results before the closing lines and the victory shot.
+                    if (param.outcome != null && param.outcome.winnerTeam >= 0)
+                    {
+                        ApplyOutcomeOverride();
+                        if (Utils.InRange(param.winnerTeam, 0, MaxTeamCount - 1))
+                        {
+                            winnerTeam = reverse ? GetOpponentTeam(param.winnerTeam) : param.winnerTeam;
+                            loserTeam = GetOpponentTeam(winnerTeam);
+                        }
+                    }
                     step = 5;
                     break;
                 case 5:
@@ -483,6 +511,7 @@ namespace Sango.Core.Duel
                     step = 6;
                     break;
                 case 6:
+                    if (param.sparring) param.sparringComplete = true;
                     return true;
             }
             return false;

@@ -140,7 +140,7 @@ namespace Sango.Core
         /// 各 Action 的 <see cref="Perform"/> 在算出判定结果后调用本方法；
         /// 返回 true 表示舌战已接管，调用方**直接 return**，不要落地失败结算。
         /// </summary>
-        protected bool TryHandOverToDebate()
+        protected internal bool TryHandOverToDebate()
         {
             if (LastResult != DiplomacyRules.Result.Debate)
                 return false;

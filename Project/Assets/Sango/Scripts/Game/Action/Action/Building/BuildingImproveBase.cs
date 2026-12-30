@@ -13,7 +13,7 @@ namespace Sango.Core.Action
     /// bound      生效范围（格）
     /// targetType 作用对象 0 己方 / 1 敌人 / 2 所有（旧配置键名拼写为 tartgetType，仍然兼容）
     ///
-    /// 同名效果（improveKey 相同）在同一个部队上只保留一个"持有者"，取 value 最大者，
+    /// 同名效果（improveKey 相同）在同一个部队上只保留一个"持有者"，默认取 value 最大者，粮耗减免取折扣最大者，
     /// 持有者离开或建筑被拆时会重新挑选场上剩余的最强者，避免"阵 + 城塞"重叠区里
     /// 城塞一毁、阵的加成凭空消失。
     /// </summary>
@@ -39,6 +39,8 @@ namespace Sango.Core.Action
         /// </summary>
         protected string improveKey;
 
+        protected virtual bool IsStronger(int current) => value > current;
+
         /// <summary>
         /// 初始化
         /// </summary>
@@ -57,6 +59,7 @@ namespace Sango.Core.Action
             targetType = ReadTargetType(p);
 
             GameEvent.OnTroopEnterCell += OnTroopEnterCell;
+            if (targetType != 2) GameEvent.OnTroopChangeForce += OnTroopChangeForce;
 
             // 效果生成时，范围内可能已经有部队驻留，先补挂一次
             Building.CenterCell.Spiral(bound, (cell) =>
@@ -72,6 +75,7 @@ namespace Sango.Core.Action
         public override void Clear()
         {
             GameEvent.OnTroopEnterCell -= OnTroopEnterCell;
+            if (targetType != 2) GameEvent.OnTroopChangeForce -= OnTroopChangeForce;
 
             // 【空引用修复】Init 在 Building == null 时会提前返回、不订阅任何东西，
             // 但 Clear 原先无条件访问 Building.CenterCell，势力绑定时会抛 NullReferenceException。
@@ -82,6 +86,31 @@ namespace Sango.Core.Action
             {
                 if (cell.troop != null)
                     RemoveFrom(cell.troop);
+            });
+        }
+
+        // 换旗时没有移动，原持有者和新势力的设施都要重新判定。
+        void OnTroopChangeForce(Troop troop, Force previous, Force current)
+        {
+            if (troop?.cell == null || Building?.CenterCell == null ||
+                troop.cell.Distance(Building.CenterCell) > bound)
+                return;
+            RefreshTarget(troop);
+        }
+
+        void RefreshTarget(Troop troop)
+        {
+            if (InScope(troop)) ApplyTo(troop);
+            else RemoveFrom(troop);
+        }
+
+        internal void OnBuildingChangeForce()
+        {
+            if (targetType == 2 || Building?.CenterCell == null)
+                return;
+            Building.CenterCell.Spiral(bound, cell =>
+            {
+                if (cell.troop != null) RefreshTarget(cell.troop);
             });
         }
 
@@ -110,7 +139,7 @@ namespace Sango.Core.Action
             // 离开范围：只有自己是持有者时才摘除，并回退给场上剩下的最强者
             else if (lastDis <= bound && destDis > bound)
             {
-                RemoveFrom(troop);
+                RemoveFrom(troop, dest);
             }
         }
 
@@ -141,7 +170,7 @@ namespace Sango.Core.Action
 
             if (troop.buildingImproveMap.TryGetValue(improveKey, out BuildingImproveBase holder))
             {
-                if (holder == this || holder.value >= value)
+                if (holder == this || !IsStronger(holder.value))
                     return;
 
                 // 更强者顶替更弱者
@@ -160,7 +189,7 @@ namespace Sango.Core.Action
         /// 把本效果从部队上摘掉；若本效果正是持有者，则回退到场上剩余的最强同类效果
         /// </summary>
         /// <param name="troop">部队对象</param>
-        void RemoveFrom(Troop troop)
+        void RemoveFrom(Troop troop, Cell destination = null)
         {
             if (troop == null || troop.buildingImproveMap == null)
                 return;
@@ -171,17 +200,20 @@ namespace Sango.Core.Action
 
             troop.buildingImproveMap.Remove(improveKey);
             OnLeave(troop);
-            ReapplyBestHolder(troop);
+            ReapplyBestHolder(troop, destination ?? troop.cell);
         }
 
         /// <summary>
-        /// 回退：在场上重新找出覆盖该部队、且 value 最大的同类效果补挂。
+        /// 回退：在场上重新找出覆盖该部队、且效果最强的同类效果补挂。
         /// 用于"持有者建筑被拆 / 持有者过期"的场景，避免增益凭空消失。
         /// </summary>
         /// <param name="troop">部队对象</param>
-        protected void ReapplyBestHolder(Troop troop)
+        protected void ReapplyBestHolder(Troop troop) => ReapplyBestHolder(troop, troop?.cell);
+
+        // 移动事件触发时旧格仍持有部队。拆除回退看驻留格，进格回退看目的格。
+        void ReapplyBestHolder(Troop troop, Cell position)
         {
-            if (troop == null || troop.cell == null)
+            if (troop == null || position == null)
                 return;
 
             Scenario scenario = Scenario.Cur;
@@ -205,10 +237,10 @@ namespace Sango.Core.Action
                         continue;
                     if (!improve.InScope(troop))
                         continue;
-                    if (building.CenterCell.Distance(troop.cell) > improve.bound)
+                    if (building.CenterCell.Distance(position) > improve.bound)
                         continue;
 
-                    if (best == null || improve.value > best.value)
+                    if (best == null || improve.IsStronger(best.value))
                         best = improve;
                 }
             }

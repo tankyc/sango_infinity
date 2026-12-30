@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using Unity.Collections;
 
 namespace Sango.Render
 {
@@ -52,6 +53,7 @@ namespace Sango.Render
 
         /// <summary>回读单字 RT 用的中转纹理（64×64）</summary>
         static Texture2D readback;
+        static readonly Color[] glyph = new Color[CellSize * CellSize];
 
         static bool initialized;
 
@@ -127,6 +129,8 @@ namespace Sango.Render
 
         static Vector4 Reserve(string key)
         {
+            // 编辑器可读取已存在的格子。未渲染的字形不能占用永久槽位。
+            if (!Application.isPlaying) return Vector4.zero;
             if (rects.Count >= UsableCells)
             {
                 if (!warnedFull)
@@ -148,25 +152,42 @@ namespace Sango.Render
 
             rects.Add(key, rect);
 
-            if (TextFactory.Instance != null)
+            var factory = TextFactory.Instance;
+            if (factory != null && factory.GetTexture(key, 40) is RenderTexture src && src)
             {
-                // TextFactory 的返回类型是 Texture，实际对象一定是它内部 new 出来的 RenderTexture。
-                // 此刻它还没渲染（内容是未定义的），所以只登记、不拷贝，
-                // 等 onTextureRendered 回来再写进图集。
-                RenderTexture src = TextFactory.Instance.GetTexture(key, 40) as RenderTexture;
-                if (src != null)
-                    pendingRects[src] = rect;
+                // 图集重建时，已绘制完成的文字不会再发一次完成通知。
+                if (factory.IsRendered(src)) CopyCell(src, rect);
+                else pendingRects[src] = rect;
             }
 
             return rect;
         }
 
+        // 只在共享图集首次创建或原生纹理已失效时请求一个独立的加载切片。
+        internal static bool WarmForWorld()
+        {
+            if (!FlagRender.UseSharedTextAtlas || (initialized && atlas && readback) ||
+                SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                return false;
+            EnsureInit();
+            return true;
+        }
+
         static void EnsureInit()
         {
-            if (initialized)
+            if (initialized && atlas && readback)
                 return;
 
-            initialized = true;
+            // 编辑器切换场景时纹理可能被释放，但托管静态字段仍存活。
+            if (initialized && !atlas)
+            {
+                rects.Clear();
+                pendingRects.Clear();
+                warnedFull = false;
+            }
+            if (!readback)
+                readback = new Texture2D(CellSize, CellSize, TextureFormat.RGBAFloat, false, true);
+            if (initialized && atlas) return;
 
             atlas = new Texture2D(Columns * CellSize, Rows * CellSize, TextureFormat.RGBAHalf, false, true);
             atlas.name = "FlagTextAtlas";
@@ -177,15 +198,6 @@ namespace Sango.Render
             atlas.filterMode = FilterMode.Bilinear;
             atlas.wrapMode = TextureWrapMode.Clamp;
 
-            // 整张图集初始化为全透明（Color32 全 0 即 (0,0,0,0)，比 Color[] 省一半内存）
-            atlas.SetPixels32(new Color32[atlas.width * atlas.height]);
-            atlas.Apply(false);
-
-            readback = new Texture2D(CellSize, CellSize, TextureFormat.RGBAFloat, false, true);
-
-            // 预留最后一格填成不透明纯白：headbar 自绘里的"纯色部件"（底框、血条底、
-            // 势力色块等）都采样这一格，再靠顶点色染成目标颜色，
-            // 这样纯色部件与文字能共用同一张图集、进同一个 Draw。
             int whiteIndex = TotalCells - 1;
             int wx = whiteIndex % Columns;
             int wy = whiteIndex / Columns;
@@ -195,13 +207,20 @@ namespace Sango.Render
                 1f / Columns,
                 1f / Rows);
 
-            Color[] white = new Color[CellSize * CellSize];
-            for (int i = 0; i < white.Length; i++)
-                white[i] = Color.white;
-            atlas.SetPixels(wx * CellSize, wy * CellSize, CellSize, CellSize, white);
+            // RGBAHalf 每个像素有 4 个半精度通道。清空后直接填末尾纯白格，再统一上传。
+            // 每通道 1.0 的半精度位型为 0x3c00。
+            var pixels = atlas.GetPixelData<ulong>(0);
+            for (int i = 0; i < pixels.Length; ++i) pixels[i] = 0UL;
+            for (int y = 0; y < CellSize; ++y)
+            {
+                int row = (wy * CellSize + y) * atlas.width + wx * CellSize;
+                for (int x = 0; x < CellSize; ++x) pixels[row + x] = 0x3c003c003c003c00UL;
+            }
             atlas.Apply(false);
 
+            TextFactory.onTextureRendered -= OnTextRendered;
             TextFactory.onTextureRendered += OnTextRendered;
+            initialized = true;
 
             Sango.Log.Info($"*[旗帜]文字图集已创建 {atlas.width}x{atlas.height} ({Columns}x{Rows}格)");
         }
@@ -221,7 +240,7 @@ namespace Sango.Render
 
         /// <summary>
         /// 把单字 RT 读回 CPU 再写进图集指定格。
-        /// 全程使用左下角原点约定：ReadPixels 的 rect、GetPixels 的顺序、SetPixels 的目标区域、
+        /// 全程使用左下角原点约定：ReadPixels 的 rect、像素缓冲的顺序、SetPixels 的目标区域、
         /// 以及最终 shader 采样的 UV，四者一致。
         /// </summary>
         static void CopyCell(RenderTexture src, Vector4 rect)
@@ -236,12 +255,13 @@ namespace Sango.Render
             }
 
             RenderTexture prev = RenderTexture.active;
-            RenderTexture.active = src;
-
-            readback.ReadPixels(new Rect(0, 0, CellSize, CellSize), 0, 0, false);
-            readback.Apply(false);
-
-            RenderTexture.active = prev;
+            try
+            {
+                RenderTexture.active = src;
+                readback.ReadPixels(new Rect(0, 0, CellSize, CellSize), 0, 0, false);
+                readback.GetPixelData<Color>(0).CopyTo(glyph);
+            }
+            finally { RenderTexture.active = prev; }
 
             int cx = Mathf.RoundToInt(rect.x * Columns);
             int cy = Mathf.RoundToInt(rect.y * Rows);
@@ -252,9 +272,7 @@ namespace Sango.Render
             // 与 uGUI 的"白字黑边"完全不同。
             // 现在原样保留：白字乘顶点色照常染色，黑描边乘任何颜色仍是黑色，正好与 uGUI 一致；
             // 旗面文字走的是 lerp(rgb, col.rgb, alpha)，保留原色也等于恢复图集化之前的观感。
-            Color[] pixels = readback.GetPixels();
-
-            atlas.SetPixels(cx * CellSize, cy * CellSize, CellSize, CellSize, pixels);
+            atlas.SetPixels(cx * CellSize, cy * CellSize, CellSize, CellSize, glyph);
             atlas.Apply(false);
         }
     }

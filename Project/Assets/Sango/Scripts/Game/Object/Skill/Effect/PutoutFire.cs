@@ -35,6 +35,8 @@ namespace Sango.Core
 
             if (targetCell.fire != null)
             {
+                if (targetCell.fire.Render?.IsEffectVisible() == true)
+                    GameMedia.Instance.PlaySfx(87); // 5916DD, SE 58
                 targetCell.fire.Clear();
             }
         }

@@ -69,10 +69,13 @@ namespace Sango.Core
         public static int Random(int baseV, float floatP)
         {
             if (baseV <= 0) return 0;
-            int b = baseV;
-            if (floatP < 1.0f)
-                b = (int)(baseV * (1.0f - floatP));
-            return b + Range((int)(baseV * floatP) * 2);
+            if (floatP < 0 || float.IsNaN(floatP) || float.IsInfinity(floatP)) return baseV;
+            // 维持原有浮点取整与一次抽样。大额收成或火伤的上边界可能超过 int。
+            long lower = floatP < 1f ? (long)(baseV * (1f - floatP)) : baseV;
+            float radius = baseV * floatP;
+            if (radius >= (1L << 30))
+                return (int)Math.Min(int.MaxValue, lower + R.NextDouble() * (2.0 * baseV * floatP));
+            return (int)Math.Min(int.MaxValue, lower + Range((int)radius * 2));
         }
 
         /// <summary>

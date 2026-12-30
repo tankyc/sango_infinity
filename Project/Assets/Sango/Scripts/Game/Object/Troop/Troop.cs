@@ -26,6 +26,10 @@ namespace Sango.Core
         /// </summary>
         public override SangoObjectType ObjectType => SangoObjectType.Troops;
 
+        // 仅有事件绑定时才创建。定时项保留这个标记，不持有部队及其关联对象。
+        object eventBindingIdentity;
+        [JsonIgnore] internal object EventBindingIdentity => eventBindingIdentity ??= new object();
+
         /// <summary>
         /// 带颜色的部队名称
         /// </summary>
@@ -453,7 +457,7 @@ namespace Sango.Core
         /// <summary>
         /// 是否行动完毕
         /// </summary>
-        [JsonProperty]
+        [JsonIgnore]
         public override bool ActionOver
         {
             get => actionOver;
@@ -498,10 +502,13 @@ namespace Sango.Core
                 }
             }
         }
+        [JsonProperty("ActionOver")]
         private bool actionOver;
         // 额外行动的标志
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
         public bool isExtraAction = false;
         // 额外行动的次数
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
         public int ActionOverCount = 0;
         /// <summary>
         /// 额外移动的次数（"可再移动"，对应 TroopResetActionOver.mode=1）。
@@ -512,9 +519,10 @@ namespace Sango.Core
         /// 再移动走本计数，消费后清空 <see cref="MoveRange"/> 并置 <see cref="moveOnly"/>，只保留移动。
         /// </para>
         /// <para>
-        /// 不存档，回合开始随行动权一起清空。
+        /// 回合中存档时保留，回合开始随行动权一起清空。
         /// </para>
         /// </summary>
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
         public int MoveRefundCount = 0;
 
         /// <summary>
@@ -525,6 +533,7 @@ namespace Sango.Core
         /// 本位在消费 MoveRefundCount 时置 true，在本回合真正结束或回合开始时清零。
         /// </para>
         /// </summary>
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
         public bool moveOnly;
 
         /// <summary>
@@ -549,6 +558,10 @@ namespace Sango.Core
             return System.Math.Max(0, baseAbility - moveCostUsedThisTurn);
         }
 
+        // 借道时入格事件只代表途经位置。停靠后单独同步显示，避免重放入格伤害、光环等效果。
+        internal static event System.Action<Troop> StopCellConfirmed;
+        internal void NotifyStopCell() => StopCellConfirmed?.Invoke(this);
+
         /// <summary>
         /// 玩家步进移动中途被迫停止或正式停驻时安全落地到指定格。
         /// </summary>
@@ -572,7 +585,6 @@ namespace Sango.Core
                     Render.MapObject.position = stopCell.Position;
                 Render.UpdateModelByCell(stopCell);
             }
-            GameMedia.Instance.StopLoopSfx();
             TryCheerSwornBrother();
         }
 
@@ -607,6 +619,7 @@ namespace Sango.Core
         {
             public Cell target;
             public int turn;
+            public bool ignorePoison;
             public readonly List<Cell> path = new List<Cell>();
         }
 
@@ -615,9 +628,6 @@ namespace Sango.Core
         /// <summary>
         /// 出征意图（见 <see cref="TroopDeployType"/>）。
         ///
-        /// 【与原版的关系】对应原版 ScenarioAI 的 <c>context_-&gt;unit[].deploy_type</c>
-        /// （s11_scen.h:3495-3503）。原版由据点级出征命令写入，部队层的
-        /// <c>unit_update_order</c> 只读它做改派（s11_game_ai_unit.cpp:124-130）。
         ///
         /// 【本项目怎么填】出征入口在设置 missionType 的同时按任务性质推断一次
         /// （见 <see cref="ToDeployType"/>），之后**不再随 missionType 变化**——
@@ -626,18 +636,16 @@ namespace Sango.Core
         [JsonProperty] public int deployType;
 
         /// <summary>
-        /// 出征意图的目标 Id（城 / 建筑）。对应原版 <c>context_-&gt;unit[].deploy_target</c>。
+        /// 出征意图的目标 Id（城 / 建筑）
         /// -1 表示无目标。
         /// </summary>
         [JsonProperty] public int deployTarget = -1;
 
         /// <summary>
         /// 本部队是**响应谁的援军请求**而来（求援发起势力的 Id；-1 = 不是援军）。
-        /// 对应原版 <c>Unit::get_request_force_id()</c>（s11_scen.h 的 unit.request_force_）。
         ///
         /// 【与 <see cref="deployType"/> 的区别】deployType 是"这支部队想干什么"，
         /// 本字段是"这支部队欠谁的人情"——援军部队的改派约束更严：
-        /// 原版 s11_game_ai_unit.cpp:114-123 对援军只做一件事，检查是否可以撤回。
         ///
         /// 【谁写入】同盟出兵时由派兵方设置为本方 Id；求援到期/撤回时清回 -1。
         /// </summary>
@@ -651,8 +659,7 @@ namespace Sango.Core
         /// 后回所属城。这里记"最后一次有敌情的回合"，用回合号比较做**幂等**判定 ——
         /// 部队 Prepare 每回合可能被调用多次，用递减计数会被重复扣减。
         ///
-        /// 【原版无对应实现】原版支援是 DeployType_Transport + UnitOrderId_Move，
-        /// 抵达后由 unit_enter 直接并兵（s11_game_ai_kyoten_cmd_mil_support.cpp:189-191），
+        /// 抵达后由 unit_enter 直接并兵
         /// 没有"驻守 / 到期返程"的概念；本项目按玩家反馈新增，
         /// 理由是跨军团的兵不该被永久并入别人的城。
         /// </summary>
@@ -661,12 +668,11 @@ namespace Sango.Core
         /// <summary>
         /// 按任务性质推断出征意图（出征入口写 <see cref="deployType"/> 时使用）。
         ///
-        /// 映射依据是原版"据点 AI 派出部队时给的是哪种 deploy"：
-        ///   · Attack    ← 占领 / 破坏部队 / 破坏建筑 / 骚扰 / 驱逐（kyoten_cmd_mil_attack）
-        ///   · Defense   ← 守城 / 守建筑 / 护卫友军 / 跨城增援（kyoten_cmd_mil_defense）
-        ///   · Transport ← 补给队 / 物资运输 / 求援（kyoten_cmd_mil_support）
-        ///   · Build     ← 工程队 / 修补队（kyoten_cmd_mil_build）
-        /// 未列出的任务（返城 / 待命）归 None，原版这两个也没有对应 deploy。
+        /// · Attack ← 占领 / 破坏部队 / 破坏建筑 / 骚扰 / 驱逐
+        /// · Defense ← 守城 / 守建筑 / 护卫友军 / 跨城增援
+        /// · Transport ← 补给队 / 物资运输 / 求援
+        /// · Build ← 工程队 / 修补队
+        /// 未列出的任务（返城 / 待命）归 None
         /// </summary>
         public static int ToDeployType(int missionTypeValue)
         {
@@ -703,23 +709,20 @@ namespace Sango.Core
         /// <summary>
         /// 出征意图目标（<see cref="deployTarget"/>）的**据点 Id** 换算。
         ///
-        /// 【为什么必须换算】deployTarget 的语义是"目标**据点** Id"——原版
-        /// <c>context_->unit[].deploy_target</c> 写的就是 building_id
-        /// （s11_game_ai_kyoten_cmd_mil_attack.cpp:396-398）。但本项目的
-        /// <c>missionTarget</c> 在不同任务下是**不同域**的 Id：
+        /// 【为什么必须换算】deployTarget 的语义是"目标**据点** Id"
+        /// 但本项目的 <c>missionTarget</c> 在不同任务下是**不同域**的 Id：
         ///   · 占领 / 守城 / 移动 / 运输 → 据点 Id（可直接写入）；
         ///   · 歼灭部队 / 破坏建筑 / 驱逐 → 部队 Id / 建筑 Id。
         ///
         /// 早期实现无脑写 <c>missionTarget</c>，于是"驱逐"部队的 deployTarget 存的是
         /// 一个**部队 Id**。部队层 <see cref="UpdateAIOrder"/> 会把它当据点 Id 去
         /// <c>citySet</c> 里查，撞上同 Id 的无关城池；若那座城恰好属于本势力，就命中
-        /// ":215-225 目标已变成己方 → 改派移动过去"，部队当场抛弃追击目标开进那座城
+        /// "目标已变成己方 → 改派移动过去"，部队当场抛弃追击目标开进那座城
         /// 并进城解散 —— 这正是玩家反馈的"禁止攻击的委任军团把部队开进了君主城"。
         ///
         /// 因此非据点型目标统一写 -1，部队层据此认定"出征意图没有据点级目标"，
         /// 不做据点改派（见 <see cref="UpdateAIOrder"/> 的 Attack 分支）。
         ///
-        /// 【原版无对应实现】原版据点级命令的目标永远是据点，不存在跨域问题；
         /// "驱逐 / 破坏建筑"是本项目自主新增的据点级命令，故在此自行约定口径。
         /// </summary>
         /// <param name="missionTypeValue">部队任务类型</param>
@@ -821,7 +824,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 是否处于**混乱**状态（原版 <c>UnitState_Konran</c>）。
+        /// 是否处于**混乱**状态。
         /// 混乱部队不向周围施加 ZOC（见 <see cref="TroopStateFlag.Chaos"/>）。
         /// </summary>
         public bool isChaos
@@ -829,7 +832,7 @@ namespace Sango.Core
             get { return (stateFlags & (int)TroopStateFlag.Chaos) != 0; }
         }
 
-        /// <summary>是否**无法行动**（扰乱 / 冰冻；原版 <c>UnitState_Konran</c> 的"行动不能"部分）</summary>
+        /// <summary>是否**无法行动**（扰乱 / 冰冻）</summary>
         public bool isStun
         {
             get { return (stateFlags & (int)TroopStateFlag.Stun) != 0; }
@@ -897,9 +900,12 @@ namespace Sango.Core
         /// BuffInstance.Master 已改为 SangoObject 并按 SangoObjectType 存档。
         /// </summary>
         public void AddBuff(int id, int turnCount, SangoObject src)
+            => TryAddBuff(id, turnCount, src);
+
+        public bool TryAddBuff(int id, int turnCount, SangoObject src)
         {
             // 【根因修复】buffManager 是 [JsonProperty] 字段：读档 / 新建时会被反序列化
-            // 成新的 BuffManager，而它的 Master 只在 Troop.Init（:733 的 buffManager.Init(this)）
+            // 成新的 BuffManager，而它的 Master 只在 Troop.Init（的 buffManager.Init(this)）
             // 里绑定。在"反序列化完成 → Troop.Init"这个窗口内发生的 AddBuff（技能 / 战斗触发）
             // 会带着 Master == null 进入 CreateAsset → target.GetRender() 空引用
             // （BuffManager.cs:27 线上 NRE 的来源）。
@@ -920,12 +926,13 @@ namespace Sango.Core
                     turnCount += add;
             }
 
-            buffManager.AddBuff(id, turnCount, src);
+            if (!buffManager.TryAddBuff(id, turnCount, src)) return false;
 
             // 【已生效后的通知】状态扩散 / 转嫁类特技挂在这里（煽惑 / 疑机 / 佯装）。
             // 无订阅者时只做一次 null 判断，不构造任何对象。
             if (GameEvent.OnTroopBuffApplied != null)
                 GameEvent.OnTroopBuffApplied.Invoke(this, id, src, turnCount);
+            return true;
         }
 
         /// <summary>
@@ -982,7 +989,7 @@ namespace Sango.Core
         /// <summary>
         /// 队内**具备指定特技**的武将中，某项个人属性的最大值；无人具备则返回 -1。
         ///
-        /// 【原版对应】MilitaryObject::get_best_member_stat(skillId, statType)
+        /// MilitaryObject::get_best_member_stat(skillId, statType)
         /// （计略成功率公式里大量使用，例如"施法方火攻特技者的智力是否高于目标智力"）。
         /// </summary>
         /// <param name="featureId">特技 Id（Features.json）</param>
@@ -1014,14 +1021,14 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 是否处于**伪报**状态（原版 <c>UnitState_Gihou</c>）。
+        /// 是否处于**伪报**状态。
         ///
         /// 与 <see cref="HasControlBuff"/> 的区别：混乱（Stun）不算伪报。
         /// 用途：
-        ///   · AI 评分降权 —— 原版 get_attack_damage_score 的上层 get_target_score
-        ///     （s11_sys_unit_action.cpp:1739-1741）对伪报目标 <c>score *= 0.1</c>，
+        /// · AI 评分降权
+        /// 对伪报目标 <c>score *= 0.1</c>
         ///     因为伪报部队会自己撤回城，打它等于浪费一次行动；
-        ///   · 与反击判定共用同一套状态语义（原版 state != Normal 不能反击）。
+        /// · 与反击判定共用同一套状态语义。
         /// </summary>
         public bool IsEscapeState()
         {
@@ -1248,7 +1255,6 @@ namespace Sango.Core
         /// <summary>
         /// 对**据点守军**的额外伤害增益（与 <see cref="DamageBuildingExtraFactor"/> 分开两条）。
         ///
-        /// 【为什么要分】原版攻城伤害分两段（s11_sys_damage.cpp calc_attack_damage）：
         ///   · `hp_damage`（耐久）—— 本项目 <see cref="DamageBuildingExtraFactor"/>；
         ///   · `troops_damage`（守军兵力）—— 本项目本字段。
         /// 云梯这类"据点攻击力"科技两段都要加成，但两者的数值后来可能被分别调整，
@@ -1272,7 +1278,6 @@ namespace Sango.Core
         /// <summary>
         /// 攻击力。
         ///
-        /// 【末乘 Buff 系数】对应原版 unit_calc_stat 的 <c>state_coef</c>（混乱 ×0.8），
         /// 但本项目不写死状态分支：由每个 Buff 自己声明 <c>troopAttackCoef</c>，这里累乘。
         /// 因为 Attack 是表达式属性，Buff 增删后立即生效，无需等待重算。
         /// </summary>
@@ -1285,7 +1290,7 @@ namespace Sango.Core
         public int trrainBonusAtk;
 
         /// <summary>
-        /// 防御力。末乘 Buff 系数（同 Attack，对应原版 state_coef）。
+        /// 防御力。末乘 Buff 系数（同 Attack）。
         /// </summary>
         public int Defence => (extraDefence + (IsInWater ? waterDefence : landDefence) + trrainBonusDef)
                               * buffManager.GetTroopDefenceCoef() / 100;
@@ -1440,7 +1445,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 建设力。末乘 Buff 系数（对应原版 state_coef，混乱时同样 ×0.8）。
+        /// 建设力。末乘 Buff 系数（混乱时同样 ×0.8）。
         /// </summary>
         public int BuildPower
         {
@@ -1509,7 +1514,7 @@ namespace Sango.Core
             }
         }
 
-        /// <summary>是否忽略水上 ZOC（原版 ZOC 分水陆两套，不能合并成一个标记）</summary>
+        /// <summary>是否忽略水上 ZOC（不能合并成一个标记）</summary>
         public bool ignoreWaterZOC
         {
             get { return (pathFlags & (int)PathFlag.IgnoreWaterZoc) != 0; }
@@ -1666,7 +1671,6 @@ namespace Sango.Core
         /// <summary>
         /// 寻路标记位（位域，取值见 <see cref="PathFlag"/>）。
         ///
-        /// 【为什么放在 Troop 上】原版 `UnitPath` 的这批开关是**按部队**生效的
         /// （解毒特技、难所行军科技、飞将类无视 ZOC），不是全局设置；
         /// 放在部队上，AI 与玩家各用各的，也不会互相污染。
         ///
@@ -1806,8 +1810,6 @@ namespace Sango.Core
 
             CalculateAttribute(scenario);
 
-            // 【无城部队】异族 / 贼的根据地部队（原版 `create_unit(nejiro, ...)`，
-            // s11_sys_scen_unit.cpp:13-42）没有"所属城"：主将的 service 是**建筑**（根城），
             // 不是城；项目的 BelongCity 派生自主将 BelongCity（Troop.cs:173），因此为 null。
             //
             // 这两个名单只是"按城统计部队"的缓存（城面板 / 城防统计用），
@@ -1889,23 +1891,22 @@ namespace Sango.Core
 
         public int PrepeareFoodCost()
         {
-            Scenario scenario = Scenario.Cur;
-            foodCost = (int)System.Math.Ceiling(scenario.Variables.baseFoodCostInTroop * (troops + woundedTroops) * TroopType.foodCostFactor);
-            foodCost = (int)Math.Ceiling(foodCost * foodCostFactor);
+            return foodCost = CurrentFoodCost();
+        }
 
-            // 特技光环：粮食消耗（百分比，负值减耗）
-            int auraFoodCost = AuraManager.GetValue(this, AuraActionBase.AURA_FOOD_COST);
-            if (auraFoodCost != 0)
-                foodCost = (int)Math.Ceiling(foodCost * (100 + auraFoodCost) / 100.0);
+        // 交战后兵力和伤兵可能已变。快照只读当前估算，不能回写上次结算的缓存。
+        internal int CurrentFoodCost()
+        {
+            int foodCost = PrepeareFoodCost(troops);
 
-            // 着火烧粮 —— 原版 get_unit_food_use（s11_sys_scen_unit.cpp:1505-1512）：
+            // 着火烧粮
             //   在着火格上时，额外消耗 = 现有兵粮 × (6 - 政治 × 0.05)%
-            // 直接并入每回合粮耗（原版 int n = troops×c×0.05 + burned）。
+            // 直接并入每回合粮耗。
             if (cell != null && cell.fire != null && food > 0)
             {
                 float burned = food * (6f - Politics * 0.05f) * 0.01f;
                 if (burned > 0)
-                    foodCost += (int)burned;
+                    foodCost = (int)Math.Min(int.MaxValue, foodCost + Math.Truncate((double)burned));
             }
 
             // 【兜底】至少消耗 1 点粮，避免"兵力 > 0 但粮耗为 0"导致的除零与无限续航。
@@ -1918,15 +1919,37 @@ namespace Sango.Core
         public int PrepeareFoodCost(int target)
         {
             Scenario scenario = Scenario.Cur;
-            foodCost = (int)System.Math.Ceiling(scenario.Variables.baseFoodCostInTroop * (target + woundedTroops) * TroopType.foodCostFactor);
-            foodCost = (int)Math.Ceiling(foodCost * foodCostFactor);
+            // 补给滑条只预览，取消时部队实际粮耗应保持不变。
+            long count = (long)target + woundedTroops;
+            if (count <= 0) return 0;
+            float rate = scenario.Variables.baseFoodCostInTroop;
+            int foodCost = BaseFoodCost(count, rate, TroopType.foodCostFactor);
+            if (foodCostFactor != 1f) foodCost = RationCeiling((float)(foodCost * foodCostFactor));
 
-            // 特技光环：粮食消耗（百分比，负值减耗）
+            // 特技与设施分别按百分比结算，进位到整粮。设施间只取最强的一座。
             int auraFoodCost = AuraManager.GetValue(this, AuraActionBase.AURA_FOOD_COST);
-            if (auraFoodCost != 0)
-                foodCost = (int)Math.Ceiling(foodCost * (100 + auraFoodCost) / 100.0);
+            foodCost = AdjustFoodCost(foodCost, auraFoodCost);
+            return AdjustFoodCost(foodCost, BuildingImproveTroopFoodCost.Percent(this));
+        }
 
-            return foodCost;
+        // 出征预算与逐回合结算共用乘算和进位顺序。技能、伤兵和火灾另按现场情况处理。
+        internal static int BaseFoodCost(long count, float rate, float typeFactor)
+        {
+            if (count > int.MaxValue) return RationCeiling((double)rate * count * typeFactor);
+            // Mono 优化构建可消去局部变量，保留高精度中间值。每步显式舍入至
+            // 单精度后再进位，避免整额多收一粮，同时保留费率造成的真实小数。
+            float daily = (float)(rate * (int)count);
+            return RationCeiling((float)(daily * typeFactor));
+        }
+
+        static int RationCeiling(double amount) =>
+            !(amount > 0) ? 0 : amount >= int.MaxValue ? int.MaxValue : (int)Math.Ceiling(amount);
+
+        static int AdjustFoodCost(int amount, int percent)
+        {
+            if (amount <= 0 || percent <= -100) return 0;
+            if (percent == 0) return amount;
+            return (int)Math.Min(int.MaxValue, (amount * (100L + percent) + 99) / 100);
         }
 
         public bool IsNewTroop => liveDays == 0;
@@ -1972,13 +1995,12 @@ namespace Sango.Core
                 if (morale < 0)
                     morale = 0;
 
-                // 原版 get_starving_troops（s11_game_week.cpp:823-829）：
                 //     n = 兵力 × (30 - 魅力 / 15)%
                 //     下限 400 + rand(200)
                 //   兵力归零 → unit_disband_with_message（解散）
                 //
                 // 旧实现是"固定 30% 流失 + 兵力<500 直接解散"，与魅力无关，
-                // 且小部队会被提前解散（原版还能靠 400 下限活下来）。
+                // 且小部队会被提前解散。
                 int escapeRate = 30 - Glamour / 15;
                 if (escapeRate < 0) escapeRate = 0;
 
@@ -2336,7 +2358,6 @@ namespace Sango.Core
             // 【势力加成】统一在这里读取 Force.Bonus 的聚合值，而不是让每条科技 Action
             // 各自订阅事件加值：这样多个来源的同类加成只会在数据结构里累加一次，
             // 调整 / 移除技巧时也不会有事件退订遗漏导致的残留。
-            // 口径与原版一致：按兵种 kind 分别加到陆上/水上属性上（精锐枪戟弩骑、
             // 出产良马、强化车轴、木牛流马均按兵种判定）。
             Force bonusForce = BelongForce;
             if (bonusForce != null)
@@ -2353,7 +2374,7 @@ namespace Sango.Core
             // 【剧本参数】移动力统一倍率。
             //
             // 放在三个属性事件之后，是为了拿到"计算完成后的最终移动力"：
-            // 上面的 waterMoveAbility / landMoveAbility 先被重置为兵种基础值（:1520-1521），
+            // 上面的 waterMoveAbility / landMoveAbility 先被重置为兵种基础值
             // 再由特技「强行 / 搬运」、科技、装备等 Action 在 OnTroopCalculateAttribute /
             // OnTroopAfterCalculateAttribute 里累加 / 累乘。若在事件之前乘倍率，
             // 特技的"固定 +N 格"会被倍率放大成"按比例"，语义就乱了。
@@ -2361,7 +2382,6 @@ namespace Sango.Core
             // 每次 CalculateAttribute 都会先重置再累加，所以这里乘一次是幂等的，
             // 不会因为部队属性重算（升官、换将、Buff 变化）而累积膨胀。
             //
-            // 【原版无对应实现】原版没有全局移动力倍率，这里只是本项目的剧本级调参口，
             // 见 ScenarioVariables.moveAbilityFactor 的注释。
             int moveAbilityFactor = Variables.moveAbilityFactor;
             if (moveAbilityFactor < 0)
@@ -2429,12 +2449,7 @@ namespace Sango.Core
         /// <summary>
         /// 把当前兵力夹进 <see cref="MaxTroops"/> 之内。
         ///
-        /// 【原版依据】Open311 `Unit::set_troops`（s11_scen_obj_unit.cpp:371-378）：
-        /// <code>
-        /// if (scenario_->get_database()->is_range_check())
-        ///     troops = std::clamp(troops, 0, get_max_troops());
-        /// </code>
-        /// 而 `Unit::get_max_troops`（:356-364）**只取主将**：`return leader->get_command();`，
+        /// 而 `Unit::get_max_troops`**只取主将**：`return leader->get_command;`
         /// 副将不参与 —— 与本项目 <see cref="CalculateMaxTroops"/> 的口径一致。
         ///
         /// 【为什么必须显式夹】
@@ -2467,7 +2482,6 @@ namespace Sango.Core
         /// 五个能力 getter 已经过 Person.ApplyInjuryDecay 折算，CalculateAttribute 取的又是折算后的值，
         /// 所以只要武将伤病一变、部队重算一次，攻击/防御/建设力就自动是带伤后的数值（见 Person.OnInjuryChanged）。
         ///
-        /// 【与原版的关系】原版 Unit::is_injured()（s11_scen_obj_unit.cpp:1155-1168）是
         /// "当前 ability_ 小于 max_ability_" 的判定，但**全工程没有任何调用点**（死代码）。
         /// 本项目按"不实现死代码分支"的约定不做 max_ability 快照，只保留这个派生查询给
         /// UI / AI / 日志使用，不参与任何战斗公式。
@@ -2580,14 +2594,13 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 反击系数（百分比）。逐条对齐原版反击判定
-        /// （D:\open311\s11\s11_sys_anim_unit.cpp:750-760 与 s11_sys_damage.cpp:501-504）。
+        /// 反击系数（百分比）
         ///
-        ///   · 器械不反击（原版 `is_siege_equipment` 直接排除）
-        ///   · 处于异常状态不反击（原版 `state_ != Normal`）—— 本项目的"控制 Buff"等价物
+        /// · 器械不反击
+        /// · 处于异常状态不反击—— 本项目的"控制 Buff"等价物
         ///   · 计略不触发反击
         ///   · 只有近身相邻才反击；远程距离 > 1 不反击
-        ///   · **普通攻击反击 ×0.9，战法反击 ×0.4**（原版两个不同常量）
+        /// · **普通攻击反击 ×0.9，战法反击 ×0.4**
         ///   · **被包围惩罚**：每多一支相邻敌军，反击再 ×(100 - 5×包围数)%
         /// </summary>
         public int GetAttackBackFactor(SkillInstance skill, int distance)
@@ -2600,7 +2613,6 @@ namespace Sango.Core
             if (IsMachine)
                 return 0;
 
-            // 原版 state_ != Normal 不反击；ControlMask 还包含伪报 / 冰冻，
             // 对普通反击同样一律禁止。
             if (HasControlBuff())
                 return 0;
@@ -2611,10 +2623,10 @@ namespace Sango.Core
             if (distance > 1)
                 return 0;
 
-            // 战法反击 0.4，普攻反击 0.9（原版 :501-504）
+            // 战法反击 0.4，普攻反击 0.9
             int factor = (skill != null && !skill.IsNormal()) ? 40 : 90;
 
-            // 包围惩罚（原版 :759-760）
+            // 包围惩罚
             int surrounded = CountAdjacentEnemies();
             if (surrounded > 1)
                 factor = factor * (100 - 5 * surrounded) / 100;
@@ -2622,7 +2634,7 @@ namespace Sango.Core
             return factor;
         }
 
-        /// <summary>本部队相邻格内的敌方部队数（原版 surrounded）</summary>
+        /// <summary>本部队相邻格内的敌方部队数</summary>
         int CountAdjacentEnemies()
         {
             if (cell == null) return 0;
@@ -2654,10 +2666,9 @@ namespace Sango.Core
         /// <summary>
         /// 部队打部队的兵力伤害。
         ///
-        /// 具体算法已抽到可插拔的 <see cref="TroopDamageMethod"/>（默认 Open311TroopDamageMethod，
-        /// 对齐原版 calc_attack_damage → calc_troops_damage），本方法只负责装配上下文：
+        /// 具体算法已抽到可插拔的 <see cref="TroopDamageMethod"/>（默认 <see cref="Open311TroopDamageMethod"/>）
         ///   · 取当前剧本参数 ScenarioVariables（公式里的基准值都从它读）；
-        ///   · 预先算好难度系数（原版 s11_sys_damage.cpp:470-471 只对玩家生效）；
+        /// · 预先算好难度系数
         ///   · 按配置名 troopDamageMethod 取公式实例。
         /// 配置写错或旧存档缺字段时，公式入口会自动回落到默认实现，不会返回 null。
         /// </summary>
@@ -2679,8 +2690,7 @@ namespace Sango.Core
         /// <summary>
         /// 部队打建筑的**耐久**伤害。
         ///
-        /// 算法已抽到 <see cref="DurabilityDamageMethod"/>（默认 Open311DurabilityDamageMethod，
-        /// 对齐原版 calc_hp_damage / calc_shousha_hp_damage，s11_sys_damage.cpp:542-628、1531-1553）。
+        /// 算法已抽到 <see cref="DurabilityDamageMethod"/>（默认 <see cref="Open311DurabilityDamageMethod"/>）
         /// 本方法只装配上下文并按配置 durabilityDamageMethod 取公式实例。
         /// </summary>
         public static int CalculateSkillDamage(Troop attacker, BuildingBase target, SkillInstance skill)
@@ -2701,14 +2711,11 @@ namespace Sango.Core
         /// <summary>
         /// 部队打据点（城 / 关 / 港）的**守军兵力**伤害。
         ///
-        /// 算法已抽到 <see cref="GarrisonDamageMethod"/>（默认 Open311GarrisonDamageMethod，
-        /// 对齐原版 calc_attack_damage 的建筑分支，s11_sys_damage.cpp:438-467）：
+        /// 算法已抽到 <see cref="GarrisonDamageMethod"/>（默认 <see cref="Open311GarrisonDamageMethod"/>）
         ///     井阑型  → calc_troops_damage(完整兵力) × buildingTroopDamageFactor%
         ///     其他    → calc_troops_damage(兵力 × 75%) × 城0.55 / 关0.45 / 港0.60
         /// 本方法只装配上下文并按配置 garrisonDamageMethod 取公式实例。
         ///
-        /// 【已对齐】原版在算建筑防御时会把 troops_atk 无条件覆盖成 10（get_ability，
-        /// s11_sys_damage.cpp:1384-1402），即战法对建筑不吃兵力攻击加成；该覆盖由公式实现内部
         /// 的 BuildingTroopsAtk 常量落地，本方法无需关心。
         /// </summary>
         public static int CalculateSkillDamageTroopOnCity(Troop attacker, City target, SkillInstance skill)
@@ -2777,11 +2784,9 @@ namespace Sango.Core
         /// <summary>
         /// 建筑打部队的兵力伤害。
         ///
-        /// 已改为逐行对齐原版 calc_troops_damage(Building*, Unit*)
-        /// （D:\open311\s11\s11_sys_damage.cpp:1442-1482），实现见
+        /// 实现见
         /// <see cref="CombatFormulaMath.CalcBuildingTroopsDamage"/>。
         ///
-        /// 【保留 atk 参数】旧签名把建筑攻击力传进来，但原版这条公式**不读外部 atk**：
         /// 强度完全由设施类型决定（BuildingType.troopAtk）。参数保留只为不改调用方。
         /// </summary>
         public static int CalculateSkillDamage(BuildingBase attacker, Troop target, int atk)
@@ -2833,7 +2838,6 @@ namespace Sango.Core
         // 适应力加成
         // 加成值来自兵种适应等级配置(AbilityLevelTypes.json 的 troopsAdaptationLevelBoost 字段)，
         // 等级下标越界时由 ScenarioCommonData.GetAbilityLevelType 回退到最后一个等级。
-        // 原版出处: s11_scen_obj_unit.cpp:995 `tekisei_coef = (tekisei + 7) * 0.1f`(线性硬编码, 仅 C/B/A/S 四级)；
         // 本项目扩展到 8 级且以 A=100 为基准，故改为可配置表，数值口径与原 troops_adaptation_level_boost 一致。
         //@param attacker Troops
         public int TroopsLevelBoost(int value, int troopTypeLv)
@@ -3035,7 +3039,37 @@ namespace Sango.Core
         /// </param>
         /// <returns>结算后部队是否存活</returns>
         public bool ChangeTroops(int num, SangoObject atk, AttackBackInfo atkBack)
+            => ApplyTroopsChange(num, atk, atkBack, out _);
+
+        // 反击通知只报告本次实损，不能把护盾吸收、溢出伤害或回调中的其他损兵算进去。
+        internal int TakeBuildingCounter(int damage, BuildingBase building, int factor)
         {
+            if (damage <= 0) return 0;
+            ApplyTroopsChange(-damage, building, AttackBackInfo.BuildingAttackBack(factor), out var loss);
+            return loss.actual;
+        }
+
+        // 明确的战斗伤害即使没有攻击源也按受击格结算。
+        internal bool ChangeTroopsFromHit(int num, SangoObject atk, AttackBackInfo atkBack, int transferred = 0)
+            => ApplyTroopsChange(num, atk, atkBack, out _);
+
+        internal void DrainFromHit(int damage, SkillInstance source, int drainPercent)
+        {
+            if (damage <= 0) return;
+            var receiver = source.master;
+            ApplyTroopsChange(-damage, source, 0, out var loss);
+            if (loss.actual > 0 && drainPercent > 0 && receiver.IsAlive)
+            {
+                int before = receiver.troops;
+                int gain = (int)Math.Min((long)loss.actual * drainPercent / 100, (long)receiver.MaxTroops - before);
+                if (gain > 0)
+                    receiver.ChangeTroops(gain, source, 0);
+            }
+        }
+
+        bool ApplyTroopsChange(int num, SangoObject atk, AttackBackInfo atkBack, out (int actual, int permanent) loss)
+        {
+            loss = default;
             if (!IsAlive)
                 return false;
 
@@ -3052,34 +3086,29 @@ namespace Sango.Core
             GameEvent.OnTroopChangeTroops?.Invoke(this, atk, atkBack, overrideData);
             num = overrideData.ValueAndRecycle;
 
-            if (num == 0)
+            // 事件中的连锁效果可能已击破或解散本队，外层命中不能再触发一次溃灭。
+            if (!IsAlive || num == 0)
                 return IsAlive;
 
-            if (Render != null)
-            {
-                bool isCrit = false;
-                if (atk != null && atk.ObjectType == SangoObjectType.SkillInstance)
-                {
-                    SkillInstance skill = (SkillInstance)atk;
-                    if (skill != null)
-                    {
-                        isCrit = skill.IsCritical();
-                    }
-                    Render.ShowInfo(num, (int)InfoType.Troop, isCrit);
-                }
-            }
             // 特技范围减伤：多个来源只取最大值，避免三个 10% 连乘成 27.1%
             if (num < 0)
             {
                 Tools.OverrideData<int> auraReduce = Tools.OverrideData<int>.Create(0);
                 GameEvent.OnTroopCalculateAuraDamageReduce?.Invoke(this, atk, atkBack, auraReduce);
                 int reduce = auraReduce.ValueAndRecycle;
-                if (reduce > 100) reduce = 100;
+                if (!IsAlive || reduce >= 100) return IsAlive;
                 if (reduce > 0)
-                    num = num * (100 - reduce) / 100;
-            }
+                    num = (int)((long)num * (100 - reduce) / 100);
 
-            troops = troops + num;
+                // 先算减伤，再按现役人数封顶。反伤、伤兵、军粮和飘字一律取本次实损。
+                int damage = num == int.MinValue ? int.MaxValue : -num;
+                num = -Math.Min(Math.Max(0, troops), damage);
+                if (num == 0) return IsAlive;
+            }
+            if (atk is SkillInstance strikeSource)
+                Render?.ShowInfo(num, (int)InfoType.Troop, strikeSource.IsCritical());
+
+            troops = num < 0 ? troops + num : (int)Math.Min(MaxTroops, (long)troops + num);
             if (num < 0)
             {
 
@@ -3089,8 +3118,11 @@ namespace Sango.Core
                 int woundedRate = 14 + auraWoundedRate;
                 if (woundedRate < 0) woundedRate = 0;
                 if (woundedRate > 100) woundedRate = 100;
-                woundedTroops += (int)System.Math.Ceiling(absNum * woundedRate / 100f);
-                int _foodCost = (int)System.Math.Ceiling(Scenario.Cur.Variables.baseFoodCostInTroop * absNum * TroopType.foodCostFactor) / 2;
+                // 永久损失向下取整，余数归伤兵，确保两项之和正好等于实损。
+                int permanent = (int)((long)absNum * (100 - woundedRate) / 100);
+                woundedTroops += absNum - permanent;
+                loss = (absNum, permanent);
+                int _foodCost = BaseFoodCost(absNum, Scenario.Cur.Variables.baseFoodCostInTroop, TroopType.foodCostFactor) / 2;
                 int divFood = 0;
                 // 有概率保留部分
                 if (GameRandom.Chance(80))
@@ -3134,7 +3166,6 @@ namespace Sango.Core
             if (!IsAlive)
             {
                 // 【关系值：部队被击破】压到 15 地板
-                // 对齐 s11_sys_scen_unit.cpp:428-443（与城池陷落、设施摧毁同构）。
                 // 这里与 `Clear()` 的区别：`Clear()` 也用于"进城解散 / 正常返城"，
                 // 不能在那里判断；而 `ChangeTroops` 的兵力归零分支只由战斗触发。
                 // `SangoObject` 基类没有 BelongForce，统一按 atk.AsTroop() 归一：
@@ -3147,7 +3178,8 @@ namespace Sango.Core
 
                 if (Render != null && Render.IsVisible())
                 {
-                    GameMedia.Instance.PlaySfx(83);
+                    // 5AFB30 checks the attacker's force first, then the defeated force.
+                    GameMedia.Instance.PlaySfx(atkForce?.IsPlayer == true ? 113 : BelongForce.IsPlayer ? 114 : 83);
                 }
 
                 OnDestroy(atk, atkBack);
@@ -3217,12 +3249,10 @@ namespace Sango.Core
                 if (IsEnemy(atkTroop))
                 {
                     List<Person> captives = new List<Person>();
-                    // 【原版对齐】临时武将（异族 / 贼，type = Temporary）不参与俘虏判定：
-                    // 原版 unit_disband 对 is_temporary() 直接 person_die（s11_sys_scen_unit.cpp:231-257），
+                    // 临时武将（异族 / 贼，type = Temporary）不参与俘虏判定：
                     // 不走"被俘"路径。这里若不加排除，异族武将会被当普通武将送进俘虏事件，
                     // 随后 ClearWithBelongCity 又把它彻底删除，出现"已删除对象仍进俘虏事件"的悬空引用。
                     // 【免疫俘虏】部队级位码（PathFlag.IgnoreCapture）或本人免疫（名马 / 特技 33 强运）直接跳过收押判定。
-                    // 原版名马在城池陷落路径（City.cs:3241）已是免俘口径，这里把它补到部队溃灭路径，语义一致。
                     if (Leader != null && !Leader.IsTemporary && Leader.state != (int)PersonStateType.Governor
                         && !ignoreCapture && !Leader.IsCaptureImmune)
                     {
@@ -3290,50 +3320,45 @@ namespace Sango.Core
             return troops;
         }
 
-        public bool SpellSkill(SkillInstance skill, Cell spellCell, bool waitForCheer = true)
+        // 主动出手的完成记录必须留给调用方。只有已经结束的额外出手可以被下一次反应替换。
+        internal bool CanQueueReaction => skillRenderEvent == null ||
+            (skillRenderEventIsAssist && skillRenderEvent.IsDone);
+
+        internal bool TryQueueReaction(SkillInstance skill, Cell target, bool secondary = false)
         {
-            // 【沉默兜底】CanBeSpell 已在菜单 / AI 侧拦过一遍，但任务链
-            // （TroopDestroyTroop 等）用的是事先缓存的 priorityActionData，
-            // 可能在"排好出手"之后才被施加沉默。这里再挡一次：
-            // 返回 true 表示本次出手已消耗，避免战法照常打出。
-            if (skill != null && !skill.IsNormal() && isSilence)
-            {
-                Sango.Log.Info($"{BelongForce?.Name}的[{Name} 部队 处于沉默状态，无法施放 {skill.Name}");
-                return true;
-            }
+            if (!CanQueueReaction || SpellSkill(skill, target, false, secondary)) return false;
+            if (skillRenderEvent == null) return false;
+            skillRenderEventIsAssist = true;
+            return true;
+        }
 
-            // "兄弟同心"加气走异步对白: 本次攻击想吃的这口气力还没真正加满时先挂起,
-            // 等对白播完(回调里清标记)再真正出手, 从而保证"先提气、再攻击"。
-            // 援助补刀是别人正在结算的攻击的连带演出, 不能被挂起, 故 waitForCheer 传 false。
-            if (waitForCheer && pendingSwornCheer)
-                return false;
+        public bool SpellSkill(SkillInstance skill, Cell spellCell, bool waitForCheer = true)
+            => SpellSkill(skill, spellCell, waitForCheer, false);
 
+        internal bool SpellSkill(SkillInstance skill, Cell spellCell, bool waitForCheer, bool secondary)
+        {
+            // 先轮询已经排队的演出。后来附加的沉默或鼓舞只影响下一次出手。
             if (skillRenderEvent != null)
             {
-                if (skillRenderEvent.IsDone)
-                {
-                    skillRenderEvent = null;
-                    // 援助补刀留下的"已播完"事件不是本次施法的完成信号, 这里return true会让
-                    // 这支部队明明一枪没出, 却被调用方当成"攻击已完成"而结束整个行动
-                    if (!skillRenderEventIsAssist)
-                        return true;
-                    skillRenderEventIsAssist = false;
-                }
-                else
-                    return false;
-            }
-            // 确认要排一次新的施法事件了, 抹掉技能实例上可能残留的援助标记,
-            // 否则这次正常攻击会被当成援助折算伤害, 也不会去呼叫别人援助
-            if (skill != null)
-            {
-                skill.assistAttackFlag = false;
-                skill.ResetStrategyTechniquePointFlag();
-                // 【一次出手 = 一个序号】确认要排新的施法事件了，换发新号。
-                // "一次出手只结算一次"类 Action（如 TroopAddDamageByAroundEnemy 长驱策）
-                // 用它把"多段 / 多目标"的多次结算折叠成一次。
-                skill.BeginNewCast();
+                if (!skillRenderEvent.IsDone) return false;
+                skillRenderEvent = null;
+                if (!skillRenderEventIsAssist) return true;
                 skillRenderEventIsAssist = false;
             }
+            // 缓存的行动可能随战场变化失效。无可执行的指令按取消收尾。
+            if (skill?.skill == null || spellCell == null) return true;
+            if (isSilence && !skill.IsNormal())
+            {
+                Sango.Log.Info($"{BelongForce?.Name}的[{Name}] 部队处于沉默状态，无法施放 {skill.Name}");
+                return true;
+            }
+            if (waitForCheer && pendingSwornCheer) return false;
+
+            // 援助标记和结算去重序号都只属于一次出手。
+            skill.assistAttackFlag = false;
+            skill.ResetStrategyTechniquePointFlag();
+            skill.BeginNewCast();
+            skillRenderEventIsAssist = false;
             skill.tempCriticalFactor = 100;
             if (skill.CheckSuccess(spellCell))
             {
@@ -3344,6 +3369,7 @@ namespace Sango.Core
                     Sango.Log.Info($"{BelongForce.Name}的[{Name} 部队 技能: {skill.Name} =>({spellCell.x},{spellCell.y})]  暴击判定成功!  暴击伤害倍率{criticalFactor}!!");
                     TroopSpellSkillCriticalEvent @event = RenderEvent.Instance.Create<TroopSpellSkillCriticalEvent>();
                     @event.Init(skill, spellCell, criticalFactor);
+                    @event.secondaryAttack = secondary;
                     skillRenderEvent = @event;
                     RenderEvent.Instance.Add(@event);
                 }
@@ -3351,6 +3377,7 @@ namespace Sango.Core
                 {
                     TroopSpellSkillEvent @event = RenderEvent.Instance.Create<TroopSpellSkillEvent>();
                     @event.Init(skill, spellCell, criticalFactor);
+                    @event.secondaryAttack = secondary;
                     skillRenderEvent = @event;
                     RenderEvent.Instance.Add(@event);
                 }
@@ -3382,16 +3409,14 @@ namespace Sango.Core
             if (troops < 0)
                 troops = 0;
 
-            // 【对齐原版 supply_anim】补给转移 兵力 / 资金 / 军粮（以及一兵一装兵种的装备），
+            // 补给转移 兵力 / 资金 / 军粮（以及一兵一装兵种的装备），
             // 同时按"兵力加权平均"重算目标部队的士气。
             //
-            // 【原版出处】s11_sys_anim_unit.cpp:1449-1450、1466
             //   int energy = (target->get_troops() * target->get_energy()
             //                 + troops * self->get_energy()) / (target->get_troops() + troops);
             //   energy = std::min(energy, target->get_max_energy());
             //   target->set_energy(energy);
-            // 反编译文本写作 `/ target->get_troops() + troops`（分母括号被丢掉），
-            // 若照抄会得到几千的数值再被上限截断 —— 与本项目补给界面预览
+                        // 若照抄会得到几千的数值再被上限截断 —— 与本项目补给界面预览
             // （UITroopSupply.RefreshPanels:291 的加权平均式）也对不上，
             // 故按加权平均实现：兵力越多的部队士气权重越大，补给队士气一并计入。
             int totalTroops = target.troops + troops;
@@ -3486,7 +3511,7 @@ namespace Sango.Core
             //
             // 只有两种情况允许把据点格当落脚点：
             //   · 本势力据点：进城并兵 / 解散；
-            //   · 无主据点：EnterCity 里有"白城直接占领"分支（对齐原版 unit_enter）。
+            // · 无主据点：EnterCity 里有"白城直接占领"分支。
             if (city.BelongForce != null && city.BelongForce != BelongForce)
                 return TryCloseTo(city.CenterCell);
 
@@ -3603,7 +3628,7 @@ namespace Sango.Core
         {
             step = null;
             ChasePathCache cache = chasePathCache;
-            if (cache == null || cache.path.Count < 2 || targetCell == null || map == null)
+            if (cache == null || cache.ignorePoison != ignorePoison || cache.path.Count < 2 || targetCell == null || map == null)
                 return false;
             Scenario sc = Scenario.Cur;
             if (sc == null || sc.Info == null)
@@ -3647,6 +3672,7 @@ namespace Sango.Core
             if (chasePathCache == null)
                 chasePathCache = new ChasePathCache();
             chasePathCache.target = targetCell;
+            chasePathCache.ignorePoison = ignorePoison;
             chasePathCache.turn = sc.Info.turnCount;
             chasePathCache.path.Clear();
             chasePathCache.path.AddRange(tempCellList);
@@ -3714,7 +3740,7 @@ namespace Sango.Core
             if (destCell.fire != null)
                 destCell.fire.BurnTroop(this);
 
-            // 地形移动伤害（原版 get_movement_damage：毒泉 / 栈道 / …）
+            // 地形移动伤害
             // 参数全部来自 TerrainType（moveDamageBase / moveDamageRandom / moveImmunityFeature），
             // 代码不认地形 Id，也不写死数值。
             ApplyTerrainMovementDamage(destCell);
@@ -3726,8 +3752,10 @@ namespace Sango.Core
             if (!IsAlive)
                 return;
 
-            Render.UpdateModelByCell(destCell);
+            Render?.UpdateModelByCell(destCell);
             UpdateTerrainBonus(destCell);
+            if (lastCell != null && destCell != lastCell && Render?.IsEffectVisible() == true)
+                PlayNearbyStoneFormation(destCell, lastCell);
 
             if (isEndMove)
             {
@@ -3748,7 +3776,7 @@ namespace Sango.Core
                 if (isNewEmitted && destCell.building == null)
                     ClearNewEmittedFlag(null);
 
-                if (Render.MapObject != null)
+                if (Render?.MapObject != null)
                 {
                     Render.MapObject.position = cell.Position;
                 }
@@ -3763,10 +3791,25 @@ namespace Sango.Core
             }
         }
 
+        // 石兵八阵仅在可见敌军从圈外进入相邻格时显现。只检查这一步的六邻格，不施加状态。
+        void PlayNearbyStoneFormation(Cell dest, Cell last)
+        {
+            if (BelongForce == null || FogIntel.GetCellVisibility(dest.x, dest.y) < FogVisibility.Visible)
+                return;
+            for (int dir = 0; dir < 6; ++dir)
+            {
+                var neighbor = dest.GetNeighbor(dir);
+                var formation = neighbor?.building;
+                if (formation?.BuildingType?.kind != (int)BuildingKindType.Golems ||
+                    !formation.isComplate || formation.BelongForce == null || !formation.IsEnemy(this) ||
+                    last.Distance(neighbor) <= 1)
+                    continue;
+            }
+        }
+
         /// <summary>
-        /// 地形移动伤害 —— 原版 get_movement_damage（s11_sys_damage.cpp:5-44）的地形部分。
+        /// 地形移动伤害
         ///
-        /// 原版：
         ///   毒泉  200 + rand(200)，有「解毒」特技免疫
         ///   栈道  100 + rand(200)，有「踏破」特技 / 「南蛮」科技免疫
         /// 着火格由 <c>Cell.fire.BurnTroop</c> 单独处理（不在本方法内）。
@@ -3793,10 +3836,9 @@ namespace Sango.Core
 
             if (damage <= 0) return;
 
-            // 【抑制伤害修正 Action】地形移动伤害是环境伤害，原版走独立函数
-            // get_movement_damage（s11_sys_damage.cpp:5-44），不进 calc_attack_damage，
+            // 【抑制伤害修正 Action】地形移动伤害是环境伤害
             // 因此不参与「藤甲」等 isDefender = 1 的 TroopChangeDamage 减伤
-            // （原版只有着火格分支在 :15-16 对藤甲 ×2，毒泉 / 栈道分支没有藤甲处理）。
+            // （毒泉 / 栈道分支没有藤甲处理）。
             //
             // 【空引用】atker 传 null，若放行到 Action 层就是
             // CheckIsNormalSkill(skill = null, ...) 的老路径；虽然那里已加 null 保护，
@@ -3812,7 +3854,7 @@ namespace Sango.Core
             }
         }
 
-        /// <summary>队内任一武将是否具备指定特技（原版的 Unit 级 has_skill 聚合）</summary>
+        /// <summary>队内任一武将是否具备指定特技</summary>
         public bool HasFeature(int featureId)
         {
             if (featureId <= 0) return false;
@@ -4390,8 +4432,6 @@ namespace Sango.Core
         /// <summary>
         /// 部队入城（解散 / 卸货 / 占领）。
         ///
-        /// 【不做容量拦截】城池与港关一视同仁：装不下的部分按原版 clamp 截断丢弃
-        /// （City.AddTroops 对齐 Open311 building_add_troops，s11_sys_scen_building.cpp:1145-1154）。
         /// 早前对港关实现过"装不下就改道别处、本次不入城"的拦截，现已按需求取消 ——
         /// 那条规则会让满兵港关永远拒绝自己的部队，与"部队必须能回城"直接冲突，
         /// 而且玩家侧从来没有同样的行为，两侧口径不一致。
@@ -4406,8 +4446,7 @@ namespace Sango.Core
                 return;
             }
 
-            // 【原版对齐】无主空城可以直接占领。
-            // Open311 的 unit_enter 开头就有这条：`if (building->get_force_id() == -1)`
+            // 无主空城可以直接占领。
             // 先 building_change_district 把城挂到自己军团，再走正常入城流程。
             // 缺了它，被中立化 / 势力灭亡清空的城会变成"死城"——谁都不能进，
             // 只能等归属巡检或编辑器处理，AI 会一圈圈绕着走。
@@ -4435,7 +4474,6 @@ namespace Sango.Core
 
             // 【不做容量拦截】这里早前对港关执行过"装不下就改道别处、直接 return 不入城"，
             // 现已按需求取消：满兵港关必须照常接收自己的部队，否则部队会永远悬在地图上。
-            // 装不下的部分由下面的 city.AddTroops 按原版 clamp 截断（见留痕）。
             //
             // 所属城取主将的实时值（不缓存），下面几处统一用它：
             // 主将已被俘/阵亡时它是 null，这几处都要能安全跳过（?.），否则会在这里空引用崩溃
@@ -4454,7 +4492,6 @@ namespace Sango.Core
 
             city.AddGold(gold);
             city.AddFood(food);
-            // 【吞兵留痕】不做容量拦截，但 AddTroops 仍按原版 clamp 截断，溢出部分确实会消失 ——
             // 必须留痕，否则又变成"兵凭空消失"。城池与港关都要记。
             int cityRoom = TroopAIFallback.GetRoom(city);
             if (cityRoom < troops)
@@ -4619,8 +4656,7 @@ namespace Sango.Core
                 {
                     ForEachPerson((person) =>
                     {
-                        // 【归属治理】入城 = 入城事件（对应 Open311 unit_enter 里
-                        // person_set_location_id + service 改指入城据点 + building_appoint_taishu）。
+                        // 【归属治理】入城 = 入城事件（更新位置 + service 改指入城据点 + 重选太守）。
                         // 统一走 PersonStateSystem.Enter：迁户口、改所在地、维护在籍名册、标记太守重算。
                         // 原先这里手写 ChangeBelongCity + ChangeCurrentCity，漏掉了太守重算 ——
                         // 部队把城里最后一名在籍武将带走再送回来时，城会一直停在"太守为空"。
@@ -4692,11 +4728,10 @@ namespace Sango.Core
                 // 五维修正不随人走：离队后清零，避免残留值影响下一支部队 / 内政面板
                 person.ClearFeatureAttributeBonus();
 
-                // 【原版对齐】临时武将（异族 / 贼的克隆体，type = Temporary）部队被消灭后
-                // 直接彻底删除，不下野、也不落回据点。对应 Open311 unit_disband 对
-                // is_temporary() 的收集 + 末尾 person_die（s11_sys_scen_unit.cpp:231-233、256-257）。
+                // 临时武将（异族 / 贼的克隆体，type = Temporary）部队被消灭后
+                // 直接彻底删除，不下野、也不落回据点
+                // is_temporary 的收集 + 末尾 person_die。
                 // 本项目临时武将是每次出兵从模板深拷贝、scenario.Add 动态分配 Id 的，
-                // 彻底删除等价于原版"复用 inactive 槽"；若只标记死亡（Dead），
                 // 每次出兵克隆一个、被消灭留一个，死临时武将会无限累积。
                 if (person.IsTemporary)
                 {
@@ -4704,8 +4739,7 @@ namespace Sango.Core
                     return;
                 }
 
-                // 【原版对齐】部队消失后武将必须重新有落脚点。
-                // Open311 的 unit_disband 会：取最近据点 -> person_set_location_id，
+                // 部队消失后武将必须重新有落脚点。
                 // 所属城与落点不同则额外 person_leave + Return 命令；
                 // 溃灭路径则 person_set_zaiya 转在野。
                 // 这里原先只清 mBelongTroop，武将的 CurrentCity 会停在"部队最后经过的城"
@@ -5016,12 +5050,10 @@ namespace Sango.Core
         /// <summary>
         /// 从 `from` 的相邻**己方**据点里，挑"从本部队当前位置出发代价最小"的一座。
         ///
-        /// 【为什么用逆向 A* 而不是逐城比较】原版 `get_path_to_ring0/1/2` 就是
         /// 多目标一次搜索：把整圈候选放进 open，弹出起点时自然得到"哪座最优"。
         /// 逐城比较要跑 k 次搜索（k = 相邻据点数量），且每次都从零展开。
         ///
         /// 【代价口径】`Map.GetPathReverseAStar` 内部走 `PathAlignment.GetStepCost`，
-        /// 已经包含地形消耗、敌我部队/建筑附加、ZOC、毒泉栈道、着火 —— 与原版 `UnitPath` 同口径。
         /// </summary>
         /// <param name="troop">部队</param>
         /// <param name="from">起点城（通常是部队当前所在区域的据点）</param>
@@ -5075,8 +5107,6 @@ namespace Sango.Core
             // 【空壳任务兜底】TroopProtectBuilding / TroopProtectTroop 目前没有行为实现
             // （DoAI 直接 return true、IsMissionComplete 抛 NotImplementedException），
             // 一旦被选中部队会原地不动、并在判定完成时抛异常。
-            //   原版 Escort(6) 本身就是死代码（run_order 直接 result = false）；
-            //   原版 Expel(5) 的语义已由 TroopProtectCity 承担（守城即驱逐来犯之敌）。
             // 所以这里统一改判为守城，确保任何入口（玩家菜单 / AI 改派 / 旧存档）都不会产生死任务。
             if (missionType == MissionType.TroopProtectBuilding
                 || missionType == MissionType.TroopProtectTroop)
@@ -5281,7 +5311,6 @@ namespace Sango.Core
                 NormalizeAppointMission();
 
                 // 【AI 分流】按部队的 AI 类型选择"行动前准备"策略（见 TroopAIType）：
-                //   · Faction → 原版 unit_update_order 直译（UpdateAIOrder）
                 //   · Appoint → 委任 AI，不做任何判断，单纯执行被指派的任务
                 //   · None    → 无任务，不准备
                 using (AIDiagnostics.Measure(AIDiagPhase.TroopPrepareAI))
@@ -5343,12 +5372,10 @@ namespace Sango.Core
                     }
                 }
 
-                // 【原版 unit_run_order】命令执行不出来时，再给一次"撤退 + 重试"的机会。
-                // 出处：s11_game_ai_unit.cpp:429-448
+                // 命令执行不出来时，再给一次"撤退 + 重试"的机会。
                 //   run_order 失败 && 未行动完成 && 有命令 && 非玩家控制 → unit_retreat → 再 run_order
                 //
                 // 【语义注意】本项目 DoAI 的返回值是"动作未完成"（移动动画等），不能直接当"命令失败"用；
-                // 这里只在"任务行为对象根本建不出来"（即命令无法执行）时才触发，语义与原版一致。
                 if (needFallbackRetreat)
                 {
                     bool canFallback = !ActionOver
@@ -5430,7 +5457,7 @@ namespace Sango.Core
         ///
         /// 两类 AI 共用同一个任务执行层（<see cref="TroopMissionBehaviour"/>），
         /// 差别只在准备阶段：
-        ///   · <see cref="TroopAIType.Faction"/> → <see cref="AIPrepare"/>（原版 unit_update_order 直译）
+        /// · <see cref="TroopAIType.Faction"/> → <see cref="AIPrepare"/>
         ///   · <see cref="TroopAIType.Appoint"/> → <see cref="AppointPrepare"/>（纯净，无任何判断）
         ///   · <see cref="TroopAIType.None"/>    → 不做任何准备
         /// </summary>
@@ -5456,7 +5483,6 @@ namespace Sango.Core
         /// 因此这里不做任何战场态势判断，也不改派 / 追加任务。
         ///
         /// 以下都是势力 AI 才有的额外逻辑，委任部队一律不参与：
-        ///   · 原版 unit_update_order 的意图改派与撤退（<see cref="UpdateAIOrder"/>）
         ///   · 断粮 / 兵少 / 器械无战法时的撤退（<see cref="RetreatAIOrder"/>）
         ///   · 部队角色自动推导（<see cref="ResolveRole"/>）
         ///
@@ -5469,18 +5495,16 @@ namespace Sango.Core
             // 委任 AI：无任何额外逻辑，直接进入任务执行层。
         }
 
-        #region 原版部队 AI 直译（GameAI::unit_update_order / unit_retreat / unit_has_invalid_target）
+        #region 部队 AI 订单与撤退判定
 
         /// <summary>
-        /// 【原版直译】部队命令更新 —— GameAI::unit_update_order（s11_game_ai_unit.cpp:99-315）。
+        /// 部队命令更新
         ///
-        /// 原版语义：每回合行动前，按"出征意图（deploy_type）+ 当前状态"决定：
         ///   · 继续执行原任务；
         ///   · 改派成别的任务；
         ///   · 或转入撤退（unit_retreat）。
-        /// 方法最后必然落到一个结论（原版是"要么 return true，要么掉到末尾就撤退"）。
+        /// 方法最后必然落到一个结论（要么掉到末尾就撤退"）。
         ///
-        /// 【本项目差异说明】原版有几处依赖 Sango 没有的数据结构，这里做了标注：
         ///   1. `request_force`（国境求援）—— Sango 无部队级字段，整段跳过；
         ///   2. `kyoten state == Battle / enemy_unit_count`（据点战斗态）——
         ///      Sango 无据点级战斗态缓存，这段"被围时转防卫"的逻辑暂不实现；
@@ -5488,18 +5512,18 @@ namespace Sango.Core
         ///      语义不同，放到 HasInvalidMissionTarget 里按"目标是否己方/是否敌对"近似。
         /// 其余分支逐行照搬。
         /// </summary>
-        /// <returns>true = 本回合处理完毕；false = 需要中断（原版 stop_）</returns>
+        /// <returns>true = 本回合处理完毕；false = 需要中断</returns>
         public bool UpdateAIOrder(Scenario scenario)
         {
             if (scenario == null || !IsAlive)
                 return true;
 
-            // :103-104 非正规势力（贼军 / 异民族）不参与命令更新
+            // 非正规势力（贼军 / 异民族）不参与命令更新
             Force force = BelongForce;
             if (force == null || !force.IsNormal)
                 return true;
 
-            // :107-113 玩家部队：直属军团由玩家自己指挥，其余做"目标失效"体检
+            // 玩家部队：直属军团由玩家自己指挥，其余做"目标失效"体检
             if (IsPlayerControl)
             {
                 bool isPlayerMainCorps = BelongCorps != null && BelongCorps.number == 1;
@@ -5507,9 +5531,8 @@ namespace Sango.Core
                     return RetreatAIOrder();
             }
 
-            // :114-123 求援部队（request_force >= 0）
+            // 求援部队（request_force >= 0）
             //
-            // 原版语义：响应援军请求而来的部队**不参与正常的意图改派**，
             // 只做一件事 —— 判断是否可以撤回。任一条件成立就撤退：
             //   · 断粮 / 兵力 ≤ 500
             //   · 与求援方变成敌对（同盟破裂）
@@ -5562,12 +5585,11 @@ namespace Sango.Core
                 return true;
             }
 
-            // :124-130 读意图层
+            // 读意图层
             TroopDeployType dType = (TroopDeployType)deployType;
             City deployCity = GetDeployTargetCity(scenario);
 
-            // :132-163 撤退判定
-            //   原版：food_shortage 或 (非猪突 且 兵力 <= 500)
+            // 撤退判定
             //   再叠加：攻城兵器若所有可用战法的气力都不够，同样撤退
             // 【性格来源】"是否猪突"读性格上的 isChototsu 标记，不依赖性格枚举取值，
             // 新增性格只需在 Personalities.json 里勾上该字段。
@@ -5583,8 +5605,7 @@ namespace Sango.Core
                 case TroopDeployType.Attack:
                     if (!needRetreat)
                     {
-                        // :185-198 出发据点正在被围攻 → 就地转防卫回援。
-                        // 原版条件（全部满足）：
+                        // 出发据点正在被围攻 → 就地转防卫回援。
                         //   ① 所属据点存在且是自己的；
                         //   ② 据点处于战斗状态（kyoten state == Battle）；
                         //   ③ 部队当前站在自己的据点领地上（hex.area_building_id == service_id）；
@@ -5603,21 +5624,20 @@ namespace Sango.Core
                         // 【意图目标不是据点】歼灭部队 / 破坏建筑 / 驱逐这类任务的
                         // missionTarget 是部队 Id / 建筑 Id，与 citySet 不同域，不能按据点解析。
                         // 早期实现把 missionTarget 直接写进 deployTarget，撞 Id 时会命中一座
-                        // 无关城池（多半是本方城）→ 下面":215-225 目标已变成己方 → 改派移动过去"
+                        // 无关城池（多半是本方城）→ 下面"目标已变成己方 → 改派移动过去"
                         // 会把正在追击的部队拐进那座城并进城解散
                         //（玩家看到的"禁止攻击的委任军团把部队开进了君主城"就是这条）。
                         // 这里直接保持当前任务：追击 / 拆建筑由任务层自己收尾。
-                        // 【原版无对应实现】原版据点级 Attack 的目标永远是据点。
                         if (IsNonCityTargetMission((MissionType)missionType))
                             return true;
 
                         if (IsValidDeploy(dType, deployCity))
                         {
-                            // :200-214 目标仍可攻：仅在"无令/待机/撤退中"时改派攻击
+                            // 目标仍可攻：仅在"无令/待机/撤退中"时改派攻击
                             switch ((MissionType)missionType)
                             {
                                 case MissionType.TroopMovetoCell:
-                                    if (missionTargetCell != null) break;   // 原版 is_valid_pos(order_target_pos)
+                                    if (missionTargetCell != null) break;
                                     goto case MissionType.TroopStay;
 
                                 case MissionType.TroopMovetoCity:
@@ -5625,9 +5645,7 @@ namespace Sango.Core
                                     goto case MissionType.TroopStay;
 
                                 case MissionType.TroopStay:
-                                    // :210 原版 rand_bool(50) ? Attack : Subjugate
                                     //
-                                    // 【必须换算出部队 Id】原版 unit_set_order 的第三个参数是**坐标**
                                     // （target->get_pos()，即据点所在格），Attack 运行时按位置自己找敌军；
                                     // 本项目的 TroopDestroyTroop 第二参数是**部队 Id**。若照抄成 deployCity.Id，
                                     // TroopDestroyTroop.Prepare 里的 troopsSet.Get(城市Id) 只会：
@@ -5637,7 +5655,7 @@ namespace Sango.Core
                                     if (deployCity != null)
                                     {
                                         // 【禁止攻击】军团被设为禁止对外用兵：这里既不能占领 deployCity，
-                                        // 也不该主动追歼敌军（都是对外用兵）。原版没有委任限制，
+                                        // 也不该主动追歼敌军（都是对外用兵）
                                         // 属本项目护栏；直接收拢回所属据点，与据点层的
                                         // CityAI.RecallOffensiveTroops 同一口径。
                                         if (TroopAIUtility.IsAttackForbidden(this))
@@ -5654,7 +5672,7 @@ namespace Sango.Core
                             return true;
                         }
 
-                        // :215-225 目标已经变成己方（城被打下了 / 部队归顺）：转为移动过去
+                        // 目标已经变成己方（城被打下了 / 部队归顺）：转为移动过去
                         if (deployCity != null && deployCity.BelongForce == force)
                         {
                             switch ((MissionType)missionType)
@@ -5673,7 +5691,7 @@ namespace Sango.Core
                 case TroopDeployType.Defense:
                     if (!needRetreat)
                     {
-                        // :231-248 目标据点失守时，原版允许"就近改判到相邻的己方据点"：
+                        // 231-248 目标据点失守时
                         //   ① building = 部队当前所在区域的据点，必须存在且是自己的；
                         //   ② ai_table_get_kyoten_distance(deploy_target, building, force) == 1（两据点相邻）；
                         //   ③ building 本身也要满足 Defense 的合法性。
@@ -5686,7 +5704,6 @@ namespace Sango.Core
                             if (deployCity == null || !deployCity.IsNeighborKyoten(here))
                                 break;
 
-                            // 原版只取"部队当前所在区域的据点"（`here`）；
                             // 这里用一次多目标逆向 A*，在**所有相邻己方据点**里挑代价最小的，
                             // 避免"取第一个相邻城"导致部队绕远路。
                             City best = PickBestNeighborCity(this, here, scenario);
@@ -5699,7 +5716,6 @@ namespace Sango.Core
                             deployCity = best;
                         }
 
-                        // :249-261 原版改为 Expel（驱逐），本项目对应"守城"
                         switch ((MissionType)missionType)
                         {
                             case MissionType.TroopMovetoCell:
@@ -5723,14 +5739,12 @@ namespace Sango.Core
                     if (!IsValidDeploy(dType, deployCity))
                         break;
 
-                    // :267-276 输送队：唯一命令就是"移动到目标据点"
-                    //   原版 UnitOrderId_Move 到达己方据点后由 unit_enter 自动卸货，
+                    // 输送队：唯一命令就是"移动到目标据点"
                     //   本项目与之对应的任务不是 TroopMovetoCity（那只是"走过去"，到达后不做物资结算），
                     //   而是 TroopTransformGoodsToCity（移动到目标城 + 抵达后 EnterCity 卸货）。
-                    //   判据同样照抄原版：已在执行且目标准确 → 保持不动（:269-271 的 break）。
                     MissionType transportMission = (MissionType)missionType;
 
-                    // :269-271 已经在移动且目标坐标有效 → 保持不动
+                    // 已经在移动且目标坐标有效 → 保持不动
                     if (transportMission == MissionType.TroopMovetoCell && missionTargetCell != null)
                         return true;
 
@@ -5760,13 +5774,12 @@ namespace Sango.Core
                 case TroopDeployType.Build:
                     if (needRetreat)
                         break;
-                    // :281 原版要求携带金 >= 200，否则放弃工程
                     if (gold < 200)
                         break;
                     if (!IsValidDeploy(dType, deployCity))
                         break;
 
-                    // :285-291 工程队无令/待机 → 直接撤退
+                    // 工程队无令/待机 → 直接撤退
                     switch ((MissionType)missionType)
                     {
                         case MissionType.TroopStay:
@@ -5777,7 +5790,7 @@ namespace Sango.Core
                 case TroopDeployType.None:
                     if (missionType == (int)MissionType.None || missionType == 0)
                     {
-                        // :293-301 无意图且无令：脚下若是有主/敌方据点就地征服，否则撤退
+                        // 无意图且无令：脚下若是有主/敌方据点就地征服，否则撤退
                         City here = cell != null ? cell.BelongCity : null;
                         if (here == null || here.BelongForce != force)
                             return RetreatAIOrder();
@@ -5787,7 +5800,7 @@ namespace Sango.Core
                     goto default;
 
                 default:
-                    // :304-310 其它情况：无令 / 待机 → 撤退
+                    // 其它情况：无令 / 待机 → 撤退
                     switch ((MissionType)missionType)
                     {
                         case MissionType.None:
@@ -5797,16 +5810,15 @@ namespace Sango.Core
                     return true;
             }
 
-            // :312-314 到了这里说明上面的分支都没结论
+            // 到了这里说明上面的分支都没结论
             if ((MissionType)missionType == MissionType.TroopReturnCity)
                 return true;
             return RetreatAIOrder();
         }
 
         /// <summary>
-        /// 【原版直译】撤退 —— GameAI::unit_retreat（s11_game_ai_unit.cpp:378-399）。
+        /// 撤退
         ///
-        /// 原版：把命令设成 Retreat，目标坐标 = 所属据点（service）的坐标。
         /// 所属据点不存在时退化为 Subjugate（本项目无对应命令，直接放弃任务）。
         /// </summary>
         bool RetreatAIOrder()
@@ -5817,7 +5829,6 @@ namespace Sango.Core
             City service = BelongCity;
             if (service == null)
             {
-                // 原版：unit_set_order(unit, UnitOrderId_Subjugate, NullPos, -1)
                 // 本项目没有"空目标征服"，用返城到当前所在地兜底
                 SetMission(MissionType.TroopMovetoCity, -1);
                 return true;
@@ -5828,16 +5839,14 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】目标失效检测 —— GameAI::unit_has_invalid_target（s11_game_ai_unit.cpp:317-376）。
+        /// 目标失效检测
         ///
-        /// 原版判定（部队型）：
         ///   1. 当前命令是 Expel（驱逐）时豁免；
         ///   2. 目标对象已消失；
         ///   3. 目标是自己势力；
         ///   4. 目标势力与自己不再是敌对；
         ///   5. 军团政策目标（CaptureForce / CaptureCity）与当前目标不符。
         ///
-        /// 【差异】第 5 条依赖原版 DistrictPolicy，本项目的 Corps.appoint 语义不同，
         /// 暂只实现 2/3/4 三条；第 1 条的 Expel 对应本项目 TroopProtectCity。
         /// </summary>
         public bool HasInvalidMissionTarget(Scenario scenario)
@@ -5845,13 +5854,13 @@ namespace Sango.Core
             if (scenario == null || !IsAlive)
                 return false;
 
-            // :327-328 驱逐（守城）命令豁免
+            // 驱逐（守城）命令豁免
             if ((MissionType)missionType == MissionType.TroopProtectCity)
                 return false;
 
             if (IsTransport)
             {
-                // :367-373 输送队：目标必须存在且是自己势力
+                // 输送队：目标必须存在且是自己势力
                 City target = GetMissionTargetCity(scenario);
                 if (target == null || !target.IsAlive)
                     return true;
@@ -5860,7 +5869,7 @@ namespace Sango.Core
                 return false;
             }
 
-            // :331-342 作战部队
+            // 作战部队
             City missionCity = GetMissionTargetCity(scenario);
             if (missionCity == null || !missionCity.IsAlive)
                 return true;
@@ -5872,7 +5881,7 @@ namespace Sango.Core
             return false;
         }
 
-        /// <summary>取意图目标对应的据点（原版 get_building(deploy_target)）</summary>
+        /// <summary>取意图目标对应的据点</summary>
         City GetDeployTargetCity(Scenario scenario)
         {
             return FindCityById(scenario, deployTarget);
@@ -5887,8 +5896,7 @@ namespace Sango.Core
         /// <summary>
         /// 查找目标城池周边的敌军（最近优先）。
         ///
-        /// 【存在意义】原版 <c>GameAI::unit_update_order</c> 的 Attack 命令传的是**坐标**
-        /// （s11_game_ai_unit.cpp:210 <c>target->get_pos()</c>），运行时按位置在附近找敌军；
+        /// 运行时按位置在附近找敌军
         /// 本项目的 <see cref="MissionType.TroopDestroyTroop"/> 第二参数是**部队 Id**，
         /// 直接塞城市 Id 会让 <c>TroopDestroyTroop.Prepare</c> 的 <c>troopsSet.Get(城市Id)</c>
         /// 命中 Id 撞车的无关部队或返回 null（后者会立刻判定"任务完成"并改派返城）。
@@ -5940,7 +5948,7 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】意图合法性 —— GameAI::is_valid_deploy（s11_game_ai_unit.cpp:401-427）。
+        /// 意图合法性
         ///   Attack：目标存在、不是自己势力、且与自己敌对（或无主）；
         ///   Defense / Transport / Build：目标必须是自己势力。
         /// </summary>
@@ -5976,9 +5984,6 @@ namespace Sango.Core
             return tt != null && tt.siegeRole != 0;
         }
 
-        /// <summary>
-        /// 原版 s11_game_ai_unit.cpp:145-161：遍历兵装可用的战法，只要有一个气力够就算"还能打"。
-        /// </summary>
         bool HasUsableTactic()
         {
             List<SkillInstance> list = skills;
@@ -5995,10 +6000,8 @@ namespace Sango.Core
         }
 
         /// <summary>
-        /// 【原版直译】所属据点是否正被围攻且守不住 —— unit_update_order 的 Attack 分支前置判定
-        /// （D:\open311\s11\s11_game_ai_unit.cpp:185-198）。
+        /// 所属据点是否正被围攻且守不住
         ///
-        /// 原版五个条件：
         ///   ① 所属据点存在、且是自己的；
         ///   ② 据点处于战斗状态（<c>kyoten[service].state == KyotenState_Battle</c>）；
         ///   ③ 部队当前站在自己据点的领地上（<c>hex.get_area_building_id(false) == service_id</c>）；
@@ -6006,7 +6009,6 @@ namespace Sango.Core
         ///   ⑤ 自己不是冲车（<c>EquipmentId_Shousha</c> 不回援）。
         ///
         /// 【说明】第 ② 条用 <see cref="City.IsBattleState"/>（领地内敌军数 &gt; 0），
-        /// 与原版 KyotenState_Battle 的定义完全一致；第 ④ 条取 <see cref="City.FreePersonCount"/>。
         /// </summary>
         bool IsServiceUnderSiege(Scenario scenario, out City service)
         {
@@ -6024,11 +6026,11 @@ namespace Sango.Core
             if (tt != null && tt.siegeRole == (int)SiegeRoleType.Ram)
                 return false;
 
-            // ② 据点处于战斗状态 —— 原版定义是"据点区域内存在敌军"（s11_enum_scen.h:63）。
+            // ② 据点处于战斗状态
             //
             // 【口径统一 · 必须与出兵 / 回城同一水平范围】
             // 原实现用 <see cref="City.CountEnemyUnitsInTerritory"/>：统计的是**整个领地**
-            // （areaCellList，最远 40 格）。本项目的领地远大于原版据点区域，于是"一支偏师
+            // （areaCellList，最远 40 格）
             // 在十几格外拆内政地"就会让本城恒为 Battle，刚出城的进攻部队下一回合
             // 全部判"守不住、回援"，城市再派 —— 玩家看到的就是反复出城/回城。
             // 这里改为与 CityAI.AICanDefense / TroopProtectCity 相同的半径：
@@ -6053,7 +6055,6 @@ namespace Sango.Core
                 return false;
 
             // ④ 敌军数压过城内可应战的武将数 → 守不住，需要在外部队回援
-            //    原版 idle_person_count = "명령 가능한 무장 수"（可下令的武将数）
             return enemyCount >= service.FreePersonCount;
         }
 
@@ -6062,13 +6063,11 @@ namespace Sango.Core
         /// <summary>
         /// 【势力 AI】AI 势力（及玩家势力非主军团）部队的行动前准备。
         ///
-        /// 只走 Open311 的 <c>unit_update_order</c> 直译（<see cref="UpdateAIOrder"/>）：
         /// 按"出征意图 + 断粮 / 兵少 / 器械气力"决定继续执行 / 改派 / 撤退。
         ///
-        /// 【已删除，不要加回来】本方法原先在 <c>AIConfig.useStrictOpen311UnitAI == false</c>
+        /// 【已删除，不要加回来】本方法原先在 <c>AIConfig.useStrictUnitAI == false</c>
         /// 时还走一套本项目自创的启发式：态势档位概率撤退、向补给队求援、
         /// "断粮 / 兵少 / 士气低 → 就近改道去最近据点"、随军就地增筑。
-        /// 该分支与原版直译互斥，且开关恒为 true（全项目没有赋值点），长期是死路径，
         /// 已整体移除（开关本身也删了）。
         /// 现行语义：撤退目标固定为**所属据点**，见 <see cref="RetreatAIOrder"/>。
         ///
@@ -6085,11 +6084,10 @@ namespace Sango.Core
 
             // 【分级策略】首次行动时固化部队角色（Auto → 按当前任务与自身属性推导一次）。
             // 角色决定评分权重与作战风格，固化后不再随回合变化，避免行为抖动。
-            // 它只喂给**评分层**，不参与"打不打 / 撤不撤"（原版没有这个概念）。
+            // 它只喂给**评分层**，不参与"打不打 / 撤不撤"。
             if (role == TroopRole.Auto)
                 role = ResolveRole();
 
-            // 运输队同样走原版分支（DeployType_Transport），这里不再做任何额外分流。
             UpdateAIOrder(scenario);
         }
 
@@ -6361,7 +6359,7 @@ namespace Sango.Core
                 return null;
             }
 
-            // 【归属治理】部队收押统一走 PersonStateSystem.ToCaptive（对应 Open311 的 System::capture）。
+            // 【归属治理】部队收押统一走 PersonStateSystem.ToCaptive。
             // 原先这里与 City.AddCaptive 各写一套"改 state + 摘名册 + 置空/赋值部队字段"，
             // 两处口径稍有差异就会产生"人在俘虏名单里却还是 Normal""旧城名册留着脏引用"。
             PersonStateSystem.ToCaptive(person, CurrentCity, PersonChangeReason.Captured, this);
@@ -6387,34 +6385,35 @@ namespace Sango.Core
         /// <summary>
         /// 结算部队本次战斗获得的功绩、能力经验、兵种适性经验与势力技巧点。
         ///
-        /// 【原版对齐】四个量全部来自 Exp 表同一行（<see cref="CombatExpTable"/>），各取各的字段：
+        /// 四个量全部来自 Exp 表同一行（<see cref="CombatExpTable"/>），各取各的字段：
         /// <list type="bullet">
-        /// <item>功绩 <c>kouseki</c> —— s11_sys_scen_unit.cpp:1423 <c>unit_add_kouseki(self, exp->kouseki)</c></item>
-        /// <item>能力经验 <c>stat_exp[5]</c> —— :1380-1389 <c>unit_add_exp</c></item>
-        /// <item>适性经验 <c>heishu_exp[6]</c> —— :1391-1402 <c>unit_add_equipment_exp</c></item>
-        /// <item>技巧点 <c>tech_point</c> —— :1425 <c>return exp->tech_point * mul</c></item>
+        /// <item>功绩 <c>kouseki</c>
+        /// <item>能力经验 <c>stat_exp[5]</c> —— <c>unit_add_exp</c></item>
+        /// <item>适性经验 <c>heishu_exp[6]</c> —— <c>unit_add_equipment_exp</c></item>
+        /// <item>技巧点 <c>tech_point</c> —— <c>return exp->tech_point * mul</c></item>
         /// </list>
-        /// 原版对全队每个存活武将给**同一份**数值，不区分主将 / 副将；
         /// 因此这里取消了旧版的 MeritLeaderFactor / MeritMemberFactor 折扣。
         /// </summary>
         /// <param name="expEvent">本次结算对应的事件行（普攻 / 战法命中 / 计略 / 陷阱…）</param>
         /// <param name="isDestroyEnemyTroop">
-        /// 是否由本部队击破敌方部队触发。原版击破时额外给全队每人 +300 功绩与势力 +50 技巧点：
-        /// s11_sys_scen_unit.cpp:340-350、:460-483。
+        /// 是否由本部队击破敌方部队触发
         /// </param>
         /// <param name="techniqueMultiplier">
-        /// 技巧点倍数（计略用命中目标数）。原版 <c>unit_add_exp_with_kouseki(..., mul, ...)</c>
-        /// 返回 <c>exp-&gt;tech_point * mul</c>（s11_sys_scen_unit.cpp:1425），
+        /// 技巧点倍数（计略用命中目标数）
+        /// 返回 <c>exp-&gt;tech_point * mul</c>
         /// 但**功绩不乘** —— 功绩在函数内部按原值加给每个 member。
         /// </param>
         public void GainEP(CombatExpEvent expEvent, bool isDestroyEnemyTroop = false, int techniqueMultiplier = 1)
+            => GainCombatRewards(expEvent, techniqueMultiplier, isDestroyEnemyTroop ? 1 : 0);
+
+        internal void GainCombatRewards(CombatExpEvent expEvent, int techniqueMultiplier, int defeatedEnemies)
         {
             CombatExpEntry entry = CombatExpTable.Get(expEvent);
 
-            // ---- 功绩：全队每人一份（原版 unit_add_kouseki 内部就是对每个 member 调 person_add_kouseki）----
+            // 功绩：全队每人一份
             int merit = entry.merit;
-            if (isDestroyEnemyTroop)
-                merit += GainValueConfig.Merit(GainPlace.CombatDestroyTroop);
+            if (defeatedEnemies > 0)
+                merit += defeatedEnemies * GainValueConfig.Merit(GainPlace.CombatDestroyTroop);
 
             // 特技光环：功绩获取（百分比）
             int auraMerit = AuraManager.GetValue(this, AuraActionBase.AURA_MERIT_GAIN);
@@ -6423,8 +6422,7 @@ namespace Sango.Core
 
             if (merit > 0)
             {
-                // 武将等级经验是项目自有系统（原版 Person 只有功绩没有等级），
-                // 这里保留"按功绩折算"的口径，不影响上面三项的原版对齐。
+                // 武将等级经验是项目自有系统
                 int exp = GainValueConfig.Rate(merit, GainValueConfig.Exp(GainPlace.ExpFromMerit));
                 // 特技光环：武将等级经验获取（百分比）
                 int auraExp = AuraManager.GetValue(this, AuraActionBase.AURA_EXP_GAIN);
@@ -6437,7 +6435,110 @@ namespace Sango.Core
                 });
             }
 
-            // ---- 能力经验：stat_exp[5]，按原版 PersonStatType 顺序（0 统率 / 1 武力 / 2 智力 / 3 政治 / 4 魅力）----
+            // 能力经验：stat_exp[5]
+            int auraAttr = AuraManager.GetValue(this, AuraActionBase.AURA_ATTRIBUTE_EXP_GAIN);
+            int attrFactor = 100 + auraAttr;
+            if (entry.leadership > 0 || entry.strength > 0 || entry.intelligence > 0
+                || entry.politics > 0 || entry.charisma > 0)
+            {
+                ForEachPerson(x =>
+                {
+                    x.GainStatExp(0, entry.leadership * attrFactor / 100);
+                    x.GainStatExp(1, entry.strength * attrFactor / 100);
+                    x.GainStatExp(2, entry.intelligence * attrFactor / 100);
+                    x.GainStatExp(3, entry.politics * attrFactor / 100);
+                    x.GainStatExp(4, entry.charisma * attrFactor / 100);
+                });
+            }
+
+            // 适性经验：只取"当前兵种"那一格
+            int influenceAbility = TroopType != null ? TroopType.influenceAbility : 0;
+            int abilityExp = GetHeishuExp(entry, influenceAbility);
+            int auraAbility = AuraManager.GetValue(this, AuraActionBase.AURA_ABILITY_EXP_GAIN);
+            if (auraAbility != 0 && abilityExp > 0)
+                abilityExp = abilityExp * (100 + auraAbility) / 100;
+            if (abilityExp > 0)
+            {
+                ForEachPerson(x => x.GainAbilityExp(influenceAbility, abilityExp));
+            }
+
+            // 队友经验共享（PersonAddExpFactor type=3，汉土扩展）
+            int teamShare = GetTeamExpShareMax();
+            if (teamShare > 0)
+            {
+                int share0 = entry.leadership * attrFactor / 100 * teamShare / 100;
+                int share1 = entry.strength * attrFactor / 100 * teamShare / 100;
+                int share2 = entry.intelligence * attrFactor / 100 * teamShare / 100;
+                int share3 = entry.politics * attrFactor / 100 * teamShare / 100;
+                int share4 = entry.charisma * attrFactor / 100 * teamShare / 100;
+                int shareAbility = abilityExp > 0 ? abilityExp * teamShare / 100 : 0;
+
+                if (share0 > 0 || share1 > 0 || share2 > 0 || share3 > 0 || share4 > 0 || shareAbility > 0)
+                {
+                    ForEachPerson(x =>
+                    {
+                        x.GainStatExp(0, share0);
+                        x.GainStatExp(1, share1);
+                        x.GainStatExp(2, share2);
+                        x.GainStatExp(3, share3);
+                        x.GainStatExp(4, share4);
+                        if (shareAbility > 0)
+                            x.GainAbilityExp(influenceAbility, shareAbility);
+                    });
+                }
+            }
+
+            // 群体计略只结算一份能力经验。「精妙」只翻倍击破敌军对应的技巧点。
+            int normalHits = Math.Max(1, techniqueMultiplier) - defeatedEnemies;
+            if (normalHits > 0)
+                AwardTechniquePoints(entry.techniquePoint * normalHits, false);
+            if (defeatedEnemies > 0)
+                AwardTechniquePoints((entry.techniquePoint + GainValueConfig.TechniquePoint(GainPlace.TechniquePointDestroyTroop)) * defeatedEnemies, true);
+        }
+
+        internal void AwardTechniquePoints(int rawTechniquePoint, bool isDestroyEnemyTroop)
+        {
+            if (rawTechniquePoint > 0 && BelongForce != null)
+            {
+                Tools.OverrideData<int> techniquePoint = Tools.OverrideData<int>.Create(rawTechniquePoint);
+                GameEvent.OnTroopCalculateTechniquePoint?.Invoke(this, isDestroyEnemyTroop, techniquePoint);
+                int auraTechnique = AuraManager.GetValue(this, AuraActionBase.AURA_TECHNIQUE_GAIN);
+                if (auraTechnique != 0)
+                    techniquePoint.Value = techniquePoint.Value * (100 + auraTechnique) / 100;
+                BelongForce.GainTechniquePoint(techniquePoint.ValueAndRecycle);
+            }
+        }
+
+        void UnusedOldGainEP(CombatExpEvent expEvent, bool isDestroyEnemyTroop = false, int techniqueMultiplier = 1)
+        {
+            CombatExpEntry entry = CombatExpTable.Get(expEvent);
+
+            // 功绩：全队每人一份
+            int merit = entry.merit;
+            if (isDestroyEnemyTroop)
+                merit += GainValueConfig.Merit(GainPlace.CombatDestroyTroop);
+
+            // 特技光环：功绩获取（百分比）
+            int auraMerit = AuraManager.GetValue(this, AuraActionBase.AURA_MERIT_GAIN);
+            if (auraMerit != 0)
+                merit = merit * (100 + auraMerit) / 100;
+
+            if (merit > 0)
+            {
+                // 武将等级经验是项目自有系统
+                int exp = GainValueConfig.Rate(merit, GainValueConfig.Exp(GainPlace.ExpFromMerit));
+                // 特技光环：武将等级经验获取（百分比）
+                int auraExp = AuraManager.GetValue(this, AuraActionBase.AURA_EXP_GAIN);
+                if (auraExp != 0 && exp > 0)
+                    exp = exp * (100 + auraExp) / 100;
+                ForEachPerson(x =>
+                {
+                    x.GainMerit(merit);
+                    if (exp > 0) x.GainExp(exp);
+                });
+            }
+
+            // 能力经验：stat_exp[5]
             // 特技光环：能力经验获取（百分比）
             int auraAttr = AuraManager.GetValue(this, AuraActionBase.AURA_ATTRIBUTE_EXP_GAIN);
             int attrFactor = 100 + auraAttr;
@@ -6454,7 +6555,7 @@ namespace Sango.Core
                 });
             }
 
-            // ---- 适性经验：只取"当前兵种"那一格（原版 get_equipment(id)->get_heishu() 取一项）----
+            // 适性经验：只取"当前兵种"那一格
             int influenceAbility = TroopType != null ? TroopType.influenceAbility : 0;
             int abilityExp = GetHeishuExp(entry, influenceAbility);
             // 特技光环：兵种适性经验获取（百分比）
@@ -6466,7 +6567,7 @@ namespace Sango.Core
                 ForEachPerson(x => x.GainAbilityExp(influenceAbility, abilityExp));
             }
 
-            // ---- 队友经验共享（PersonAddExpFactor type=3，汉土扩展，原版无）----
+            // 队友经验共享（PersonAddExpFactor type=3，汉土扩展）
             // 【口径】本队三人中取最高的共享比例（不叠加），命中后**全队**按该比例再得一份
             // 能力经验与适性经验。这样"持衡 / 授业 / 辨经 / 国士"持有者不会因为
             // 自己吃满、副将白跟而失衡；取最大值也避免两人各 50% 叠成双份。
@@ -6519,7 +6620,6 @@ namespace Sango.Core
 
         /// <summary>
         /// 按部队当前兵种取 Exp 表的 heishu_exp 对应格。
-        /// 原版 Heishu 顺序（s11_enum_scen.h:116-125）：枪 / 戟 / 弩 / 骑 / 兵器 / 水军；
         /// 项目 <see cref="AbilityType"/> 顺序：枪 / 戟 / 弩 / 骑 / 器械 / 水军，一一对应。
         /// </summary>
         static int GetHeishuExp(CombatExpEntry entry, int influenceAbility)
@@ -6571,7 +6671,7 @@ namespace Sango.Core
         ///
         /// 口径：逐名敌将、逐个装备栏按 30% 判定；夺到的道具优先装进我方主将的空栏，
         /// 装不下（栏位冲突或已满）就放进部队库存，保证道具不会凭空消失。
-        /// 说明：原版只写"有机会"，未给具体概率，30% 是本次补全取的默认值。
+        /// 说明
         /// </summary>
         /// <param name="target">被击破的敌方部队</param>
         void GainTargetPersonItems(Troop target)

@@ -22,15 +22,14 @@ namespace Sango.Core.Action
             base.Init(p, sangoObjects);
         }
 
-        protected override void OnEnter(Troop troop)
-        {
-            troop.foodCostFactor += (value / 100);
-        }
+        protected override bool IsStronger(int current) =>
+            value <= 0 && current <= 0 ? value < current : base.IsStronger(current);
 
-        protected override void OnLeave(Troop troop)
-        {
-            troop.foodCostFactor -= (value / 100);
-        }
+        // 属性重算会重置特技倍率。直接取当前持有者，不在倍率上反复加减。
+        internal static int Percent(Troop troop) =>
+            troop.buildingImproveMap != null &&
+            troop.buildingImproveMap.TryGetValue(nameof(BuildingImproveTroopFoodCost), out var effect) &&
+            effect is BuildingImproveTroopFoodCost fort ? fort.value : 0;
 
     }
 }

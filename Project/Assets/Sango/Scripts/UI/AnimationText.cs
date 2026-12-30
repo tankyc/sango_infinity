@@ -31,6 +31,8 @@ namespace UnityEngine.UI
         public delegate void OnAnimationComplate();
         public bool aniByQueue = false;
         public OnAnimationComplate onAnimationComplate;
+        // 只通知新建的飘字，复用时保留已有的渲染绑定。
+        internal event System.Action<Text, Text> EntryCreated;
 
         //[System.NonSerialized]
         //private float flip = 1;
@@ -288,6 +290,7 @@ namespace UnityEngine.UI
             //ne.gradient = go.GetComponent<Gradient>();
             ne.label = go.GetComponent<Text>();
             ne.head_label = go.transform.GetChild(0).GetComponent<Text>();
+            EntryCreated?.Invoke(ne.label, ne.head_label);
             ne.label.name = counter.ToString();
             ne.label.transform.localScale = new Vector3(0.001f, 0.001f, 0.001f);
 

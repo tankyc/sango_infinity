@@ -76,6 +76,14 @@ namespace Sango.Core.Duel
         /// <summary>是否正在等待玩家回答对话框</summary>
         public static bool IsPending { get; private set; }
 
+        internal static void ResetPending()
+        {
+            IsPending = false;
+            s_Challenger = null;
+            s_Challenged = null;
+            s_Options = new RequestOptions();
+        }
+
         private static Troop s_Challenger;
         private static Troop s_Challenged;
 
@@ -83,7 +91,7 @@ namespace Sango.Core.Duel
         private static RequestOptions s_Options = new RequestOptions();
 
         /// <summary>
-        /// 该部队是否由玩家**亲自操作**（玩家直属军团，等价 C++ 的 district.is_player() &amp;&amp; get_number()==1）。
+        /// 该部队是否由玩家**亲自操作**（玩家直属军团）。
         ///
         /// 判断对话要不要弹一律用它，不用势力级的 Troop.IsPlayer：
         /// 玩家势力里交给 AI 托管（非直属军团 / 委任）的部队触发单挑时，不该弹对话框。
@@ -265,7 +273,7 @@ namespace Sango.Core.Duel
             string challengerName = challenger != null ? challenger.Name : "敌军";
 
             IsPending = true;
-            GameDialog.Instance.Open(
+            GameDialog.Instance.OpenWithCleanup(
                 GameDialog.DialogStyle.ChoosePersonSay,
                 challengerName + "向你发起单挑，是否应战？",
                 () =>
@@ -278,7 +286,7 @@ namespace Sango.Core.Duel
                     IsPending = false;
                     Reject(challenged, true);
                 },
-                challenger);
+                challenger, ResetPending);
         }
 
         /// <summary>接受之后：有玩家亲自参与才说应战台词 + 问是否观看，否则直接瞬时结算</summary>
@@ -307,7 +315,7 @@ namespace Sango.Core.Duel
             string b = challenged != null && challenged.Leader != null ? challenged.Leader.Name : "？";
 
             IsPending = true;
-            GameDialog.Instance.Open(
+            GameDialog.Instance.OpenWithCleanup(
                 GameDialog.DialogStyle.ChoosePersonSay,
                 a + "与" + b + "的单挑即将开始，是否观战？",
                 () =>
@@ -320,7 +328,7 @@ namespace Sango.Core.Duel
                     IsPending = false;
                     StartDuel(false);
                 },
-                challenger != null ? challenger.Leader : null);
+                challenger != null ? challenger.Leader : null, ResetPending);
         }
 
         #endregion
@@ -377,12 +385,12 @@ namespace Sango.Core.Duel
 
             // 播报期间同样暂停剧本推进，避免对白还没看完战局就往前走
             IsPending = true;
-            GameDialog.Instance.Open(
+            GameDialog.Instance.OpenWithCleanup(
                 GameDialog.DialogStyle.ClickSay,
                 refuserName + "拒绝了" + challengerName + "的单挑，"
                     + refuserName + "部队气力下降，部分士兵逃散。",
                 () => { IsPending = false; },
-                () => { IsPending = false; });
+                () => { IsPending = false; }, null, ResetPending);
         }
 
         /// <summary>

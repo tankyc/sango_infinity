@@ -89,13 +89,43 @@ namespace Sango.Core.Duel
             Duel.Param param = BuildParam(challenger, challenged, withView, duelType, outcome);
             if (param == null) return false;
 
+            return Begin(param, withView, challenger, challenged);
+        }
+
+        // 登门访贤时双方各派一人，不占地图格，也不发布战场部队事件。
+        internal bool StartSparring(Person challenger, Person challenged, bool withView)
+        {
+            if (IsDueling || challenger == null || challenged == null || challenger == challenged ||
+                challenger.IsDead || challenged.IsDead) return false;
+
+            var param = new Duel.Param
+            {
+                sparring = true, type = (int)DuelType.DuelType_Event, stage = (int)DuelStage.DuelStage_Grassland,
+                maxBlowCounter = MaxBlowCounter, ftkTeam = -1, ftkType = -1
+            };
+            for (int side = 0; side < 2; side++)
+            {
+                Person fighter = side == 0 ? challenger : challenged;
+                param.person[side][0] = fighter;
+                param.injuryLevel[side][0] = Math.Max(0, fighter.injury);
+                param.startChara[side] = 0;
+                param.playerId[side] = side == 0 && fighter.IsPlayerControl ? 0 : -1;
+                param.control[side] = (int)DuelControl.DuelControl_Auto;
+            }
+            return Begin(param, withView, null, null);
+        }
+
+        bool Begin(Duel.Param param, bool withView, Troop challenger, Troop challenged)
+        {
             View = withView ? CreateViewHandler?.Invoke(null) : null;
+            if (param.sparring && View != null && param.playerId[0] == 0)
+                param.control[0] = (int)DuelControl.DuelControl_Manual;
             System = new DuelGameSystem(View);
             Current = new Duel(System, param);
             Current.View = View != null;
             System.CurrentDuel = Current;
 
-            GameEvent.OnDuelStart?.Invoke(challenger, challenged);
+            if (!param.sparring) GameEvent.OnDuelStart?.Invoke(challenger, challenged);
 
             // 表现层在首次被逻辑层调用时会自行绑定单挑本体，这里无需额外处理。
             // 逐帧推进模式下先做一次初始化；瞬时结算模式由 Run() 内部自行 Init，
@@ -229,8 +259,15 @@ namespace Sango.Core.Duel
             if (!m_stepMode)
             {
                 Current.Run();
-                if (Current.IsFinished)
+                if (Current.IsFinished || Current.DuelParam.sparring)
                     Finish();
+                return false;
+            }
+
+            if (Current.DuelParam.sparring && View is UnityEngine.Behaviour window &&
+                (!window || !window.isActiveAndEnabled))
+            {
+                Abort();
                 return false;
             }
 
@@ -260,6 +297,15 @@ namespace Sango.Core.Duel
             Current = null;
             m_stepMode = false;
 
+            if (!finished.DuelParam.sparring) ResolveBattle(finished);
+
+            finished.Exit();
+            ReleaseView();
+            System = null;
+        }
+
+        static void ResolveBattle(Duel finished)
+        {
             // 结算：把胜负奖惩真正落到游戏世界上（气力 / 兵力 / 伤病写回 / 俘虏流程 / 经验功绩）。
             // 逻辑层只把结果写进 Param，落地的动作全在 ResultHandler 里，而它此前没有任何调用点，
             // 所以单挑打完除了动画什么都没有发生。这里统一收口——逐帧推进与瞬时结算都会走到 Finish()。
@@ -288,10 +334,6 @@ namespace Sango.Core.Duel
                     CombatContext.Return(combat);
                 }
             }
-
-            finished.Exit();
-            ReleaseView();
-            System = null;
         }
 
         /// <summary>强制中断当前单挑（例如退出游戏、读档）</summary>

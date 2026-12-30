@@ -7,7 +7,7 @@ namespace Sango.Core
     [JsonObject(MemberSerialization.OptIn)]
     public class Fire : SangoObject
     {
-        /// <summary>「藤甲」（Features.json Id 32，原版 SkillId_Toukou）</summary>
+        /// <summary>「藤甲」（Features.json Id 32）</summary>
         const int FeatureId_Toukou = 32;
 
         /// <summary>
@@ -17,6 +17,12 @@ namespace Sango.Core
 
         [JsonProperty]
         public int damage;
+
+        internal static int LimitDamage(long value) => (int)Math.Max(0, Math.Min(int.MaxValue, value));
+
+        // 乘算先保留完整中间值，减伤过量不能把伤害变为治疗。
+        internal static int ScaleDamage(int amount, long rate, int basis = 100) =>
+            amount <= 0 || rate <= 0 ? 0 : LimitDamage(amount * rate / basis);
 
         [JsonProperty]
         public int intelligence;
@@ -78,10 +84,32 @@ namespace Sango.Core
 
         public IRender Render { get; private set; }
 
-        public override void Init(Scenario scenario)
+        // 直接点燃只复用地图上的火焰和渲染对象。倍率与光环从本次基础伤害起算，
+        // 来源格也要刷新，否则再次引爆火球时会沿用上次点火的方向。
+        internal static Fire IgniteDirect(Scenario scenario, Cell target, Cell source, int power, int turns, out bool fresh)
+        {
+            Fire fire = target.fire;
+            fresh = fire == null;
+            if (fresh) fire = new Fire { cell = target };
+            fire.damage = scenario.Variables.baseFireDamage;
+            fire.srcCell = source;
+            fire.intelligence = power;
+            fire.generation = 0;
+            fire.counter = turns;
+            if (fresh)
+            {
+                scenario.Add(fire);
+                fire.Init(scenario);
+            }
+            return fire;
+        }
+
+        public override void Init(Scenario scenario) => InitRender(null);
+
+        internal void InitRender(FireTrapEvent trap)
         {
             cell.fire = this;
-            Render = new FireRender(this);
+            Render = new FireRender(this, trap);
         }
 
         public override void OnScenarioPrepare(Scenario scenario)
@@ -184,15 +212,7 @@ namespace Sango.Core
                 if (!CanIgnite(neighbor))
                     continue;                       // 已有火 / 城港关 / 水域 / 不可燃地形 / 地图边界
 
-                // 概率只取决于目标格的地形可燃性
-                int chance = GetTerrainFireRate(neighbor) * maxChance / rateMax;
-                if (chance <= 0)
-                    continue;
-                if (chance > maxChance)
-                    chance = maxChance;             // 防止基准值配置过小导致越界
-
-                // 【代数衰减】火势越往外的火苗越弱，越难继续扩散
-                chance = chance * alivePercent / 100;
+                int chance = SpreadChance(scenario, neighbor, i, alivePercent);
                 if (chance <= 0)
                     continue;
 
@@ -202,6 +222,25 @@ namespace Sango.Core
                     spreadCount++;
                 }
             }
+        }
+
+        // UI 和实战共用。仅计算单格判定率，不提前掷骰或消耗蔓延名额。
+        internal static int SpreadChance(Scenario scenario, Cell target, int direction, int alivePercent, bool applyWeather = true)
+        {
+            var v = scenario.Variables;
+            if (!v.fireSpreadEnabled || v.fireSpreadTerrainRateMax <= 0 || alivePercent <= 0) return 0;
+            int chance = GetTerrainFireRate(target) * v.fireSpreadMaxChance / v.fireSpreadTerrainRateMax;
+            if (chance <= 0) return 0;
+            chance = System.Math.Min(chance, v.fireSpreadMaxChance) * alivePercent / 100;
+            return chance;
+        }
+
+        internal static int PreviewSpread(Scenario scenario, Cell target, int direction, int generation)
+        {
+            var v = scenario.Variables;
+            if (!CanIgnite(target) || (v.fireSpreadMaxGeneration > 0 && generation >= v.fireSpreadMaxGeneration))
+                return 0;
+            return SpreadChance(scenario, target, direction, 100 - generation * v.fireSpreadDecayPerGeneration);
         }
 
         /// <summary>
@@ -327,7 +366,9 @@ namespace Sango.Core
             IsAlive = false;
         }
 
-        public void Action()
+        public void Action() => Action(null);
+
+        internal void Action(SkillInstance ignition, bool fresh = false)
         {
             if (cell.troop != null)
             {
@@ -335,7 +376,7 @@ namespace Sango.Core
             }
             else if (cell.building != null)
             {
-                BurnBuildiong(cell.building);
+                BurnBuildiong(cell.building, ignition, fresh);
             }
             ActionOver = true;
         }
@@ -345,16 +386,16 @@ namespace Sango.Core
             // ignoreFire：特技 / 装备的免疫；auraIgnoreFireDamage：特技光环的免疫火焰伤害
             if (troop.ignoreFire || troop.auraIgnoreFireDamage) return;
 
-            int dmg = GameRandom.Random(damage + Math.Max(0, intelligence * 2 - troop.Intelligence - troop.Defence), 0.1f);
+            int dmg = GameRandom.Random(LimitDamage(damage +
+                Math.Max(0L, intelligence * 2L - troop.Intelligence - troop.Defence)), 0.1f);
 
-            // 【原版对齐】目标持「藤甲」时火焰伤害翻倍：
-            //   calc_fire_damage（s11_sys_damage.cpp:991）的 :1031-1034
+            // 目标持「藤甲」时火焰伤害翻倍：
+            // calc_fire_damage的
             //   `if (target->has_skill(SkillId_Toukou)) damage.troops_damage *= 2;`
-            // 这条 ×2 与战斗伤害的 `/ 2`（:1025-1029）在原版是两条独立路径，不能互相抵消。
             // 本项目的战斗侧 /2 由 TroopChangeDamage(-50) 负责；火焰侧必须在这里补，
             // 否则藤甲站在火里只按普通部队结算（ChangeTroops 已被 Fire 前置拦截，不会再 /2）。
             if (troop.HasFeature(FeatureId_Toukou))
-                dmg *= 2;
+                dmg = LimitDamage(dmg * 2L);
 
             // if (troop.ChangeTroops(-dmg, this, false))
             {
@@ -364,19 +405,24 @@ namespace Sango.Core
             }
         }
 
-        public void BurnBuildiong(BuildingBase building)
+        public void BurnBuildiong(BuildingBase building) => BurnBuildiong(building, null);
+
+        void BurnBuildiong(BuildingBase building, SkillInstance ignition, bool fresh = false)
         {
             if (building == null) return;
 
             // 火焰不能决定城池归属
             int dmg = GameRandom.Random(damage / 3 + intelligence / 2, 0.1f);
+            bool trap = building is Building facility && BuildingTrapEffect.IsFireTrap(facility);
+            // A one-HP completed trap still has to receive OnHit.
             if (building.durability < dmg)
-                dmg = building.durability - 1;
+                dmg = trap && building.durability == 1 ? 1 : building.durability - 1;
             if (dmg > 0)
             {
                 //building.ChangeDurability(-dmg, this, false);
                 FireDamageEvent @event = RenderEvent.Instance.Create<FireDamageEvent>();
-                @event.Init(this, dmg, null, building);
+                @event.Init(this, dmg, null, building, ignition: ignition);
+                if (trap && fresh && Render is FireRender flame) flame.Defer(@event);
                 RenderEvent.Instance.Add(@event);
 
             }

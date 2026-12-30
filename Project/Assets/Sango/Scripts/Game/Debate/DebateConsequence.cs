@@ -55,9 +55,18 @@ namespace Sango.Core.Debate
         // 外交改判用（RegisterDiplomacy）
         private static DiplomacyActionBase s_action;
         private static int s_penalty;
+        // A hall visit consumes the verdict after the view has released the
+        // debate. No subscription survives a reload or a failed start.
+        private static System.Action<bool> s_audience;
 
         /// <summary>是否有待改判（调试 / 测试用）</summary>
         public static bool HasPending { get { return s_kind != Kind.None; } }
+
+        // 同批登用按事件顺序结算。纯 AI 舌战也要到 Game.Update 才打完，
+        // 不能让渲染帧的剩余预算决定下一个人先掷骰还是等到本场改判结束。
+        internal static bool RecruitPending(Person actor, Person target) =>
+            s_kind == Kind.Recruit && s_recruiter == actor && s_recruitTarget == target &&
+            (DebateManager.Instance.IsDebating || DebateChallengeFlow.IsPending);
 
         /// <summary>
         /// 舌战对发起行为的**最终结论**播报点（text = 面向玩家的结果文本，anchor = 发起方武将）。
@@ -95,6 +104,7 @@ namespace Sango.Core.Debate
             s_recruitTarget = target;
             s_recruitCity = targetCity;
             s_action = null;
+            s_audience = null;
             s_penalty = 0;
         }
 
@@ -115,6 +125,13 @@ namespace Sango.Core.Debate
             s_recruitCity = null;
             s_action = action;
             s_penalty = penalty;
+            s_audience = null;
+        }
+
+        internal static void RegisterAudience(DiplomacyActionBase action, Person rival, System.Action<bool> onVerdict)
+        {
+            RegisterDiplomacy(action.Diplomat, rival, action, -1);
+            s_audience = onVerdict;
         }
 
         /// <summary>撤掉登记（开局被否决时调用，也可用于外部强制清理）</summary>
@@ -127,6 +144,7 @@ namespace Sango.Core.Debate
             s_recruitTarget = null;
             s_recruitCity = null;
             s_action = null;
+            s_audience = null;
             s_penalty = 0;
         }
 
@@ -147,6 +165,7 @@ namespace Sango.Core.Debate
             City city = s_recruitCity;
             DiplomacyActionBase action = s_action;
             int penalty = s_penalty;
+            var audience = s_audience;
             ClearPending();
 
             if (debate == null) return;
@@ -155,6 +174,26 @@ namespace Sango.Core.Debate
             if (!IsSameMatch(debate, challenger, challenged))
             {
                 Sango.Log.Warning("【舌战】结束的舌战与登记的发起行为不匹配，跳过改判。");
+                return;
+            }
+
+            // 689D00 / 69052E. Apply the original, already rolled proposal once.
+            // The returning visit draws the two answer lines instead of a generic popup.
+            if (kind == Kind.Diplomacy && audience != null)
+            {
+                bool accepted = debate.ParamIsChallengerWin(debate.DebateParam);
+                if (action is DiplomacyActionExchange exchange && !exchange.CanPerform()) accepted = false;
+                try
+                {
+                    action.PerformWithoutCheck(accepted);
+                    audience(accepted);
+                }
+                catch (Exception e)
+                {
+                    // Leave the verdict unset so the visit can close without
+                    // replaying a potentially partially applied transaction.
+                    Sango.Log.Error($"【舌战】外交改判执行失败：{e}");
+                }
                 return;
             }
 

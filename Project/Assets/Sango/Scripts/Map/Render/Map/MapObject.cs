@@ -18,6 +18,7 @@ namespace Sango.Render
         public ModelVisibleChange onModelVisibleChange;
         public ModelAssetCheck onModelAssetCheck;
         public ModelPointCall onClick;
+        internal FireRender effectFire;
 
         static int buildingLayer = -1;
         // 战略视角下父物体未激活，AddComponent 后 Awake 可能要等返回 3D 才执行。
@@ -291,7 +292,7 @@ namespace Sango.Render
 
         public virtual void OnVisibleChange()
         {
-            if (editorShow)
+            if (editorShow && effectFire?.UsesParticles != true)
             {
                 if (visible)
                 {
@@ -299,7 +300,7 @@ namespace Sango.Render
                 }
                 else
                 {
-                    if (!Tools.MapEditor.IsEditOn)
+                    if (effectFire != null || !Tools.MapEditor.IsEditOn)
                         ClearModels();
                 }
             }
@@ -536,6 +537,7 @@ namespace Sango.Render
 
         public void ReLoadModels(bool checkAsset = true)
         {
+            if (effectFire?.UsesParticles == true) return;
             if (instanceFlag)
             {
                 manager.mapModels.AddInstance(this);
@@ -667,6 +669,7 @@ namespace Sango.Render
         }
         public void Clear()
         {
+            effectFire = null;
             if (manager != null)
             {
                 if (isStatic)

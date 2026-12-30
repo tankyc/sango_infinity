@@ -131,6 +131,38 @@ namespace Sango.Tests.EditMode
         }
 
         [Test]
+        public void FullMapRangeCoversEdgeCitiesInsideCircularDisc()
+        {
+            var size = new Vector2(256, 256);
+            const float grid = 20f;
+            const float diameter = 268f;
+            Vector3 edgeCity = new Vector3(219 * grid, 0, 33 * grid);
+            float maxRadius = MiniMapProjection.Local(edgeCity, size, grid).magnitude;
+            float range = MiniMapProjection.FullMapRange(size, 0, maxRadius);
+            Assert.Greater(range, 256f);
+            Vector3 mapCenter = new Vector3(size.y * .5f * grid, 0, size.x * .5f * grid);
+            var p = new MiniMapProjection(size, grid, mapCenter, MapCamera.NorthYaw, diameter, range, 0);
+            Vector2 projected = p.Project(edgeCity);
+            Assert.Less(projected.magnitude, diameter * .5f);
+            Assert.IsTrue(p.TryWorld(projected, diameter * .5f, out Vector3 hit));
+            Assert.That(Vector3.Distance(edgeCity, hit), Is.LessThan(.001f));
+        }
+
+        [Test]
+        public void FixedMiniMapCenterIsStationaryAndNorthUp()
+        {
+            var size = new Vector2(256, 256);
+            const float grid = 20f;
+            Assert.AreEqual(256f, MiniMapProjection.FullMapRange(size, 0, 0f));
+            Assert.That(MiniMapProjection.FullMapRange(size, 0, 500f), Is.EqualTo(Mathf.Sqrt(256f * 256f * 2f)).Within(.001f));
+            float range = MiniMapProjection.FullMapRange(size, 0, 131.6f);
+            Vector3 mapCenter = new Vector3(128f * grid, 0, 128f * grid);
+            var p = new MiniMapProjection(size, grid, mapCenter, MapCamera.NorthYaw, 268f, range, 0);
+            Assert.AreEqual(Vector2.zero, p.Center);
+            Assert.AreEqual(Quaternion.identity, p.Rotation);
+        }
+
+        [Test]
         public void InactiveModelRootStillAllowsNewUnitsToMove()
         {
             var go = new GameObject("NewUnit");

@@ -40,12 +40,20 @@ namespace Sango.Core
         {
             Register("CheckDebuffTroop", CraeteHandle<CheckDebuffTroop>);
             Register("CheckFire", CraeteHandle<CheckFire>);
+            Register("CheckTroop", CraeteHandle<CheckTroop>);
 
         }
 
         /// <summary>
         /// 需要Q,R,S,一个相等
         /// </summary>
+        /// <summary>仅允许以存活部队所在格为施法中心。</summary>
+        public class CheckTroop : SkillSpellConditionMethod
+        {
+            public override bool Check(SkillInstance skillInstance, Troop troop, Cell where)
+                => where?.troop?.IsAlive == true;
+        }
+
         public class CheckDebuffTroop : SkillSpellConditionMethod
         {
             public override bool Check(SkillInstance skillInstance, Troop troop, Cell where)

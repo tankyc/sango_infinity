@@ -147,6 +147,9 @@ namespace Sango.Core
         /// </summary>
         [JsonProperty] public int headIconID;
 
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public San11Model san11Model;
+
         /// <summary>
         /// 立绘id(弃用)
         /// </summary>
@@ -6242,6 +6245,7 @@ namespace Sango.Core
             person.nickNameID = personLib.nickNameID;
             person.nickName = personLib.nickName;
             person.headIconID = personLib.headIconID;
+            person.san11Model = personLib.san11Model?.Copy();
             person.imageID = personLib.imageID;
             person.image = personLib.image;
             person.image_old = personLib.image_old;

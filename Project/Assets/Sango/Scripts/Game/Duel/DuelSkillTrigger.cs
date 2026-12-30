@@ -28,9 +28,6 @@ namespace Sango.Core.Duel
 
         private static bool s_installed = false;
 
-        /// <summary>同一次施法只掷一次骰子（时间轴战法可能多次回调 Action）</summary>
-        private static SkillInstance s_lastRolled;
-
         /// <summary>把触发挂到技能释放完成事件上（由 DuelIntegration.Install 调用一次）</summary>
         public static void Install()
         {
@@ -56,8 +53,7 @@ namespace Sango.Core.Duel
             if (!skill.master.IsAlive || !targetTroop.IsAlive) return;
 
             if (!skill.canTriggerDuel) return;                      // 本战法声明不挑起单挑（定义或运行期改写）
-            if (ReferenceEquals(s_lastRolled, skill)) return;       // 同一次施法只判定一次
-            s_lastRolled = skill;
+            // 完成事件每次施法只发一次。部队会在多次独立施法间复用 SkillInstance。
 
             if (!Roll(skill)) return;
 

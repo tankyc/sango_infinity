@@ -102,6 +102,8 @@ namespace Sango.Core
         /// </summary>
         public bool IsPostProcessingEnabled { get; set; } = false;
 
+        public bool UseParticleFire { get; set; } = true;
+
         /// <summary>
         /// 阴影开关
         /// </summary>
@@ -419,6 +421,7 @@ namespace Sango.Core
             PlayerPrefs.SetInt("FrameRateLimit", FrameRateLimit);
             PlayerPrefs.SetInt("QualityLevel", QualityLevel);
             PlayerPrefs.SetInt("IsPostProcessingEnabled", IsPostProcessingEnabled ? 1 : 0);
+            PlayerPrefs.SetInt(nameof(UseParticleFire), UseParticleFire ? 1 : 0);
             PlayerPrefs.Save();
         }
 
@@ -697,6 +700,7 @@ namespace Sango.Core
 
             // 后处理开关
             IsPostProcessingEnabled = PlayerPrefs.GetInt("IsPostProcessingEnabled", 0) == 1;
+            UseParticleFire = PlayerPrefs.GetInt(nameof(UseParticleFire), 1) == 1;
 
             // 控制设置
             KeyboardMoveSpeed = PlayerPrefs.GetFloat("KeyboardMoveSpeed", 300f);
@@ -741,6 +745,7 @@ namespace Sango.Core
             FrameRateLimit = 30;
             QualityLevel = 2;
             IsPostProcessingEnabled = false;
+            UseParticleFire = true;
 
             // 控制设置
             ZoomSensitivity = 1.35f;
@@ -847,6 +852,11 @@ namespace Sango.Core
         #endregion
 
         #region 事件处理
+        internal void AddMapFireSetting(IVariablesSetting setting)
+        {
+            setting.AddDropdownItem("地图火焰", UseParticleFire ? 0 : 1,
+                new List<string> { "粒子火焰", "原火焰模型" }, index => UseParticleFire = index == 0);
+        }
         /// <summary>
         /// 处理游戏设置事件
         /// </summary>
@@ -900,6 +910,8 @@ namespace Sango.Core
                 IsPostProcessingEnabled = value;
                 ApplyPostProcessingSettings();
             });
+
+            AddMapFireSetting(setting);
 
             // 画质预设选项
             List<string> qualityPresetOptions = new List<string> { "低", "中", "高" };
@@ -1131,6 +1143,7 @@ namespace Sango.Core
             CurrentFrameRateIndex = 1;
             QualityLevel = 2;
             IsPostProcessingEnabled = false;
+            UseParticleFire = true;
 
             // 控制设置
             ZoomSensitivity = 1.35f;
@@ -1181,6 +1194,7 @@ namespace Sango.Core
                 CurrentFrameRateIndex = CurrentFrameRateIndex,
                 QualityLevel = QualityLevel,
                 IsPostProcessingEnabled = IsPostProcessingEnabled,
+                UseParticleFire = UseParticleFire,
                 KeyboardMoveSpeed = KeyboardMoveSpeed,
                 ZoomSensitivity = ZoomSensitivity,
                 MovementMode = MovementMode,
@@ -1218,6 +1232,7 @@ namespace Sango.Core
             CurrentFrameRateIndex = snapshot.CurrentFrameRateIndex;
             QualityLevel = snapshot.QualityLevel;
             IsPostProcessingEnabled = snapshot.IsPostProcessingEnabled;
+            UseParticleFire = snapshot.UseParticleFire;
             KeyboardMoveSpeed = snapshot.KeyboardMoveSpeed;
             ZoomSensitivity = snapshot.ZoomSensitivity;
             MovementMode = snapshot.MovementMode;
@@ -1338,6 +1353,8 @@ namespace Sango.Core
         /// 后处理开关
         /// </summary>
         public bool IsPostProcessingEnabled { get; set; }
+
+        public bool UseParticleFire { get; set; } = true;
 
         /// <summary>
         /// 键盘移动速度

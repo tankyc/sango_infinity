@@ -27,7 +27,8 @@ namespace Sango.Core
         public static string CityHeadbarRes = "Assets/UI/Prefab/window_city_bar.prefab";
         public static string BuildingHeadbarRes = "Assets/UI/Prefab/window_building_bar.prefab";
         public static string AnimationTextInfoRes = "Assets/UI/Prefab/window_aniTextInfo.prefab";
-        public static string FireRes = "Assets/Effect/Prefab/ef_scene_fire.prefab";
+        internal const string DefaultFireRes = "Assets/Effect/Prefab/ef_scene_fire.prefab";
+        public static string FireRes = DefaultFireRes;
         public static string[] CityResPath = new string[]{
         "Assets/Model/Prefab/p_city_1.prefab",
         "Assets/Model/Prefab/p_city_2.prefab",
@@ -306,6 +307,16 @@ namespace Sango.Core
         /// <returns>暴击图纹理</returns>
         public static Texture LoadCriticalImage(string id)
         {
+            var picture = TryLoadCriticalImage(id);
+            if (picture || ModAssetPath.IsModUri(id)) return picture;
+            return ObjectLoader.LoadObject<Texture>($"{CriticalImagePath}/default.png");
+        }
+
+        // The troop window can resolve a missing portrait from a WFTX sheet
+        // before resorting to the placeholder. Keep private references private.
+        internal static Texture TryLoadCriticalImage(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
             // 模组私有资源引用:固定只读该模组的 Private 目录,不再拼暴击图目录
             if (ModAssetPath.IsModUri(id))
                 return LoadModPrivateIcon(id);
@@ -315,18 +326,7 @@ namespace Sango.Core
             if (!string.IsNullOrEmpty(extension))
                 criticalPath = criticalPath.Substring(0, criticalPath.LastIndexOf('.'));
 
-            Texture criticalTexture = ObjectLoader.LoadObject<Texture>(criticalPath, "CriticalImage", false, false);
-            if (criticalTexture == null)
-            {
-                criticalPath = criticalPath.Replace(".png", ".jpg");
-                criticalTexture = ObjectLoader.LoadObject<Texture>(criticalPath, "CriticalImage");
-                if (criticalTexture == null)
-                {
-                    criticalPath = $"{CriticalImagePath}/default.png";
-                    criticalTexture = ObjectLoader.LoadObject<Texture>(criticalPath);
-                }
-            }
-            return criticalTexture;
+            return ObjectLoader.LoadObject<Texture>(criticalPath, "CriticalImage", false, false);
         }
 
         /// <summary>
@@ -346,6 +346,7 @@ namespace Sango.Core
             if (ModAssetPath.IsModUri(name))
                 return LoadModPrivateIcon(name);
 
+            name = name.Replace('\\', '/');
             string path = name.StartsWith("Assets/") ? name : $"{EventPicturePath}/{name}";
 
             Texture tex = ObjectLoader.LoadObject<Texture>(path, "EventPicture", false, false);

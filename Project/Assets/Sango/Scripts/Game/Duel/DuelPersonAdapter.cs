@@ -130,7 +130,7 @@ namespace Sango.Core.Duel
             return (c.r << 16) | (c.g << 8) | c.b;
         }
 
-        /// <summary>默认实现：以未折减的武力为底，按单挑内部伤病等级折算（与 Person 同一套系数：三国志11 原版 100/80/50/30）</summary>
+        /// <summary>默认实现：以未折减的武力为底，按单挑内部伤病等级折算</summary>
         private static int DefaultCalcStrength(Person person, int injuryLevel)
         {
             if (person == null) return 0;
@@ -501,7 +501,7 @@ namespace Sango.Core.Duel
             return false;
         }
 
-        /// <summary>对方是否为血亲（血缘值相同或父子）。对应 C++ 的"血縁"判定</summary>
+        /// <summary>对方是否为血亲（血缘值相同或父子）</summary>
         public static bool IsBloodKin(this Person self, Person other)
         {
             if (self == null || other == null) return false;
@@ -520,13 +520,13 @@ namespace Sango.Core.Duel
     /// <summary>为 Sango.Core.ItemType（宝物 / 装备）补齐单挑所需的访问器</summary>
     public static class EquipmentDuelExtensions
     {
-        /// <summary>宝物大类。对应 C++ Item::get_type</summary>
+        /// <summary>宝物大类</summary>
         public static ItemType GetTypeValue(this Sango.Core.ItemType self)
         {
             return DuelItemMap.GetCategory(self);
         }
 
-        /// <summary>特殊宝物 ID。对应 C++ Item::get_id</summary>
+        /// <summary>特殊宝物 ID</summary>
         public static ItemId GetItemId(this Sango.Core.ItemType self)
         {
             return DuelItemMap.GetSpecialId(self);
@@ -567,7 +567,7 @@ namespace Sango.Core.Duel
         }
 
         /// <summary>
-        /// 同步兵装数量。对应 C++ Unit::SyncEquipmentQuantity。
+        /// 同步兵装数量。
         /// 项目暂无"单挑导致兵装损耗"的设定，这里保留接口空实现，便于后续扩展。
         /// </summary>
         public static void SyncEquipmentQuantity(this Troop self)
@@ -636,7 +636,7 @@ namespace Sango.Core.Duel
         }
 
         /// <summary>
-        /// 获取对某势力的友好度（0~100，50 中立）。对应原版 Force::get_like。
+        /// 获取对某势力的友好度（0~100，50 中立）
         ///
         /// 【统一入口】委托给 <see cref="Force.GetLike(Force)"/>：RelationMap 直存 0~100，
         /// 不在此重复实现读取与兜底，避免两个重载给出不同的默认值。

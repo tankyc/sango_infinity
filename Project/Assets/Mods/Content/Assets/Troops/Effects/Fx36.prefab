@@ -1,0 +1,50 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &906676831277492642
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 3939966946898515094}
+  - component: {fileID: 2113403584254671213}
+  m_Layer: 0
+  m_Name: Fx36
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &3939966946898515094
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 906676831277492642}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &2113403584254671213
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 906676831277492642}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4bd87a55ace7f734ab3f27c42f62068b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  number: 36
+  frames: {fileID: 4900000, guid: 5ffdbbab7b2d8164694a97f44b8e15eb, type: 3}
+  starts: 01000000010000000f0000001d0000002b00000039000000470000005500000064000000740000008400000094000000a4000000b4000000c5000000d4000000e3000000f0000000fc00000008010000130100001e01000029010000330100003d010000470100005001000059010000620100006b010000740100007d010000860100008f01000098010000a1010000a9010000b1010000b9010000c1010000c9010000d1010000d9010000e1010000e9010000f1010000f90100000102000009020000110200001902000020020000260200002b0200003002000034020000380200003c0200003f02000041020000430200004502000047020000490200004b0200004d0200004f020000510200005302000055020000560200005702000058020000
+  duration: 1.2

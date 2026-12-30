@@ -46,8 +46,13 @@ namespace Sango.Core
 
             if (condition != null && !condition.Check(new SkillEffectConditionDatabase(this, targetCell)))
                 return;
+            // 591DAA / 591E54: calm plays the recovery sound once on the
+            // selected unit. Chained neighbours still lose all matching buffs.
+            bool calm = master?.skill?.strategyType == (int)StrategyType.Chinsei;
+            bool announce = !calm || targetCell == master.castSpellCell;
             for (int i = 0; i < values.Length; i++)
-                target.RemoveBuff(values[i]);
+                if (target.buffManager?.RemoveBuff(values[i], announce) == true && calm)
+                    announce = false;
         }
     }
 }

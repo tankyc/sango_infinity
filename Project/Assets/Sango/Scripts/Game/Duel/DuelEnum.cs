@@ -1,10 +1,8 @@
 /*
  * 文件名：DuelEnum.cs
- * 描述：单挑(Duel)系统枚举定义，由 s11_enum_duel.h 翻译而来
+ * 描述：单挑(Duel)系统枚举定义
  * 说明：
- *   1. C++ 中的 typedef int xxx_t 在 C# 中统一使用 int，保持 1:1 翻译语义（允许 -1 表示无效值）
- *   2. 枚举成员名保留原始 C++ 命名，便于与反编译源码对照
- */
+*/
 
 namespace Sango.Core.Duel
 {

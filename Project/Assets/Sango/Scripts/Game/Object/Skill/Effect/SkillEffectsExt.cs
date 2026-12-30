@@ -22,7 +22,6 @@
  *   因此伤害类效果必须显式区分"打部队"还是"打建筑"，不能只判 troop。
  */
 
-using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 
 namespace Sango.Core
@@ -67,23 +66,8 @@ namespace Sango.Core
             probability = p.Value<int>("probability");
             targetType = p.Value<int?>("targetType") ?? 2;
 
-            JArray array = p.Value<JArray>("values");
-            if (array != null)
-            {
-                List<int> list = new List<int>(array.Count);
-                for (int i = 0; i < array.Count; i++)
-                    list.Add(array[i].Value<int>());
-                values = list.ToArray();
-            }
-
-            array = p.Value<JArray>("weight");
-            if (array != null)
-            {
-                List<int> list = new List<int>(array.Count);
-                for (int i = 0; i < array.Count; i++)
-                    list.Add(array[i].Value<int>());
-                weight = list.ToArray();
-            }
+            values = p.Value<JArray>("values")?.ToObject<int[]>();
+            weight = p.Value<JArray>("weight")?.ToObject<int[]>();
 
             JObject conObj = p.Value<JObject>("condition");
             if (conObj != null)
@@ -97,7 +81,7 @@ namespace Sango.Core
         /// <param name="targetCell">目标格</param>
         public override void Action(Cell targetCell)
         {
-            if (targetCell == null || values == null || weight == null) return;
+            if (targetCell == null || !HasWeightedValues(values, weight)) return;
 
             Troop target = targetCell.troop;
             if (target == null) return;
@@ -166,23 +150,8 @@ namespace Sango.Core
             drainPercent = p.Value<int?>("drainPercent") ?? 50;
             maxDamage = p.Value<int?>("maxDamage") ?? 0;
 
-            JArray array = p.Value<JArray>("values");
-            if (array != null)
-            {
-                List<int> list = new List<int>(array.Count);
-                for (int i = 0; i < array.Count; i++)
-                    list.Add(array[i].Value<int>());
-                values = list.ToArray();
-            }
-
-            array = p.Value<JArray>("weight");
-            if (array != null)
-            {
-                List<int> list = new List<int>(array.Count);
-                for (int i = 0; i < array.Count; i++)
-                    list.Add(array[i].Value<int>());
-                weight = list.ToArray();
-            }
+            values = p.Value<JArray>("values")?.ToObject<int[]>();
+            weight = p.Value<JArray>("weight")?.ToObject<int[]>();
 
             JObject conObj = p.Value<JObject>("condition");
             if (conObj != null)
@@ -196,7 +165,7 @@ namespace Sango.Core
         /// <param name="targetCell">目标格</param>
         public override void Action(Cell targetCell)
         {
-            if (targetCell == null || values == null || weight == null) return;
+            if (targetCell == null || !HasWeightedValues(values, weight)) return;
 
             Troop target = targetCell.troop;
             if (target == null || master == null || master.master == null) return;
@@ -215,14 +184,9 @@ namespace Sango.Core
             int percent = values[index];
             if (percent <= 0) return;
 
-            int damage = target.troops * percent / 100;
-            if (maxDamage > 0 && damage > maxDamage) damage = maxDamage;
-            if (damage <= 0) return;
-
-            target.ChangeTroops(-damage, master, 0);
-
-            int heal = damage * drainPercent / 100;
-            if (heal > 0) self.ChangeTroops(heal, master, 0);
+            int damage = (int)System.Math.Min((long)target.troops * percent / 100,
+                maxDamage > 0 ? maxDamage : int.MaxValue);
+            target.DrainFromHit(damage, master, drainPercent);
         }
     }
 
@@ -262,23 +226,8 @@ namespace Sango.Core
 
             probability = p.Value<int>("probability");
 
-            JArray array = p.Value<JArray>("values");
-            if (array != null)
-            {
-                List<int> list = new List<int>(array.Count);
-                for (int i = 0; i < array.Count; i++)
-                    list.Add(array[i].Value<int>());
-                values = list.ToArray();
-            }
-
-            array = p.Value<JArray>("weight");
-            if (array != null)
-            {
-                List<int> list = new List<int>(array.Count);
-                for (int i = 0; i < array.Count; i++)
-                    list.Add(array[i].Value<int>());
-                weight = list.ToArray();
-            }
+            values = p.Value<JArray>("values")?.ToObject<int[]>();
+            weight = p.Value<JArray>("weight")?.ToObject<int[]>();
 
             JObject conObj = p.Value<JObject>("condition");
             if (conObj != null)
@@ -292,7 +241,7 @@ namespace Sango.Core
         /// <param name="targetCell">目标格</param>
         public override void Action(Cell targetCell)
         {
-            if (targetCell == null || values == null || weight == null) return;
+            if (targetCell == null || !HasWeightedValues(values, weight)) return;
 
             BuildingBase building = targetCell.building;
             if (building == null || master == null || master.master == null) return;
@@ -348,23 +297,8 @@ namespace Sango.Core
 
             probability = p.Value<int>("probability");
 
-            JArray array = p.Value<JArray>("values");
-            if (array != null)
-            {
-                List<int> list = new List<int>(array.Count);
-                for (int i = 0; i < array.Count; i++)
-                    list.Add(array[i].Value<int>());
-                values = list.ToArray();
-            }
-
-            array = p.Value<JArray>("weight");
-            if (array != null)
-            {
-                List<int> list = new List<int>(array.Count);
-                for (int i = 0; i < array.Count; i++)
-                    list.Add(array[i].Value<int>());
-                weight = list.ToArray();
-            }
+            values = p.Value<JArray>("values")?.ToObject<int[]>();
+            weight = p.Value<JArray>("weight")?.ToObject<int[]>();
 
             JObject conObj = p.Value<JObject>("condition");
             if (conObj != null)
@@ -378,7 +312,7 @@ namespace Sango.Core
         /// <param name="targetCell">目标格</param>
         public override void Action(Cell targetCell)
         {
-            if (targetCell == null || values == null || weight == null) return;
+            if (targetCell == null || !HasWeightedValues(values, weight)) return;
 
             City city = targetCell.building as City;
             if (city == null || master == null || master.master == null) return;

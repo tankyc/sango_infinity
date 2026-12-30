@@ -38,6 +38,9 @@ namespace Sango.Core
 
         public SkillInstance master;
         public virtual void Init(JObject p, SkillInstance master) { this.master = master; }
+        protected static bool HasWeightedValues(int[] values, int[] weights)
+            => values != null && values.Length > 0 && weights != null && weights.Length == values.Length;
+
         public abstract void Action(Cell targetCell);
         public virtual void Clear() {}
 

@@ -1,8 +1,29 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Sango.Core;
 
 namespace Sango.Render.Model
 {
+    internal static class ModelFlash
+    {
+        internal static readonly int Factor = Shader.PropertyToID("_FlashFactor");
+        static MaterialPropertyBlock properties;
+
+        internal static void Apply(Renderer[] renderers, float value)
+        {
+            if (renderers == null) return;
+            properties ??= new MaterialPropertyBlock();
+            foreach (Renderer target in renderers)
+            {
+                if (!target) continue;
+                // 只修改本模型的高亮值，保留描边、迷雾等已有属性，不实例化材质。
+                target.GetPropertyBlock(properties);
+                properties.SetFloat(Factor, value);
+                target.SetPropertyBlock(properties);
+            }
+        }
+    }
+
     public class BuildingBaseModel : MonoBehaviour
     {
         public FlagRender[] flags;
@@ -11,7 +32,6 @@ namespace Sango.Render.Model
         public bool flashFalg = false;
         Vector2 flashFactor = new Vector2(1f, 1.8f);
         float flashTime = 0.6f;
-        string propertyName = "_FlashFactor";
         float curFactor = 0;
         float factorDir = 1;
 
@@ -19,17 +39,27 @@ namespace Sango.Render.Model
 
         protected virtual void Awake()
         {
-            for(int i = 0; i < flags.Length; i++)
+            int flagLayer = LayerMask.NameToLayer("Flag");
+            if (flags != null)
             {
-                UnityTools.SetLayer(flags[i].gameObject, LayerMask.NameToLayer("Flag"));
+                for (int i = 0; i < flags.Length; i++)
+                {
+                    if (flags[i] != null)
+                        UnityTools.SetLayer(flags[i].gameObject, flagLayer);
+                }
             }
 
-            flashRenderers = GetComponentsInChildren<MeshRenderer>();
-            for (int i = 0; i < flashRenderers.Length; i++)
+            MeshRenderer[] allRenderers = GetComponentsInChildren<MeshRenderer>();
+            List<Renderer> filtered = new List<Renderer>(allRenderers.Length);
+            for (int i = 0; i < allRenderers.Length; i++)
             {
-                Renderer renderer = flashRenderers[i];
-                renderer.material.SetFloat(propertyName, 1);
+                MeshRenderer r = allRenderers[i];
+                if (r == null || r.gameObject.layer == flagLayer || r.GetComponentInParent<FlagRender>() != null)
+                    continue;
+                filtered.Add(r);
             }
+            flashRenderers = filtered.ToArray();
+            ModelFlash.Apply(flashRenderers, 1);
         }
 
         public virtual void SetFlash(bool b)
@@ -37,11 +67,7 @@ namespace Sango.Render.Model
             flashFalg = b;
             if(!flashFalg)
             {
-                for (int i = 0; i < flashRenderers.Length; i++)
-                {
-                    Renderer renderer = flashRenderers[i];
-                    renderer.material.SetFloat(propertyName, 1);
-                }
+                ModelFlash.Apply(flashRenderers, 1);
             }
         }
 
@@ -61,16 +87,11 @@ namespace Sango.Render.Model
                     factorDir = 1;
                 }
                 float v = Mathf.Lerp(flashFactor.x, flashFactor.y, curFactor / flashTime);
-
-                for (int i = 0; i < flashRenderers.Length; i++)
-                {
-                    Renderer renderer = flashRenderers[i];
-                    renderer.material.SetFloat(propertyName, v);
-                }
+                ModelFlash.Apply(flashRenderers, v);
             }
         }
 
-        public void Init(BuildingBase building)
+        public virtual void Init(BuildingBase building)
         {
             if (building.BelongForce == null)
             {

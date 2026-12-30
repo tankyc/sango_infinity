@@ -509,6 +509,8 @@ namespace Sango.Core.Event
         /// 游戏状态，两个按钮只是给玩家一个"再想想"的缓冲，最终收尾路径必须唯一。
         /// </summary>
         QuitScenario = 31,
+        /// <summary>议事厅与使者会见，Sub 为原版 661260 的 0–9。</summary>
+        Audience = 137,
     }
 
     /// <summary>

@@ -52,7 +52,7 @@ namespace Sango.Core.Duel
         public static LifeMode GetLifeMode()
         {
             Sango.Core.LifeMode mode = PersonLifeCycle.GetLifeMode(Scenario.Cur);
-            return (mode == Sango.Core.LifeMode.Fictional || mode == Sango.Core.LifeMode.Virtual)
+            return mode == Sango.Core.LifeMode.Virtual
                 ? LifeMode.Virtual
                 : LifeMode.Normal;
         }

@@ -186,7 +186,7 @@ namespace Sango.Core.Duel
             if (DuelRules.GetLifeMode() == LifeMode.Virtual && virtualAdd != 0)
                 return virtualAdd;
             if (stages != null && self != null)
-                add += AgeBonus(stages, self.GetAge());
+                add += AgeBonus(stages, self.GetAge() + 1); // 0x488A20：当前年 - 生年 + 1。
             return add;
         }
 

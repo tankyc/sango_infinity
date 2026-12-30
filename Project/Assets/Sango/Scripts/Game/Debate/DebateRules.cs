@@ -1,15 +1,15 @@
 /*
+
  * 文件名：DebateRules.cs
  * 描述：舌战规则参数 —— 直接读游戏剧本参数（对应单挑的 Game/Duel/DuelRules.cs）
  *
  * 为什么单独放一个静态类：与单挑同理，舌战里也有一部分判定拿不到 Debate 实例，
  * 这些地方统一走本类读剧本参数，保证"实例路径"和"静态路径"用的是同一份规则。
  *
- * 对应关系（原 C++ → 现在的来源）：
  *   System::is_feat_disabled(Feature_DebateCritical)
  *       → 剧本参数 ScenarioVariables.debateDisableCritical
  *         （禁用后舌战不再进入会心阶段，胜负方式固定为 Normal）
- */
+*/
 
 namespace Sango.Core.Debate
 {
@@ -23,7 +23,7 @@ namespace Sango.Core.Debate
         }
 
         /// <summary>
-        /// 功能是否被禁用。对应 C++ System::is_feat_disabled。
+        /// 功能是否被禁用。
         /// 目前只有"禁止会心"一个开关（DebateEnum 的 Feature 枚举里也只登记了这一项）。
         /// </summary>
         public static bool IsFeatDisabled(Feature feature)

@@ -236,7 +236,10 @@ namespace Sango.Loader
             // 优先外面读取
             UnityEngine.Object obj = null;
 
-            string storeName = string.Format("obj_{0}_{1}", packageName, objName);
+            // 同一 PNG 既可作 Image 的 Sprite，又可作 RawImage 的 Texture。
+            // 分开缓存两种对象，保留路径后缀供肖像等资源按路径清除缓存。
+            string prefix = objType == SpriteType ? "objSprite_" : objType == TextureType ? "objTexture_" : "obj_";
+            string storeName = string.Concat(prefix, packageName, "_", objName);
             obj = AssetStore.Instance.GetAsset(storeName);
             if (obj == null)
             {

@@ -20,6 +20,17 @@ namespace Sango.UI
             Crop = Mathf.Clamp(crop, 0, Mathf.Max(0, (Mathf.Min(size.x,size.y)-1)*.5f));
         }
 
+        public static float FullMapRange(Vector2 size, float crop, float maxNodeRadius = 0f, float margin = 6f)
+        {
+            float safeCrop = Mathf.Clamp(crop, 0, Mathf.Max(0, (Mathf.Min(size.x, size.y) - 1) * .5f));
+            float w = Mathf.Max(1f, size.x - 2f * safeCrop);
+            float h = Mathf.Max(1f, size.y - 2f * safeCrop);
+            float baseRange = Mathf.Max(w, h);
+            if (maxNodeRadius <= 0f) return baseRange;
+            float diagonal = Mathf.Sqrt(w * w + h * h);
+            return Mathf.Clamp(Mathf.Max(baseRange, 2f * (maxNodeRadius + margin)), baseRange, diagonal);
+        }
+
         public static Vector2 Local(Vector3 world, Vector2 size, float grid)
             => new Vector2(world.z / grid - size.x * .5f, size.y * .5f - world.x / grid);
 

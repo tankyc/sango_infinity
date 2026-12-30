@@ -29,7 +29,7 @@ namespace Sango.Render
             {
                 if(troop.IsPlayer)
                 {
-                    GameMedia.Instance.PlayPersonSay(troop.Leader, GameRandom.Chance(50) ? 3090 : 3104);
+                    GameMedia.Instance.PlayPersonSay(troop.Leader, Core.San11.San11Sound.VoiceChoice(3090, 3104));
                 }
                 troop.Render.SetSmokeShow(true);
             }
@@ -37,10 +37,7 @@ namespace Sango.Render
 
         public override void Exit(Scenario scenario)
         {
-            if (IsVisible())
-            {
-                troop.Render.SetSmokeShow(false);
-            }
+            troop?.Render?.SetSmokeShow(false);
         }
 
         public override bool IsVisible()
@@ -79,6 +76,19 @@ namespace Sango.Render
         {
             if (isAction) return;
 
+            // 移动和演出期间目标可能被占用或改建。失败时结束事件，不扣费、不修建、不发经验。
+            if (buildingType != null && (!troop.IsAlive || troop.BelongCity == null || targetCell == null ||
+                targetCell.troop != null ||
+                (targetCell.building != null
+                    ? (!targetCell.building.IsSameForce(troop) || !(targetCell.building is Building) ||
+                       !targetCell.building.IsAlive || targetCell.building.BuildingType?.Id != buildingType.Id ||
+                       targetCell.building.isComplate)
+                    : !buildingType.CanBuildToHere(targetCell))))
+            {
+                isAction = true;
+                return;
+            }
+
             BuildingBase before = targetCell.building;
             bool wasComplete = before != null && before.isComplate;
             bool isNewBuild = false;
@@ -97,6 +107,8 @@ namespace Sango.Render
                 else
                 {
                     troop.BelongCity.BuildBuilding(targetCell, troop, buildingType);
+                    if (targetCell.building != null && troop.Render?.IsEffectVisible() == true)
+                        Sango.Core.San11.San11Sound.Play(64);
                     isNewBuild = true;
                 }
             }
@@ -110,18 +122,17 @@ namespace Sango.Render
         /// <summary>
         /// 建设战果结算（功绩 30 / 政治经验 1 / 技巧点 5）。
         ///
-        /// 【原版对齐】s11_sys_anim_unit.cpp 的 build_anim / repair_anim：
         /// <list type="bullet">
-        /// <item>新建（<c>build_anim</c>，:1520-1521）：
+        /// <item>新建（<c>build_anim</c>）
         ///   <c>unit_add_exp_with_kouseki(self, building->is_trap_type() ? Exp_BuildTrap : Exp_Build, ...)</c></item>
-        /// <item>修补（<c>repair_anim</c>，:1552-1558）：
+        /// <item>修补（<c>repair_anim</c>）
         ///   <c>repaired_anim(...)</c> 返回 true（本次修完）用 Exp_Complete，否则用 Exp_Repair；
         ///   陷阱类型走对应的 *Trap 行。</item>
         /// </list>
         /// 两行数值相同（30 功绩 / 政治 1 / 技巧点 5），但分开登记才能在剧本设置里单独调。
         /// </summary>
         /// <param name="wasComplete">本次动作前该格建筑是否已完工</param>
-        /// <param name="isNewBuild">本次是否为"新建"（原版 build_anim）</param>
+        /// <param name="isNewBuild">本次是否为"新建"</param>
         void GainBuildExp(bool wasComplete, bool isNewBuild)
         {
             if (troop == null || !troop.IsAlive)
@@ -129,7 +140,6 @@ namespace Sango.Render
 
             BuildingBase after = targetCell.building;
             BuildingType type = buildingType != null ? buildingType : (after != null ? after.BuildingType : null);
-            // 等价原版 building->is_trap_type()：只有陷阱类设施才走 *Trap 那三行。
             bool isTrap = type != null && type.IsExplosive;
 
             CombatExpEvent expEvent;

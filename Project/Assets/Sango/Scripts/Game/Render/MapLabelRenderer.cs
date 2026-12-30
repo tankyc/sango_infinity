@@ -40,6 +40,15 @@ namespace Sango.Render
         // ───────────────────────────── 单例与注册表 ─────────────────────────────
 
         static MapLabelRenderer instance;
+        static bool seasonHidden;
+        SeasonCanvasVisibility seasonVisibility;
+
+        internal static void SetSeasonHidden(bool hidden)
+        {
+            seasonHidden = hidden;
+            if (instance != null)
+                instance.seasonVisibility.SetHidden(instance.canvasRect, hidden);
+        }
 
         /// <summary>全局单例。首次注册标注时自动创建，随场景卸载一起销毁。</summary>
         public static MapLabelRenderer Instance
@@ -412,6 +421,8 @@ namespace Sango.Render
             canvas.sortingOrder = CanvasSortingOrder;
 
             canvasRect = (RectTransform)canvasGo.transform;
+            if (seasonHidden)
+                seasonVisibility.SetHidden(canvasRect, true);
             canvasRect.localPosition = Vector3.zero;
             canvasRect.localRotation = Quaternion.identity;
             canvasRect.localScale = Vector3.one;

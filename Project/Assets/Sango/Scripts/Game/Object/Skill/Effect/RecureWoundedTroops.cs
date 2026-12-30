@@ -1,9 +1,5 @@
 ﻿using System;
-using System.Collections.Generic;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using Sango.Render;
-using UnityEngine;
 
 namespace Sango.Core
 {
@@ -26,22 +22,8 @@ namespace Sango.Core
 
             probability = p.Value<int>("probability");
 
-            JArray array = p.Value<JArray>("values");
-            List<int> list = new List<int>();
-            for (int i = 0; i < array.Count; i++)
-            {
-                list.Add(array[i].Value<int>());
-            }
-            values = list.ToArray();
-
-            array = p.Value<JArray>("weight");
-            list.Clear();
-            for (int i = 0; i < array.Count; i++)
-            {
-                list.Add(array[i].Value<int>());
-            }
-
-            weight = list.ToArray();
+            values = p.Value<JArray>("values")?.ToObject<int[]>();
+            weight = p.Value<JArray>("weight")?.ToObject<int[]>();
 
             JObject conObj = p.Value<JObject>("condition");
             if (conObj != null)
@@ -53,8 +35,8 @@ namespace Sango.Core
 
         public override void Action(Cell targetCell)
         {
-            Troop target = targetCell.troop;
-            if (target == null) return;
+            Troop target = targetCell?.troop;
+            if (target == null || !target.IsAlive || !HasWeightedValues(values, weight)) return;
 
             if (!GameRandom.Chance(probability, 10000))
                 return;
@@ -64,10 +46,16 @@ namespace Sango.Core
 
             int index = GameRandom.RandomWeightIndex(weight);
             int finalCount = values[index];
-            int v = target.woundedTroops * finalCount / 100;
-            target.woundedTroops = Mathf.Max(0, target.woundedTroops - v);
-            target.ChangeTroops(v, master, 0);
+            int before = target.troops;
+            if (finalCount <= 0 || target.woundedTroops <= 0 || before >= target.MaxTroops) return;
+            int requested = (int)Math.Min((long)target.woundedTroops * Math.Min(finalCount, 100) / 100,
+                (long)target.MaxTroops - before);
+            if (requested <= 0) return;
 
+            target.ChangeTroops(requested, master, 0);
+            // 编制已满或治疗被抵消时，不消耗未归队的伤兵。
+            if (target.IsAlive && target.troops > before)
+                target.woundedTroops = Math.Max(0, target.woundedTroops - (target.troops - before));
         }
     }
 }

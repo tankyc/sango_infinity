@@ -1,6 +1,40 @@
 namespace Sango.Core
 {
 
+    // A fixed destination consumes four integers. Coordinates must never be decoded as another command.
+    internal readonly struct SkillOffset
+    {
+        internal readonly SkillCellOffsetType Type;
+        internal readonly int Length, X, Y;
+
+        SkillOffset(SkillCellOffsetType type, int length, int x, int y)
+        {
+            Type = type;
+            Length = length;
+            X = x;
+            Y = y;
+        }
+
+        internal static bool TryRead(int[] data, ref int cursor, out SkillOffset step)
+        {
+            step = default;
+            if (data == null || cursor < 0 || cursor > data.Length - 2) return false;
+            var type = (SkillCellOffsetType)data[cursor++];
+            int length = data[cursor++];
+            if (type == SkillCellOffsetType.Master指定位置 || type == SkillCellOffsetType.Target指定位置)
+            {
+                if (cursor > data.Length - 2) return false;
+                step = new SkillOffset(type, 0, data[cursor++], data[cursor++]);
+            }
+            else
+            {
+                if (length == int.MinValue) return false;
+                step = new SkillOffset(type, length, 0, 0);
+            }
+            return true;
+        }
+    }
+
     public enum SkillCellOffsetType : int
     {
         None = 0,

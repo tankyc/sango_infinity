@@ -11,7 +11,6 @@
  *        优先级高于扩展方法，因此舌战里调用它们时会自动走游戏自带实现。
  *
  * 说明：本文件只保留"真实 Person 上没有、或语义需要翻译"的访问器：
- *   · 话术    → Person.wordTac（舌战话术索引数组，对应 C++ Person::has_wajutsu）
  *   · 地区 ID → 工程的军团 Corps（Person.BelongCorps）
  *   · 位置 ID → 武将所在部队 Troop（Person.mBelongTroop）
  *   · 性格    → DebatePersonality（真实 PersonalityId 1~4 → 舌战 胆小/冷静/刚胆/莽撞）
@@ -126,8 +125,8 @@ namespace Sango.Core.Debate
         }
 
         /// <summary>
-        /// 所在军团（Corps）ID。对应 C++ 的 district_id ——
-        /// 工程里"地区"由军团承担（Corps.IsPlayerControl 等价于 C++ district.is_player() &amp;&amp; get_number()==1）。
+        /// 所在军团（Corps）ID
+        /// 工程里"地区"由军团承担（Corps.IsPlayerControl 等价于 C++ district.is_player &amp;&amp; get_number==1）。
         /// </summary>
         public static int GetDistrictId(this Person self)
         {
@@ -135,7 +134,7 @@ namespace Sango.Core.Debate
             return self.BelongCorps != null ? self.BelongCorps.Id : -1;
         }
 
-        /// <summary>所在位置（部队 Troop）ID。对应 C++ 的 location_id，用于战报定位</summary>
+        /// <summary>所在位置（部队 Troop）ID</summary>
         public static int GetLocationId(this Person self)
         {
             if (self == null) return -1;
@@ -150,7 +149,6 @@ namespace Sango.Core.Debate
 
         /// <summary>
         /// 是否拥有指定话术（index 与 Rhetoric 枚举一致：0=大喝 / 1=诡辩 / 2=无视 / 3=镇静 / 4=激昂）。
-        /// 对应 C++ Person::has_wajutsu，数据源为 Person.wordTac（舌战话术索引数组）。
         /// </summary>
         public static bool HasRhetoric(this Person self, int index)
         {

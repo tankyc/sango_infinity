@@ -1,5 +1,7 @@
+using Sango.Core.San11;
 using Sango.Hexagon;
 using Sango.Render;
+using Sango.Render.Model;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -48,7 +50,9 @@ namespace Sango
         private Vector3[] mHexPositions;
         Matrix4x4[] _matrixes;
         float[] _ani_start_time;
-        MaterialPropertyBlock _mpb;
+        MaterialPropertyBlock _mpb, individualProperties;
+        static readonly int VerticalIndexId = Shader.PropertyToID("_VerticalIndex");
+        static readonly int StartTimeId = Shader.PropertyToID("_StartTime");
 
         /// <summary>战争迷雾裁切开关的 Shader 属性 Id。</summary>
         static readonly int FogClipDisabledId = Shader.PropertyToID("_FogClipDisabled");
@@ -62,6 +66,10 @@ namespace Sango
         private Mesh mesh;
         public Material material;
         public Material[] aniMaterials = new Material[(int)TroopAniType.Max];
+        (Material source, Material instance)[] animationMaterials;
+        Material selectedTemplate;
+        int animationSlot = -1;
+        float flashFactor = 1;
         public Transform[] aniNode = new Transform[60];
 
         public float meshScale = 1;
@@ -94,6 +102,8 @@ namespace Sango
         }
         public void SetMat(Material mat)
         {
+            animationSlot = -1;
+            selectedTemplate = null;
             material = mat;
         }
         public void SetMeshScale(float s)
@@ -140,15 +150,17 @@ namespace Sango
 
         public void SetMainTexture(Texture tex)
         {
-            material.mainTexture = tex;
+            var mat = WritableMaterial();
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
+            else mat.mainTexture = tex;
         }
         public void SetMaskTexture(Texture tex)
         {
-            material.SetTexture("_MaskTex", tex);
+            WritableMaterial().SetTexture("_MaskTex", tex);
         }
         public void SetAlpha(float a)
         {
-            material.SetFloat("_Alpha", a);
+            WritableMaterial().SetFloat("_Alpha", a);
         }
 
         /// <summary>
@@ -165,19 +177,20 @@ namespace Sango
 
         public void SetMaskColor(Color c)
         {
-            material.SetColor("_MaskColor", c);
+            WritableMaterial().SetColor("_MaskColor", c);
         }
 
         public void SetGrid(int c, int cmax, int r)
         {
-            material.SetFloat("_HorizontalAmount", c);
-            material.SetFloat("_HorizontalMax", cmax);
-            material.SetFloat("_VerticalAmount", r);
+            var mat = WritableMaterial();
+            mat.SetFloat("_HorizontalAmount", c);
+            mat.SetFloat("_HorizontalMax", cmax);
+            mat.SetFloat("_VerticalAmount", r);
         }
 
         public void SetSpeed(float s)
         {
-            material.SetFloat("_Speed", s);
+            WritableMaterial().SetFloat("_Speed", s);
         }
 
         public void SetAniData(Texture main, Texture mask, int c, int cmax, int r, float time, float scale)
@@ -208,19 +221,30 @@ namespace Sango
             }
         }
 
+        internal static Mesh CreateSoldierQuad()
+        {
+            var quad = new Mesh();
+            quad.vertices = offset;
+            quad.uv = uvs;
+            quad.triangles = tangents;
+            quad.RecalculateBounds();
+            return quad;
+        }
+
+        internal static int FacingRow(Vector3 forward, Vector3 toCamera)
+        {
+            toCamera.y = 0;
+            toCamera.Normalize();
+            float dir = Vector3.Dot(forward, toCamera);
+            if (dir > 0.6f) return 3;
+            if (dir < -0.6f) return 0;
+            return Vector3.Cross(forward, toCamera).y >= 0 ? 1 : 2;
+        }
+
         List<Hexagon.Hex> hexList;
         void InitMesh()
         {
-            if (SystemInfo.supportsInstancing)
-            {
-                material.enableInstancing = true;
-            }
-
-            mesh = new Mesh();
-            mesh.vertices = offset;
-            mesh.uv = uvs;
-            mesh.triangles = tangents;
-            mesh.RecalculateBounds();
+            if (!mesh) mesh = CreateSoldierQuad();
 
             Vector3 srcPosition = transform.position;
             //Vector3 srcScale = transform.lossyScale * totalScale;
@@ -228,6 +252,7 @@ namespace Sango
             mSmoothPosition = srcPosition;
 
             int count = elementCount;
+            showCount = Mathf.Clamp(showCount, 0, count);
             mPositions = new Vector3[count];
             mHexPositions = new Vector3[count];
             mRandomSmoothTime = new float[count];
@@ -250,7 +275,7 @@ namespace Sango
             }
 
             _mpb = new MaterialPropertyBlock();
-            _mpb.SetFloatArray("_StartTime", _ani_start_time);
+            _mpb.SetFloatArray(StartTimeId, _ani_start_time);
             // InitMesh 可能在对象池复用后重新执行，这里按当前开关补写一次。
             _mpb.SetFloat(FogClipDisabledId, fogClipDisabled ? 1f : 0f);
         }
@@ -261,21 +286,47 @@ namespace Sango
         /// </summary>
         public static bool castShadow = true;
 
-        void DrawMesh()
+        internal Vector3 StageOffset;
+        Matrix4x4[] stageMatrices;
+
+        void DrawMesh(int facing)
         {
             if (mesh == null) return;
 
-            if (SystemInfo.supportsInstancing)
+            // Timeline travel is visual only. Keep the terrain and movement matrices intact.
+            var matrices = _matrixes;
+            if (StageOffset != Vector3.zero)
             {
+                if (stageMatrices == null || stageMatrices.Length != _matrixes.Length)
+                    stageMatrices = new Matrix4x4[_matrixes.Length];
+                for (int i = 0; i < showCount; ++i)
+                {
+                    var m = _matrixes[i];
+                    m.m03 += StageOffset.x;
+                    m.m13 += StageOffset.y;
+                    m.m23 += StageOffset.z;
+                    stageMatrices[i] = m;
+                }
+                matrices = stageMatrices;
+            }
+
+            if (SystemInfo.supportsInstancing && material.enableInstancing)
+            {
+                _mpb.SetFloat(VerticalIndexId, facing);
                 ShadowCastingMode cast = castShadow ? ShadowCastingMode.On : ShadowCastingMode.Off;
-                Graphics.DrawMeshInstanced(mesh, 0, material, _matrixes, showCount, _mpb, cast, true, 0);
+                Graphics.DrawMeshInstanced(mesh, 0, material, matrices, showCount, _mpb, cast, true, 0);
             }
             else
             {
+                // A borrowed material may not support instancing. Keep transient values
+                // on the draw so a shared material retains its original properties.
+                individualProperties ??= new MaterialPropertyBlock();
+                individualProperties.SetFloat(VerticalIndexId, facing);
+                individualProperties.SetFloat(FogClipDisabledId, fogClipDisabled ? 1f : 0f);
                 for (int i = 0; i < showCount; i++)
                 {
-                    material.SetFloat("_StartTime", _ani_start_time[i]);
-                    Graphics.DrawMesh(mesh, _matrixes[i], material, 0);
+                    individualProperties.SetFloat(StartTimeId, _ani_start_time[i]);
+                    Graphics.DrawMesh(mesh, matrices[i], material, 0, null, 0, individualProperties);
                 }
             }
         }
@@ -310,7 +361,7 @@ namespace Sango
         void UpdatePosition()
         {
             Vector3 nowPosition = transform.position;
-            if (lastPosition != nowPosition || material == aniMaterials[1])
+            if (lastPosition != nowPosition || animationSlot == (int)TroopAniType.Attack)
             {
                 Vector3 srcScale = transform.lossyScale * totalScale;
 
@@ -357,6 +408,10 @@ namespace Sango
 
         void Update()
         {
+            if (!material || showCount <= 0) return;
+            var camera = Camera.main;
+            if (!camera) return;
+            WritableMaterial();
             if (mesh == null || test == true)
             {
                 test = false;
@@ -367,34 +422,7 @@ namespace Sango
 
             UpdatePosition();
 
-            Vector3 dirForCamera = (Camera.main.transform.position - transform.position);
-            dirForCamera.y = 0;
-            dirForCamera.Normalize();
-            float dir = Vector3.Dot(transform.forward, dirForCamera);
-            //Debug.LogError("dir ="+dir);
-            //Debug.LogError("side ="+ side);
-            if (dir > 0.6f)
-            {
-                material.SetFloat("_VerticalIndex", 3);     // 背面
-            }
-            else if (dir < -0.6f)
-            {
-                material.SetFloat("_VerticalIndex", 0);    // 正前
-
-            }
-            else
-            {
-                float side = Vector3.Cross(transform.forward, dirForCamera).y;
-                if (side >= 0)
-                {
-                    material.SetFloat("_VerticalIndex", 1);  // 左
-                }
-                else
-                {
-                    material.SetFloat("_VerticalIndex", 2); // 右
-                }
-            }
-            DrawMesh();
+            DrawMesh(FacingRow(transform.forward, camera.transform.position - transform.position));
         }
 
 
@@ -411,20 +439,48 @@ namespace Sango
         private void Awake()
         {
             origin = size * -0.5f;
-            for (int i = 0; i < aniMaterials.Length; i++)
-            {
-                Material mat = new Material(aniMaterials[i]);
-                aniMaterials[i] = mat;
-            }
-            SetAniType(0);
+            if (!material) SetAniType(0);
         }
 
         public void SetAniType(int id)
         {
-            if (id < 0 || id >= aniMaterials.Length)
+            if (aniMaterials == null || id < 0 || id >= aniMaterials.Length)
                 return;
-            material = aniMaterials[id];
+            animationSlot = id;
+            selectedTemplate = material = aniMaterials[id];
+            if (animationMaterials != null && id < animationMaterials.Length &&
+                animationMaterials[id].source == material && animationMaterials[id].instance)
+                material = animationMaterials[id].instance;
+        }
 
+        // The shell selects an animation even when a San11 unit replaces it. Keep the
+        // templates shared until the legacy renderer draws or a caller edits this slot.
+        Material WritableMaterial()
+        {
+            int id = animationSlot;
+            if (id < 0 || !ReferenceEquals(material, selectedTemplate)) return material;
+            if (animationMaterials == null || id >= animationMaterials.Length)
+                System.Array.Resize(ref animationMaterials, Mathf.Max(id + 1, aniMaterials?.Length ?? 0));
+            San11Renderer.Free(animationMaterials[id].instance);
+            var instance = new Material(material) { enableInstancing = SystemInfo.supportsInstancing };
+            instance.SetFloat(ModelFlash.Factor, flashFactor);
+            animationMaterials[id] = (material, instance);
+            return material = instance;
+        }
+
+        internal void SetFlashFactor(float value)
+        {
+            flashFactor = value;
+            if (animationMaterials == null) return;
+            foreach (var slot in animationMaterials)
+                if (slot.instance) slot.instance.SetFloat(ModelFlash.Factor, value);
+        }
+
+        void OnDestroy()
+        {
+            San11Renderer.Free(mesh);
+            if (animationMaterials == null) return;
+            foreach (var slot in animationMaterials) San11Renderer.Free(slot.instance);
         }
 
         void Add()

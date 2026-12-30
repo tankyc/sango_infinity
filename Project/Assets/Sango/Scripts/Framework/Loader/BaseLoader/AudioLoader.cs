@@ -8,6 +8,74 @@ namespace Sango.Loader
 {
     public class AudioLoader : ObjectLoader
     {
+        // 音频没有图片扩展名回退。同名 PNG 不能替代缺失的语音。
+        static string FindAudioFile(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            if (ModAssetPath.IsModUri(name)) return ModAssetPath.Resolve(name);
+            if (System.IO.Path.IsPathRooted(name)) return File.Exists(name) ? name : null;
+            return Path.FindFileExact(name);
+        }
+
+        // 仅预取普通本地文件。带包名、私有协议和已在共享缓存中的资源沿用 ObjectLoader 的查找次序。
+        // 调用方自行释放请求与解码出的本地剪辑。此方法不向共享缓存写入。
+        public static UnityWebRequest LocalClipRequest(string name)
+        {
+            if (name.IndexOf(':') >= 0 || AssetStore.Instance.CheckAsset<AudioClip>(name)) return null;
+            return FileClipRequest(FindAudioFile(name));
+        }
+
+        // 自建音频只读指定的本地副本，不再经过分包或模组查找。
+        public static UnityWebRequest FileClipRequest(string path)
+        {
+            if (!System.Uri.TryCreate(path, System.UriKind.Absolute, out var uri) || !uri.IsFile || uri.IsUnc)
+                return null;
+            var type = GetAudioTypeFromExtension(System.IO.Path.GetExtension(path).ToLowerInvariant());
+            if (type == AudioType.UNKNOWN) return null;
+            var request = UnityWebRequestMultimedia.GetAudioClip(uri.AbsoluteUri, type);
+            // 压缩音乐不展开为整首 PCM。完成本地读取后才发布流式剪辑。
+            if (type == AudioType.OGGVORBIS || type == AudioType.MPEG)
+                ((DownloadHandlerAudioClip)request.downloadHandler).streamAudio = true;
+            return request;
+        }
+
+        public static AudioClip DecodedClip(UnityWebRequest request)
+        {
+            if (request.result != UnityWebRequest.Result.Success) return null;
+            var clip = DownloadHandlerAudioClip.GetContent(request);
+            if (clip && clip.samples > 0 && clip.channels > 0 && clip.frequency > 0 &&
+                clip.loadState != AudioDataLoadState.Failed) return clip;
+            ReleaseClip(clip);
+            return null;
+        }
+
+        // 仅用于调用方独占的本地剪辑，不能销毁由资源包或共享缓存借出的对象。
+        public static void ReleaseClip(AudioClip clip)
+        {
+            if (!clip) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(clip);
+            else UnityEngine.Object.DestroyImmediate(clip);
+        }
+
+        // 与同步播放入口一样，未预取的文件在首次触发时加载。失败交回原资源加载链。
+        internal static AudioClip LoadReplacement(string path)
+        {
+            if (!System.IO.File.Exists(path)) return null;
+            try
+            {
+                using var request = FileClipRequest(path);
+                if (request == null) return null;
+                request.SendWebRequest();
+                while (!request.isDone) System.Threading.Thread.Yield();
+                return DecodedClip(request);
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("自建音频加载失败，使用原声。" + ex.Message);
+                return null;
+            }
+        }
+
         /// <summary>
         /// 从文件路径同步加载音频文件（支持OGG、MP3、WAV等格式）
         /// </summary>
@@ -21,7 +89,7 @@ namespace Sango.Loader
             {
                 return obj as AudioClip;
             }
-            filePath = Path.FindFile(filePath);
+            filePath = FindAudioFile(filePath);
             if (filePath == null)
             {
                 return null;
@@ -118,8 +186,7 @@ namespace Sango.Loader
         /// <param name="customData">自定义数据</param>
         public static void LoadFromFileAsync(string filePath, OnObjectLoaded callback, bool is3D = false, object customData = null)
         {
-            // 与同步版口径一致:先走 Path.FindFile,这样 mod://模组Id/路径 这类私有引用也能被解析
-            filePath = Path.FindFile(filePath);
+            filePath = FindAudioFile(filePath);
             if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
             {
                 Debug.LogError($"音频文件不存在: {filePath}");

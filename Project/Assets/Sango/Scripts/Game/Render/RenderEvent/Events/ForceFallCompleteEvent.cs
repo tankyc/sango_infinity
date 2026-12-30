@@ -2,32 +2,27 @@ using Sango.Core;
 
 namespace Sango.Render
 {
-    public class ForceFallCompleteEvent : RenderEventBase
+    public class ForceFallCompleteEvent : WindowEvent
     {
         public Force force;
-        Window.WindowInterface targetWindow;
+        bool paused;
 
         public override void Enter(Scenario scenario)
         {
             IsDone = false;
             
             string showText = $"{scenario.Info.year}年{scenario.Info.month}月，\n{force.ColorName}势力灭亡了。";
-            targetWindow = Window.Instance.Open("window_force_destroy", showText);
+            WaitFor(Window.Instance.Open("window_force_destroy", showText));
+            if (IsDone) return;
             GameMedia.Instance.PauseBgm();
+            paused = true;
             GameMedia.Instance.PlaySfx(44);
-            if (targetWindow == null)
-            {
-                IsDone = true;
-                return;
-            }
-            targetWindow.ugui_instance.OnCloseAction = OnWindowHide;
         }
 
-        void OnWindowHide()
+        public override void Exit(Scenario scenario)
         {
-            GameMedia.Instance.ResumeBgm();
-            targetWindow.ugui_instance.OnCloseAction = null;
-            IsDone = true;
+            if (paused) GameMedia.Instance.ResumeBgm();
+            paused = false;
         }
     }
 }

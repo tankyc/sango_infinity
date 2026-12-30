@@ -10,8 +10,31 @@ namespace Sango.Render
     public class TroopRender : ObjectRender
     {
         Troop Troop { get; set; }
-        UGUIWindow HeadBar { get; set; }
+        internal UGUIWindow HeadBar { get; private set; }
         TroopModel TroopModel { get; set; }
+        San11MapUnit modelTemplate;
+        TroopType displayedType;
+        internal TroopType DisplayedType => displayedType;
+        string configuredModel;
+        internal San11MapUnit MapUnit => TroopModel && TroopModel.Unit && TroopModel.Unit.isActiveAndEnabled ? TroopModel.Unit : null;
+        bool marching;
+
+        internal void March(bool active)
+        {
+            marching = active;
+            if (TroopModel) TroopModel.Marching = active;
+            if (MapUnit) MapUnit.Moving = active;
+        }
+
+        internal void StagePose(int motion, float age, float progress, Vector3 offset)
+        {
+            if (TroopModel) TroopModel.Pose(motion, age, progress, offset);
+        }
+
+        internal void ClearStagePose()
+        {
+            if (TroopModel) TroopModel.ClearPose();
+        }
 
         /// <summary>战争迷雾裁切开关的 Shader 属性 Id。</summary>
         static readonly int FogClipDisabledId = Shader.PropertyToID("_FogClipDisabled");
@@ -71,24 +94,44 @@ namespace Sango.Render
 
         public string OnModelAssetCheck(int currentModelId, string currentAsset)
         {
-            if (Troop.cell.TerrainType.isWater)
-            {
-                return Troop.WaterTroopType.model;
-            }
-            else
-            {
-                return Troop.TroopType.model;
-            }
+            return SelectModel(Troop.TroopType);
+        }
+
+        string SelectModel(TroopType type)
+        {
+            displayedType = type;
+            configuredModel = type?.model;
+            return San11TroopLibrary.ResolveModel(type, San11TroopLibrary.Enabled, out modelTemplate);
         }
 
 
+        GameObject pendingInitialModel;
+        internal bool InitialModelPending => pendingInitialModel;
+
+        internal void FinishInitialModel()
+        {
+            var model = pendingInitialModel;
+            pendingInitialModel = null;
+            if (!model || MapObject == null || !MapObject.visible || MapObject.loadedModel != model)
+                return;
+            BindModel(model);
+            UpdateInfo();
+        }
+
         void OnModelLoaded(GameObject obj)
         {
+            // 分帧开局时仅暂存当前部队在 Init 内同步取得的模型。后续回调取代旧请求。
+            pendingInitialModel = null;
             // 模型加载失败时回调仍会到达，obj 可能为 null；
             // 部队也可能在异步加载过程中被删除，Troop 为空时整段回调都应安全退出。
             if (obj == null || Troop == null)
                 return;
 
+            BindModel(obj);
+        }
+
+        void BindModel(GameObject obj)
+        {
             UnityTools.SetLayer(obj, obj.layer);
 
             TroopModel = obj.GetComponent<TroopModel>();
@@ -97,16 +140,14 @@ namespace Sango.Render
             SetFogClipDisabled(obj, TroopModel, true);
             if (TroopModel != null)
             {
+                TroopModel.BindUnit(Troop, modelTemplate, (displayedType ?? Troop.TroopType).Id);
                 TroopModel.Init(Troop);
-                TroopModel.SetSmokeShow(false);
+                TroopModel.UpdateFlag(Troop);
+                March(marching);
+                SetSmokeShow(marching);
             }
 
-            if (HeadBar != null)
-            {
-                MapHeadbarManager.Detach(HeadBar.gameObject);
-                PoolManager.Recycle(HeadBar.gameObject);
-                HeadBar = null;
-            }
+            RecycleHeadBar();
 
             if (Troop.buffManager != null)
                 Troop.buffManager.OnModelLoaded(obj);
@@ -133,7 +174,10 @@ namespace Sango.Render
 
                 UGUIWindow uGUIWindow = headBar.GetComponent<UGUIWindow>();
                 if (uGUIWindow == null)
+                {
+                    PoolManager.Recycle(headBar);
                     return; // 池中的对象缺窗口组件时只跳过头栏，不影响模型本体
+                }
 
                 UITroopHeadbar uITroopHeadbar = uGUIWindow as UITroopHeadbar;
                 if (uITroopHeadbar != null)
@@ -175,6 +219,13 @@ namespace Sango.Render
                 renderer.SetPropertyBlock(mpb);
             }
 
+            FlagRender[] flags = model.GetComponentsInChildren<FlagRender>(true);
+            for (int i = 0; i < flags.Length; i++)
+            {
+                if (flags[i] != null)
+                    flags[i].SetFogClipDisabled(disabled);
+            }
+
             if (troopModel != null && troopModel.troopsRender != null)
                 troopModel.troopsRender.SetFogClipDisabled(disabled);
         }
@@ -184,16 +235,17 @@ namespace Sango.Render
             base.OnModelVisibleChange(obj);
             if (obj.visible == false)
             {
-                Troop.buffManager.OnModelClear();
+                pendingInitialModel = null;
+                Troop.buffManager?.OnModelClear();
                 TroopModel = null;
-                if (HeadBar != null)
-                {
-                    MapHeadbarManager.Detach(HeadBar.gameObject);
-                    PoolManager.Recycle(HeadBar.gameObject);
-                    HeadBar = null;
-                }
+                RecycleHeadBar();
                 return;
             }
+        }
+
+        internal void RefreshStateIcon()
+        {
+            if (HeadBar is UITroopHeadbar bar && bar) bar.UpdateTroopState();
         }
 
         public void UpdateInfo()
@@ -225,16 +277,22 @@ namespace Sango.Render
             UpdateInfo();
         }
 
+        // 离开视野和切换模型也会回收头栏，必须在重新入池前退订回合事件。
+        void RecycleHeadBar()
+        {
+            var bar = HeadBar;
+            HeadBar = null;
+            if (bar == null) return;
+            MapHeadbarManager.Detach(bar.gameObject);
+            bar.OnClose();
+            PoolManager.Recycle(bar.gameObject);
+        }
+
         public override void Clear()
         {
+            pendingInitialModel = null;
             TroopModel = null;
-            if (HeadBar != null)
-            {
-                MapHeadbarManager.Detach(HeadBar.gameObject);
-                HeadBar.OnClose();
-                PoolManager.Recycle(HeadBar.gameObject);
-                HeadBar = null;
-            }
+            RecycleHeadBar();
             base.Clear();
         }
 
@@ -261,7 +319,8 @@ namespace Sango.Render
         {
             if (TroopModel != null)
             {
-                TroopModel.SetSmokeShow(b);
+                // 船壳同样带有旧烟尘粒子。换乘先于逻辑位置更新，以当前显示兵种为准。
+                TroopModel.SetSmokeShow(b && (displayedType ?? Troop?.TroopType)?.kind != 6);
             }
         }
 
@@ -303,16 +362,32 @@ namespace Sango.Render
             }
         }
 
+        internal void ShowSchemeResult(string text, Color color)
+        {
+            if (HeadBar is UITroopHeadbar bar && bar && bar.skillText && IsEffectVisible())
+            {
+                bar.skillText.flipY = false;
+                bar.skillText.Create(text, color, 1f);
+            }
+        }
+
         public void UpdateModelByCell(Cell destCell)
         {
             if (!IsVisible()) return;
-            if (destCell.TerrainType.isWater)
+            // The destination is known before UpdateCell commits the new terrain.
+            var type = destCell.TerrainType.isWater ? Troop.WaterTroopType : Troop.LandTroopType;
+            if (type == displayedType && type?.model == configuredModel) return;
+            var previous = modelTemplate;
+            var previousType = displayedType;
+            string asset = SelectModel(type);
+            if (asset != MapObject.modelAsset) MapObject.ChangeModel(asset);
+            else if (TroopModel && (previous != modelTemplate || previousType != type))
             {
-                MapObject.ChangeModel(Troop.WaterTroopType.model);
-            }
-            else
-            {
-                MapObject.ChangeModel(Troop.LandTroopType.model);
+                TroopModel.BindUnit(Troop, modelTemplate, type.Id);
+                TroopModel.UpdateTroop(Troop);
+                TroopModel.UpdateFlag(Troop);
+                March(marching);
+                SetSmokeShow(marching);
             }
         }
 

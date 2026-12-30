@@ -8,7 +8,7 @@ using Sango.Core;
 namespace Sango.UI
 {
     /// <summary>
-    /// 跟随主镜头的局部雷达
+    /// 固定全图小地图
     /// </summary>
     public partial class UIMiniMap : MonoBehaviour
     {

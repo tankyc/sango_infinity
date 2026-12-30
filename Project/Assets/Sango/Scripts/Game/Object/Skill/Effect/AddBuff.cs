@@ -1,9 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using Sango.Render;
-using UnityEngine;
+﻿using Newtonsoft.Json.Linq;
 
 namespace Sango.Core
 {
@@ -30,22 +25,8 @@ namespace Sango.Core
             buffId = p.Value<int>("buffId");
             probability = p.Value<int>("probability");
 
-            JArray array = p.Value<JArray>("values");
-            List<int> list = new List<int>();
-            for (int i = 0; i < array.Count; i++)
-            {
-                list.Add(array[i].Value<int>());
-            }
-            values = list.ToArray();
-
-            array = p.Value<JArray>("weight");
-            list.Clear();
-            for (int i = 0; i < array.Count; i++)
-            {
-                list.Add(array[i].Value<int>());
-            }
-
-            weight = list.ToArray();
+            values = p.Value<JArray>("values")?.ToObject<int[]>();
+            weight = p.Value<JArray>("weight")?.ToObject<int[]>();
 
             JObject conObj = p.Value<JObject>("condition");
             if (conObj != null)
@@ -57,6 +38,7 @@ namespace Sango.Core
 
         public override void Action(Cell targetCell)
         {
+            if (targetCell == null || !HasWeightedValues(values, weight)) return;
             Troop target = targetCell.troop;
             if (target == null) return;
 

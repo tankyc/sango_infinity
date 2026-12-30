@@ -38,7 +38,6 @@ namespace Sango.Core.Debate
             if (s_installed) return;
             s_installed = true;
 
-            // 【不再订阅失败事件】原版只有一条舌战入口：`try_*` 返回 `Debate` 三态时
             // **确定性**地进入舌战，不存在"交涉失败之后再按概率赌一次"的路径。
             //
             // 现在这条路由 `DiplomacyActionBase.Perform → TryHandOverToDebate`
@@ -104,7 +103,7 @@ namespace Sango.Core.Debate
                 return;
 
             Person diplomat = action.Diplomat;             // 使者
-            Person rival = GetDebateOpponent(action);      // 对方代表（原版按智力挑，通常就是军师）
+            Person rival = GetDebateOpponent(action);      // 对方代表（通常就是军师）
             TryTrigger(diplomat, rival, DebateRules.GetDiplomacyFailChance(),
                 DebateChallengeFlow.Source.DiplomacyFail, "外交失败",
                 () => DebateConsequence.RegisterDiplomacy(diplomat, rival, action, penalty));
@@ -113,7 +112,6 @@ namespace Sango.Core.Debate
         /// <summary>
         /// **强制**进入外交舌战，不掷概率。
         ///
-        /// 【为什么需要这个入口】原版 `try_alliance / try_ceasefire / try_annex / try_exchange /
         /// try_reinforce` 返回三态，其中 `Debate` 表示"这次交涉被拖进舌战"，
         /// 是**确定性**的一步，不是"失败之后再赌一次"。
         /// 旧实现把所有 `Debate` 都折算成 50% 成功率，等于丢掉了舌战这条支线。
@@ -133,6 +131,15 @@ namespace Sango.Core.Debate
             Person rival = GetDebateOpponent(action);
             if (diplomat == null || rival == null) return false;
             if (DebateManager.Instance != null && DebateManager.Instance.IsDebating) return false;
+            if (DebateChallengeFlow.IsPending) return false;
+
+            // An already adjudicated proposal may also arrive via Action.Perform
+            // (outside the ordinary accept / decline window). Give the local ruler
+            // MSG 5359 here, without turning a player's explicit refusal into a debate.
+            if (action.LastResult == DiplomacyRules.Result.Debate &&
+                (IsPlayerControl(diplomat) || IsPlayerControl(action.Receiver.mGovernor)) &&
+                !ScenarioTestMode.ShouldAutoConfirmDialog)
+                return Sango.Render.DiplomacyEvent.QueueDebate(action);
 
             // 先登记改判，再开舌战：开局被否决（Request 返回 false）时撤掉登记。
             // penalty 传 **-1** 作为哨兵：表示"这次外交的失败结算还没落地"，
@@ -155,25 +162,22 @@ namespace Sango.Core.Debate
         /// </summary>
         public static bool IsDiplomacyTypeAllowed(DiplomacyActionType type)
         {
-            return type != DiplomacyActionType.DeclareWar && type != DiplomacyActionType.SendGift;
+            return type is DiplomacyActionType.Alliance or DiplomacyActionType.Truce
+                or DiplomacyActionType.Exchange or DiplomacyActionType.Annex or DiplomacyActionType.Reinforce;
         }
 
         /// <summary>
-        /// 选外交舌战的对方代表 —— 对齐原版 <c>get_debate_opponent</c>
-        /// （s11_sys_person_order_diplomacy.cpp:85-143）。
+        /// 选外交舌战的对方代表
         ///
-        /// 【原版口径】
         ///   · 候选身份：君主 / 都督 / 太守 / 一般（<c>Mibun_Kunshu..Mibun_Ippan</c>）；
         ///   · 候选地点：与目标君主同处一地，或虽在别处任职、但任职据点的 area_city 与君主所在地相同
         ///     （本项目以"所属都市"近似 area_city —— 港关与其归属都市视为同一个圈）；
-        ///   · 君主一定在候选内（原版不在就插到列表最前）；
+        /// · 君主一定在候选内
         ///   · 排序：智力降序 → 魅力降序 → 君主优先 → Id 升序，取第一个。
         ///
         /// 【为什么不再固定取君主】旧实现直接写 <c>Receiver.mGovernor</c>，
         /// 等于"派谁去、对方都只有君主应战"，智力最高的军师永远不出场，
-        /// 与原版"对方派最善辩的人接战"的设计正好相反。
         ///
-        /// 【与原版的差异（有意为之）】原版在"目标方是玩家"时会弹出武将选择框让玩家自己挑
         /// （取消则回落到君主）。本方法的调用点位于 <c>Perform</c> 的同步结算链路里，
         /// 中途弹框会打断外交结算与演出，因此两侧统一按 AI 分支的排序结果自动取人。
         /// </summary>
@@ -181,18 +185,19 @@ namespace Sango.Core.Debate
         /// <returns>应战代表；无接收方势力时返回 null</returns>
         static Person GetDebateOpponent(DiplomacyActionBase action)
         {
-            Force receiver = action != null ? action.Receiver : null;
-            if (receiver == null)
-                return null;
+            var candidates = GetDebateCandidates(action?.Receiver);
+            return candidates.Count == 0 ? null : candidates[0];
+        }
 
-            Person kunshu = receiver.mGovernor;
-            if (kunshu == null)
-                return null;
-
+        internal static List<Person> GetDebateCandidates(Force receiver)
+        {
+            var candidates = new List<Person>();
+            Person kunshu = receiver?.mGovernor;
+            if (kunshu == null) return candidates;
             City kunshuCity = kunshu.CurrentCity ?? kunshu.BelongCity;
-            City kunshuArea = kunshu.BelongCity;
-
-            List<Person> candidates = new List<Person>();
+            // 5BDD34 / 5BDDB4..5BDDF8. Ports and gates resolve to their city.
+            static City Area(City where) => where?.BelongCity ?? where;
+            City kunshuArea = Area(kunshu.BelongCity);
             receiver.ForEachPerson(person =>
             {
                 if (person == null || person.IsDead)
@@ -213,17 +218,15 @@ namespace Sango.Core.Debate
 
                 City where = person.CurrentCity ?? person.BelongCity;
                 bool sameCity = where != null && where == kunshuCity;
-                bool sameArea = !sameCity && kunshuArea != null && person.BelongCity == kunshuArea;
+                bool sameArea = !sameCity && kunshuArea != null && where == person.BelongCity &&
+                    person.missionType == (int)MissionType.None && Area(where) == kunshuArea;
                 if (!sameCity && !sameArea)
                     return;
 
                 candidates.Add(person);
             });
 
-            if (candidates.Count == 0)
-                return kunshu;
-
-            // 君主一定在候选内（原版同款兜底）
+            // 君主一定在候选内
             if (!candidates.Contains(kunshu))
                 candidates.Add(kunshu);
 
@@ -241,7 +244,7 @@ namespace Sango.Core.Debate
                 return a.Id.CompareTo(b.Id);
             });
 
-            return candidates[0];
+            return candidates;
         }
 
         /// <summary>
@@ -291,7 +294,7 @@ namespace Sango.Core.Debate
         }
 
         /// <summary>
-        /// 该武将是否由玩家**亲自操作**（玩家直属军团，等价 C++ 的 district.is_player() &amp;&amp; get_number()==1）。
+        /// 该武将是否由玩家**亲自操作**（玩家直属军团）。
         ///
         /// 与单挑保持一致：判断"要不要弹对话 / 要不要让玩家出牌"一律用它，不用势力级的 Person.IsPlayer ——
         /// 玩家势力里交给 AI 托管（非直属军团）的武将触发舌战时，不该弹对话框，也不该停下来等玩家。

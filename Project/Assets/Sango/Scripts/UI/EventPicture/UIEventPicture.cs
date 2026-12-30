@@ -6,6 +6,8 @@
  */
 
 using Sango.Core;
+using Sango.Core.Event;
+using Sango.Manager;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -19,6 +21,8 @@ namespace Sango.UI
     {
         /// <summary>CG 资源名（可省扩展名，如 "taoyuan"；也可写完整相对路径）</summary>
         public string Image;
+        public int EvePicture = -1;
+        public Texture Portrait;
 
         /// <summary>标题（可空）</summary>
         public string Title;
@@ -81,56 +85,58 @@ namespace Sango.UI
 
         /// <summary>本次是否真的显示了图（没显示时不必按 CG 的节奏干等）</summary>
         bool hasPicture;
+        Texture2D owned;
+        UnityEngine.Sprite transientSprite;
+        float closeAt;
 
         public override void OnOpen(params object[] ps)
         {
             base.OnOpen(ps);
 
             // 窗口是**复用**的（Close 只做 SetActive(false)），所以每次打开都要把状态清干净
-            CancelInvoke();
+            ResetPresentation();
             canClose = false;
-            hasPicture = false;
 
             EventPictureArgs args = (ps != null && ps.Length > 0) ? ps[0] as EventPictureArgs : null;
             if (args == null)
             {
                 // 参数缺失说明调用方写错了。但绝不能留一个关不掉的黑屏把玩家卡死：
                 // 直接把 canClose 放开，让玩家点一下就过。
+                canClose = true;
                 Log.Error("图文演出窗口缺少参数（EventPictureArgs），已按“可立即关闭”处理");
                 return;
             }
 
-            ApplyPicture(args.Image);
+            ApplyPicture(args);
             ApplyText(args);
             StartAnimation(args);
             ApplyBgm(args);
         }
 
-        /// <summary>加载并显示 CG。找不到时保持占位 —— 不黑屏、不报错中断，事件照常往下走。</summary>
-        /// <param name="imageName">资源名</param>
-        void ApplyPicture(string imageName)
+        void ApplyPicture(EventPictureArgs args)
         {
-            if (string.IsNullOrEmpty(imageName)) return;
-
-            Texture tex = GameRenderHelper.LoadEventPicture(imageName);
-            if (tex == null)
-            {
-                Log.Warning($"图文演出的 CG 未找到：{imageName}（查找目录 {GameRenderHelper.EventPicturePath}），本次只显示文字");
-                return;
-            }
-
-            hasPicture = true;
-
+            Texture tex = EventArtwork.Load(args.Image, args.EvePicture, out owned);
+            if (tex == null) tex = args.Portrait;
+            if (tex == null) return;
             if (picture != null)
             {
                 picture.texture = tex;
                 picture.enabled = true;
+                picture.raycastTarget = false;
+                // Keep the 512 x 384 frame, fitting tall portraits without stretching.
+                var fitter = picture.GetComponent<AspectRatioFitter>();
+                if (fitter == null) fitter = picture.gameObject.AddComponent<AspectRatioFitter>();
+                fitter.aspectMode = AspectRatioFitter.AspectMode.HeightControlsWidth;
+                fitter.aspectRatio = (float)tex.width / tex.height;
+                hasPicture = true;
             }
-
-            if (pictureSprite != null)
+            else if (pictureSprite != null && tex is Texture2D image)
             {
-                // RawImage 与 Image 是两套节点：prefab 上填了哪个就用哪个，另一个关掉免得叠图
-                pictureSprite.enabled = false;
+                transientSprite = UnityEngine.Sprite.Create(image, new Rect(0, 0, image.width, image.height), Vector2.one * .5f);
+                pictureSprite.sprite = transientSprite;
+                pictureSprite.preserveAspect = true;
+                pictureSprite.enabled = true;
+                hasPicture = true;
             }
         }
 
@@ -139,14 +145,29 @@ namespace Sango.UI
         void ApplyText(EventPictureArgs args)
         {
             if (title != null) title.text = args.Title ?? string.Empty;
-            if (content != null) content.text = args.Text ?? string.Empty;
+            if (content != null)
+            {
+                // The shipped prefab only binds the body.
+                content.text = title == null && !string.IsNullOrEmpty(args.Title)
+                    ? string.IsNullOrEmpty(args.Text) ? args.Title : $"【{args.Title}】\n{args.Text}"
+                    : args.Text ?? string.Empty;
+            }
         }
 
         /// <summary>播入场动画，并决定多久之后才允许关闭</summary>
         /// <param name="args">入参</param>
         void StartAnimation(EventPictureArgs args)
         {
-            if (animation != null) animation.Play();
+            if (animation != null && animation.clip != null)
+            {
+                // The legacy fade uses scaled time. A paused map must still show its final frame.
+                if (!Application.isPlaying || Time.timeScale == 0)
+                {
+                    animation.Stop();
+                    animation.clip.SampleAnimation(animation.gameObject, animation.clip.length);
+                }
+                else animation.Play();
+            }
 
             // 没图也没字 —— 没有任何可看的，别让玩家对着空屏等着点
             if (!hasPicture && string.IsNullOrEmpty(args.Title) && string.IsNullOrEmpty(args.Text))
@@ -159,59 +180,63 @@ namespace Sango.UI
             if (hold <= 0f && animation != null && animation.clip != null)
                 hold = animation.clip.length;
 
-            if (hold > 0f) Invoke(nameof(EnableClose), hold);
-            else canClose = true;
+            closeAt = Time.unscaledTime + Mathf.Max(0, hold);
+            canClose = hold <= 0;
         }
 
         /// <summary>按需暂停 BGM</summary>
         /// <param name="args">入参</param>
         void ApplyBgm(EventPictureArgs args)
         {
-            if (!args.PauseBgm || GameMedia.Instance == null) return;
+            if (!args.PauseBgm || !AudioManager.Instance.IsBgmPlaying) return;
 
             GameMedia.Instance.PauseBgm();
             pausedBgm = true;
         }
 
-        void EnableClose()
-        {
-            canClose = true;
-        }
+        internal bool HasContent => hasPicture ||
+            (title != null && !string.IsNullOrEmpty(title.text)) ||
+            (content != null && !string.IsNullOrEmpty(content.text));
 
         /// <summary>点击关闭（在 prefab 的关闭按钮上直接挂这个方法）</summary>
         public void ClickClose()
         {
-            if (canClose) Close();
+            if (canClose || Time.unscaledTime >= closeAt) Close();
+        }
+
+        void ResetPresentation()
+        {
+            if (picture != null)
+            {
+                picture.texture = null;
+                picture.enabled = false;
+            }
+            if (pictureSprite != null)
+            {
+                pictureSprite.enabled = false;
+                pictureSprite.sprite = null;
+            }
+            if (title != null) title.text = string.Empty;
+            if (content != null) content.text = string.Empty;
+            hasPicture = false;
+            EventArtwork.Release(transientSprite);
+            EventArtwork.Release(owned);
+            transientSprite = null;
+            owned = null;
+            if (pausedBgm) AudioManager.Instance.ResumeBgm();
+            pausedBgm = false;
         }
 
         public override void OnClose()
         {
-            CancelInvoke();
-
-            if (pausedBgm && GameMedia.Instance != null)
-            {
-                GameMedia.Instance.ResumeBgm();
-                pausedBgm = false;
-            }
-
-            // BGM 必须在 base 之前恢复：base.OnClose 会触发 OnCloseAction，
-            // 驱动方可能立刻开下一个窗口并自己接管 BGM。
+            ResetPresentation();
             base.OnClose();
         }
 
-        /// <summary>
-        /// 兜底：被外部直接销毁（读档 / 回主菜单 / 退出 Play 模式）时 OnClose 不一定走，
-        /// 这里保证 BGM 不会永远停在暂停状态。
-        /// </summary>
         protected override void OnDestroy()
         {
+            ResetPresentation();
             base.OnDestroy();
-
-            if (pausedBgm && GameMedia.Instance != null)
-            {
-                GameMedia.Instance.ResumeBgm();
-                pausedBgm = false;
-            }
         }
     }
 }

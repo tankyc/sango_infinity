@@ -57,7 +57,7 @@
       ],
       "desc": "标准装备的兵装，威力是最弱的",
       "icon": "1",
-      "model": "Assets/Model/Prefab/Troops1.prefab",
+      "model": "Assets/Troops/Soldiers/Unit1.prefab",
       "aniIds": [
         13,
         14,
@@ -137,7 +137,7 @@
       ],
       "desc": "有利于对付骑兵，但不利于戟兵",
       "icon": "2",
-      "model": "Assets/Model/Prefab/Troops2.prefab",
+      "model": "Assets/Troops/Soldiers/Unit2.prefab",
       "aniIds": [
         10,
         11,
@@ -217,7 +217,7 @@
       ],
       "desc": "有利于对付枪兵，但不利于骑兵",
       "icon": "3",
-      "model": "Assets/Model/Prefab/Troops3.prefab",
+      "model": "Assets/Troops/Soldiers/Unit3.prefab",
       "aniIds": [
         1,
         2,
@@ -297,7 +297,7 @@
       ],
       "desc": "可对２区格之外的敌人执行弓箭攻击",
       "icon": "4",
-      "model": "Assets/Model/Prefab/Troops4.prefab",
+      "model": "Assets/Troops/Soldiers/Unit4.prefab",
       "aniIds": [
         7,
         8,
@@ -376,13 +376,13 @@
       ],
       "desc": "有利于对付戟兵，但不利于枪兵",
       "icon": "5",
-      "model": "Assets/Model/Prefab/Troops5.prefab",
+      "model": "Assets/Troops/Soldiers/Unit5.prefab",
       "aniIds": [
         4,
         5,
         6
       ],
-      "moveSound": 62
+      "moveSound": 106
     },
     "6": {
       "Id": 6,
@@ -440,8 +440,8 @@
         -1
       ],
       "desc": "普通运输队",
-      "model": "Assets/Model/Prefab/Troops6.prefab",
-      "moveSound": 62
+      "model": "Assets/Troops/Transport/Troops6.prefab",
+      "moveSound": 106
     },
     "7": {
       "Id": 7,
@@ -499,8 +499,8 @@
         -1
       ],
       "desc": "木牛流马运输",
-      "model": "Assets/Model/Prefab/Troops7.prefab",
-      "moveSound": 62
+      "model": "Assets/Troops/Transport/Troops7.prefab",
+      "moveSound": 106
     },
     "8": {
       "Id": 8,
@@ -566,7 +566,7 @@
       ],
       "desc": "标准装备的舰船。",
       "icon": "10",
-      "model": "Assets/Model/Prefab/2221.prefab",
+      "model": "Assets/Troops/Ships/2221.prefab",
       "moveSound": 63
     },
     "9": {
@@ -639,7 +639,7 @@
       ],
       "desc": "大型船，移动力、装甲都比走舸强化许多",
       "icon": "11",
-      "model": "Assets/Model/Prefab/2223.prefab",
+      "model": "Assets/Troops/Ships/2223.prefab",
       "moveSound": 63
     },
     "10": {
@@ -713,7 +713,7 @@
       ],
       "desc": "将楼船强化后的舰船，可执行投石攻击",
       "icon": "12",
-      "model": "Assets/Model/Prefab/2225.prefab",
+      "model": "Assets/Troops/Ships/2225.prefab",
       "moveSound": 63
     },
     "11": {
@@ -783,7 +783,7 @@
       ],
       "desc": "直接攻击建筑物的兵器，可大大削弱建筑物的耐久",
       "icon": "6",
-      "model": "Assets/Model/Prefab/2227.prefab",
+      "model": "Assets/Troops/Siege/2227.prefab",
       "aniIds": [
         4,
         5,
@@ -858,7 +858,7 @@
       ],
       "desc": "将冲车强化后的兵器，可削减建筑物的耐久，并放火",
       "icon": "7",
-      "model": "Assets/Model/Prefab/2227.prefab",
+      "model": "Assets/Troops/Siege/2233.prefab",
       "aniIds": [
         1,
         2,
@@ -934,7 +934,7 @@
       ],
       "desc": "以弓箭攻击建筑物的兵器，可大大削减士兵数",
       "icon": "8",
-      "model": "Assets/Model/Prefab/p_jinlan.prefab",
+      "model": "Assets/Troops/Siege/2229.prefab",
       "aniIds": [
         4,
         5,
@@ -1010,7 +1010,7 @@
       ],
       "desc": "强化井阑后的兵器，以投石攻击３区格外之敌方耐久与士兵",
       "icon": "9",
-      "model": "Assets/Model/Prefab/p_toushi.prefab",
+      "model": "Assets/Troops/Siege/2231.prefab",
       "aniIds": [
         4,
         5,
@@ -1449,7 +1449,7 @@
         -1,
         -1
       ],
-      "moveSound": 62
+      "moveSound": 106
     },
     "21": {
       "Id": 21,
@@ -1510,7 +1510,7 @@
         -1,
         -1
       ],
-      "moveSound": 62
+      "moveSound": 106
     },
     "22": {
       "Id": 22,
@@ -1571,7 +1571,7 @@
         -1,
         -1
       ],
-      "moveSound": 62
+      "moveSound": 106
     },
     "24": {
       "Id": 24,
@@ -1632,7 +1632,7 @@
         -1,
         -1
       ],
-      "moveSound": 62
+      "moveSound": 106
     },
     "25": {
       "Id": 25,

@@ -8,8 +8,6 @@ namespace Sango.UI
 {
     public partial class UIMiniMap : IPointerDownHandler, IPointerClickHandler, IDragHandler, IBeginDragHandler, IEndDragHandler
     {
-        const string ScaleKey = "MiniMap.Zoom";
-        static readonly float[] Ranges = { 200, 140, 100, 70, 50 };
         [Min(0)] public int mapEdgeCropCells;
         readonly MiniMapTextures textures = new MiniMapTextures();
         Vector3[] corners = new Vector3[4];
@@ -26,8 +24,8 @@ namespace Sango.UI
         Color terrainTint;
         MiniMapProjection projection, pressProjection;
         bool dirty = true, showPorts = true;
-        int level, pointer = int.MinValue;
-        float range, previousRange, animation;
+        int pointer = int.MinValue;
+        float range = 200f;
 
         void InitRadar()
         {
@@ -40,14 +38,15 @@ namespace Sango.UI
             lineWidth = drawLine.line.size;
             drawLine.line.dataPoints.Clear();
             for (int i = 0; i < 5; i++) drawLine.line.AddPoint(Vector3.zero);
-            level = Mathf.Clamp(PlayerPrefs.GetInt(ScaleKey, 2), 0, Ranges.Length-1);
-            range = previousRange = Ranges[level];
-            animation = 1;
-            UpdateButtons();
+            if (plus != null) plus.gameObject.SetActive(false);
+            if (minus != null) minus.gameObject.SetActive(false);
+            if (scaleText != null) scaleText.gameObject.SetActive(false);
+            var focus = viewport != null ? viewport.transform.Find("Focus") : null;
+            if (focus != null) focus.gameObject.SetActive(false);
         }
 
-        public void ZoomIn() => ChangeLevel(1);
-        public void ZoomOut() => ChangeLevel(-1);
+        public void ZoomIn() { }
+        public void ZoomOut() { }
 
         public void ResetNorth()
         {
@@ -56,25 +55,18 @@ namespace Sango.UI
             MapRender.Instance.mapTopView?.ResetNorth();
         }
 
-        void ChangeLevel(int direction)
-        {
-            previousRange = range;
-            animation = 0;
-            level = Mathf.Clamp(level + direction, 0, Ranges.Length-1);
-            PlayerPrefs.SetInt(ScaleKey,level);
-            UpdateButtons();
-        }
-
-        void UpdateButtons()
-        {
-            plus.interactable = level < Ranges.Length-1;
-            minus.interactable = level > 0;
-            scaleText.text = Ranges[level].ToString("0") + "格";
-        }
-
         void ResetRadar(Scenario scenario)
         {
             mapBounds.sizeDelta = new Vector2(scenario.Map.Width, scenario.Map.Height);
+            float grid = scenario.Map.GridSize;
+            float maxRadius = 0f;
+            scenario.citySet?.ForEach(city =>
+            {
+                if (city == null) return;
+                float r = MiniMapProjection.Local(scenario.Map.Coords2Position(city.x, city.y), mapBounds.sizeDelta, grid).magnitude;
+                if (r > maxRadius) maxRadius = r;
+            });
+            range = MiniMapProjection.FullMapRange(mapBounds.sizeDelta, mapEdgeCropCells, maxRadius);
             terrain.texture = textures.Load(MapRender.Instance);
             terrain.color = terrain.texture == Texture2D.whiteTexture ? terrainTint * new Color(.28f,.32f,.30f) : terrainTint;
             terrain.enabled = true;
@@ -89,18 +81,13 @@ namespace Sango.UI
         {
             var camera = MapRender.Instance?.mapCamera;
             if (camera?.camera == null || Scenario.Cur?.Map == null || viewport == null) return;
-            if (animation < 1)
-            {
-                animation = Mathf.Min(1, animation + Time.unscaledDeltaTime / .15f);
-                range = Mathf.SmoothStep(previousRange, Ranges[level], animation);
-                dirty = true;
-            }
             float diameter = viewport.Diameter;
             if (diameter <= 0 || (!dirty && diameter == lastDiameter)) return;
             lastDiameter = diameter;
             dirty = false;
             float grid = Scenario.Cur.Map.GridSize;
-            projection = new MiniMapProjection(mapBounds.sizeDelta, grid, camera.position, camera.lookRotate.y,
+            Vector3 mapCenter = new Vector3(mapBounds.sizeDelta.y * .5f * grid, 0, mapBounds.sizeDelta.x * .5f * grid);
+            projection = new MiniMapProjection(mapBounds.sizeDelta, grid, mapCenter, MapCamera.NorthYaw,
                 diameter, range, mapEdgeCropCells);
             crop.sizeDelta = projection.Size - Vector2.one * (2 * projection.Crop);
             crop.localScale = Vector3.one * projection.Scale;
@@ -111,7 +98,7 @@ namespace Sango.UI
             {
                 var node = mapCityNodes[i];
                 node.image.rectTransform.localScale = node.baseScale * iconScale;
-                node.image.enabled = node.city.IsCity() || (showPorts && level > 0);
+                node.image.enabled = node.city.IsCity() || showPorts;
             }
             for (int i = 0; i < mapTroopNodes.Count; i++)
                 mapTroopNodes[i].image.rectTransform.localScale = mapTroopNodes[i].baseScale * iconScale;

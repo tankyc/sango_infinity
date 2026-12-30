@@ -144,7 +144,7 @@
           }
         }
       ],
-      "actionSound": 67,
+      "actionSound": 107,
       "canDamageTroop": true,
       "canDamageMachine": true,
       "canDamageBoat": false,
@@ -178,7 +178,7 @@
         2
       ],
       "blockFactor": 50,
-      "actionSound": 67,
+      "actionSound": 108,
       "canDamageTroop": true,
       "canDamageMachine": true,
       "canDamageBoat": false,
@@ -479,7 +479,7 @@
         5,
         2
       ],
-      "actionSound": 72,
+      "actionSound": 109,
       "canDamageTroop": true,
       "canDamageMachine": true,
       "canDamageBoat": false,
@@ -600,6 +600,7 @@
       "atkDurability": 50,
       "costEnergy": 10,
       "successRate": 100,
+      "actionSound": 110,
       "visualType": "Melee",
       "successMethod": "CommonMethod",
       "criticalMethod": "CommonMethod",
@@ -629,6 +630,7 @@
       "atkDurability": 60,
       "costEnergy": 15,
       "successRate": 100,
+      "actionSound": 111,
       "visualType": "Melee",
       "successMethod": "CommonMethod",
       "criticalMethod": "CommonMethod",
@@ -790,6 +792,7 @@
       "atkDurability": 30,
       "costEnergy": 15,
       "successRate": 70,
+      "actionSound": 112,
       "visualType": "Melee",
       "successMethod": "CommonMethod",
       "criticalMethod": "CommonMethod",
@@ -1007,7 +1010,6 @@
           }
         }
       ],
-      "actionSound": 88,
       "canDamageTroop": true,
       "canDamageMachine": true,
       "canDamageBoat": true,
@@ -1074,7 +1076,6 @@
           }
         }
       ],
-      "actionSound": 89,
       "canDamageTroop": true,
       "canDamageMachine": true,
       "canDamageBoat": true,
@@ -1130,7 +1131,6 @@
           }
         }
       ],
-      "actionSound": 90,
       "canDamageTroop": true,
       "canDamageMachine": true,
       "canDamageBoat": true,
@@ -1161,7 +1161,6 @@
       ],
       "needAblilityLevel": 0,
       "isRange": true,
-      "actionSound": 29,
       "canDamageTroop": true,
       "canDamageMachine": true,
       "canDamageBoat": true,
@@ -1191,7 +1190,6 @@
       ],
       "needAblilityLevel": 0,
       "isRange": true,
-      "actionSound": 92,
       "canDamageTroop": true,
       "canDamageMachine": true,
       "canDamageBoat": true,
@@ -1260,7 +1258,6 @@
           }
         }
       ],
-      "actionSound": 88,
       "canDamageTroop": true,
       "canDamageMachine": true,
       "canDamageBoat": true,
@@ -1326,7 +1323,6 @@
           ]
         }
       ],
-      "actionSound": 88,
       "canDamageTroop": true,
       "canDamageMachine": true,
       "canDamageBoat": true,

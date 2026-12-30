@@ -21,6 +21,8 @@ namespace Sango
         /// 所以图集必须等这个回调到了再拷，否则拷到的是一张空白图。
         /// </summary>
         public static event System.Action<RenderTexture> onTextureRendered;
+        readonly HashSet<RenderTexture> rendered = new HashSet<RenderTexture>();
+        public bool IsRendered(RenderTexture texture) => texture && rendered.Contains(texture) && texture.IsCreated();
 
         public static TextFactory _instance;
         public static TextFactory Instance
@@ -59,6 +61,7 @@ namespace Sango
                 if(renderList.Count > 0)
                 {
                     renderData data = renderList.Dequeue();
+                    if (!data.tex) continue;
                     text.text = data.str;
                     text.font = font;
                     text.fontSize = data.size;
@@ -70,6 +73,8 @@ namespace Sango
                     textCamera.enabled = false;
                     textCamera.targetTexture = null;
 
+                    if (!data.tex) continue;
+                    rendered.Add(data.tex);
                     // 此刻 RT 内容已经就绪，通知等待方（旗帜文字图集）
                     if (onTextureRendered != null)
                         onTextureRendered(data.tex);
@@ -93,7 +98,14 @@ namespace Sango
             RenderTexture tex;
             if (sizeDic.TryGetValue(size, out tex))
             {
-                return tex;
+                if (tex)
+                {
+                    if (!tex.IsCreated() && rendered.Remove(tex))
+                        renderList.Enqueue(new renderData { tex = tex, size = size, str = str });
+                    return tex;
+                }
+                rendered.Remove(tex);
+                sizeDic.Remove(size);
             }
             tex = new RenderTexture(64, 64, 0, RenderTextureFormat.ARGBHalf);
             tex.filterMode = FilterMode.Point;
@@ -119,6 +131,8 @@ namespace Sango
                 vs.Value.Clear();
             }
             textMap.Clear();
+            rendered.Clear();
+            renderList.Clear();
             if (_instance == this)
             {
                 _instance = null;

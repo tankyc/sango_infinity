@@ -4,6 +4,29 @@ using Sango.UI;
 
 namespace Sango.Render
 {
+    // 只恢复本次换季实际关掉的画布，保留迷雾、用户设置和对象池的显隐状态。
+    internal struct SeasonCanvasVisibility
+    {
+        Canvas disabledCanvas;
+
+        internal void SetHidden(Transform root, bool hidden)
+        {
+            if (hidden)
+            {
+                if (root != null && root.TryGetComponent(out Canvas canvas) && canvas.enabled)
+                {
+                    disabledCanvas = canvas;
+                    canvas.enabled = false;
+                }
+                return;
+            }
+
+            if (disabledCanvas != null)
+                disabledCanvas.enabled = true;
+            disabledCanvas = null;
+        }
+    }
+
     /// <summary>
     /// 地图头顶状态条（部队 / 城市 / 关隘 / 港口 / 设施）的集中驱动。
     ///
@@ -15,9 +38,8 @@ namespace Sango.Render
     ///      而 headbar 自身就是一个 World Space Canvas，每一次 transform 变化都会把
     ///      该 Canvas 标脏并触发重建批次，这是"地图一移动就掉帧"的主要来源之一。
     ///
-    /// 这里把驱动收敛成一份：全部 headbar 在同一处批量更新，并且做两级早退：
-    ///   · 相机没动、缩放因子没变、锚点也没动 → 整帧不写任何 transform；
-    ///   · 只有真正变化的 headbar 才写 transform。
+    /// 头顶条随父节点移动，只在变焦时重算局部偏移和基础缩放。
+    /// 朝向和远景补偿分别判定，横向平移不需要重写整个 Canvas 的 Transform。
     ///
     /// 【与 BillboardUI 的关系】
     /// 仍复用 BillboardUI 上已经配好的 <c>initScale / scaleFactor / offsetFactor / cacheOffset</c>
@@ -53,12 +75,11 @@ namespace Sango.Render
             /// 只有 prefab 上没有 BillboardUI 时才作为固定偏移使用。
             /// </summary>
             public Vector3 baseOffset;
+            public int squareCityRadius;
 
-            /// <summary>上一帧锚点位置，用于"对象自己移动了"的判脏</summary>
-            public Vector3 lastAnchorPos;
-
-            /// <summary>上一帧锚点朝向</summary>
-            public Quaternion lastAnchorRot;
+            /// <summary>尚未施加远景补偿的预设缩放。首次注册或重新显示时重算。</summary>
+            public Vector3 baseScale;
+            public bool needsLayout;
 
             /// <summary>
             /// headbar 自身的高度（<see cref="RectTransform.rect"/> 的高度，单位 = 施加缩放前的世界单位）。
@@ -66,9 +87,25 @@ namespace Sango.Render
             /// （对象池复用会换 prefab 尺寸，所以重复注册时也要重取）。
             /// </summary>
             public float localHeight;
+            public SeasonCanvasVisibility seasonVisibility;
         }
 
         static MapHeadbarManager instance;
+        static bool seasonHidden;
+
+        internal static void SetSeasonHidden(bool hidden)
+        {
+            seasonHidden = hidden;
+            if (instance == null) return;
+            foreach (Entry entry in instance.entries)
+                entry.seasonVisibility.SetHidden(entry.headbar, hidden);
+        }
+
+        void OnDestroy()
+        {
+            foreach (Entry entry in entries)
+                entry.seasonVisibility.SetHidden(entry.headbar, false);
+        }
 
         /// <summary>
         /// 全局单例。首次访问时自动创建，随场景卸载一起销毁（销毁后再次访问会重建）。
@@ -89,20 +126,12 @@ namespace Sango.Render
         /// <summary>已注册的 headbar 列表，容量按常见同屏数量预分配，避免运行期扩容</summary>
         readonly List<Entry> entries = new List<Entry>(160);
 
-        /// <summary>当前驱动相机</summary>
-        Camera cam;
-
-        Vector3 lastCamPos;
-        Quaternion lastCamRot;
         float lastFactor = float.NaN;
+        Quaternion lastRotation;
+        float lastDepthOrigin, lastMinHeight;
+        bool lastPerspective;
 
-        /// <summary>上一帧屏幕高度（像素）。分辨率 / 窗口尺寸变了，屏幕保底必须重算</summary>
-        int lastPixelHeight = -1;
-
-        /// <summary>上一帧相机 FOV。透视换算常量依赖它，改了也要重算</summary>
-        float lastFieldOfView = float.NaN;
-
-        /// <summary>强制下一帧全量刷新（注册新对象 / 换相机时置位）</summary>
+        /// <summary>预设参数变化时重算所有状态条的局部布局。</summary>
         bool forceRefresh = true;
 
         /// <summary>
@@ -131,66 +160,48 @@ namespace Sango.Render
         public static float minScreenHeightRatio = 0.05f;
 
         /// <summary>
-        /// 一帧的相机投影参数，供远景保底换算"世界高度 → 屏幕像素"用。
-        /// 整帧只算一次，避免每个 headbar 各算一次 <c>Tan(fov/2)</c>。
-        /// </summary>
-        struct ScreenScale
-        {
-            /// <summary>屏幕高度 × <see cref="minScreenHeightRatio"/>，即保底像素高度；&lt;= 0 表示关闭</summary>
-            public float minPixelHeight;
-
-            /// <summary>
-            /// 透视：<c>pixelHeight / (2·tan(fovY/2))</c>，实际换算时还要除以视深；
-            /// 正交：<c>pixelHeight / (2·orthographicSize)</c>，与视深无关。
-            /// </summary>
-            public float pixelsPerUnitK;
-
-            /// <summary>true = 透视投影（换算要除以视深）</summary>
-            public bool depthAware;
-        }
-
-        /// <summary>
         /// 注册一个 headbar。锚点取 headbar 当前的父节点（调用方已把 headbar 挂到模型下）。
         /// </summary>
         /// <param name="headbar">headbar 根对象</param>
-        public static void Attach(GameObject headbar)
+        /// <param name="squareCityRadius">方城半径。普通建筑和部队沿用预制体偏移。</param>
+        public static void Attach(GameObject headbar, int squareCityRadius = 0)
         {
             if (headbar == null)
                 return;
 
-            Transform anchor = headbar.transform.parent;
-            if (anchor == null)
-                return;
+            if (headbar.transform.parent != null)
+                Instance.Register(headbar, squareCityRadius);
+        }
 
-            MapHeadbarManager mgr = Instance;
-
-            // 同一个对象重复注册会让它每帧被写两次，这里先剔除旧记录
-            for (int i = 0; i < mgr.entries.Count; i++)
+        internal void Register(GameObject headbar, int squareCityRadius = 0)
+        {
+            Transform root = headbar.transform;
+            Entry e = null;
+            for (int i = 0; i < entries.Count; i++)
             {
-                if (mgr.entries[i].headbar == headbar.transform)
-                {
-                    mgr.entries[i].anchor = anchor;
-                    mgr.entries[i].billboard = headbar.GetComponent<BillboardUI>();
-                    // 对象池复用可能换成别的 headbar 尺寸，保底用的高度必须重取
-                    mgr.entries[i].localHeight = GetLocalHeight(headbar);
-                    mgr.forceRefresh = true;
-                    return;
-                }
+                if (entries[i].headbar != root) continue;
+                e = entries[i];
+                break;
             }
 
-            Entry e = new Entry();
-            e.headbar = headbar.transform;
-            e.anchor = anchor;
+            if (e == null)
+            {
+                e = new Entry { headbar = root };
+                entries.Add(e);
+            }
+            e.anchor = root.parent;
             e.billboard = headbar.GetComponent<BillboardUI>();
-            e.baseOffset = headbar.transform.localPosition;
+            e.baseOffset = root.localPosition;
+            e.squareCityRadius = squareCityRadius;
             e.localHeight = GetLocalHeight(headbar);
+            e.needsLayout = true;
 
             // 关掉各自的 Update：朝向与缩放改由本管理器统一计算
             if (e.billboard != null)
                 e.billboard.enabled = false;
 
-            mgr.entries.Add(e);
-            mgr.forceRefresh = true;
+            if (seasonHidden)
+                e.seasonVisibility.SetHidden(e.headbar, true);
         }
 
         /// <summary>
@@ -211,7 +222,10 @@ namespace Sango.Render
             for (int i = list.Count - 1; i >= 0; i--)
             {
                 if (list[i].headbar == t)
+                {
+                    list[i].seasonVisibility.SetHidden(t, false);
                     list.RemoveAt(i);
+                }
             }
         }
 
@@ -226,183 +240,95 @@ namespace Sango.Render
 
         void LateUpdate()
         {
-            int count = entries.Count;
-            if (count == 0)
-                return;
+            if (entries.Count == 0) return;
+            var mapCamera = MapRender.Instance?.mapCamera;
+            if (mapCamera?.camera != null)
+                Refresh(mapCamera.camera, mapCamera.cameraDistanceFactor);
+        }
 
-            MapRender mapRender = MapRender.Instance;
-            if (mapRender == null)
-                return;
+        internal void Refresh(Camera current, float factor)
+        {
+            if (seasonHidden) return;
 
-            MapCamera mapCamera = mapRender.mapCamera;
-            if (mapCamera == null || mapCamera.camera == null)
-                return;
-
-            Camera current = mapCamera.camera;
-            if (cam != current)
-            {
-                cam = current;
-                forceRefresh = true;
-            }
-
-            Transform camTrans = current.transform;
-            float factor = mapCamera.cameraDistanceFactor;
-
-            // 屏幕保底依赖"屏幕像素高度 / FOV"，这两者变了即使相机没动也要重算一遍缩放
-            bool projectionChanged = forceRefresh
-                                     || current.pixelHeight != lastPixelHeight
-                                     || Mathf.Abs(current.fieldOfView - lastFieldOfView) > 0.0001f;
-
-            bool camMoved = projectionChanged
-                            || camTrans.position != lastCamPos
-                            || camTrans.rotation != lastCamRot;
-            bool factorChanged = forceRefresh || Mathf.Abs(factor - lastFactor) > 0.0001f;
-
-            lastCamPos = camTrans.position;
-            lastCamRot = camTrans.rotation;
+            bool layoutChanged = forceRefresh || lastFactor != factor;
             lastFactor = factor;
-            lastPixelHeight = current.pixelHeight;
-            lastFieldOfView = current.fieldOfView;
             forceRefresh = false;
 
-            Quaternion camRot = camTrans.rotation;
+            // 屏幕高度占比 = 世界高度 × 投影矩阵纵向尺度 / (2 × 视深)，正交时视深取 1。
+            // 直接读取实际投影，同时覆盖 FOV、自定义投影和正交缩放。
+            current.transform.GetPositionAndRotation(out var origin, out var rotation);
+            var forward = rotation * Vector3.forward;
+            bool perspective = !current.orthographic;
+            float vertical = Mathf.Abs(current.projectionMatrix.m11);
+            float minHeight = vertical > 0.00001f ? 2f * minScreenHeightRatio / vertical : 0f;
+            // 横向平移不会改变视深。只在朝向、投影或沿观察方向的位置变化时检查全部状态条。
+            float depthOrigin = perspective && minHeight > 0f ? Vector3.Dot(origin, forward) : 0f;
+            bool viewChanged = layoutChanged || !rotation.Equals(lastRotation)
+                || lastDepthOrigin != depthOrigin || lastMinHeight != minHeight || lastPerspective != perspective;
+            lastRotation = rotation;
+            lastDepthOrigin = depthOrigin;
+            lastMinHeight = minHeight;
+            lastPerspective = perspective;
 
-            // 远景"屏幕保底"的投影常量：整帧算一次，循环里只做一次除法
-            ScreenScale screen;
-            screen.minPixelHeight = minScreenHeightRatio > 0f
-                ? current.pixelHeight * minScreenHeightRatio
-                : 0f;
-            screen.depthAware = !current.orthographic;
-            if (screen.depthAware)
-            {
-                float halfTan = Mathf.Tan(current.fieldOfView * 0.5f * Mathf.Deg2Rad);
-                screen.pixelsPerUnitK = current.pixelHeight / (2f * Mathf.Max(0.0001f, halfTan));
-            }
-            else
-            {
-                screen.pixelsPerUnitK = current.pixelHeight / (2f * Mathf.Max(0.0001f, current.orthographicSize));
-            }
-
-            for (int i = count - 1; i >= 0; i--)
+            for (int i = entries.Count - 1; i >= 0; i--)
             {
                 Entry e = entries[i];
-
-                // 对象被销毁（退出战斗、切场景）时顺手清理，避免空引用
-                if (e.headbar == null || e.anchor == null)
+                Transform hb = e.headbar;
+                if (hb == null || e.anchor == null)
                 {
+                    e.seasonVisibility.SetHidden(hb, false);
                     entries.RemoveAt(i);
                     continue;
                 }
 
-                Vector3 anchorPos = e.anchor.position;
-                Quaternion anchorRot = e.anchor.rotation;
-
-                // 三级早退：相机、缩放因子、锚点都没变化 → 这一帧完全不写 transform
-                if (!camMoved && !factorChanged
-                    && anchorPos == e.lastAnchorPos
-                    && anchorRot == e.lastAnchorRot)
+                // 仅消费由本管理器驱动的状态条标记。父模型移动、旋转或缩放也会使子节点变脏。
+                // 不清空单位锚点的标记，其他系统仍可独立追踪锚点。
+                bool moved = hb.hasChanged;
+                if (!viewChanged && !e.needsLayout && !moved) continue;
+                if (!hb.gameObject.activeInHierarchy)
                 {
+                    e.needsLayout = true;
                     continue;
                 }
+                if (moved) hb.hasChanged = false;
 
-                e.lastAnchorPos = anchorPos;
-                e.lastAnchorRot = anchorRot;
+                if (layoutChanged || e.needsLayout || e.squareCityRadius > 0)
+                {
+                    BillboardUI b = e.billboard;
+                    Vector3 offset = e.baseOffset;
+                    e.baseScale = Vector3.one;
+                    if (b != null)
+                    {
+                        offset = b.cacheOffset + Vector3.Lerp(b.offsetFactor, Vector3.zero, factor);
+                        e.baseScale = b.initScale * Mathf.Lerp(b.scaleFactor.x, b.scaleFactor.y, factor);
+                    }
+                    // 固定高度的城名在俯视时会压在主殿上。沿屏幕上方让出后街，
+                    // 最多上移四成屏高，使对准城心的近景仍能看到兵力。
+                    if (e.squareCityRadius > 0)
+                    {
+                        float depth = perspective ? Mathf.Max(.01f, Vector3.Dot(e.anchor.position - origin, forward)) : 1f;
+                        float rise = (e.squareCityRadius * 20f + 7f) * Mathf.Abs(forward.y) + 15f;
+                        float limit = .8f * depth / Mathf.Max(.001f, vertical);
+                        offset = e.anchor.InverseTransformDirection(rotation * Vector3.up) *
+                            Mathf.Min(rise,limit / Mathf.Max(.001f,Mathf.Abs(e.anchor.lossyScale.y)));
+                    }
+                    if (hb.localPosition != offset) hb.localPosition = offset;
+                    e.needsLayout = false;
+                }
 
-                Apply(e, camTrans, camRot, factor, screen);
+                // 直接比较世界朝向，父模型转向时同样能保持文字正对相机。
+                if (hb.rotation != rotation) hb.rotation = rotation;
+                Vector3 scale = e.baseScale;
+                if (minHeight > 0f && e.localHeight > 0f && scale.y > 0f)
+                {
+                    float depth = perspective ? Mathf.Max(.01f, Vector3.Dot(e.anchor.position - origin, forward)) : 1f;
+                    float parentScale = Mathf.Abs(e.anchor.lossyScale.y);
+                    float height = e.localHeight * scale.y * (parentScale > 0f ? parentScale : 1f);
+                    float target = minHeight * depth;
+                    if (target > height) scale *= target / height;
+                }
+                if (hb.localScale != scale) hb.localScale = scale;
             }
-        }
-
-        /// <summary>
-        /// 写入单个 headbar 的位置 / 朝向 / 缩放。
-        /// 计算口径：
-        ///   · 朝向 = 相机朝向。uGUI 世界空间 Canvas 的正面法线是 -Z，
-        ///     相机 forward 指向场景内，因此 -transform.forward（画布正面）正好朝向相机。
-        ///     若再绕 Y 轴转 180°，就会把背面转向相机，uGUI 默认 Cull Off 下整块牌子
-        ///     左右镜像，看起来就是"城市名字板反了"。
-        ///   · 偏移 = cacheOffset + Lerp(offsetFactor, zero, factor)，在锚点局部空间内
-        ///   · 缩放 = Lerp(initScale * scaleFactor.x, initScale * scaleFactor.y, factor)
-        ///           再乘一个按视深算出的屏幕保底系数（见 <see cref="CalcMinScreenScale"/>）
-        /// </summary>
-        void Apply(Entry e, Transform camTrans, Quaternion camRot, float factor, ScreenScale screen)
-        {
-            BillboardUI b = e.billboard;
-            Vector3 localOffset;
-            Vector3 localScale;
-
-            if (b != null)
-            {
-                localOffset = b.cacheOffset + Vector3.Lerp(b.offsetFactor, Vector3.zero, factor);
-                localScale = Vector3.Lerp(
-                    b.initScale * b.scaleFactor.x,
-                    b.initScale * b.scaleFactor.y,
-                    factor);
-            }
-            else
-            {
-                // 没有 BillboardUI 的 prefab：沿用调用方设置好的固定偏移，不擅自清零
-                localOffset = e.baseOffset;
-                localScale = Vector3.one;
-            }
-
-            // 远景保底：拉远到像素高度不足阈值时等比放大（近景系数恒为 1，不改变原有观感）
-            localScale *= CalcMinScreenScale(e, camTrans, localScale.y, screen);
-
-            Transform hb = e.headbar;
-            hb.position = e.anchor.TransformPoint(localOffset);
-            hb.rotation = camRot;
-            hb.localScale = localScale;
-        }
-
-        /// <summary>
-        /// 计算"屏幕保底"的等比放大系数（恒 &gt;= 1）。
-        ///
-        /// <para>
-        /// 透视投影下，世界高度 h 在视深 d 处的像素高度 = <c>h · pixelHeight / (2·d·tan(fovY/2))</c>；
-        /// 低于保底像素高度时按比值放大，正好把屏幕占比抬到 <see cref="minScreenHeightRatio"/>。
-        /// 正交相机不随距离缩小，按 <c>h · pixelHeight / (2·orthographicSize)</c> 换算即可。
-        /// </para>
-        /// <para>
-        /// 视深取"锚点到相机的向量在相机前向上的投影"，而不是两点直线距离 ——
-        /// 俯视镜头下同一屏幕高度上的格子直线距离差别很大，投影深度才是投影变换真正使用的量。
-        /// </para>
-        /// <para>
-        /// 只放大不缩小：近景算出的像素高度本来就高于阈值，直接返回 1，
-        /// 保证这段逻辑不会改变近景既有的美术观感。
-        /// </para>
-        /// </summary>
-        /// <param name="e">headbar 记录</param>
-        /// <param name="camTrans">相机 Transform</param>
-        /// <param name="scaleY">插值算出的基准缩放的 Y 分量</param>
-        /// <param name="screen">本帧的投影常量</param>
-        /// <returns>放大系数；不需要放大时返回 1</returns>
-        static float CalcMinScreenScale(Entry e, Transform camTrans, float scaleY, ScreenScale screen)
-        {
-            if (screen.minPixelHeight <= 0f || screen.pixelsPerUnitK <= 0f)
-                return 1f;
-            if (e.localHeight <= 0f || scaleY <= 0f)
-                return 1f;
-            if (camTrans == null || e.anchor == null)
-                return 1f;
-
-            float pixelsPerUnit = screen.pixelsPerUnitK;
-            if (screen.depthAware)
-            {
-                float depth = Vector3.Dot(e.anchor.position - camTrans.position, camTrans.forward);
-                if (depth < 0.01f)
-                    depth = 0.01f;
-                pixelsPerUnit /= depth;
-            }
-
-            // 锚点（模型根）本身可能被整体缩放，headbar 的世界高度要把它一并算进来
-            float anchorScaleY = Mathf.Abs(e.anchor.lossyScale.y);
-            if (anchorScaleY <= 0f)
-                anchorScaleY = 1f;
-
-            float pixelHeight = e.localHeight * scaleY * anchorScaleY * pixelsPerUnit;
-            if (pixelHeight <= 0f || pixelHeight >= screen.minPixelHeight)
-                return 1f;
-
-            return screen.minPixelHeight / pixelHeight;
         }
 
         /// <summary>

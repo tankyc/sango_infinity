@@ -36,9 +36,17 @@ namespace Sango.UI
         bool m_Closed;
         /// <summary>当前显示到第几句（-1 表示不是台词链）</summary>
         int m_LineIndex = -1;
+        AudienceReader audience;
+
+        void LateUpdate()
+        {
+            if (IsOpen && !m_Closed && audience?.Active == true && GameDialog.Instance.IsCurrentAudience(m_Seq))
+                audience.Tick(Time.unscaledDeltaTime);
+        }
 
         public override void OnOpen(params object[] objects)
         {
+            audience?.End();
             dialogData = (DialogData)objects[0];
             m_Seq = dialogData.seq;
             m_Closed = false;               // 复用实例：每次打开都要复位
@@ -60,7 +68,7 @@ namespace Sango.UI
             if (dialogData.talks != null && dialogData.talks.Count > 0)
             {
                 // 台词链：内容 / 立绘 / 音效由每句自己带
-                StartTalk(dialogData.talks, dialogData.talkEndAction);
+                BeginTalk(dialogData.talks, dialogData.talkEndAction, dialogData.audience);
             }
             else
             {
@@ -72,9 +80,10 @@ namespace Sango.UI
 
         public void OnSure()
         {
+            if (audience?.Next() == true) return;
             if (HasMoreLine)
             {
-                NextTalk();          // 还有台词：只换内容，**不关窗口**
+                ApplyLine(++m_LineIndex);
                 return;
             }
 
@@ -83,6 +92,11 @@ namespace Sango.UI
 
         public void OnCancel()
         {
+            if (audience?.Reviewing == true)
+            {
+                audience.Live();
+                return;
+            }
             // 台词链视为"跳过剩余台词"；单句对话就是取消。
             // 收尾统一在 CloseWith → Close → GameDialog.OnWindowClosed 里执行一次。
             CloseWith(false);
@@ -105,8 +119,8 @@ namespace Sango.UI
 
             Close();                 // 关窗口；OnClose 里因 m_Closed 已置位，不会重复通知
 
-            tail?.Invoke();          // 台词链收尾（可能又开新对话，会被排到队尾）
-            GameDialog.Instance.OnWindowClosed(m_Seq, sure);
+            try { tail?.Invoke(); }
+            finally { GameDialog.Instance.OnWindowClosed(m_Seq, sure); }
         }
 
         /// <summary>
@@ -119,6 +133,7 @@ namespace Sango.UI
         /// </summary>
         public override void OnClose()
         {
+            audience?.End();
             base.OnClose();
 
             if (m_Closed) return;
@@ -159,7 +174,11 @@ namespace Sango.UI
         }
 
         public void StartTalk(List<TalkData> talkData, System.Action talkEndAction)
+            => BeginTalk(talkData, talkEndAction, false);
+
+        void BeginTalk(List<TalkData> talkData, System.Action talkEndAction, bool audienceTalk)
         {
+            audience?.End();
             this.talkData = talkData != null ? new List<TalkData>(talkData) : null;
             this.talkEndAction = talkEndAction;
             m_LineIndex = -1;
@@ -167,6 +186,13 @@ namespace Sango.UI
             // 第一句无条件显示：只有一句时 HasMoreLine 为 false，不能拿它当"有没有内容"用
             if (this.talkData != null && this.talkData.Count > 0)
             {
+                // Direct previews use StartTalk without going through the queue.
+                if (audienceTalk || this.talkData.Exists(line =>
+                    line.onShown?.Target is Sango.Core.San11.AudienceCues))
+                {
+                    audience ??= new AudienceReader(this);
+                    audience.Begin();
+                }
                 m_LineIndex = 0;
                 ApplyLine(0);
             }
@@ -175,6 +201,7 @@ namespace Sango.UI
         /// <summary>显示下一句台词</summary>
         public void NextTalk()
         {
+            if (audience?.Next() == true) return;
             if (!HasMoreLine) return;
             ApplyLine(++m_LineIndex);
         }
@@ -186,9 +213,13 @@ namespace Sango.UI
 
             TalkData data = talkData[index];
             SetPerson(data.person);
-            content.text = data.text;
-            GameMedia.Instance.PlaySfx(data.sound);
-            //GameMedia.Instance.PlayBgm(data.bgm);
+            if (audience?.Active == true) audience.Show(data);
+            else content.text = data.text;
+            data.onShown?.Invoke(headImg);
+            if (data.eveSeId.HasValue)
+                Sango.Core.San11.San11Sound.Play(Sango.Core.San11.San11Sound.FromEventCode(data.eveSeId.Value));
+            else GameMedia.Instance.PlaySfx(data.sound);
+            if (!string.IsNullOrEmpty(data.voice)) AudioManager.Instance.PlayVoice(data.voice);
         }
 
         public void SetPerson(Person person)
